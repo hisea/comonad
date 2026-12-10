@@ -40,7 +40,7 @@ export function sourceLines(text: string): string[] {
 }
 
 /** The width of the leading white space of `line`, tabs to the next multiple of 4. */
-function indentOf(line: string): number {
+export function indentOf(line: string): number {
   let w = 0;
   for (const c of line) {
     if (c === " ") w++;
@@ -82,7 +82,7 @@ export function closesFence(line: string, fence: { char: string; length: number 
 }
 
 /** A list item's marker on `line`: its kind (the bullet, or the ordered delimiter), number and content indent. */
-interface Marker {
+export interface Marker {
   type: string;
   ordered: boolean;
   start: number;
@@ -92,7 +92,7 @@ interface Marker {
   empty: boolean;
 }
 
-function listMarker(line: string): Marker | null {
+export function listMarker(line: string): Marker | null {
   if (RULE.test(line)) return null;
   const b = BULLET.exec(line);
   const o = b ? null : ORDERED.exec(line);

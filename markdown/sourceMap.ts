@@ -11,9 +11,17 @@
 // destination) is what the rendering dropped. A character that has no exact
 // place in the source (an entity such as `&copy;`) is left unmapped; a
 // selection that starts or ends on one is not placed rather than guessed.
+//
+// A code block's fence is read as the splitter (`blocks.ts`) reads one,
+// indented 0 to 3 columns past its container's content column (a list
+// item's content indent, else column 0); 4 or more past it, it is indented
+// code, mapped line by line. Rare CommonMark nesting corner cases (lazy
+// continuation, mixed tabs, deep nesting, lists in quotes) are minor by the
+// project's rule: what is not read here is left unmapped, so a selection in
+// it is refused with a message rather than placed wrongly.
 
 import type { TextViewBlock, TextViewDocument, TextViewInline } from "nsh/base";
-import { fenceOpen, stripIndent } from "./blocks";
+import { fenceOpen, indentOf, listMarker, stripIndent } from "./blocks";
 
 /** A block's rendered text, and where each of its UTF-16 units is in the block's source. */
 export interface BlockMap {
@@ -127,8 +135,8 @@ function walk(doc: TextViewDocument, v: Visitor): TextViewDocument {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A block quote's `>` markers, then a list item's marker, at the start of a line. */
-const CONTAINER = /^((?: {0,3}> ?)*)( {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)?/;
+/** A block quote's `>` markers at the start of a line. */
+const QUOTE_MARKERS = /^(?: {0,3}> ?)*/;
 
 /** How far ahead a character of a piece that is not in the source as it shows is looked for. */
 const NEAR = 32;
@@ -224,22 +232,49 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     push(s, (k) => offsets[k]);
   };
 
+  /** The source line at `start`: where it ends, and its text without a "\r". */
+  const lineAt = (start: number) => {
+    const nl = source.indexOf("\n", start);
+    const end = nl < 0 ? source.length : nl;
+    return { end, text: source.slice(start, end).replace(/\r$/, "") };
+  };
+
+  /**
+   * The content column of the list item that the line at `lineStart`,
+   * indented `indent` columns, belongs to: the nearest item above whose
+   * marker is less indented, as the splitter reads markers (`listMarker`);
+   * 0 outside a list; -1 when the line is less indented than that item's
+   * content (a lazy continuation), which is not read here.
+   */
+  const itemColumn = (lineStart: number, indent: number): number => {
+    let at = lineStart;
+    while (at > 0) {
+      const start = source.lastIndexOf("\n", at - 2) + 1;
+      const line = lineAt(start).text;
+      at = start;
+      if (!line.trim()) continue;
+      const marker = listMarker(line);
+      if (marker && indentOf(line) < indent) return indent >= marker.contentIndent ? marker.contentIndent : -1;
+    }
+    return 0;
+  };
+
   /**
    * Maps `code`, an indented code block's code, line by line from the source
-   * line at `start`: each line is its source line with up to 4 columns of
-   * indent taken off, as the splitter reads it. False, with nothing mapped,
-   * when the lines are not that.
+   * line at `start`: each line is its source line with `cols` columns of
+   * indent taken off (the container's content column, then 4), as the
+   * splitter reads it; `first` stands for the first line (a list marker
+   * blanked out). False, with nothing mapped, when the lines are not that.
    */
-  const indentedCode = (start: number, code: string): boolean => {
+  const indentedCode = (start: number, code: string, cols: number, first: string): boolean => {
     const offsets: number[] = [];
     let at = start;
     const lines = code.split("\n");
     for (let i = 0; i < lines.length; i++) {
       if (at > source.length) return false;
-      const nl = source.indexOf("\n", at);
-      const end = nl < 0 ? source.length : nl;
-      const line = source.slice(at, end).replace(/\r$/, "");
-      const body = stripIndent(line, 4);
+      const { end, text } = lineAt(at);
+      const line = i === 0 ? first : text;
+      const body = stripIndent(line, cols);
       if (body !== lines[i] && !(lines[i] === "" && body.trim() === "")) return false;
       const from = at + line.length - body.length;
       for (let j = 0; j < lines[i].length; j++) offsets.push(from + j);
@@ -297,21 +332,32 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
       while (k < source.length && /\s/.test(source[k])) k++;
       const lineStart = source.lastIndexOf("\n", k - 1) + 1;
       const lineEnd = source.indexOf("\n", lineStart) < 0 ? source.length : source.indexOf("\n", lineStart);
-      const line = source.slice(lineStart, lineEnd);
-      const container = CONTAINER.exec(line)!;
-      const content = line.slice(container[0].length);
-      // Inside a list item or a quote (a container marker, or not the block's first line): indent
-      // counts from the item's content, which is not known here.
-      const nested = container[0] !== "" || lineStart > 0;
-      // A fence, as the splitter reads one (indented by 3 spaces at most); nested, at any indent when
-      // its info string is the code block's own. Its code starts on the next line: the info string
-      // (```js) is not code.
-      const loose = nested ? fenceOpen(content.trimStart()) : null;
-      const info = [b.language, b.meta].filter(Boolean).join(" ").replace(/\s+/g, " ");
-      if (fenceOpen(content) || (loose && loose.info.replace(/\s+/g, " ") === info)) {
+      const line = lineAt(lineStart).text;
+      const quote = QUOTE_MARKERS.exec(line)![0];
+      // After a quote's markers, the line with a list item's marker blanked out: columns stay the same.
+      const rest = line.slice(quote.length);
+      const marker = listMarker(rest);
+      const blank = marker
+        ? rest.replace(/^( {0,3})([-+*]|\d{1,9}[.)])/, (_, sp: string, m: string) => sp + " ".repeat(m.length))
+        : rest;
+      // The container's content column: the item's on its marker's line, else the item's above.
+      const column = marker && !marker.empty ? marker.contentIndent : itemColumn(lineStart, indentOf(rest));
+      const past = column < 0 ? -1 : indentOf(blank) - column;
+      if (past >= 0 && past <= 3 && fenceOpen(stripIndent(blank, column))) {
+        // A fence (0 to 3 columns past the content column, as the splitter reads one): its code starts
+        // on the next line; the info string (```js) is not code.
         cursor = lineEnd + 1;
         piece(b.code);
-      } else if (nested || !indentedCode(lineStart, b.code)) piece(b.code);
+      } else if (past >= 4 && !quote && indentedCode(lineStart, b.code, column + 4, quote + blank)) {
+        // Indented code, mapped line by line.
+      } else if (past >= 0 && past <= 3 && lineStart === 0 && !marker && !quote) {
+        // Front matter (`---` or `+++` above it): its lines follow, as they are.
+        piece(b.code);
+      } else {
+        // Not read here (indented code in a quote, a lazy continuation, ...): nothing of it is
+        // mapped, so a selection in it is refused rather than placed wrongly.
+        push(b.code, () => -1);
+      }
       return b;
     },
   });

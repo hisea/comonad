@@ -155,6 +155,44 @@ test("a fence in a list item indented 4 spaces from the margin is still a fence"
   expect(q?.ok && q.range.start).toEqual({ line: 3, column: 4 });
 });
 
+test("in a list item, 4 columns past the item's content is indented code, mapped line by line, even when it looks like a fence", () => {
+  const text = md("- item", "", "      ```", "      js", "      ```");
+  const [b] = splitMarkdown(text);
+  const map = mapOf(b)!;
+  expect(map.text).toBe("item\n```\njs\n```");
+  const lines = text.split("\n");
+  const starts = lineStarts(text);
+  for (let k = map.text.indexOf("```"); k < map.text.length; k++) {
+    if (/\s/.test(map.text[k])) continue;
+    const o = map.source[k];
+    const line = starts.filter((s) => s <= o).length - 1;
+    expect(lines[line][o - starts[line]]).toBe(map.text[k]);
+  }
+  const first = map.text.indexOf("```");
+  const pos = (o: number) => ({ line: starts.filter((s) => s <= o).length - 1, column: o - starts[starts.filter((s) => s <= o).length - 1] });
+  expect(pos(map.source[first])).toEqual({ line: 2, column: 6 });
+  expect(pos(map.source[map.text.indexOf("js")])).toEqual({ line: 3, column: 6 });
+  expect(pos(map.source[map.text.lastIndexOf("```")])).toEqual({ line: 4, column: 6 });
+  // On the item's own line, past its marker.
+  const marked = md("-     ```", "      js");
+  const m = mapOf(splitMarkdown(marked)[0])!;
+  expect(m.text).toBe("```\njs");
+  expect(m.source[0]).toBe(6);
+});
+
+test("front matter maps to its lines; code that is not read here is refused, not guessed", () => {
+  const fm = md("---", "title: Guide", "---", "", "# Guide");
+  expect(placed(fm, selectIn(fm, "title: Guide"))).toBe("title: Guide");
+  // Indented code in a list in a quote: not read here, so nothing of it is placed.
+  const quoted = md("> - item", ">", ">       ```", ">       code");
+  const map = mapOf(splitMarkdown(quoted)[0])!;
+  expect(map.text).toBe("item\n```\ncode");
+  expect(map.source[map.text.indexOf("code")]).toBe(-1);
+  expect(placed(quoted, selectIn(quoted, "code"))).toMatch(/no exact place/);
+  // Its text before the code still is.
+  expect(placed(quoted, selectIn(quoted, "item"))).toBe("item");
+});
+
 test("a selection across blocks runs from the first block's text to the last's", () => {
   const text = md("First paragraph here.", "", "- one", "- two", "", "Last words.");
   const blocks = splitMarkdown(text);
