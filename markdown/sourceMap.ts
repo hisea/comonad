@@ -443,10 +443,18 @@ function runs(s: string, styles: readonly (MarkStyle | null)[], from: number): {
  * `doc` (a block's document, whose map is `map`) with `marks` drawn in it: the
  * text they cover wrapped in highlights or strikes. A code block with a mark
  * is drawn from its own inline content, without its syntax highlighting (an
- * nsh 0.9.0 limit). `doc` itself when no mark covers any of its text.
+ * nsh 0.9.0 limit). `rendered` are marks of the rendered text itself (their
+ * offsets in `map.text`: find's matches), drawn over `marks`. `doc` itself
+ * when no mark covers any of its text.
  */
-export function markDocument(doc: TextViewDocument, map: BlockMap, marks: readonly Mark[]): TextViewDocument {
+export function markDocument(
+  doc: TextViewDocument,
+  map: BlockMap,
+  marks: readonly Mark[],
+  rendered: readonly Mark[] = [],
+): TextViewDocument {
   const styles = markedUnits(map, marks);
+  for (const m of rendered) for (let k = Math.max(0, m.start); k < Math.min(m.end, styles.length); k++) styles[k] = m.style;
   if (!styles.some(Boolean)) return doc;
   let k = 0;
   return walk(doc, {

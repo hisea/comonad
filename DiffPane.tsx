@@ -2,13 +2,14 @@
 // file's annotations: they can be made here too, on lines selected on either
 // side (see diffAnnotations.ts). Text colors are set on every Text (see App.tsx).
 
-import { batch, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { batch, computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import {
   Button,
   type DiffAnnotation,
   DiffView,
   type DiffHunk,
   type DiffLineRange,
+  type DiffSide,
   type DiffStats,
   type DiffViewRef,
   TextView as RichText,
@@ -31,6 +32,9 @@ import {
 import { KIND_MARK } from "./ChangesPanel";
 import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
+import { diffLineY } from "./diffFind";
+import { FIND_KEYS, FindBar, findSession, FindToggle } from "./FindBar";
+import { compileQuery, findMatches, firstFrom, lineOf, lineStarts } from "./find";
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
 import { markdownBlocks } from "./mdBlocks";
@@ -382,6 +386,87 @@ export function DiffPane(props: {
     );
   };
 
+  // Find, in the new text (or the old one). nsh 0.9.0's DiffView cannot search or highlight text: the
+  // match gone to has its line selected and scrolled to, and its collapsed lines expanded.
+  const find = findSession();
+  keymap.bind(FIND_KEYS.open, () => find.show(), { when: "always" });
+  const findSide = signal<DiffSide>("new");
+  const findText = computed(() => {
+    const t = shown();
+    return t ? (findSide() === "new" ? t.newText : t.oldText) : null;
+  });
+  const findStarts = computed(() => lineStarts(findText() ?? ""));
+  const found = computed(() => {
+    const q = find.active();
+    const text = findText();
+    const re = q && text !== null ? compileQuery(q) : null;
+    if (!re) return null;
+    if (!(re instanceof RegExp)) return { lines: [] as number[], error: re.error };
+    const starts = findStarts();
+    return { lines: findMatches(text!, re).map((m) => lineOf(starts, m.start)), error: null };
+  });
+  const foundAt = signal<number | null>(null);
+  let viewport = 0;
+
+  let goN = 0;
+  const goToMatch = async (i: number) => {
+    foundAt.set(i);
+    const line = untracked(found)?.lines[i];
+    if (line === undefined || !diff) return;
+    const side = untracked(findSide);
+    const n = ++goN;
+    diff.setSelectedLines({ side, start: line, end: line });
+    for (let tries = 0; tries < 2; tries++) {
+      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded);
+      if (n !== goN) return;
+      if ("y" in at) {
+        diff.setScrollOffset({ x: 0, y: Math.max(0, at.y - viewport / 3) });
+        return;
+      }
+      // Its lines are collapsed: they are shown, then laid out.
+      expanded.add(at.expand);
+      diff.expand(at.expand, "all");
+      await new Promise((r) => setTimeout(r, 50));
+      if (n !== goN) return;
+    }
+  };
+  const stepFound = (dir: 1 | -1) => {
+    const count = untracked(found)?.lines.length ?? 0;
+    if (count === 0) return;
+    const c = untracked(foundAt);
+    void goToMatch(c === null ? (dir === 1 ? 0 : count - 1) : (c + dir + count) % count);
+  };
+  // A new query, or the other side: its first match from the line gone to last (else the top).
+  effect(() => {
+    const f = found();
+    untracked(() => {
+      if (!f || f.lines.length === 0) {
+        foundAt.set(null);
+        goN++;
+        diff?.setSelectedLines(selected());
+        return;
+      }
+      const c = foundAt();
+      const prior = c === null ? null : (f.lines[c] ?? null);
+      void goToMatch(firstFrom(f.lines, prior ?? 0, (l) => l) ?? 0);
+    });
+  });
+  find.attach({
+    result: () => {
+      const f = found();
+      return f ? { count: f.lines.length, current: foundAt(), error: f.error } : null;
+    },
+    next: () => stepFound(1),
+    previous: () => stepFound(-1),
+    // The diff gives no selected text, only selected lines.
+    selectedText: () => null,
+    focus: () => diff?.node.focus(),
+  });
+  // Rendered, the Markdown is not searched: find shows the diff.
+  effect(() => {
+    if (find.open()) untracked(() => rendered() && rendered.set(false));
+  });
+
   const changeLabel = () => {
     const s = stats();
     if (!s) return "";
@@ -434,7 +519,10 @@ export function DiffPane(props: {
             label={rendered() ? "Show the diff" : "Show rendered"}
             text="Rendered"
             on={rendered()}
-            onPress={() => rendered.update((v) => !v)}
+            onPress={() => {
+              if (!rendered() && find.open()) find.close();
+              rendered.update((v) => !v);
+            }}
           />
         </If>
         <If when={!rendered()}>
@@ -450,6 +538,17 @@ export function DiffPane(props: {
           <ToolButton testID="diff-open" label="Open in the code view at this line" text="Open in code" onPress={() => void openAt()} />
         </If>
       </View>
+      <If when={find.open()}>
+        <FindBar find={find}>
+          <FindToggle
+            testID="find-old"
+            label="Find in the old text"
+            text="Old"
+            on={findSide() === "old"}
+            onPress={() => findSide.update((s) => (s === "new" ? "old" : "new"))}
+          />
+        </FindBar>
+      </If>
       <If when={source.content()} else={<Note text="Reading the diff…" />}>
         {(c) => (
           <If when={c().kind === "texts"} else={<Note text={describe(c() as Exclude<DiffContent, Texts>)} />}>
@@ -477,6 +576,7 @@ export function DiffPane(props: {
                         void diff?.hunks().then(setHunks);
                       }}
                       onLineSelectionChange={(e) => selected.set(e.range)}
+                      onScroll={(e) => (viewport = e.size.height)}
                       selectLineOnPress
                       annotations={annotations()}
                       renderAnnotation={renderAnnotation}
