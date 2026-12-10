@@ -193,12 +193,30 @@ fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
     let temporary = file.with_file_name(name);
     let result = (|| {
         fs::write(&temporary, text)?;
-        fs::rename(&temporary, file)
+        replace(&temporary, file)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Moves `from` over `to`, replacing `to` when it exists. `fs::rename` does
+/// that on every platform: on Windows it uses `MoveFileExW` with
+/// `MOVEFILE_REPLACE_EXISTING` (or `FILE_RENAME_FLAG_REPLACE_IF_EXISTS`).
+/// What can still fail there is a store file another process (the app, reading
+/// it) has open without delete sharing: that passes within moments, so the
+/// move is tried again for up to a second.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// The store's lock, held while it lives: the directory `<store file>.lock`.
@@ -255,6 +273,21 @@ mod tests {
         let long = format!("/{}", "a".repeat(100));
         assert_eq!(store_file_name(&long).split('-').next().unwrap().len(), 80);
         assert!(store_file_name("/a b/ü/c").starts_with("a-b-c-"));
+    }
+
+    #[test]
+    fn a_write_replaces_an_existing_store_file() {
+        let dir = std::env::temp_dir().join(format!("comonad-mcp-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("store.json");
+        fs::write(&file, "old").unwrap();
+        write_atomically(&file, "new").unwrap();
+        write_atomically(&file, "newer").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "newer");
+        // No temporary file is left beside it.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
