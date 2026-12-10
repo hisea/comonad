@@ -26,7 +26,17 @@ import {
   ordered,
 } from "./annotations/draw";
 import type { FolderAnnotations } from "./annotations/folder";
-import { type Annotation, type Content, type Kind, type Range, comparePositions, createAnnotation } from "./annotations/model";
+import {
+  type Annotation,
+  type Content,
+  type Filter,
+  type Kind,
+  type Range,
+  comparePositions,
+  createAnnotation,
+  isHandled,
+  shownBy,
+} from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
@@ -175,6 +185,8 @@ function TextView(props: {
   decorations: EditorDecoration[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
+  /** Which annotations are drawn. */
+  filter: Filter;
 }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
@@ -191,14 +203,15 @@ function TextView(props: {
     if (props.editable) setTimeout(() => editor?.focus(), 0);
   });
 
-  // This file's annotations, found in its text as it is now; resolved ones are not shown.
+  // This file's annotations that the filter shows, found in its text as it is now.
   const lines = computed(() => props.text.split("\n"));
   const mine = computed(() =>
-    props.notes ? props.notes.all().filter((a) => a.path === props.path && a.status !== "resolved") : [],
+    props.notes ? props.notes.all().filter((a) => a.path === props.path && shownBy(props.filter, a)) : [],
   );
   const anchored = computed(() => anchorAll(mine(), props.text));
   const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
-  const stale = computed(() => anchored().filter((r) => r.stale).map((r) => r.annotation));
+  // A handled one whose quote is gone (the agent changed that code) is not a problem: it is listed in the panel only.
+  const stale = computed(() => anchored().filter((r) => r.stale && !isHandled(r.annotation)).map((r) => r.annotation));
 
   const selection = signal<Range>(NO_SELECTION);
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
@@ -355,6 +368,7 @@ function TextView(props: {
                 annotation={a()}
                 onEdit={() => startEdit(a())}
                 onDelete={() => remove(a().id)}
+                onReopen={() => props.notes?.reopen(a().id)}
               />
             }
           >
@@ -569,7 +583,13 @@ function askForNotifications(): void {
 }
 
 /** One open file, following the disk until it is closed (another file opened). */
-function FileView(props: { file: string; root: string | null; notes: FolderAnnotations | null; reveal: Reveal | null }) {
+function FileView(props: {
+  file: string;
+  root: string | null;
+  notes: FolderAnnotations | null;
+  reveal: Reveal | null;
+  filter: Filter;
+}) {
   const open = openFile(props.file);
   cleanup(() => open.close());
   // Changes made while the app was in the background show as it comes back.
@@ -789,6 +809,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
                 decorations={decorations()}
                 notes={props.notes}
                 reveal={props.reveal}
+                filter={props.filter}
               />
             </View>
             <If when={comparing()}>
@@ -824,6 +845,8 @@ export function CodeView(props: {
   root?: string | null;
   notes?: FolderAnnotations | null;
   reveal?: Reveal | null;
+  /** Which annotations are drawn (default: all). */
+  filter?: Filter;
 }) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
@@ -832,7 +855,13 @@ export function CodeView(props: {
         {(file) => (
           <Each of={[file()]}>
             {(f) => (
-              <FileView file={f()} root={props.root ?? null} notes={props.notes ?? null} reveal={props.reveal ?? null} />
+              <FileView
+                file={f()}
+                root={props.root ?? null}
+                notes={props.notes ?? null}
+                reveal={props.reveal ?? null}
+                filter={props.filter ?? "all"}
+              />
             )}
           </Each>
         )}

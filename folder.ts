@@ -4,6 +4,7 @@
 import { signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
+import process from "process";
 import { Folders, Launch } from "comonad-native";
 import { confirmUnsaved } from "./edit";
 
@@ -54,8 +55,38 @@ export function folderArgument(args: readonly string[], cwd: string): string | n
   return cwd ? path.resolve(cwd, arg) : path.resolve(arg);
 }
 
+/**
+ * The data directory given on the command line with `--data-dir DIR`, as
+ * `comonad-mcp` takes it, resolved against `cwd`; null when none is given.
+ */
+export function dataDirArgument(args: readonly string[], cwd: string): string | null {
+  const i = args.lastIndexOf("--data-dir");
+  const dir = i === -1 ? undefined : args[i + 1];
+  if (!dir || dir.startsWith("-")) return null;
+  return cwd ? path.resolve(cwd, dir) : path.resolve(dir);
+}
+
+let launchDataDir: string | null = null;
+
+/**
+ * The data directory the annotation store is in: the one given with
+ * `--data-dir` (the tests give one; the app may only write in it when it is
+ * in a folder `nsh.json` grants), else the app's own; null when there is none.
+ */
+export function dataDir(): string | null {
+  return launchDataDir ?? process.dataDir ?? null;
+}
+
+/** Whether the data directory is the one given with `--data-dir`, not the app's own. */
+export function dataDirGiven(): boolean {
+  return launchDataDir !== null;
+}
+
 /** Opens the folder given on the command line, if any and if it is a directory. */
 export async function openLaunchFolder(): Promise<void> {
-  const dir = folderArgument(await Launch.args(), await Launch.cwd());
+  const args = await Launch.args();
+  const cwd = await Launch.cwd();
+  launchDataDir = dataDirArgument(args, cwd);
+  const dir = folderArgument(args, cwd);
   if (dir) await setOpenFolder(dir);
 }

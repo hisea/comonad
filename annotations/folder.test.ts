@@ -165,6 +165,32 @@ test("what another process changes in the store comes into the list", async () =
   expect(notes.all()[1]).toBe(before[1]);
 });
 
+test("reopen makes a handled annotation pending again, without the agent's reply, in the store too", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("a", 0), comment("b", 1)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files, pollMs: 0 });
+  await until(() => notes.loaded());
+  await markHandled(files, "a", "Fixed it.");
+  await notes.refresh();
+  expect(notes.all()[0].reply).toBe("Fixed it.");
+
+  notes.reopen("a");
+  expect(notes.all().map((a) => [a.id, a.status, "reply" in a])).toEqual([
+    ["a", "pending", false],
+    ["b", "pending", false],
+  ]);
+  // Nothing to reopen: the list stays the same list.
+  const before = notes.all();
+  notes.reopen("b");
+  notes.reopen("missing");
+  expect(notes.all()).toBe(before);
+
+  await notes.saved();
+  const stored = JSON.parse(files.files.get(STORE)!).annotations;
+  expect(stored[0].status).toBe("pending");
+  expect("reply" in stored[0]).toBe(false);
+});
+
 test("a save keeps what another process changed in the store meanwhile", async () => {
   const files = new MemoryFs();
   await saveAnnotations(DIR, FOLDER, [comment("a", 0), comment("b", 1)], files);

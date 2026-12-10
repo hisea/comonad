@@ -37,6 +37,8 @@ export interface FolderAnnotations {
   remove(id: string): void;
   /** Gives the annotations of `ids` the status `status`. */
   setStatus(ids: Iterable<string>, status: Status): void;
+  /** Makes the handled annotation `id` pending again, without the agent's reply (as `reopen` over MCP does). */
+  reopen(id: string): void;
   /** Finds the annotations of the file at `path` (relative, "/") again in `text`, its current text. */
   anchorFile(path: string, text: string): void;
   /** Resolves once every change so far is in the store. */
@@ -198,6 +200,13 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
       });
       if (!changed) return;
       list.set(next);
+      save();
+    },
+    reopen(id) {
+      const a = untracked(() => list()).find((x) => x.id === id);
+      if (!a || (a.status === "pending" && a.reply === undefined)) return;
+      const { reply: _, ...rest } = a;
+      list.update((l) => l.map((x) => (x.id === id ? ({ ...rest, status: "pending" } as Annotation) : x)));
       save();
     },
     anchorFile(path, text) {

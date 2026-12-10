@@ -6,14 +6,16 @@ import { AnnotationsPanel } from "./Annotate";
 import { ChangesPanel } from "./ChangesPanel";
 import { changesByPath } from "./changes";
 import { folderAnnotations } from "./annotations/folder";
-import type { Annotation } from "./annotations/model";
+import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
+import { defaultStoreDir } from "./annotations/store";
+import { agentConfig } from "./connect";
 import { CodeView, relativePath, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedFile } from "./edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState";
-import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
+import { chooseFolder, dataDir, dataDirGiven, openFolder, openLaunchFolder } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
 
@@ -56,8 +58,12 @@ function PendingFile(props: { root: string; file: string; conflict: boolean; onO
 function FolderView(props: { path: string }) {
   // One file is open at a time; there are no tabs.
   const openFile = signal<string | null>(null);
-  const notes = folderAnnotations(props.path);
+  // The store is polled: what an agent changes over MCP shows without a restart.
+  const notes = folderAnnotations(props.path, { dir: defaultStoreDir(dataDir()) });
   cleanup(() => notes.dispose());
+  const agent = agentConfig(props.path, dataDirGiven() ? dataDir() : null);
+  // Which annotations the panel, the code view and the tree show.
+  const filter = signal<Filter>("all");
   const reveal = signal<Reveal | null>(null);
   // The panel appears on demand.
   const showPanel = signal(false);
@@ -74,10 +80,11 @@ function FolderView(props: { path: string }) {
   const showChanges = signal(false);
   keymap.bind("mod+shift+g", () => showChanges.update((v) => !v));
 
-  // Resolved annotations are no longer shown in the files.
+  // The files with annotations the filter shows.
   const annotated = computed(
-    () => new Set(notes.all().filter((a) => a.status !== "resolved").map((a) => absoluteIn(props.path, a.path))),
+    () => new Set(notes.all().filter((a) => shownBy(filter(), a)).map((a) => absoluteIn(props.path, a.path))),
   );
+  // Neither sent nor handled.
   const pending = computed(() => notes.all().filter((a) => a.status === "pending").length);
 
   // "Copy for agent", and a short notice of what it did.
@@ -173,7 +180,7 @@ function FolderView(props: { path: string }) {
             current={openFile()}
           />
         </View>
-        <CodeView file={openFile()} root={props.path} notes={notes} reveal={reveal()} />
+        <CodeView file={openFile()} root={props.path} notes={notes} reveal={reveal()} filter={filter()} />
         <If when={showChanges()}>
           <View class="w-72 border-l border-border">
             <ChangesPanel
@@ -185,7 +192,14 @@ function FolderView(props: { path: string }) {
         </If>
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
-            <AnnotationsPanel notes={notes} onSelect={(a) => void select(a)} onCopy={() => void copy()} />
+            <AnnotationsPanel
+              notes={notes}
+              filter={filter()}
+              onFilter={(f) => filter.set(f)}
+              agent={agent}
+              onSelect={(a) => void select(a)}
+              onCopy={() => void copy()}
+            />
           </View>
         </If>
       </View>

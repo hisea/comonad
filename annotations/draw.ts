@@ -4,7 +4,7 @@
 // annotations and the text, so they can be tested without the editor.
 
 import type { EditorBlock, EditorDecoration } from "nsh/base";
-import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions } from "./model";
+import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions, isHandled } from "./model";
 
 // Colors that read on a light background and on a dark one: a tint behind the
 // text and a text color for each scheme.
@@ -40,6 +40,21 @@ export const COLORS = {
       mark: "bg-green-500/40",
     },
   },
+  /** A handled annotation: hardly there, its gutter mark gray. */
+  handled: {
+    comment: {
+      range: "bg-yellow-300/10 dark:bg-yellow-400/5",
+      mark: "bg-muted-foreground/30",
+    },
+    deletion: {
+      range: "line-through text-red-700/40 dark:text-red-300/40",
+      mark: "bg-muted-foreground/30",
+    },
+    insertion: {
+      chip: "rounded-sm px-0.5 text-muted-foreground",
+      mark: "bg-muted-foreground/30",
+    },
+  },
 } as const;
 
 /** The id of the draft form's block. */
@@ -57,6 +72,8 @@ export const HEIGHTS = {
   card: (text: string) => 44 + (text ? ROW * textRows(text) : 0),
   /** An insertion drawn as lines: a header row and the lines. */
   lines: (text: string) => 44 + ROW * text.split("\n").length,
+  /** The agent's reply under a handled annotation. */
+  reply: (reply: string) => 8 + ROW * textRows(reply),
   form: 152,
 } as const;
 
@@ -111,9 +128,8 @@ export function annotationDecorations(
   const out: EditorDecoration[] = [];
   const marks = (mark: string) => ({ gutter: { class: mark }, overviewRuler: { class: mark } });
   for (const a of live) {
-    // Resolved ones are not drawn; sent ones are drawn calmer.
-    if (a.status === "resolved") continue;
-    const colors = a.status === "sent" ? COLORS.sent : COLORS;
+    // Sent ones are drawn calmer, handled ones muted.
+    const colors = a.status === "resolved" ? COLORS.handled : a.status === "sent" ? COLORS.sent : COLORS;
     switch (a.kind) {
       case "comment":
         out.push({ range: a.range, class: colors.comment.range, ...marks(colors.comment.mark) });
@@ -142,8 +158,14 @@ export function annotationDecorations(
   return out;
 }
 
-/** Whether `a` has a block of its own, whether it is open or not. */
+/** What the agent said it did, shown under a handled annotation; null when it said nothing or the annotation is not handled. */
+export function agentReply(a: Annotation): string | null {
+  return isHandled(a) && a.reply?.trim() ? a.reply : null;
+}
+
+/** Whether `a` has a block of its own, whether it is open or not: one with the agent's reply has. */
 export function hasOwnBlock(a: Annotation): boolean {
+  if (agentReply(a)) return true;
   switch (a.kind) {
     case "comment":
       return true;
@@ -174,7 +196,8 @@ export function annotationBlocks(
         : a.kind === "insertion" && !insertionAsChip(a)
           ? HEIGHTS.lines(insertedLines(a))
           : HEIGHTS.card(a.kind === "deletion" ? (a.note ?? "") : a.text);
-    out.push({ id: a.id, line: annotationLine(a), height });
+    const reply = editing !== a.id ? agentReply(a) : null;
+    out.push({ id: a.id, line: annotationLine(a), height: height + (reply ? HEIGHTS.reply(reply) : 0) });
   }
   if (draft) {
     const line = draft.kind === "insertion" ? draft.range.start.line : blockLine(draft.range);

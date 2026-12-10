@@ -60,10 +60,12 @@ Tools (paths are relative to the folder; `folder` is the absolute path of the fo
 - `list_folders`: the folders that have annotations, with pending and handled counts.
 - `list_annotations(folder, file?, status?)`: `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). The result also has the same Markdown text that "Copy for agent" gives. Pending annotations listed here show as sent in the app.
 - `get_annotation(folder, id)`.
-- `mark_handled(folder, id, reply)`: the reply shows in the app, under Resolved.
+- `mark_handled(folder, id, reply)`: the annotation shows as handled in the app, muted, with the reply under it; it can be reopened or deleted there. The Annotations panel filters pending, handled or all annotations.
 - `reopen(folder, id)`.
 
 The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows); pass `--data-dir DIR` to use another one. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
+
+"Connect an agent", in the app's Annotations panel, shows a `.mcp.json` for the open folder, with a button that copies it; the app never writes it.
 
 ## Name
 
