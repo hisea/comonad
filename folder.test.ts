@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { agentConfig } from "./connect";
 import { folderArgument, openFolder, setOpenFolder } from "./folder";
 
 const FIXTURE = decodeURIComponent(new URL("./fixtures/sample", import.meta.url).pathname);
@@ -26,6 +27,17 @@ test("folderArgument skips flags and their values", () => {
 test("folderArgument gives null without an argument", () => {
   expect(folderArgument([], "/home")).toBe(null);
   expect(folderArgument([""], "/home")).toBe(null);
+});
+
+test("the agent's MCP configuration goes in the folder's .mcp.json, and names no data directory", () => {
+  expect(agentConfig("/home/me/repo")).toEqual({
+    file: "/home/me/repo/.mcp.json",
+    snippet: '{\n  "mcpServers": {\n    "comonad": {\n      "command": "comonad-mcp"\n    }\n  }\n}\n',
+  });
+});
+
+test("a --data-dir on the command line is not an option of the app: only the folder is taken", () => {
+  expect(folderArgument(["--data-dir", "/tmp/data", "/tmp/repo"], "/home")).toBe("/tmp/repo");
 });
 
 test("setOpenFolder changes the folder only once unsaved changes are saved or discarded", async () => {

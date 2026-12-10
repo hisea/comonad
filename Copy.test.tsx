@@ -142,7 +142,7 @@ test("Copy for agent copies the pending annotations, stale ones apart, and marks
   await removeCopy(dir);
 });
 
-test("a sent annotation goes back to pending, or is resolved: hidden from the text, kept under Resolved", async () => {
+test("a sent annotation goes back to pending, or is marked handled: muted, and filtered", async () => {
   const dir = await copyFixture("copy-status");
   const app = await openMain(dir);
   await annotate(app, 2, "m", "Why a String?");
@@ -166,28 +166,37 @@ test("a sent annotation goes back to pending, or is resolved: hidden from the te
   expect(app.shows("id:sent:src/main.rs:3")).toBe(false);
   expect(app.enabled("id:copy-for-agent")).toBe(true);
 
-  // Sent again, then resolved.
+  // Sent again, then marked handled by hand: still drawn, muted, and reopened rather than edited.
   await app.press("id:copy-for-agent");
   await app.waitFor("text:0 pending");
   await app.press("id:resolve:src/main.rs:3");
-  await app.waitFor("id:annotation:3", { state: "gone" });
-  expect(app.texts()).not.toContain("Why a String?");
-  await app.waitFor("id:annotated:main.rs", { state: "gone" });
-  // Kept in the panel, under a collapsed group.
-  await app.waitFor("id:resolved-toggle");
-  expect(app.texts()).toContain("Resolved (1)");
-  expect(app.shows("id:resolved:src/main.rs:3")).toBe(false);
-  expect(app.shows("id:panel:src/main.rs:3")).toBe(false);
-  await app.press("id:resolved-toggle");
-  await app.waitFor("id:resolved:src/main.rs:3");
-  expect(app.texts()).toContain("Comment: Why a String? Really?");
+  await app.waitFor("id:handled:3");
+  expect(app.texts()).toContain("Comment (handled)");
+  expect(app.shows("id:edit:3")).toBe(false);
+  expect(app.shows("id:reopen:3")).toBe(true);
+  expect(app.shows("id:handled:src/main.rs:3")).toBe(true);
+  expect(app.texts()).toContain("Handled · 1");
+  // No reply: the agent did not handle it.
+  expect(app.shows("id:reply:3")).toBe(false);
 
-  // Resolved ones are not copied either.
+  // Handled ones are not copied either.
   expect(app.enabled("id:copy-for-agent")).toBe(false);
 
-  // Deleted from there.
-  await app.press("id:resolved-delete:src/main.rs:3");
-  await app.waitFor("id:resolved-toggle", { state: "gone" });
-  expect(app.texts()).toContain("No annotations yet");
+  // "Pending" hides it from the panel, the text and the tree.
+  await app.press("id:filter:pending");
+  await app.waitFor("id:annotation:3", { state: "gone" });
+  expect(app.shows("id:panel:src/main.rs:3")).toBe(false);
+  expect(app.texts()).toContain("No pending annotations");
+  await app.waitFor("id:annotated:main.rs", { state: "gone" });
+  expect(app.texts()).not.toContain("Why a String? Really?");
+
+  // Deleted from "Handled".
+  await app.press("id:filter:handled");
+  await app.waitFor("id:panel:src/main.rs:3");
+  await app.waitFor("id:annotation:3");
+  await app.press("id:panel-delete:src/main.rs:3");
+  await app.waitFor("id:panel:src/main.rs:3", { state: "gone" });
+  await app.waitFor("id:annotation:3", { state: "gone" });
+  expect(app.texts()).toContain("No handled annotations");
   await removeCopy(dir);
 });

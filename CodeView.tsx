@@ -26,10 +26,13 @@ import {
 import type { FolderAnnotations } from "./annotations/folder";
 import {
   type Annotation,
+  type Filter,
   type Kind,
   type Range,
   comparePositions,
   createAnnotation,
+  isHandled,
+  shownBy,
   draftContent,
   editableText,
   withEditedText,
@@ -189,6 +192,8 @@ function TextView(props: {
   decorations: EditorDecoration[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
+  /** Which annotations are drawn. */
+  filter: Filter;
   /** The editor, once there is one. */
   onEditor?: (editor: EditorRef) => void;
   goTo: GoTo | null;
@@ -208,14 +213,15 @@ function TextView(props: {
     if (props.editable) setTimeout(() => editor?.focus(), 0);
   });
 
-  // This file's annotations, found in its text as it is now; resolved ones are not shown.
+  // This file's annotations that the filter shows, found in its text as it is now.
   const lines = computed(() => props.text.split("\n"));
   const mine = computed(() =>
-    props.notes ? props.notes.all().filter((a) => a.path === props.path && a.status !== "resolved") : [],
+    props.notes ? props.notes.all().filter((a) => a.path === props.path && shownBy(props.filter, a)) : [],
   );
   const anchored = computed(() => anchorAll(mine(), props.text));
   const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
-  const stale = computed(() => anchored().filter((r) => r.stale).map((r) => r.annotation));
+  // A handled one whose quote is gone (the agent changed that code) is not a problem: it is listed in the panel only.
+  const stale = computed(() => anchored().filter((r) => r.stale && !isHandled(r.annotation)).map((r) => r.annotation));
 
   const selection = signal<Range>(NO_SELECTION);
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
@@ -372,6 +378,7 @@ function TextView(props: {
                 annotation={a()}
                 onEdit={() => startEdit(a())}
                 onDelete={() => remove(a().id)}
+                onReopen={() => props.notes?.reopen(a().id)}
               />
             }
           >
@@ -616,6 +623,7 @@ function FileView(props: {
   root: string | null;
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
+  filter: Filter;
   anchor: AnchorRequest | null;
   onOpenFile?: (file: string, anchor: string | null) => void;
   goTo: GoTo | null;
@@ -881,6 +889,7 @@ function FileView(props: {
                 decorations={decorations()}
                 notes={props.notes}
                 reveal={props.reveal}
+                filter={props.filter}
                 onEditor={(e) => (editor = e)}
                 goTo={props.goTo}
               />
@@ -923,6 +932,8 @@ export function CodeView(props: {
   root?: string | null;
   notes?: FolderAnnotations | null;
   reveal?: Reveal | null;
+  /** Which annotations are drawn (default: all). */
+  filter?: Filter;
   /** A heading to go to in the open Markdown file (asked for by a link). */
   anchor?: (AnchorRequest & { file: string }) | null;
   /** A link in a Markdown file asks to open another file of the folder. */
@@ -941,6 +952,7 @@ export function CodeView(props: {
                 root={props.root ?? null}
                 notes={props.notes ?? null}
                 reveal={props.reveal ?? null}
+                filter={props.filter ?? "all"}
                 anchor={props.anchor?.file === f() ? props.anchor : null}
                 onOpenFile={props.onOpenFile}
                 goTo={props.goTo ?? null}

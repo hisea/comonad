@@ -25,9 +25,9 @@ export interface StoreFs {
   stat(path: string): Promise<{ mtimeMs: number; size: number }>;
 }
 
-/** Where the store files are: `annotations` in the app's data directory, or null when the host has none. */
-export function defaultStoreDir(): string | null {
-  return process.dataDir ? path.join(process.dataDir, "annotations") : null;
+/** Where the store files are: `annotations` in the data directory (the app's by default), or null when there is none. */
+export function defaultStoreDir(dataDir: string | null | undefined = process.dataDir): string | null {
+  return dataDir ? path.join(dataDir, "annotations") : null;
 }
 
 /**

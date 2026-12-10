@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import {
+  agentReply,
   annotationBlocks,
   annotationDecorations,
   annotationsAt,
@@ -9,7 +10,16 @@ import {
   insertionAsChip,
   insertionPoint,
 } from "./draw";
-import { type Annotation, type Insertion, type Range, createAnnotation } from "./model";
+import {
+  type Annotation,
+  type Insertion,
+  type Range,
+  type Status,
+  createAnnotation,
+  FILTERS,
+  shownBy,
+  STATUSES,
+} from "./model";
 
 const TEXT = "fn main() {\n    let x = 1;\n\n    run(x);\n}\n";
 const LINES = TEXT.split("\n");
@@ -101,7 +111,7 @@ test("annotationsAt: the annotations a caret touches, ends included", () => {
   expect(annotationsAt([a, b], { line: 3, column: 4 }).map((x) => x.id)).toEqual(["b"]);
 });
 
-test("a sent annotation is drawn in calmer colors; a resolved one is not drawn", () => {
+test("a sent annotation is drawn in calmer colors, a handled one muted", () => {
   const comment = make(r(1, 4, 1, 9), { kind: "comment", text: "x" }, "c");
   const chip = make(r(1, 9, 1, 9), { kind: "insertion", text: " mut" }, "i");
   const sent = annotationDecorations([{ ...comment, status: "sent" }, { ...chip, status: "sent" }], LINES, null);
@@ -109,5 +119,40 @@ test("a sent annotation is drawn in calmer colors; a resolved one is not drawn",
   expect(sent[0].gutter?.class).toBe(COLORS.sent.comment.mark);
   expect(sent[2].labelClass).toBe(COLORS.sent.insertion.chip);
   expect(COLORS.sent.comment.range).not.toBe(COLORS.comment.range);
-  expect(annotationDecorations([{ ...comment, status: "resolved" }], LINES, null)).toEqual([]);
+  const handled = annotationDecorations([{ ...comment, status: "resolved" }, { ...chip, status: "resolved" }], LINES, null);
+  expect(handled[0].class).toBe(COLORS.handled.comment.range);
+  expect(handled[0].gutter?.class).toBe(COLORS.handled.comment.mark);
+  expect(handled[2].labelClass).toBe(COLORS.handled.insertion.chip);
+  expect(COLORS.handled.comment.range).not.toBe(COLORS.sent.comment.range);
+});
+
+test("a handled annotation with the agent's reply has a block, taller by the reply", () => {
+  const deletion = make(r(1, 4, 1, 9), { kind: "deletion" }, "d");
+  const chip = make(r(1, 9, 1, 9), { kind: "insertion", text: " mut" }, "i");
+  const reply = "Removed it.";
+  // Without a reply, neither has a block of its own.
+  expect(annotationBlocks([{ ...deletion, status: "resolved" }, { ...chip, status: "resolved" }], new Set(), null, null)).toEqual([]);
+  const blocks = annotationBlocks(
+    [{ ...deletion, status: "resolved", reply }, { ...chip, status: "resolved", reply }],
+    new Set(),
+    null,
+    null,
+  );
+  expect(blocks).toEqual([
+    { id: "d", line: 1, height: HEIGHTS.card("") + HEIGHTS.reply(reply) },
+    { id: "i", line: 1, height: HEIGHTS.card(" mut") + HEIGHTS.reply(reply) },
+  ]);
+  // A reply on one that is not handled (reopened by hand in an old store) is not shown.
+  expect(agentReply({ ...deletion, status: "pending", reply })).toBe(null);
+  expect(agentReply({ ...deletion, status: "resolved", reply: "  " })).toBe(null);
+  expect(agentReply({ ...deletion, status: "resolved", reply })).toBe(reply);
+});
+
+test("the filter shows pending (and sent), handled, or all annotations", () => {
+  const status = (s: Status) => ({ status: s });
+  expect(FILTERS.map((f) => STATUSES.filter((s) => shownBy(f, status(s))))).toEqual([
+    ["pending", "sent"],
+    ["resolved"],
+    ["pending", "sent", "resolved"],
+  ]);
 });

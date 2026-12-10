@@ -22,6 +22,24 @@ export type Status = "pending" | "sent" | "resolved";
 
 export const STATUSES: readonly Status[] = ["pending", "sent", "resolved"];
 
+/**
+ * Which annotations the app shows: those not handled yet (pending or sent),
+ * the handled ones (resolved, by the user or by an agent over MCP), or all.
+ */
+export type Filter = "pending" | "handled" | "all";
+
+export const FILTERS: readonly Filter[] = ["pending", "handled", "all"];
+
+/** Whether `a` is handled: resolved, with or without the agent's reply. */
+export function isHandled(a: { status: Status }): boolean {
+  return a.status === "resolved";
+}
+
+/** Whether `filter` shows `a`. */
+export function shownBy(filter: Filter, a: { status: Status }): boolean {
+  return filter === "all" || (filter === "handled") === isHandled(a);
+}
+
 /** How many characters of context an annotation keeps on each side of its quote. */
 export const CONTEXT_LENGTH = 32;
 
