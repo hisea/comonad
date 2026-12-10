@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, keymap, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import {
   Button,
   Editor,
@@ -7,6 +7,7 @@ import {
   type EditorRef,
   type EditorSearchResult,
   Input,
+  TextView as RichText,
 } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
@@ -426,7 +427,14 @@ interface EditState {
 }
 
 /** The file's header: its path, how it stands with the disk, and editing it. */
-function FileHeader(props: { file: string; root: string | null; state: DiskState; edit: EditState }) {
+function FileHeader(props: {
+  file: string;
+  root: string | null;
+  state: DiskState;
+  edit: EditState;
+  /** A Markdown file: whether it is shown rendered, and switching between its source and rendered views. */
+  markdown: { rendered: boolean; onToggle: () => void } | null;
+}) {
   const shown = () => relativePath(props.root, props.file);
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
@@ -456,6 +464,18 @@ function FileHeader(props: { file: string; root: string | null; state: DiskState
         >
           <Text class="text-xs text-foreground">Save</Text>
         </Button>
+      </If>
+      <If when={props.markdown}>
+        {(md) => (
+          <Button
+            testID="toggle-markdown"
+            accessibilityLabel={md().rendered ? "Show source" : "Show rendered"}
+            onPress={md().onToggle}
+            class="rounded-sm px-2 py-0.5 hover:bg-accent"
+          >
+            <Text class="text-xs text-foreground">{md().rendered ? "Source" : "Rendered"}</Text>
+          </Button>
+        )}
       </If>
       <If when={props.edit.canEdit}>
         <Button
@@ -545,8 +565,16 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
     return saving;
   };
 
+  // A Markdown file shows its source (which can be edited) or the text rendered, the edits included.
+  const isMarkdown = /\.(md|markdown)$/i.test(props.file);
+  const markdownMode = signal<"source" | "rendered">("source");
+  const rendered = computed(() => isMarkdown && isText() && markdownMode() === "rendered");
+
   const toggle = () => {
-    if (isText()) editable.update((v) => !v);
+    if (!isText()) return;
+    // Editing is in the source.
+    if (!editable()) markdownMode.set("source");
+    editable.update((v) => !v);
   };
   // "always": the editor has the focus, and counts as editing.
   keymap.bind(EDIT_KEY, toggle, { when: "always" });
@@ -577,22 +605,37 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
           onToggle: toggle,
           onSave: () => void save(),
         }}
+        markdown={
+          isMarkdown && isText()
+            ? { rendered: rendered(), onToggle: () => markdownMode.update((m) => (m === "source" ? "rendered" : "source")) }
+            : null
+        }
       />
       <If when={open.content()}>
         {(content) => (
           // The editor stays while the text changes, so a reload keeps the scroll position.
           <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
-            <TextView
-              file={props.file}
-              path={relative}
-              value={value()}
-              text={text()}
-              editable={editable()}
-              onEdit={onEdit}
-              decorations={decorations()}
-              notes={props.notes}
-              reveal={props.reveal}
-            />
+            {/* Hidden, not unmounted, while Markdown is rendered: the edit history stays. */}
+            <View class={rendered() ? "hidden" : "flex-1"}>
+              <TextView
+                file={props.file}
+                path={relative}
+                value={value()}
+                text={text()}
+                editable={editable()}
+                onEdit={onEdit}
+                decorations={decorations()}
+                notes={props.notes}
+                reveal={props.reveal}
+              />
+            </View>
+            <If when={rendered()}>
+              <Scroll testID="markdown-rendered" class="flex-1 bg-background">
+                <View class="p-6" selectable>
+                  <RichText markdown={text()} class="text-foreground" />
+                </View>
+              </Scroll>
+            </If>
           </If>
         )}
       </If>

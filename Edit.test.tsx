@@ -299,3 +299,41 @@ test("annotations follow the user's own edits; one whose text is edited away goe
   expect(await fs.readFile(file, "utf8")).toBe(text);
   await removeCopy(dir);
 });
+
+test("Markdown source is edited like code, and the rendered view shows the edited text", async () => {
+  const dir = await copyFixture("edit-markdown");
+  const file = `${dir}/README.md`;
+  const text = await fs.readFile(file, "utf8");
+  const app = await openIn(dir, "README.md");
+  expect(app.shows("id:markdown-rendered")).toBe(false);
+
+  await edit(app, "\nAn edited line.\n");
+  await app.waitFor("id:unsaved-mark");
+
+  // Rendered: the edit shows, not yet saved.
+  await app.press("id:toggle-markdown");
+  await app.waitFor("id:markdown-rendered");
+  await app.waitFor("text:An edited line.");
+  expect(await fs.readFile(file, "utf8")).toBe(text);
+
+  // Edit goes back to the source, whose history is kept.
+  await app.press("id:toggle-edit");
+  await app.press("id:toggle-edit");
+  await app.waitFor("text:Editing");
+  await app.waitFor("id:markdown-rendered", { state: "gone" });
+  // Typed key by key: undo takes it back in steps.
+  let undone = 0;
+  while (editor(app) !== text && undone < 40) {
+    await app.keyboard.press("mod+z");
+    undone++;
+  }
+  expect(editor(app)).toBe(text);
+  await app.waitFor("id:unsaved-mark", { state: "gone" });
+
+  for (let i = 0; i < undone; i++) await app.keyboard.press("mod+shift+z");
+  await app.waitUntil(() => editor(app) === text + "\nAn edited line.\n");
+  await app.keyboard.press("mod+s");
+  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  expect(await fs.readFile(file, "utf8")).toBe(text + "\nAn edited line.\n");
+  await removeCopy(dir);
+});
