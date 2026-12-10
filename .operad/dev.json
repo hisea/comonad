@@ -7,11 +7,11 @@
   "concurrency": 2,
   "workerBrief": ".operad/worker-brief.md",
   "workers": {
-    "claude": {
-      "use": "claude/agent",
+    "pi": {
+      "use": "pi/agent",
       "args": [
         "--model",
-        "sonnet"
+        "opencode-go/deepseek-v4.1-flash"
       ],
       "count": 2
     }
