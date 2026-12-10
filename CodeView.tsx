@@ -12,31 +12,10 @@ import {
 } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
-import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions, StaleBar } from "./Annotate";
-import { anchor, anchorAll } from "./annotations/anchor";
-import {
-  annotationBlocks,
-  annotationDecorations,
-  annotationsAt,
-  DRAFT,
-  insertionPoint,
-  kindName,
-  ordered,
-} from "./annotations/draw";
+import { ACTION_KEYS, annotationForms, fileAnnotations, SelectionActions, StaleBar } from "./Annotate";
+import { annotationBlocks, annotationDecorations, annotationsAt, DRAFT, insertionPoint, ordered } from "./annotations/draw";
 import type { FolderAnnotations } from "./annotations/folder";
-import {
-  type Annotation,
-  type Filter,
-  type Kind,
-  type Range,
-  comparePositions,
-  createAnnotation,
-  isHandled,
-  shownBy,
-  draftContent,
-  editableText,
-  withEditedText,
-} from "./annotations/model";
+import { type Filter, type Kind, type Range, comparePositions } from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
@@ -147,17 +126,6 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
   });
 }
 
-/**
- * What an annotation being written starts from: its kind, its place (an
- * annotation without content, to find it again after a reload) and, for an
- * insertion, what goes before its text.
- */
-interface Draft {
-  kind: Kind;
-  base: Annotation;
-  prefix: string;
-}
-
 /** Asks the code view to scroll to an annotation (`n` tells two asks for the same one apart). */
 export interface Reveal {
   id: string;
@@ -197,6 +165,8 @@ function TextView(props: {
   /** The editor, once there is one. */
   onEditor?: (editor: EditorRef) => void;
   goTo: GoTo | null;
+  /** It is shown: the annotation keys are its own. */
+  active: boolean;
 }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
@@ -215,26 +185,14 @@ function TextView(props: {
 
   // This file's annotations that the filter shows, found in its text as it is now.
   const lines = computed(() => props.text.split("\n"));
-  const mine = computed(() =>
-    props.notes ? props.notes.all().filter((a) => a.path === props.path && shownBy(props.filter, a)) : [],
-  );
-  const anchored = computed(() => anchorAll(mine(), props.text));
-  const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
-  // A handled one whose quote is gone (the agent changed that code) is not a problem: it is listed in the panel only.
-  const stale = computed(() => anchored().filter((r) => r.stale && !isHandled(r.annotation)).map((r) => r.annotation));
+  const { live, stale } = fileAnnotations(props);
 
   const selection = signal<Range>(NO_SELECTION);
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
-  const draft = signal<Draft | null>(null);
-  const editing = signal<string | null>(null);
-  const body = signal("");
   const revealed = signal<string | null>(null);
+  const forms = annotationForms(props, live, () => editor?.focus());
+  const { draft, draftRange, editing } = forms;
 
-  // Where the draft is in the text as it is now.
-  const draftRange = computed(() => {
-    const d = draft();
-    return d ? anchor(d.base, props.text).annotation.range : null;
-  });
   // An annotation without a block of its own gets one while the caret touches it, or when it is revealed.
   const open = computed(() => {
     const ids = new Set<string>();
@@ -256,74 +214,25 @@ function TextView(props: {
     const s = ordered(selection());
     const empty = comparePositions(s.start, s.end) === 0;
     if (kind !== "insertion" && empty) return;
-    let range = s;
-    let prefix = "";
-    if (kind === "insertion") {
-      const point = insertionPoint(lines(), s);
-      range = { start: point.at, end: point.at };
-      prefix = point.prefix;
-    }
-    const base = createAnnotation({ path: props.path, text: props.text, range, content: { kind: "comment", text: "" } });
-    batch(() => {
-      editing.set(null);
-      body.set("");
-      draft.set({ kind, base, prefix });
-    });
-  };
-
-  const endForm = () => {
-    batch(() => {
-      draft.set(null);
-      editing.set(null);
-      body.set("");
-    });
-    editor?.focus();
-  };
-
-  const saveDraft = () => {
-    const d = draft();
-    const notes = props.notes;
-    if (!d || !notes) return;
-    const content = draftContent(d.kind, body(), d.prefix);
-    const found = anchor(d.base, props.text);
-    // Gone from the text while it was written: it is kept, and listed as stale.
-    const made = found.stale
-      ? ({ ...d.base, ...content } as Annotation)
-      : createAnnotation({ path: props.path, text: props.text, range: found.annotation.range, content, id: d.base.id });
-    notes.add(made);
-    endForm();
-  };
-
-  const startEdit = (a: Annotation) => {
-    batch(() => {
-      draft.set(null);
-      body.set(editableText(a));
-      editing.set(a.id);
-    });
-  };
-
-  const saveEdit = () => {
-    const notes = props.notes;
-    const a = live().find((x) => x.id === editing());
-    if (!notes || !a) return endForm();
-    const next = withEditedText(a, body());
-    // Changed after it was sent: the agent has not seen it as it is now.
-    const changed = JSON.stringify(next) !== JSON.stringify(a);
-    if (changed) notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
-    endForm();
+    if (kind !== "insertion") return forms.start(kind, s);
+    const point = insertionPoint(lines(), s);
+    forms.start(kind, { start: point.at, end: point.at }, point.prefix);
   };
 
   const remove = (id: string) => {
-    if (editing() === id) endForm();
     if (revealed() === id) revealed.set(null);
-    props.notes?.remove(id);
+    forms.remove(id);
   };
 
-  if (props.notes) {
-    keymap.bind(ACTION_KEYS.comment, () => startDraft("comment"));
-    keymap.bind(ACTION_KEYS.deletion, () => startDraft("deletion"));
-    keymap.bind(ACTION_KEYS.insertion, () => startDraft("insertion"));
-  }
+  // Only while the code is shown: a Markdown file's rendered view has keys of its own.
+  effect(() => {
+    if (!props.notes || !props.active) return;
+    return keymap.bind({
+      [ACTION_KEYS.comment]: () => startDraft("comment"),
+      [ACTION_KEYS.deletion]: () => startDraft("deletion"),
+      [ACTION_KEYS.insertion]: () => startDraft("insertion"),
+    });
+  });
 
   // Scrolls to an annotation chosen in the panel, once it is found in the text.
   let revealedN = -1;
@@ -351,42 +260,9 @@ function TextView(props: {
     }, 0);
   });
 
-  const form = (kind: Kind, title: string, onSave: () => void) => (
-    <AnnotationForm
-      title={title}
-      value={body()}
-      placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
-      code={kind === "insertion"}
-      canSave={kind === "deletion" || body().trim().length > 0}
-      onChange={(v) => body.set(v)}
-      onSave={onSave}
-      onCancel={endForm}
-    />
-  );
-
   const renderBlock = (block: EditorBlock) => {
-    if (block.id === DRAFT) {
-      return <If when={draft()}>{(d) => form(d().kind, kindName(d().kind), saveDraft)}</If>;
-    }
-    return (
-      <If when={live().find((a) => a.id === block.id)}>
-        {(a) => (
-          <If
-            when={editing() === a().id}
-            else={
-              <AnnotationCard
-                annotation={a()}
-                onEdit={() => startEdit(a())}
-                onDelete={() => remove(a().id)}
-                onReopen={() => props.notes?.reopen(a().id)}
-              />
-            }
-          >
-            {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
-          </If>
-        )}
-      </If>
-    );
+    if (block.id === DRAFT) return forms.draftForm();
+    return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
   };
 
   return (
@@ -892,6 +768,7 @@ function FileView(props: {
                 filter={props.filter}
                 onEditor={(e) => (editor = e)}
                 goTo={props.goTo}
+                active={!rendered() && !comparing()}
               />
             </View>
             <If when={comparing()}>
@@ -914,6 +791,9 @@ function FileView(props: {
                 anchor={props.anchor}
                 onOpenFile={props.onOpenFile}
                 onTopLine={(line) => (topLine = line)}
+                path={relative}
+                notes={props.notes}
+                filter={props.filter}
               />
             </If>
           </If>

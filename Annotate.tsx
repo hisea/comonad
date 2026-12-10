@@ -2,13 +2,28 @@
 // annotation's block in the editor, the bar of stale annotations and the
 // panel of all of them. Text colors are set on every Text (see App.tsx).
 
-import { Clipboard, cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { AgentConfig } from "./connect";
 import { COPY_HINT } from "./copy";
+import { anchor, anchorAll } from "./annotations/anchor";
 import type { FolderAnnotations } from "./annotations/folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./annotations/draw";
-import { type Annotation, type Filter, type Kind, comparePositions, FILTERS, isHandled, isRemoved, shownBy } from "./annotations/model";
+import {
+  type Annotation,
+  type Filter,
+  type Kind,
+  type Range,
+  comparePositions,
+  createAnnotation,
+  draftContent,
+  editableText,
+  FILTERS,
+  isHandled,
+  isRemoved,
+  shownBy,
+  withEditedText,
+} from "./annotations/model";
 
 /** The keys of the three actions. */
 export const ACTION_KEYS: Record<Kind, string> = {
@@ -33,8 +48,16 @@ function SmallButton(props: { testID?: string; label: string; accessibilityLabel
   );
 }
 
-/** The actions on a selection, floating over the editor's top right corner; only a comment with `commentOnly`. */
-export function SelectionActions(props: { onAction: (kind: Kind) => void; commentOnly?: boolean }) {
+/**
+ * The actions on a selection, floating over the editor's top right corner;
+ * only a comment with `commentOnly`. `onHover` hears the pointer come onto
+ * them and leave.
+ */
+export function SelectionActions(props: {
+  onAction: (kind: Kind) => void;
+  commentOnly?: boolean;
+  onHover?: (inside: boolean) => void;
+}) {
   const action = (kind: Kind, label: string) => (
     <Button
       testID={`annotate-${kind}`}
@@ -50,6 +73,8 @@ export function SelectionActions(props: { onAction: (kind: Kind) => void; commen
     <View
       testID="selection-actions"
       class="absolute right-5 top-2 flex-row gap-0.5 rounded-md border border-border bg-background p-0.5 shadow-md"
+      onMouseEnter={() => props.onHover?.(true)}
+      onMouseLeave={() => props.onHover?.(false)}
     >
       {action("comment", "Comment")}
       <If when={!props.commentOnly}>
@@ -203,6 +228,159 @@ export function AnnotationCard(props: {
       <If when={agentReply(a())}>{(reply) => <Reply testID={`reply:${line()}`} reply={reply()} class="pt-1" />}</If>
     </View>
   );
+}
+
+/** What a view of one file draws its annotations from. */
+export interface FileNotes {
+  notes: FolderAnnotations | null;
+  /** The file's path relative to the folder. */
+  path: string;
+  /** The file's text: annotations are found in it. */
+  text: string;
+  /** Which annotations are drawn. */
+  filter: Filter;
+}
+
+/**
+ * The annotations of a file that the filter shows, found in its text as it
+ * is now: `live` where they are, `stale` those whose quote is gone. A handled
+ * one whose quote is gone (the agent changed that text) is not a problem: it
+ * is listed in the panel only.
+ */
+export function fileAnnotations(props: FileNotes) {
+  const mine = computed(() =>
+    props.notes ? props.notes.all().filter((a) => a.path === props.path && shownBy(props.filter, a)) : [],
+  );
+  const anchored = computed(() => anchorAll(mine(), props.text));
+  const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
+  const stale = computed(() => anchored().filter((r) => r.stale && !isHandled(r.annotation)).map((r) => r.annotation));
+  return { live, stale };
+}
+
+/**
+ * What an annotation being written starts from: its kind, its place (an
+ * annotation without content, to find it again after a reload) and, for an
+ * insertion, what goes before its text.
+ */
+interface Draft {
+  kind: Kind;
+  base: Annotation;
+  prefix: string;
+}
+
+/**
+ * Writing annotations in a view of one file: the draft of a new one, and the
+ * one being edited, with their form. `onEnd` runs as a form closes.
+ */
+export function annotationForms(props: FileNotes, live: () => readonly Annotation[], onEnd: () => void) {
+  const draft = signal<Draft | null>(null);
+  const editing = signal<string | null>(null);
+  const body = signal("");
+
+  // Where the draft is in the text as it is now.
+  const draftRange = computed(() => {
+    const d = draft();
+    return d ? anchor(d.base, props.text).annotation.range : null;
+  });
+
+  const end = () => {
+    batch(() => {
+      draft.set(null);
+      editing.set(null);
+      body.set("");
+    });
+    onEnd();
+  };
+
+  /** Starts a draft of `kind` on `range` (an empty one for an insertion), `prefix` before an insertion's text. */
+  const start = (kind: Kind, range: Range, prefix = "") => {
+    if (!props.notes) return;
+    const base = createAnnotation({ path: props.path, text: props.text, range, content: { kind: "comment", text: "" } });
+    batch(() => {
+      editing.set(null);
+      body.set("");
+      draft.set({ kind, base, prefix });
+    });
+  };
+
+  const saveDraft = () => {
+    const d = draft();
+    const notes = props.notes;
+    if (!d || !notes) return;
+    const content = draftContent(d.kind, body(), d.prefix);
+    const found = anchor(d.base, props.text);
+    // Gone from the text while it was written: it is kept, and listed as stale.
+    const made = found.stale
+      ? ({ ...d.base, ...content } as Annotation)
+      : createAnnotation({ path: props.path, text: props.text, range: found.annotation.range, content, id: d.base.id });
+    notes.add(made);
+    end();
+  };
+
+  const startEdit = (a: Annotation) => {
+    batch(() => {
+      draft.set(null);
+      body.set(editableText(a));
+      editing.set(a.id);
+    });
+  };
+
+  const saveEdit = () => {
+    const notes = props.notes;
+    const a = live().find((x) => x.id === editing());
+    if (!notes || !a) return end();
+    const next = withEditedText(a, body());
+    // Changed after it was sent: the agent has not seen it as it is now.
+    const changed = JSON.stringify(next) !== JSON.stringify(a);
+    if (changed) notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
+    end();
+  };
+
+  const remove = (id: string) => {
+    if (editing() === id) end();
+    props.notes?.remove(id);
+  };
+
+  const form = (kind: Kind, title: string, onSave: () => void) => (
+    <AnnotationForm
+      title={title}
+      value={body()}
+      placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
+      code={kind === "insertion"}
+      canSave={kind === "deletion" || body().trim().length > 0}
+      onChange={(v) => body.set(v)}
+      onSave={onSave}
+      onCancel={end}
+    />
+  );
+
+  return {
+    draft,
+    draftRange,
+    editing,
+    start,
+    startEdit,
+    remove,
+    end,
+    /** The draft's form. */
+    draftForm: () => <If when={draft()}>{(d) => form(d().kind, kindName(d().kind), saveDraft)}</If>,
+    /** `a`'s card, or its form while it is edited. */
+    card: (a: () => Annotation) => (
+      <If
+        when={editing() === a().id}
+        else={
+          <AnnotationCard
+            annotation={a()}
+            onEdit={() => startEdit(a())}
+            onDelete={() => remove(a().id)}
+            onReopen={() => props.notes?.reopen(a().id)}
+          />
+        }
+      >
+        {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
+      </If>
+    ),
+  };
 }
 
 /** The annotations of the open file whose quote is no longer in it, above the editor. */

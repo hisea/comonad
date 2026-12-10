@@ -6,10 +6,35 @@
 // this). A block is parsed once per source: after a reload, only the blocks
 // whose source changed are drawn again. A ```mermaid block is a diagram
 // (`Diagram.tsx`).
+//
+// Annotations are those of the source, as in the code view: a selection is
+// placed in the source (`markdown/selection.ts`), and an annotation's range
+// of the source is highlighted or struck in the rendered text of its blocks
+// (`markdown/sourceMap.ts`), its card under the block it ends in.
 
-import { cleanup, computed, effect, List, type ListRef, openUrl, signal, Text, untracked, View } from "nsh";
-import { TextView, type TextViewClasses } from "nsh/base";
+import {
+  batch,
+  cleanup,
+  colorScheme,
+  computed,
+  effect,
+  host,
+  keymap,
+  List,
+  type ListRef,
+  openUrl,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
+import { TextView, type TextViewClasses, type TextViewDocument } from "nsh/base";
 import fs from "fs/promises";
+import { ACTION_KEYS, annotationForms, fileAnnotations, SelectionActions, StaleBar } from "./Annotate";
+import { insertionPoint } from "./annotations/draw";
+import type { FolderAnnotations } from "./annotations/folder";
+import type { Filter, Kind } from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import { Diagram } from "./Diagram";
 import type { LineChange } from "./diff";
@@ -17,6 +42,19 @@ import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdow
 import { mermaidSource } from "./markdown/diagrams";
 import { blockDocuments } from "./markdown/documents";
 import { linkTarget } from "./markdown/links";
+import { blockMarks, cardBlock, cardsByBlock, draftLine } from "./markdown/marks";
+import { placeSelection, type RenderedSelection } from "./markdown/selection";
+import { type BlockMap, blockMap, markDocument } from "./markdown/sourceMap";
+
+/**
+ * The event a test sends (`app.send`) to select text in the rendered view, as
+ * the platform reports a selection (`{ text, anchor, focus }`): a headless run
+ * selects nothing with the mouse or the keys.
+ */
+export const SELECT_EVENT = "markdown-selection";
+
+/** How long the actions stay after the selection is cleared, for a press on them to land (ms). */
+const CLEAR_DELAY = 400;
 
 /** Asks the view to scroll to a heading (`n` tells two asks for the same one apart). */
 export interface AnchorRequest {
@@ -47,6 +85,8 @@ const CLASSES: TextViewClasses = {
   tableHead: "bg-muted/60",
   link: "text-blue-600 dark:text-blue-400",
   rule: "border-border",
+  // An annotation's highlight has a tint of each appearance's own (`markdown/marks.ts`): the text keeps its color.
+  highlight: "text-foreground",
 };
 
 /** The room around a block: headings get more above them than below. */
@@ -78,6 +118,12 @@ export function MarkdownView(props: {
   onOpenFile?: (file: string, anchor: string | null) => void;
   /** The source line at the top of the view, as it scrolls. */
   onTopLine?: (line: number) => void;
+  /** The file's path relative to the folder: its annotations are stored by it. */
+  path?: string;
+  /** The folder's annotations: none, nothing to annotate. */
+  notes?: FolderAnnotations | null;
+  /** Which annotations are drawn (default: all). */
+  filter?: Filter;
 }) {
   const docs = blockDocuments(props.file, props.root);
   const blocks = computed(() => {
@@ -85,6 +131,118 @@ export function MarkdownView(props: {
     docs.update(next);
     return next;
   });
+
+  // Annotations, found in the source as it is now.
+  const fileNotes = {
+    get notes() {
+      return props.notes ?? null;
+    },
+    get path() {
+      return props.path ?? props.file;
+    },
+    get text() {
+      return props.text;
+    },
+    get filter() {
+      return props.filter ?? "all";
+    },
+  };
+  const { live, stale } = fileAnnotations(fileNotes);
+  const forms = annotationForms(fileNotes, live, () => {});
+  const { draft, draftRange, editing } = forms;
+
+  // Where each block's rendered text is in its source: once per document.
+  const maps = new WeakMap<TextViewDocument, BlockMap>();
+  const mapOf = (b: MdBlock): BlockMap | null => {
+    if (mermaidSource(b) !== null) return null;
+    const doc = docs.document(b);
+    let map = maps.get(doc);
+    if (!map) {
+      map = blockMap(doc, b.source);
+      maps.set(doc, map);
+    }
+    return map;
+  };
+  /** A block's document, with the annotations' marks drawn in it. */
+  const documentOf = (b: MdBlock): TextViewDocument => {
+    const doc = docs.document(b);
+    const marks = blockMarks(b, live(), draftRange(), colorScheme() === "dark");
+    return marks.length ? markDocument(doc, mapOf(b)!, marks) : doc;
+  };
+  const cards = computed(() => cardsByBlock(blocks(), live()));
+  // The block the draft's form goes under.
+  const draftKey = computed(() => {
+    const d = draft();
+    const r = draftRange();
+    const all = blocks();
+    return d && r && all.length ? all[cardBlock(all, draftLine(d.kind, r))].key : null;
+  });
+
+  // The selection, placed in the source.
+  let selectable: ViewRef | undefined;
+  const selection = signal<RenderedSelection | null>(null);
+  const dragging = signal(false);
+  const placement = computed(() => {
+    const s = selection();
+    return s && props.notes ? placeSelection(s, blocks(), mapOf) : null;
+  });
+  // A press on the actions clears the platform's selection before the button
+  // hears it (macOS): a selection cleared while the pointer is on them is
+  // kept until it leaves, and any other a moment longer.
+  let onActions = false;
+  let held = false;
+  let clearTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(clearTimer));
+  const select = (s: RenderedSelection | null, isDragging = false) => {
+    clearTimeout(clearTimer);
+    held = false;
+    if (s && s.text) {
+      batch(() => {
+        selection.set(s);
+        dragging.set(isDragging);
+      });
+    } else if (onActions) held = true;
+    else clearTimer = setTimeout(() => selection.set(null), CLEAR_DELAY);
+  };
+  const hoverActions = (inside: boolean) => {
+    onActions = inside;
+    if (!inside && held) {
+      held = false;
+      selection.set(null);
+    }
+  };
+  try {
+    host.on<RenderedSelection | null>(SELECT_EVENT, (s) => select(s));
+  } catch {
+    // No embedding app to listen to here: selections come from the user only.
+  }
+
+  const startDraft = (kind: Kind) => {
+    const p = untracked(placement);
+    if (!p?.ok) return;
+    let range = p.range;
+    let prefix = "";
+    if (kind === "insertion") {
+      const point = insertionPoint(props.text.split("\n"), range);
+      range = { start: point.at, end: point.at };
+      prefix = point.prefix;
+    }
+    forms.start(kind, range, prefix);
+    clearTimeout(clearTimer);
+    held = false;
+    batch(() => {
+      selection.set(null);
+      dragging.set(false);
+    });
+    selectable?.clearSelection();
+  };
+  if (props.notes) {
+    keymap.bind({
+      [ACTION_KEYS.comment]: () => startDraft("comment"),
+      [ACTION_KEYS.deletion]: () => startDraft("deletion"),
+      [ACTION_KEYS.insertion]: () => startDraft("insertion"),
+    });
+  }
   const changed = computed(() => {
     const changes = props.changedLines;
     return new Set(changes.length ? blocks().filter((b) => touches(b, changes)).map((b) => b.key) : []);
@@ -184,7 +342,16 @@ export function MarkdownView(props: {
 
   return (
     <View class="flex-1 bg-background">
-      <View testID="markdown-view" selectable class="flex-1">
+      <If when={stale().length > 0}>
+        <StaleBar stale={stale()} onDelete={forms.remove} />
+      </If>
+      <View
+        testID="markdown-view"
+        selectable
+        class="flex-1"
+        ref={(r) => (selectable = r)}
+        onSelectionChange={(e) => select(e.text ? { text: e.text, anchor: e.anchor, focus: e.focus } : null, e.dragging)}
+      >
         <List
           testID="markdown-list"
           ref={(r) => (list = r)}
@@ -205,13 +372,18 @@ export function MarkdownView(props: {
                   when={mermaidSource(b())}
                   else={
                     <TextView
-                      document={docs.document(b())}
+                      testID={`md-block:${b().startLine}`}
+                      document={documentOf(b())}
                       classes={CLASSES}
                       onLinkPress={(e) => void openLink(e.url)}
                     />
                   }
                 >
                   {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} />}
+                </If>
+                <Each of={cards().get(b().key) ?? []}>{(a) => <View class="mt-2">{forms.card(a)}</View>}</Each>
+                <If when={draftKey() === b().key}>
+                  <View class="mt-2">{forms.draftForm()}</View>
                 </If>
                 <If when={changed().has(b().key)}>
                   <View
@@ -224,6 +396,22 @@ export function MarkdownView(props: {
           )}
         </List>
       </View>
+      <If when={!dragging() && draft() === null && editing() === null ? placement() : null}>
+        {(p) => (
+          <If
+            when={p().ok}
+            else={
+              <View class="absolute right-5 top-2 max-w-96 rounded-md border border-orange-500/40 bg-background px-3 py-1.5 shadow-md">
+                <Text testID="selection-unplaced" class="text-xs text-orange-800 dark:text-orange-300">
+                  {(p() as { reason: string }).reason}
+                </Text>
+              </View>
+            }
+          >
+            <SelectionActions onAction={startDraft} onHover={hoverActions} />
+          </If>
+        )}
+      </If>
       <If when={notice()}>
         {(text) => (
           <View class="absolute bottom-3 left-0 right-0 items-center">
