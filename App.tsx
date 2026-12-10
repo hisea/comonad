@@ -15,6 +15,7 @@ import { DiffPane } from "./DiffPane";
 import { CommandPalette } from "./CommandPalette";
 import { APP_COMMANDS, BACK_KEY, FORWARD_KEY } from "./commands";
 import { FileTree } from "./FileTree";
+import { QuickOpen } from "./QuickOpen";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./edit";
@@ -22,6 +23,7 @@ import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState
 import { chooseFolder, openFolder, openLaunchFolder, storeDir } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
+import { fileIndex } from "./fileIndex";
 import { FolderMemory, folderNavigation } from "./recent";
 import { fileSessions, type FileSession } from "./session";
 import { loadZoom, themeForZoom, zoomLevel, zoomNotice } from "./zoom";
@@ -154,6 +156,10 @@ function FolderView(props: { path: string }) {
   });
   const changed = computed(() => changesByPath(props.path, changeList()));
   const showChanges = signal(false);
+  const showQuickOpen = signal(false);
+  keymap.bind("mod+p", () => showQuickOpen.update((v) => !v), { when: "always" });
+  // Quick Open reads its file list on first use, and the tree keeps it current.
+  const files = fileIndex(props.path, git);
 
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
@@ -426,6 +432,7 @@ function FolderView(props: { path: string }) {
             conflict={conflictSet()}
             changed={changed()}
             current={openFile()}
+            onListing={(dir, listing) => files.syncListing(dir, listing)}
           />
         </View>
         <If
@@ -507,6 +514,18 @@ function FolderView(props: { path: string }) {
           files={recentFiles()}
           selected={switchIndex()}
           onChoose={(index) => chooseSwitch(index)}
+        />
+      </If>
+      <If when={showQuickOpen()}>
+        <QuickOpen
+          root={props.path}
+          files={files}
+          recent={recentFiles()}
+          onOpen={(file, line) => {
+            showQuickOpen.set(false);
+            showFile(absoluteIn(props.path, file), line === null ? {} : { line, source: true });
+          }}
+          onClose={() => showQuickOpen.set(false)}
         />
       </If>
     </View>

@@ -15,7 +15,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 ## What it does
 
 - **Browse**: file tree, instant code viewing with syntax highlighting and search.
-- **Move between files**: a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
+- **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Read Markdown**: rendered view for agent-generated plans, specs and reports.
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
