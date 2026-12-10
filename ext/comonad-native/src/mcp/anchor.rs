@@ -47,6 +47,11 @@ pub struct Annotation {
     pub note: Option<Vec<u16>>,
     /// The agent's reply, set when it marked the annotation handled.
     pub reply: Option<String>,
+    /// A comment on code a change removed: `quote` is the removed text, not in
+    /// the file, and `range` the empty place where it was.
+    pub removed: bool,
+    /// Made in the app's diff view: what the changes were measured against.
+    pub base: Option<String>,
 }
 
 pub const STATUSES: [&str; 3] = ["pending", "sent", "resolved"];
@@ -80,16 +85,27 @@ impl Annotation {
             Some(Json::Str(s)) => Some(String::from_utf16_lossy(s)),
             Some(_) => return Err("a reply that is not text".into()),
         };
+        let base = match a.get("base") {
+            None => None,
+            Some(Json::Str(s)) => Some(String::from_utf16_lossy(s)),
+            Some(_) => return Err("a base that is not text".into()),
+        };
         let text = a.get("text").and_then(Json::as_units).map(<[u16]>::to_vec);
         let (kind, text) = match a.get("kind").and_then(Json::as_string).as_deref() {
-            Some("comment") => (Kind::Comment, text.ok_or("a comment without text")?),
+            Some("comment") => {
+                if !matches!(a.get("removed"), None | Some(Json::Bool(true))) {
+                    return Err("a removed mark that is not true".into());
+                }
+                (Kind::Comment, text.ok_or("a comment without text")?)
+            }
             Some("deletion") => (Kind::Deletion, Vec::new()),
             Some("insertion") => (Kind::Insertion, text.ok_or("an insertion without text")?),
             _ => {
                 return Err(format!("unknown kind {}", a.get("kind").map(Json::compact).unwrap_or("undefined".into())));
             }
         };
-        Ok(Annotation { id, path, kind, range, quote, before, after, created_at, status, text, note, reply })
+        let removed = kind == Kind::Comment && a.get("removed").is_some();
+        Ok(Annotation { id, path, kind, range, quote, before, after, created_at, status, text, note, reply, removed, base })
     }
 }
 
@@ -136,14 +152,20 @@ pub fn anchor(a: &Annotation, text: &[u16], starts: &[usize]) -> Option<Range> {
 
 /// `a` with its range and context taken from `text`, or `None` when it is stale.
 pub fn anchored(a: &Annotation, text: &[u16], starts: &[usize]) -> Option<Annotation> {
-    let from = if a.quote.is_empty() { best_point(a, text, starts) } else { best_occurrence(a, text, starts) }?;
-    let to = from + a.quote.len();
+    let span = quote_span(a);
+    let from = if span == 0 { best_point(a, text, starts) } else { best_occurrence(a, text, starts) }?;
+    let to = from + span;
     Some(Annotation {
         range: Range { start: position_at(starts, from), end: position_at(starts, to) },
         before: text[from.saturating_sub(CONTEXT_LENGTH)..from].to_vec(),
         after: text[to..(to + CONTEXT_LENGTH).min(text.len())].to_vec(),
         ..a.clone()
     })
+}
+
+/// How much of the file an annotation covers: its quote, or nothing for a comment on removed code.
+fn quote_span(a: &Annotation) -> usize {
+    if a.removed { 0 } else { a.quote.len() }
 }
 
 fn best_occurrence(a: &Annotation, text: &[u16], starts: &[usize]) -> Option<usize> {
@@ -178,7 +200,7 @@ fn pick(a: &Annotation, text: &[u16], starts: &[usize], offsets: &[usize]) -> Op
     let mut best_score: isize = -1;
     let mut best_distance = Position { line: 0, column: 0 };
     for &offset in offsets {
-        let end = offset + a.quote.len();
+        let end = offset + quote_span(a);
         let left = &text[offset.saturating_sub(a.before.len())..offset];
         let right = &text[end.min(text.len())..(end + a.after.len()).min(text.len())];
         let score = (common_suffix(left, &a.before) + common_prefix(right, &a.after)) as isize;
@@ -259,5 +281,30 @@ mod tests {
         a.kind = Kind::Insertion;
         let text = u("// head\nfn main() {\n    body\n}\n");
         assert_eq!(anchor(&a, &text, &line_starts(&text)).unwrap().start, Position { line: 2, column: 0 });
+    }
+
+    #[test]
+    fn places_a_comment_on_removed_code_by_its_context() {
+        let mut a = comment("    old();\n", "fn main() {\n", "    body\n", 1);
+        a.removed = true;
+        // The removed text is not in the file: the comment is found at the place where it was.
+        let text = u("// head\nfn main() {\n    body\n}\n");
+        let found = anchored(&a, &text, &line_starts(&text)).unwrap();
+        assert_eq!(found.range.start, Position { line: 2, column: 0 });
+        assert_eq!(found.range.end, found.range.start);
+        assert_eq!(found.quote, u("    old();\n"));
+        // It is stale when the place is gone.
+        let gone = u("other\n");
+        assert!(anchor(&a, &gone, &line_starts(&gone)).is_none());
+    }
+
+    #[test]
+    fn reads_the_removed_mark_and_the_base() {
+        let mut json = parse(r#"{"kind":"comment","text":"t","removed":true,"base":"main","id":"x","path":"a","range":{"start":{"line":0,"column":0},"end":{"line":0,"column":0}},"quote":"q","before":"","after":"","createdAt":"","status":"pending"}"#).unwrap();
+        let a = Annotation::from_json(&json).unwrap();
+        assert!(a.removed);
+        assert_eq!(a.base.as_deref(), Some("main"));
+        json.set("removed", Json::Bool(false));
+        assert!(Annotation::from_json(&json).is_err());
     }
 }

@@ -40,6 +40,12 @@ export function baseLabel(base: Base): string {
   return `Commit ${base.rev}`;
 }
 
+/** A base as git names it, for an annotation made on its diff: "HEAD", the branch, or the commit as given. */
+export function baseName(base: Base): string {
+  if (base.kind === "head") return "HEAD";
+  return base.kind === "branch" ? base.name : base.rev;
+}
+
 /** What reading the changes gave. */
 export type ChangesResult =
   | { state: "ok"; changes: Change[] }

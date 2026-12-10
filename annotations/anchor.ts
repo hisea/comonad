@@ -7,12 +7,14 @@
 // keeps its old range and context, so it is found again if the quote comes back.
 //
 // An insertion at a position quotes nothing; its place is found by its context
-// alone, the longest piece of it around the position that still occurs.
+// alone, the longest piece of it around the position that still occurs. So is
+// a comment on removed code: its quote is the removed text, not in the file.
 
 import {
   type Annotation,
   type Position,
   comparePositions,
+  isRemoved,
   lineStarts,
   positionAt,
   quoteAt,
@@ -30,10 +32,10 @@ const MIN_POINT_CONTEXT = 8;
 
 /** Finds `annotation` in `text`, a version of its file. */
 export function anchor<A extends Annotation>(annotation: A, text: string, starts = lineStarts(text)): Anchored<A> {
-  const from =
-    annotation.quote.length > 0 ? bestOccurrence(annotation, text, starts) : bestPoint(annotation, text, starts);
+  const span = quoteSpan(annotation);
+  const from = span > 0 ? bestOccurrence(annotation, text, starts) : bestPoint(annotation, text, starts);
   if (from === null) return { annotation, stale: true };
-  const to = from + annotation.quote.length;
+  const to = from + span;
   const range = { start: positionAt(starts, from), end: positionAt(starts, to) };
   const { before, after } = quoteAt(text, from, to);
   const same =
@@ -48,6 +50,11 @@ export function anchor<A extends Annotation>(annotation: A, text: string, starts
 export function anchorAll<A extends Annotation>(annotations: readonly A[], text: string): Anchored<A>[] {
   const starts = lineStarts(text);
   return annotations.map((a) => anchor(a, text, starts));
+}
+
+/** How much of the file an annotation covers: its quote, or nothing for a comment on removed code. */
+function quoteSpan(a: Annotation): number {
+  return isRemoved(a) ? 0 : a.quote.length;
 }
 
 /** The offset of the occurrence of the quote that fits best, or null when there is none. */
@@ -85,7 +92,7 @@ function pick(a: Annotation, text: string, starts: readonly number[], offsets: r
   let bestScore = -1;
   let bestDistance: Position = { line: 0, column: 0 };
   for (const offset of offsets) {
-    const end = offset + a.quote.length;
+    const end = offset + quoteSpan(a);
     const score =
       commonSuffixLength(text.slice(Math.max(0, offset - a.before.length), offset), a.before) +
       commonPrefixLength(text.slice(end, end + a.after.length), a.after);

@@ -4,7 +4,7 @@
 // annotations and the text, so they can be tested without the editor.
 
 import type { EditorBlock, EditorDecoration } from "nsh/base";
-import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions } from "./model";
+import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions, isRemoved } from "./model";
 
 // Colors that read on a light background and on a dark one: a tint behind the
 // text and a text color for each scheme.
@@ -87,8 +87,16 @@ export function blockLine(range: Range): number {
   return end.column === 0 && end.line > start.line ? end.line - 1 : end.line;
 }
 
-/** The line an annotation's block stands under: an insertion at a position's line, else its range's last line. */
+/**
+ * The line an annotation's block stands under: an insertion at a position's
+ * line; a comment on removed code the line before the place where the code
+ * was (the first line, at the start of the file); else its range's last line.
+ */
 export function annotationLine(a: Annotation): number {
+  if (isRemoved(a)) {
+    const { line, column } = a.range.start;
+    return column === 0 && line > 0 ? line - 1 : line;
+  }
   return a.kind === "insertion" && a.quote.length === 0 ? a.range.start.line : blockLine(a.range);
 }
 
@@ -116,7 +124,11 @@ export function annotationDecorations(
     const colors = a.status === "sent" ? COLORS.sent : COLORS;
     switch (a.kind) {
       case "comment":
-        out.push({ range: a.range, class: colors.comment.range, ...marks(colors.comment.mark) });
+        if (a.removed) {
+          // Nothing of it is in the text: a mark on the line its block stands under.
+          const at = { line: annotationLine(a), column: 0 };
+          out.push({ range: { start: at, end: at }, ...marks(colors.comment.mark) });
+        } else out.push({ range: a.range, class: colors.comment.range, ...marks(colors.comment.mark) });
         break;
       case "deletion":
         out.push({ range: a.range, class: colors.deletion.range, ...marks(colors.deletion.mark) });
@@ -140,6 +152,12 @@ export function annotationDecorations(
   }
   if (draft) out.push({ range: ordered(draft), class: COLORS.draft.range, ...marks(COLORS.draft.mark) });
   return out;
+}
+
+/** The text a card shows for a comment or a deletion: a comment on removed code shows the removed lines too. */
+function cardText(a: Annotation): string {
+  if (a.kind === "deletion") return a.note ?? "";
+  return isRemoved(a) ? `${a.quote.replace(/\n$/, "")}\n${a.text}` : a.text;
 }
 
 /** Whether `a` has a block of its own, whether it is open or not. */
@@ -173,7 +191,7 @@ export function annotationBlocks(
         ? HEIGHTS.form
         : a.kind === "insertion" && !insertionAsChip(a)
           ? HEIGHTS.lines(insertedLines(a))
-          : HEIGHTS.card(a.kind === "deletion" ? (a.note ?? "") : a.text);
+          : HEIGHTS.card(cardText(a));
     out.push({ id: a.id, line: annotationLine(a), height });
   }
   if (draft) {
@@ -190,6 +208,7 @@ export function annotationsAt(live: readonly Annotation[], at: Position): Annota
 
 /** A short name of an annotation's kind, for the UI. */
 export function kindName(a: Annotation | Kind): string {
+  if (typeof a !== "string" && isRemoved(a)) return "Comment on removed code";
   const kind = typeof a === "string" ? a : a.kind;
   return kind === "comment" ? "Comment" : kind === "deletion" ? "Suggested deletion" : "Suggested insertion";
 }
