@@ -141,3 +141,47 @@ test("the file list follows the tree's disk sync without a rescan on each keystr
   await app.waitFor("id:quick:Zeta.toml", { state: "gone" });
   await removeCopy(dir);
 });
+
+test("a .gitignore-only change refreshes the git-backed file list", async () => {
+  const dir = await copyFixture("quick-ignore");
+  await fs.writeFile(`${dir}/.gitignore`, "ignored.txt\n");
+  await fs.writeFile(`${dir}/ignored.txt`, "ignored\n");
+  await fs.writeFile(`${dir}/shown.txt`, "shown\n");
+
+  let files = "shown.txt\0";
+  let listed = 0;
+  const run = (command: string, args: string[]) => {
+    if (command === "git" && args.slice(3).join(" ") === "ls-files -co --exclude-standard -z") {
+      listed++;
+      return { code: 0, stdout: files, stderr: "" };
+    }
+    return { code: 128, stdout: "", stderr: "fatal: not a git repository\n" };
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: { ...native([dir]), process: { run } },
+  });
+  await app.waitFor("id:file-tree");
+  await app.waitFor("text:.gitignore");
+
+  await openQuick(app);
+  await app.type("id:quick-input", "shown");
+  await app.waitFor("id:quick:shown.txt");
+  expect(app.shows("id:quick:ignored.txt")).toBe(false);
+  expect(listed).toBe(1);
+
+  // The directory listing stays the same; only the ignore rules change.
+  files = "ignored.txt\0";
+  await fs.writeFile(`${dir}/.gitignore`, "shown.txt\n");
+  await app.waitUntil(() => listed >= 2, { timeout: 4000 });
+
+  await app.clear("id:quick-input");
+  await app.type("id:quick-input", "ignored");
+  await app.waitFor("id:quick:ignored.txt");
+  await app.clear("id:quick-input");
+  await app.type("id:quick-input", "shown");
+  await app.waitFor("id:quick:shown.txt", { state: "gone" });
+  await removeCopy(dir);
+});
