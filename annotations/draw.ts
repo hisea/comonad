@@ -25,6 +25,21 @@ export const COLORS = {
     range: "bg-sky-400/30 dark:bg-sky-400/25",
     mark: "bg-sky-500",
   },
+  /** An annotation sent to the agent: the same colors, calmer. */
+  sent: {
+    comment: {
+      range: "bg-yellow-300/15 dark:bg-yellow-400/10",
+      mark: "bg-yellow-500/40",
+    },
+    deletion: {
+      range: "line-through text-red-700/60 bg-red-500/5 dark:text-red-300/60 dark:bg-red-500/10",
+      mark: "bg-red-500/40",
+    },
+    insertion: {
+      chip: "rounded-sm bg-green-600/5 px-0.5 text-green-800/60 dark:bg-green-400/10 dark:text-green-200/60",
+      mark: "bg-green-500/40",
+    },
+  },
 } as const;
 
 /** The id of the draft form's block. */
@@ -96,15 +111,18 @@ export function annotationDecorations(
   const out: EditorDecoration[] = [];
   const marks = (mark: string) => ({ gutter: { class: mark }, overviewRuler: { class: mark } });
   for (const a of live) {
+    // Resolved ones are not drawn; sent ones are drawn calmer.
+    if (a.status === "resolved") continue;
+    const colors = a.status === "sent" ? COLORS.sent : COLORS;
     switch (a.kind) {
       case "comment":
-        out.push({ range: a.range, class: COLORS.comment.range, ...marks(COLORS.comment.mark) });
+        out.push({ range: a.range, class: colors.comment.range, ...marks(colors.comment.mark) });
         break;
       case "deletion":
-        out.push({ range: a.range, class: COLORS.deletion.range, ...marks(COLORS.deletion.mark) });
+        out.push({ range: a.range, class: colors.deletion.range, ...marks(colors.deletion.mark) });
         break;
       case "insertion": {
-        out.push({ range: a.range, ...marks(COLORS.insertion.mark) });
+        out.push({ range: a.range, ...marks(colors.insertion.mark) });
         if (insertionAsChip(a)) {
           // A label needs a range on one line that is not empty: the character before the place,
           // shown as itself followed by the inserted text.
@@ -113,7 +131,7 @@ export function annotationDecorations(
           out.push({
             range: { start: { line, column: column - 1 }, end: { line, column } },
             label: before + a.text,
-            labelClass: COLORS.insertion.chip,
+            labelClass: colors.insertion.chip,
           });
         }
         break;

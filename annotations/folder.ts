@@ -5,7 +5,7 @@
 import { batch, signal, untracked } from "nsh";
 import fs from "fs/promises";
 import { anchorAll } from "./anchor";
-import type { Annotation } from "./model";
+import type { Annotation, Status } from "./model";
 import { defaultStoreDir, loadAnnotations, saveAnnotations, type StoreFs } from "./store";
 
 export interface FolderAnnotations {
@@ -23,6 +23,8 @@ export interface FolderAnnotations {
   /** Replaces the annotation of the same id. */
   replace(annotation: Annotation): void;
   remove(id: string): void;
+  /** Gives the annotations of `ids` the status `status`. */
+  setStatus(ids: Iterable<string>, status: Status): void;
   /** Finds the annotations of the file at `path` (relative, "/") again in `text`, its current text. */
   anchorFile(path: string, text: string): void;
   /** Resolves once every change so far is in the store. */
@@ -122,6 +124,18 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
           stale.set(next);
         }
       });
+      save();
+    },
+    setStatus(ids, status) {
+      const set = new Set(ids);
+      let changed = false;
+      const next = untracked(() => list()).map((a) => {
+        if (!set.has(a.id) || a.status === status) return a;
+        changed = true;
+        return { ...a, status };
+      });
+      if (!changed) return;
+      list.set(next);
       save();
     },
     anchorFile(path, text) {

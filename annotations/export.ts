@@ -10,32 +10,62 @@ export interface ExportOptions {
   stale?: ReadonlySet<string>;
 }
 
-/** The Markdown text of `annotations`, files in path order, annotations in line order. */
+/**
+ * The Markdown text of `annotations`, files in path order, annotations in line
+ * order. The stale ones (whose quote is no longer in their file) come last,
+ * under a heading of their own, with their quoted text and no line numbers.
+ */
 export function exportMarkdown(annotations: readonly Annotation[], options: ExportOptions = {}): string {
   if (annotations.length === 0) return "# Review notes\n\nNo annotations.\n";
+  const isStale = (a: Annotation) => options.stale?.has(a.id) ?? false;
   const byPath = new Map<string, Annotation[]>();
   for (const a of annotations) {
+    if (isStale(a)) continue;
     const list = byPath.get(a.path);
     if (list) list.push(a);
     else byPath.set(a.path, [a]);
   }
-  const paths = [...byPath.keys()].sort();
+  const fileCount = new Set(annotations.map((a) => a.path)).size;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const parts = [
     "# Review notes",
-    `${count(annotations.length, "note")} on ${count(paths.length, "file")}. ` +
+    `${count(annotations.length, "note")} on ${count(fileCount, "file")}. ` +
       "Line numbers are 1-based and refer to the files as they were when the notes were made.",
   ];
   let n = 0;
-  for (const p of paths) {
+  for (const p of [...byPath.keys()].sort()) {
     parts.push(`## \`${p}\``);
     const list = byPath.get(p)!.slice().sort((a, b) => comparePositions(a.range.start, b.range.start));
-    for (const a of list) parts.push(section(++n, a, options.stale?.has(a.id) ?? false));
+    for (const a of list) parts.push(section(++n, a));
+  }
+  const stale = annotations
+    .filter(isStale)
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : comparePositions(a.range.start, b.range.start)));
+  if (stale.length > 0) {
+    parts.push(
+      "## Notes on code that has changed",
+      "The text these notes quote is no longer in their files, so they have no line numbers. " +
+        "Find where they apply now, if anywhere.",
+    );
+    for (const a of stale) parts.push(staleSection(++n, a));
   }
   return parts.join("\n\n") + "\n";
 }
 
-function section(n: number, a: Annotation, stale: boolean): string {
+/**
+ * The text to give the agent for the pending annotations among `annotations`
+ * (`stale`: as in `exportMarkdown`), and their ids; `null` when none is pending.
+ */
+export function exportPending(
+  annotations: readonly Annotation[],
+  stale: ReadonlySet<string>,
+): { text: string; ids: string[] } | null {
+  const pending = annotations.filter((a) => a.status === "pending");
+  if (pending.length === 0) return null;
+  return { text: exportMarkdown(pending, { stale }), ids: pending.map((a) => a.id) };
+}
+
+function section(n: number, a: Annotation): string {
   const lines = lineSpan(a.range);
   const lang = language(a.path);
   const out: string[] = [];
@@ -61,10 +91,58 @@ function section(n: number, a: Annotation, stale: boolean): string {
       break;
   }
   if (a.kind !== "comment" && a.note?.trim()) out.push(`Note: ${a.note.trim()}`);
-  if (stale) {
-    out.push("(This code has changed since the note was made: the quoted text is no longer in the file.)");
-  }
   return out.join("\n\n");
+}
+
+/** An annotation whose quote is no longer in its file: what it quoted and what to do, without lines. */
+function staleSection(n: number, a: Annotation): string {
+  const lang = language(a.path);
+  const file = inlineCode(a.path);
+  const out: string[] = [];
+  const what = wholeLines(a) ? "these lines" : "this text";
+  switch (a.kind) {
+    case "comment":
+      out.push(`### ${n}. Comment in ${file}`, codeBlock(a.quote, lang), a.text.trim());
+      break;
+    case "deletion":
+      out.push(`### ${n}. Suggested deletion in ${file}`, codeBlock(a.quote, lang), `Delete ${what}.`);
+      break;
+    case "insertion":
+      if (a.quote.length > 0) {
+        out.push(`### ${n}. Suggested replacement in ${file}`, codeBlock(a.quote, lang), `Replace ${what} with:`);
+        out.push(codeBlock(a.text, lang));
+      } else {
+        const { place, text } = stalePlace(a);
+        out.push(`### ${n}. Suggested insertion in ${file}`, `${place}:`, codeBlock(text, lang));
+      }
+      break;
+  }
+  if (a.kind !== "comment" && a.note?.trim()) out.push(`Note: ${a.note.trim()}`);
+  return out.join("\n\n");
+}
+
+/**
+ * Where an insertion at a position went, by the text around it (its context),
+ * for one whose place is no longer in the file; and the text to show for it.
+ */
+function stalePlace(a: Insertion): { place: string; text: string } {
+  const atLineStart = a.before.length === 0 || a.before.endsWith("\n");
+  const atLineEnd = a.after.length === 0 || a.after.startsWith("\n");
+  let text = a.text;
+  let newLines = false;
+  if (atLineStart && text.endsWith("\n")) [text, newLines] = [text.slice(0, -1), true];
+  else if (atLineEnd && text.startsWith("\n")) [text, newLines] = [text.slice(1), true];
+  if (a.before.length === 0) return { place: "Insert at the start of the file", text };
+  const head = atLineStart ? a.before.slice(0, -1) : a.before;
+  const start = head.lastIndexOf("\n");
+  const line = (start !== -1 || a.before.length < CONTEXT_LENGTH ? "" : "…") + head.slice(start + 1);
+  if (line.trim()) {
+    const place = newLines ? `Insert after the line ${inlineCode(line.trim())}` : `Insert right after ${inlineCode(line.trimStart())}`;
+    return { place, text };
+  }
+  const tail = a.after.replace(/^\n/, "").split("\n", 1)[0];
+  if (tail.trim()) return { place: `Insert right before ${inlineCode(tail.trimEnd())}`, text };
+  return { place: "Insert where the file had a blank line", text };
 }
 
 /** The lines a range covers, 1-based; a range ending at the start of a line does not cover that line. */

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { exportMarkdown } from "./export";
+import { exportMarkdown, exportPending } from "./export";
 import { type Content, type Range, createAnnotation } from "./model";
 
 const MAIN = [
@@ -99,18 +99,7 @@ Insert after line 1 (\`…: number, hi: number): number {\`):
   // \`lo\` must not exceed \`hi\`.
 \`\`\`
 
-### 7. Comment on line 2
-
-\`\`\`ts
-Math.min(Math.max(n, lo), hi);
-\`\`\`
-
-This breaks when lo > hi.
-Assert lo <= hi first.
-
-(This code has changed since the note was made: the quoted text is no longer in the file.)
-
-### 8. Suggested insertion, line 2
+### 7. Suggested insertion, line 2
 
 Insert in line 2, at column 26, between \`return Math.min(Math.ma\` and \`x(n, lo), hi);\`:
 
@@ -118,16 +107,29 @@ Insert in line 2, at column 26, between \`return Math.min(Math.ma\` and \`x(n, l
  /* n */
 \`\`\`
 
-### 9. Suggested insertion, line 2
+### 8. Suggested insertion, line 2
 
 Add at the end of line 2 (\`…n Math.min(Math.max(n, lo), hi);\`):
 
 \`\`\`\`ts
  // \`\`\`
 \`\`\`\`
+
+## Notes on code that has changed
+
+The text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.
+
+### 9. Comment in \`src/util.ts\`
+
+\`\`\`ts
+Math.min(Math.max(n, lo), hi);
+\`\`\`
+
+This breaks when lo > hi.
+Assert lo <= hi first.
 `;
 
-test("exportMarkdown groups by file and says what to do in plain words", () => {
+test("exportMarkdown groups by file, says what to do in plain words, and puts stale notes last", () => {
   expect(exportMarkdown(annotations, { stale: new Set(["u1"]) })).toBe(EXPECTED);
 });
 
@@ -158,4 +160,61 @@ test("exportMarkdown of a whole-line replacement and a partial deletion", () => 
 
 test("exportMarkdown of no annotations", () => {
   expect(exportMarkdown([])).toBe("# Review notes\n\nNo annotations.\n");
+});
+
+test("exportMarkdown of stale insertions and deletions names them by their text, not by lines", () => {
+  const text = exportMarkdown(
+    [
+      make("a", "src/main.rs", MAIN, [1, 24, 1, 24], { kind: "insertion", text: "\n    check(&config);" }),
+      make("b", "src/main.rs", MAIN, [0, 0, 0, 0], { kind: "insertion", text: "// Entry.\n" }),
+      make("c", "src/main.rs", MAIN, [2, 0, 3, 0], { kind: "deletion", note: "Noise." }),
+      make("d", "src/main.rs", MAIN, [3, 8, 3, 14], { kind: "insertion", text: "settings" }),
+    ],
+    { stale: new Set(["a", "b", "c", "d"]) },
+  );
+  expect(text).not.toMatch(/line \d/);
+  expect(text).toContain("### 1. Suggested insertion in `src/main.rs`\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```");
+  expect(text).toContain(
+    "### 2. Suggested insertion in `src/main.rs`\n\nInsert after the line `let config = load();`:\n\n```rust\n    check(&config);\n```",
+  );
+  expect(text).toContain('### 3. Suggested deletion in `src/main.rs`\n\n```rust\n    println!("{config:?}");\n```\n\nDelete these lines.\n\nNote: Noise.');
+  expect(text).toContain("### 4. Suggested replacement in `src/main.rs`\n\n```rust\nconfig\n```\n\nReplace this text with:\n\n```rust\nsettings\n```");
+});
+
+test("exportPending copies the pending annotations only, stale ones under their own heading", () => {
+  const set = [
+    { ...make("p1", "src/main.rs", MAIN, [1, 8, 1, 14], { kind: "comment", text: "Name it `settings`." }) },
+    { ...make("s1", "src/main.rs", MAIN, [3, 4, 3, 16], { kind: "comment", text: "Already sent." }), status: "sent" as const },
+    { ...make("r1", "src/util.ts", UTIL, [0, 0, 3, 0], { kind: "deletion" }), status: "resolved" as const },
+    make("p2", "src/util.ts", UTIL, [1, 9, 1, 39], { kind: "comment", text: "Gone now." }),
+  ];
+  const out = exportPending(set, new Set(["p2", "s1"]));
+  expect(out?.ids).toEqual(["p1", "p2"]);
+  expect(out?.text).toBe(`# Review notes
+
+2 notes on 2 files. Line numbers are 1-based and refer to the files as they were when the notes were made.
+
+## \`src/main.rs\`
+
+### 1. Comment on line 2
+
+\`\`\`rust
+config
+\`\`\`
+
+Name it \`settings\`.
+
+## Notes on code that has changed
+
+The text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.
+
+### 2. Comment in \`src/util.ts\`
+
+\`\`\`ts
+Math.min(Math.max(n, lo), hi);
+\`\`\`
+
+Gone now.
+`);
+  expect(exportPending(set.filter((a) => a.status !== "pending"), new Set())).toBe(null);
 });

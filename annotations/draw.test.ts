@@ -100,3 +100,14 @@ test("annotationsAt: the annotations a caret touches, ends included", () => {
   expect(annotationsAt([a, b], { line: 1, column: 8 })).toEqual([]);
   expect(annotationsAt([a, b], { line: 3, column: 4 }).map((x) => x.id)).toEqual(["b"]);
 });
+
+test("a sent annotation is drawn in calmer colors; a resolved one is not drawn", () => {
+  const comment = make(r(1, 4, 1, 9), { kind: "comment", text: "x" }, "c");
+  const chip = make(r(1, 9, 1, 9), { kind: "insertion", text: " mut" }, "i");
+  const sent = annotationDecorations([{ ...comment, status: "sent" }, { ...chip, status: "sent" }], LINES, null);
+  expect(sent[0].class).toBe(COLORS.sent.comment.range);
+  expect(sent[0].gutter?.class).toBe(COLORS.sent.comment.mark);
+  expect(sent[2].labelClass).toBe(COLORS.sent.insertion.chip);
+  expect(COLORS.sent.comment.range).not.toBe(COLORS.comment.range);
+  expect(annotationDecorations([{ ...comment, status: "resolved" }], LINES, null)).toEqual([]);
+});
