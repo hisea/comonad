@@ -7,8 +7,23 @@
   "concurrency": 1,
   "workerBrief": ".operad/worker-brief.md",
   "workers": {
-    "claude": { "use": "claude/agent", "args": ["--model", "sonnet"] }
+    "claude": {
+      "use": "claude/agent",
+      "args": [
+        "--model",
+        "sonnet"
+      ]
+    }
   },
-  "reviewer": { "use": "codex/agent", "args": [] },
-  "gate": { "commands": [], "commandTimeoutSecs": 1800 }
+  "reviewer": {
+    "use": "codex/agent",
+    "args": []
+  },
+  "gate": {
+    "commands": [
+      "nsh check",
+      "nsh test"
+    ],
+    "commandTimeoutSecs": 1800
+  }
 }
