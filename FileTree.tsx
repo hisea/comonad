@@ -1,33 +1,77 @@
-import { computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
-import { type Listing, listDirectory, READDIR_LIMIT } from "./tree";
+import { type Listing, listDirectory, READDIR_LIMIT, recentlyChanged, sameListing } from "./tree";
 
 /** The id of the note under a directory whose list `readdir` cut. */
 const CUT = "\u0000cut";
 
+function without<V>(map: ReadonlyMap<string, V>, key: string): Map<string, V> {
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+}
+
+function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((x) => b.has(x));
+}
+
+/** How often the tree reads its open folders again, in milliseconds. */
+const REFRESH_MS = 1500;
+
 /**
  * The open folder's tree in the sidebar. A folder's children are read when it
- * is first expanded; selecting a file reports it with `onOpen`.
+ * is expanded, and the open folders are read again every `REFRESH_MS`, so the
+ * tree follows the disk; files changed in the last minute are marked.
+ * Selecting a file reports it with `onOpen`.
  */
 export function FileTree(props: { root: string; onOpen: (file: string) => void }) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
   const failed = signal<ReadonlyMap<string, string>>(new Map());
   const expanded = signal<string[]>([]);
   const selected = signal<string | null>(null);
+  const recent = signal<ReadonlySet<string>>(new Set());
   const folders = new Set<string>();
 
+  /** Reads `dir` (again), keeping its listing when nothing in it changed. */
   const load = async (dir: string) => {
-    if (listings().has(dir)) return;
     try {
       const listing = await listDirectory(dir);
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
-      listings.update((m) => new Map(m).set(dir, listing));
+      const known = listings().get(dir);
+      if (!known || !sameListing(known, listing)) listings.update((m) => new Map(m).set(dir, listing));
+      if (failed().has(dir)) failed.update((m) => without(m, dir));
     } catch (e) {
       const err = e as { code?: string; message?: string };
+      if (err.code === "ENOENT" || err.code === "ENOTDIR") {
+        // Gone: its parent's listing drops it.
+        if (listings().has(dir)) listings.update((m) => without(m, dir));
+        return;
+      }
       failed.update((m) => new Map(m).set(dir, err.code ?? err.message ?? String(e)));
     }
   };
-  void load(props.root);
+
+  /** Reads the root and the expanded folders again, and which of their files changed lately. */
+  const refresh = async () => {
+    const open = new Set(expanded());
+    const dirs = [props.root, ...[...listings().keys()].filter((d) => open.has(d))];
+    await Promise.all(dirs.map(load));
+    const shown = dirs.map((d) => listings().get(d)).filter((l): l is Listing => l !== undefined);
+    const changed = await recentlyChanged(shown, Date.now());
+    if (!sameSet(changed, recent())) recent.set(changed);
+  };
+
+  let stopped = false;
+  let timer: number | undefined;
+  const loop = async () => {
+    await refresh().catch((e) => console.warn("tree refresh", e));
+    if (!stopped) timer = setTimeout(loop, REFRESH_MS);
+  };
+  void loop();
+  cleanup(() => {
+    stopped = true;
+    if (timer !== undefined) clearTimeout(timer);
+  });
 
   const childrenOf = (dir: string): TreeItem[] | undefined => {
     const error = failed().get(dir);
@@ -65,6 +109,15 @@ export function FileTree(props: { root: string; onOpen: (file: string) => void }
       >
         {item.label}
       </Text>
+      <If when={!item.folder && recent().has(item.id)}>
+        <Text
+          testID={`recent:${item.label}`}
+          accessibilityLabel="Changed in the last minute"
+          class="text-xs text-amber-600 dark:text-amber-400"
+        >
+          ●
+        </Text>
+      </If>
     </View>
   );
 

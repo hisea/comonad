@@ -1,5 +1,5 @@
 // Reading the open folder for the sidebar tree: one directory at a time, as
-// its folder is first expanded.
+// its folder is expanded, and again as the tree follows the disk.
 
 import fs from "fs/promises";
 import path from "path";
@@ -51,6 +51,36 @@ export function arrange(dir: string, raw: readonly RawEntry[], truncated = false
     a.isDirectory !== b.isDirectory ? (a.isDirectory ? -1 : 1) : compareNames(a.name, b.name),
   );
   return { entries, truncated };
+}
+
+/** Whether two listings of a directory show the same entries. */
+export function sameListing(a: Listing, b: Listing): boolean {
+  if (a.truncated !== b.truncated || a.entries.length !== b.entries.length) return false;
+  return a.entries.every((e, i) => e.path === b.entries[i].path && e.isDirectory === b.entries[i].isDirectory);
+}
+
+/** How long a file counts as recently changed, in milliseconds. */
+export const RECENT_MS = 60_000;
+
+/** The most files whose times a refresh of the tree reads. */
+export const RECENT_STAT_LIMIT = 2_000;
+
+/**
+ * The files of `listings` changed on disk in the last `RECENT_MS` before
+ * `now`: their paths. Reads the times of at most `RECENT_STAT_LIMIT` files;
+ * a file that cannot be read is left out.
+ */
+export async function recentlyChanged(
+  listings: Iterable<Listing>,
+  now: number,
+  stat: (file: string) => Promise<{ mtimeMs: number }> = (f) => fs.stat(f),
+): Promise<Set<string>> {
+  const files: string[] = [];
+  for (const listing of listings) {
+    for (const e of listing.entries) if (!e.isDirectory && files.length < RECENT_STAT_LIMIT) files.push(e.path);
+  }
+  const times = await Promise.all(files.map((f) => stat(f).then((s) => s.mtimeMs, () => -Infinity)));
+  return new Set(files.filter((_, i) => now - times[i] < RECENT_MS));
 }
 
 /** How a directory is read: nsh's `readdir`, and the native fallback for one it refuses as too large. */
