@@ -24,6 +24,7 @@ import {
 } from "./annotations/draw";
 import type { FolderAnnotations } from "./annotations/folder";
 import { type Annotation, type Content, type Kind, type Range, comparePositions, createAnnotation } from "./annotations/model";
+import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type DiskState, openFile } from "./openFile";
@@ -385,8 +386,7 @@ function TextView(props: {
 
 /** `file`'s path relative to `root`, with "/" separators; `file` itself when it is not in `root`. */
 export function relativePath(root: string | null, file: string): string {
-  const prefix = root ? root.replace(/\/*$/, "/") : null;
-  return prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file;
+  return (root ? relativeTo(root, file) : null) ?? file;
 }
 
 /** The file's header: its path, and how it stands with the disk. */

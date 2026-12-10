@@ -4,6 +4,7 @@ import { Window } from "nsh/desktop";
 import { AnnotationsPanel } from "./Annotate";
 import { folderAnnotations } from "./annotations/folder";
 import type { Annotation } from "./annotations/model";
+import { absoluteIn } from "./annotations/paths";
 import { CodeView, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
@@ -35,13 +36,12 @@ function FolderView(props: { path: string }) {
   const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
 
-  const prefix = props.path.replace(/\/*$/, "/");
-  const annotated = computed(() => new Set(notes.all().map((a) => prefix + a.path)));
+  const annotated = computed(() => new Set(notes.all().map((a) => absoluteIn(props.path, a.path))));
   const pending = computed(() => notes.all().filter((a) => a.status === "pending").length);
 
   const select = (a: Annotation) => {
     batch(() => {
-      openFile.set(prefix + a.path);
+      openFile.set(absoluteIn(props.path, a.path));
       reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
     });
   };
