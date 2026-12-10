@@ -80,7 +80,9 @@ test("images: local ones from their file, remote ones as their alt text", () => 
   docs.update(blocks);
   expect(docs.document(blocks[0]).blocks[0]).toEqual({
     type: "paragraph",
-    content: [{ type: "image", src: "/r/docs/pic.png", alt: "Local" }],
+    content: [
+      { type: "link", url: "pic.png", content: [{ type: "image", src: "/r/docs/pic.png", alt: "Local" }] },
+    ],
   });
   expect(docs.document(blocks[1]).blocks[0]).toEqual({
     type: "paragraph",

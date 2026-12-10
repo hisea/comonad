@@ -82,7 +82,10 @@ test("resolveImages points local images at their file, and shows others as their
     ],
   };
   const out = resolveImages(doc, FILE, ROOT);
-  expect(out.blocks[0]).toEqual({ type: "paragraph", content: [{ type: "image", src: "/r/docs/pic.png", alt: "Local" }] });
+  expect(out.blocks[0]).toEqual({
+    type: "paragraph",
+    content: [{ type: "link", url: "pic.png", content: [{ type: "image", src: "/r/docs/pic.png", alt: "Local" }] }],
+  });
   expect(out.blocks[1]).toEqual({
     type: "list",
     items: [
