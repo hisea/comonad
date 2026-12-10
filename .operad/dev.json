@@ -21,7 +21,9 @@
         "--provider",
         "opencode-go",
         "--model",
-        "deepseek-v4.1-flash"
+        "deepseek-v4.1-flash",
+        "--max-model-calls",
+        "1000"
       ],
       "count": 1
     }
