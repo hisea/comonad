@@ -30,6 +30,7 @@ arborium = { version = "2.18.2", default-features = false, features = [
     "lang-yaml",
 ] }
 serde_json = "1"
+regex = "1"
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]

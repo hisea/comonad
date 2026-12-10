@@ -98,6 +98,8 @@ export interface GoTo {
   n: number;
   /** A Markdown file goes to its source for it (a line of the diff), not to the view it was left in. */
   source?: boolean;
+  /** The match to select in the line, in UTF-16 units; omitted, the caret goes to its start. */
+  selection?: { start: number; end: number };
 }
 
 /** The keys that make the open file editable, or read-only again. */
@@ -331,10 +333,15 @@ function TextView(props: {
     const g = props.goTo;
     if (!g || g.n === wentN) return;
     wentN = g.n;
-    const at = { line: Math.max(0, Math.min(g.line, lines().length - 1)), column: 0 };
+    const line = Math.max(0, Math.min(g.line, lines().length - 1));
+    const text = lines()[line] ?? "";
+    const startColumn = Math.max(0, Math.min(g.selection?.start ?? 0, text.length));
+    const endColumn = Math.max(startColumn, Math.min(g.selection?.end ?? startColumn, text.length));
+    const at = { line, column: startColumn };
+    const head = { line, column: endColumn };
     ignoreScrollUntil = Date.now() + 150;
     setTimeout(() => {
-      editor?.setSelections([{ anchor: at, head: at }]);
+      editor?.setSelections([{ anchor: at, head }]);
       editor?.revealPosition(at, true);
       editor?.focus();
     }, 0);

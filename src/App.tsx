@@ -28,7 +28,7 @@ import {
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
 import { FileTree } from "./files/FileTree";
 import { QuickOpen } from "./search/QuickOpen";
-import { SearchPanel } from "./search/SearchPanel";
+import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
@@ -269,7 +269,13 @@ function FolderView(props: { path: string }) {
   /** Shows `file`; `line` is asked for (it is also where the file's state starts), and `history` records the visit. */
   const showFile = (
     file: string,
-    options: { line?: number; source?: boolean; anchor?: string | null; history?: boolean } = {},
+    options: {
+      line?: number;
+      source?: boolean;
+      anchor?: string | null;
+      history?: boolean;
+      selection?: SearchSelection;
+    } = {},
   ) => {
     const session = sessions.open(file);
     if (options.line !== undefined) session.setTopLine(options.line);
@@ -283,7 +289,12 @@ function FolderView(props: { path: string }) {
       );
       goTo.set(
         options.line !== undefined
-          ? { line: options.line, n: (goTo()?.n ?? 0) + 1, source: options.source }
+          ? {
+              line: options.line,
+              n: (goTo()?.n ?? 0) + 1,
+              source: options.source,
+              selection: options.selection,
+            }
           : null,
       );
     });
@@ -644,7 +655,8 @@ function FolderView(props: { path: string }) {
             <SearchPanel
               root={props.path}
               files={files}
-              onOpen={(file, line) => showFile(file, { line, source: true })}
+              git={git}
+              onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
               onClose={() => showSearch.set(false)}
             />
           </View>
