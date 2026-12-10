@@ -4,6 +4,7 @@
 // document's highlights take a color, not a class.
 
 import { annotationLine, blockLine } from "../annotations/draw";
+import { token } from "nsh";
 import type { Annotation, Range } from "../annotations/model";
 import type { MdBlock } from "./blocks";
 import { offsetInBlock } from "./selection";
@@ -44,21 +45,12 @@ export function markColors(dark: boolean): typeof LIGHT {
   return dark ? DARK : LIGHT;
 }
 
-/** Find's matches: every one tinted, the current one stronger. */
-const FOUND = {
-  light: {
-    match: { kind: "highlight", background: "rgba(245, 158, 11, 0.3)" },
-    current: { kind: "highlight", background: "rgba(249, 115, 22, 0.65)" },
-  },
-  dark: {
-    match: { kind: "highlight", background: "rgba(245, 158, 11, 0.28)" },
-    current: { kind: "highlight", background: "rgba(251, 146, 60, 0.6)" },
-  },
-} satisfies Record<string, Record<"match" | "current", MarkStyle>>;
-
-/** The colors of find's matches, in the light or the dark appearance. */
-export function foundColors(dark: boolean): Record<"match" | "current", MarkStyle> {
-  return dark ? FOUND.dark : FOUND.light;
+/** Find's matches in the rendered view: the theme's find tints, read as CSS colors for a mark. */
+export function foundColors(): Record<"match" | "current", MarkStyle> {
+  return {
+    match: { kind: "highlight", background: token("find") },
+    current: { kind: "highlight", background: token("find-current") },
+  };
 }
 
 const tone = (a: Annotation): Tone => (a.status === "resolved" ? "handled" : a.status);
