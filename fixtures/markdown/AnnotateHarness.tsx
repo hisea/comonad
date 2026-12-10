@@ -6,8 +6,8 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import fs from "fs/promises";
-import { folderAnnotations } from "../../annotations/folder";
-import { MarkdownView } from "../../MarkdownView";
+import { folderAnnotations } from "../../src/annotations/folder";
+import { MarkdownView } from "../../src/markdown/MarkdownView";
 
 // The file the test wrote for it, named by the launch parameter `file`.
 const FILE = String(host.params.file ?? "");

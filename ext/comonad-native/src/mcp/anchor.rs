@@ -1,6 +1,6 @@
 //! The annotation model as the server reads it, and anchoring: finding an
 //! annotation's place again in the file as it is now. A port of
-//! `annotations/model.ts` and `annotations/anchor.ts`; offsets and columns
+//! `src/annotations/model.ts` and `src/annotations/anchor.ts`; offsets and columns
 //! count UTF-16 code units, as the app counts them.
 
 use super::json::Json;
@@ -29,7 +29,7 @@ pub enum Kind {
     Insertion,
 }
 
-/// An annotation of the store (see `annotations/model.ts`).
+/// An annotation of the store (see `src/annotations/model.ts`).
 #[derive(Clone, Debug)]
 pub struct Annotation {
     pub id: String,
@@ -58,7 +58,7 @@ pub const STATUSES: [&str; 3] = ["pending", "sent", "resolved"];
 
 impl Annotation {
     /// Reads an annotation of the store; says what is wrong when it is not one,
-    /// as `annotationProblem` in `annotations/store.ts` does.
+    /// as `annotationProblem` in `src/annotations/store.ts` does.
     pub fn from_json(a: &Json) -> Result<Annotation, String> {
         if !a.is_object() {
             return Err("not an object".into());

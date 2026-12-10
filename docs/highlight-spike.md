@@ -4,13 +4,13 @@
 memory cost are much higher and its Zed mapping is less exact. Patching nsh-base would remove the
 extra dependency, but it is a fork-sized decision and does not fit "keep it light" as well as a
 native highlighter that the app calls.** Code is behind `experimental.highlighter` (`nsh` default,
-`giallo`, `arborium`) in `settings.ts`; main keeps nsh's colors.
+`giallo`, `arborium`) in `src/app/settings.ts`; main keeps nsh's colors.
 
 - nsh 0.9.0, `nsh check` / `nsh test` (headless) and `nsh test --target macos` on an Apple-silicon Mac.
-- Code: `ext/comonad-native/src/highlight.rs` (native API), `highlight.ts` (runs to
-  `EditorDecoration`s), `CodeView.tsx` (code view), `markdown/HighlightedCodeBlock.tsx` and
-  `MarkdownView.tsx` (rendered Markdown code blocks), `settings.ts`.
-- Tests: `Highlight.test.tsx`, plus native unit tests in `highlight.rs`.
+- Code: `ext/comonad-native/src/highlight.rs` (native API), `src/code/highlight.ts` (runs to
+  `EditorDecoration`s), `src/code/CodeView.tsx` (code view), `src/markdown/HighlightedCodeBlock.tsx` and
+  `src/markdown/MarkdownView.tsx` (rendered Markdown code blocks), `src/app/settings.ts`.
+- Tests: `src/code/Highlight.test.tsx`, plus native unit tests in `highlight.rs`.
 - Fixtures: `fixtures/highlight/showcase.*` for the nine languages below.
 
 ## What was built
@@ -117,7 +117,7 @@ ships optimized.
 
 ### Opening a file
 
-`Highlight.test.tsx` opens the real app with each setting and times press → editor text:
+`src/code/Highlight.test.tsx` opens the real app with each setting and times press → editor text:
 
 | File | nsh | giallo | arborium |
 |---|---:|---:|---:|
@@ -247,9 +247,9 @@ reads the other's format without a translator.
 
 ## 4. Code view integration
 
-The prototype is in `CodeView.tsx`:
+The prototype is in `src/code/CodeView.tsx`:
 
-- The highlighter setting is read from `Storage` (`settings.ts`). It is defaulted to `nsh`; if the
+- The highlighter setting is read from `Storage` (`src/app/settings.ts`). It is defaulted to `nsh`; if the
   setting is absent, the editor is exactly as before.
 - In `nsh` mode `highlighting` is left on and no native session is made.
 - In giallo/arborium modes the editor keeps its `language` for comments, brackets and
@@ -267,7 +267,7 @@ The prototype is in `CodeView.tsx`:
   appearance; when there is no parse yet, nsh's own text color stays.
 - The default nsh path and all existing tests are untouched.
 
-`Highlight.test.tsx` checks that the code view's `pub` keyword takes each highlighter's color and
+`src/code/Highlight.test.tsx` checks that the code view's `pub` keyword takes each highlighter's color and
 that opening small and 32,001-line files stays under 500 ms. Scrolling was not instrumented for
 frame rate in this spike; the work per scroll is one `slice` call over the new window and building
 decorations for that window only, and the native parse is never in the scroll path.
@@ -299,7 +299,7 @@ nsh-base change: Comonad cannot do it from TSX today.
 ### Rendered Markdown: prototyped through `renderCodeBlock`
 
 `TextView` has `renderCodeBlock` for TSX apps (and a Rust-only `CodeHighlighter` context). The
-prototype `markdown/HighlightedCodeBlock.tsx` calls the same native session, splits each line into
+prototype `src/markdown/HighlightedCodeBlock.tsx` calls the same native session, splits each line into
 runs and renders each run as a styled `Text`. Runs are grouped by line in one pass, not filtered for
 every source line. A fence of more than 2,000 lines, or over the byte budget, renders plain rather
 than sending every run to QuickJS. It is wired only when the setting is not `nsh`.
@@ -363,7 +363,7 @@ Why giallo:
 - Its parse is fast enough (median ~170 ms for 32k lines in a release build) and its binary cost is
   reasonable (~3.6 MiB stripped; ~20 s clean build).
 - Its API has a stable place to map into `EditorDecoration`; the whole integration is one module
-  and a few lines in `CodeView`.
+  and a few lines in `src/code/CodeView`.
 - It does not need a tree-sitter grammar per language at build time.
 
 Why not arborium first:
@@ -387,7 +387,7 @@ Why not patch nsh-base instead:
    deliberate default change. Read the theme from a real VS Code theme on disk, resolve
    `include`, and cache the compiled registry. Trim or silence the built-in grammar warnings.
 2. **Make the setting discoverable** (a small settings surface or a `mod+` shortcut that cycles and
-   confirms in the UI). Reuse `settings.ts`; no new workspace concept.
+   confirms in the UI). Reuse `src/app/settings.ts`; no new workspace concept.
 3. **Keep the visible-window model.** Parse once per text, slice per scroll, re-parse on edit. Add
    the test thresholds from this spike to CI (text appears <500 ms; native parse <1 s for 26k lines
    in release; decoration count only for visible lines).
@@ -406,8 +406,8 @@ Why not patch nsh-base instead:
 
 ```sh
 nsh check
-nsh test Highlight.test.tsx                 # native quality/speed, integration, Markdown
-nsh test --target macos Highlight.test.tsx --filter screenshots  # raw shots in /tmp
+nsh test src/code/Highlight.test.tsx                 # native quality/speed, integration, Markdown
+nsh test --target macos src/code/Highlight.test.tsx --filter screenshots  # raw shots in /tmp
 cd ext/comonad-native
 cargo test --release --lib highlight::tests::bench_26k -- --ignored --nocapture
 ```

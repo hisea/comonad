@@ -5,9 +5,9 @@
 
 import { host, mount, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { CodeView } from "../../CodeView";
-import { fileSession } from "../../session";
-import { setHighlighter, type Highlighter } from "../../settings";
+import { CodeView } from "../../src/code/CodeView";
+import { fileSession } from "../../src/files/session";
+import { setHighlighter, type Highlighter } from "../../src/app/settings";
 
 const FILE = String(host.params.file ?? "");
 const ROOT = String(host.params.root ?? FILE.slice(0, FILE.lastIndexOf("/")));

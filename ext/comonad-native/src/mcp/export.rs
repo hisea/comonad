@@ -1,6 +1,6 @@
 //! The text "Copy for agent" gives: annotations as Markdown for a coding
-//! agent. A port of `annotations/export.ts`, kept to the same output by the
-//! shared cases in `annotations/export-cases.json`, which both test.
+//! agent. A port of `src/annotations/export.ts`, kept to the same output by the
+//! shared cases in `src/annotations/export-cases.json`, which both test.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -382,8 +382,8 @@ mod tests {
     use super::*;
     use crate::mcp::json::{Json, parse};
 
-    /// The cases `annotations/export.test.ts` checks the app's export against.
-    const CASES: &str = include_str!("../../../../annotations/export-cases.json");
+    /// The cases `src/annotations/export.test.ts` checks the app's export against.
+    const CASES: &str = include_str!("../../../../src/annotations/export-cases.json");
 
     #[test]
     fn gives_the_text_the_app_gives() {
