@@ -4,7 +4,7 @@
   "remote": "origin",
   "mainBranch": "main",
   "worktreeRoot": ".operad-worktrees",
-  "concurrency": 1,
+  "concurrency": 2,
   "workerBrief": ".operad/worker-brief.md",
   "workers": {
     "claude": {
@@ -12,7 +12,8 @@
       "args": [
         "--model",
         "sonnet"
-      ]
+      ],
+      "count": 2
     }
   },
   "reviewer": {

@@ -170,9 +170,11 @@ function TextView(props: {
     editor?.focus();
   };
 
-  // This file's annotations, found in its text as it is now.
+  // This file's annotations, found in its text as it is now; resolved ones are not shown.
   const lines = computed(() => props.text.split("\n"));
-  const mine = computed(() => (props.notes ? props.notes.all().filter((a) => a.path === props.path) : []));
+  const mine = computed(() =>
+    props.notes ? props.notes.all().filter((a) => a.path === props.path && a.status !== "resolved") : [],
+  );
   const anchored = computed(() => anchorAll(mine(), props.text));
   const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
   const stale = computed(() => anchored().filter((r) => r.stale).map((r) => r.annotation));
@@ -269,11 +271,15 @@ function TextView(props: {
     const a = live().find((x) => x.id === editing());
     if (!notes || !a) return endForm();
     const text = body();
-    if (a.kind === "comment") notes.replace({ ...a, text });
+    let next: Annotation;
+    if (a.kind === "comment") next = { ...a, text };
     else if (a.kind === "deletion") {
       const { note: _, ...rest } = a;
-      notes.replace(text.trim() ? { ...rest, note: text } : rest);
-    } else notes.replace({ ...a, text: (a.text.startsWith("\n") ? "\n" : "") + text });
+      next = text.trim() ? { ...rest, note: text } : rest;
+    } else next = { ...a, text: (a.text.startsWith("\n") ? "\n" : "") + text };
+    // Changed after it was sent: the agent has not seen it as it is now.
+    const changed = JSON.stringify(next) !== JSON.stringify(a);
+    if (changed) notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
     endForm();
   };
 
