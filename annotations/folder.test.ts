@@ -1,11 +1,14 @@
 import { expect, test } from "nsh/test";
 import { folderAnnotations } from "./folder";
-import { type Comment, createAnnotation } from "./model";
-import { type StoreFs, saveAnnotations, storeFileName } from "./store";
+import { type Annotation, type Comment, createAnnotation } from "./model";
+import { type StoreFs, loadAnnotations, saveAnnotations, storeFileName, updateAnnotations } from "./store";
 
 // The store runs on files in memory.
 class MemoryFs implements StoreFs {
   files = new Map<string, string>();
+  dirs = new Set<string>();
+  mtimes = new Map<string, number>();
+  clock = 1;
   async readFile(path: string): Promise<string> {
     const content = this.files.get(path);
     if (content === undefined) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
@@ -13,12 +16,28 @@ class MemoryFs implements StoreFs {
   }
   async writeFile(path: string, data: string): Promise<void> {
     this.files.set(path, data);
+    this.mtimes.set(path, this.clock++);
   }
   async rename(from: string, to: string): Promise<void> {
     this.files.set(to, await this.readFile(from));
+    this.mtimes.set(to, this.mtimes.get(from)!);
     this.files.delete(from);
   }
-  async mkdir(): Promise<void> {}
+  async mkdir(path: string, options?: { recursive: true }): Promise<void> {
+    if (!options?.recursive && this.dirs.has(path)) throw Object.assign(new Error(`EEXIST: ${path}`), { code: "EEXIST" });
+    this.dirs.add(path);
+    this.mtimes.set(path, Date.now());
+  }
+  async rmdir(path: string): Promise<void> {
+    this.dirs.delete(path);
+  }
+  async stat(path: string): Promise<{ mtimeMs: number; size: number }> {
+    const content = this.files.get(path);
+    if (content === undefined && !this.dirs.has(path)) {
+      throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+    }
+    return { mtimeMs: this.mtimes.get(path) ?? 0, size: content?.length ?? 0 };
+  }
 }
 
 const DIR = "/data/annotations";
@@ -122,4 +141,62 @@ test("setStatus changes the status of the given annotations and saves it", async
   await notes.saved();
   const stored = JSON.parse(files.files.get(STORE)!);
   expect(stored.annotations.map((a: { id: string; status: string }) => [a.id, a.status])).toEqual(status());
+});
+
+// What comonad-mcp does when an agent marks an annotation handled.
+const markHandled = (files: MemoryFs, id: string, reply: string) =>
+  updateAnnotations(DIR, FOLDER, (stored) => stored.map((a) => (a.id === id ? { ...a, status: "resolved", reply } : a)), files);
+
+test("what another process changes in the store comes into the list", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("a", 0), comment("b", 1)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files, pollMs: 0 });
+  await until(() => notes.loaded());
+  const before = notes.all();
+  await notes.refresh();
+  expect(notes.all()).toBe(before);
+
+  await markHandled(files, "a", "Fixed it.");
+  await notes.refresh();
+  expect(notes.all().map((a) => [a.id, a.status, a.reply])).toEqual([
+    ["a", "resolved", "Fixed it."],
+    ["b", "pending", undefined],
+  ]);
+  expect(notes.all()[1]).toBe(before[1]);
+});
+
+test("a save keeps what another process changed in the store meanwhile", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("a", 0), comment("b", 1)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files, pollMs: 0 });
+  await until(() => notes.loaded());
+
+  // The agent marks "a" handled; before the app has seen it, the user marks "b" sent and the app moves "a".
+  await markHandled(files, "a", "Fixed it.");
+  notes.setStatus(["b"], "sent");
+  notes.anchorFile("x.txt", "new\n" + TEXT);
+  await notes.saved();
+
+  const stored = (await loadAnnotations(DIR, FOLDER, files)).annotations;
+  const view = (list: readonly Annotation[]) =>
+    list.map((a) => [a.id, a.status, a.reply, a.range.start.line]);
+  expect(view(stored)).toEqual([
+    ["a", "resolved", "Fixed it.", 1],
+    ["b", "sent", undefined, 2],
+  ]);
+  expect(view(notes.all())).toEqual(view(stored));
+});
+
+test("the store is polled until disposed", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("a", 0)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files, pollMs: 10 });
+  await until(() => notes.loaded());
+  await markHandled(files, "a", "Done.");
+  await until(() => notes.all()[0].status === "resolved");
+
+  notes.dispose();
+  await updateAnnotations(DIR, FOLDER, (stored) => stored.map((a) => ({ ...a, status: "pending" as const })), files);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(notes.all()[0].status).toBe("resolved");
 });

@@ -1,6 +1,15 @@
 import { expect, test } from "nsh/test";
 import { type Annotation, createAnnotation } from "./model";
-import { type StoreFs, loadAnnotations, parseStoreFile, saveAnnotations, storeFileName } from "./store";
+import fs from "fs/promises";
+import {
+  type StoreFs,
+  loadAnnotations,
+  parseStoreFile,
+  saveAnnotations,
+  storeFileName,
+  storeVersion,
+  updateAnnotations,
+} from "./store";
 
 // Headless tests may not write to disk, so the store runs on files in memory.
 class MemoryFs implements StoreFs {
@@ -8,6 +17,8 @@ class MemoryFs implements StoreFs {
   dirs = new Set<string>();
   writes: string[] = [];
   renames: [string, string][] = [];
+  mtimes = new Map<string, number>();
+  clock = 1;
 
   async readFile(path: string): Promise<string> {
     const content = this.files.get(path);
@@ -17,15 +28,29 @@ class MemoryFs implements StoreFs {
   async writeFile(path: string, data: string): Promise<void> {
     this.writes.push(path);
     this.files.set(path, data);
+    this.mtimes.set(path, this.clock++);
   }
   async rename(from: string, to: string): Promise<void> {
     const content = await this.readFile(from);
     this.renames.push([from, to]);
     this.files.delete(from);
     this.files.set(to, content);
+    this.mtimes.set(to, this.mtimes.get(from) ?? this.clock++);
   }
-  async mkdir(path: string): Promise<void> {
+  async mkdir(path: string, options?: { recursive: true }): Promise<void> {
+    if (!options?.recursive && this.dirs.has(path)) throw Object.assign(new Error(`EEXIST: ${path}`), { code: "EEXIST" });
     this.dirs.add(path);
+    this.mtimes.set(path, Date.now());
+  }
+  async rmdir(path: string): Promise<void> {
+    if (!this.dirs.delete(path)) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+  }
+  async stat(path: string): Promise<{ mtimeMs: number; size: number }> {
+    const content = this.files.get(path);
+    if (content === undefined && !this.dirs.has(path)) {
+      throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+    }
+    return { mtimeMs: this.mtimes.get(path) ?? 0, size: content?.length ?? 0 };
   }
 }
 
@@ -50,6 +75,10 @@ function sample(): Annotation[] {
 
 test("storeFileName is readable and tells folders apart", () => {
   expect(storeFileName(FOLDER)).toMatch(/^Users-me-Code-project-[0-9a-f]{64}\.json$/);
+  // comonad-mcp names it the same (ext/comonad-native/src/mcp/store.rs checks this name too).
+  expect(storeFileName("/Users/me/project")).toBe(
+    "Users-me-project-8779b387e6b0f90a33ebde9693f1e59fd750ec3c2df5d78aed6505e3971f119e.json",
+  );
   expect(storeFileName("/a/b-c")).not.toBe(storeFileName("/a-b/c"));
   expect(storeFileName("/")).toMatch(/^root-[0-9a-f]{64}\.json$/);
   // Long paths with the same end, whose 32-bit FNV-1a hashes are equal.
@@ -145,4 +174,60 @@ test("parseStoreFile says what is wrong", () => {
   expect(() => parseStoreFile(JSON.stringify({ version: 1, folder: "/f", annotations: [noText] }))).toThrow(
     "annotation 0: a comment without text",
   );
+});
+
+test("a reply is text when there is one", () => {
+  const file = (a: object) => JSON.stringify({ version: 1, folder: "/f", annotations: [a] });
+  expect(parseStoreFile(file({ ...sample()[2], reply: "Added it." })).annotations[0].reply).toBe("Added it.");
+  expect(() => parseStoreFile(file({ ...sample()[2], reply: 3 }))).toThrow("annotation 0: a reply that is not text");
+});
+
+test("updateAnnotations changes what the store has under its lock, one change after the other", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [], files);
+  const [c, d, i] = sample();
+  // Started together, each sees what the one before it stored.
+  await Promise.all([c, d, i].map((a) => updateAnnotations(DIR, FOLDER, (stored) => [...stored, a], files)));
+  expect((await loadAnnotations(DIR, FOLDER, files)).annotations.map((a) => a.id).sort()).toEqual(["c", "d", "i"]);
+  // The lock is given back, also when the change throws.
+  await expect(
+    updateAnnotations(DIR, FOLDER, () => {
+      throw new Error("no");
+    }, files),
+  ).rejects.toThrow("no");
+  expect([...files.dirs]).toEqual([DIR]);
+});
+
+test("updateAnnotations waits for a lock someone else holds, and breaks one left behind", async () => {
+  const files = new MemoryFs();
+  const lock = `${STORE}.lock`;
+  files.dirs.add(lock);
+  files.mtimes.set(lock, Date.now());
+  let done = false;
+  const update = updateAnnotations(DIR, FOLDER, () => sample(), files).then((r) => {
+    done = true;
+    return r;
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(done).toBe(false);
+  await files.rmdir(lock);
+  const { annotations, version } = await update;
+  expect(annotations.length).toBe(3);
+  expect(version).toEqual(await storeVersion(DIR, FOLDER, files));
+
+  // A lock older than ten seconds was left by a process that ended holding it.
+  files.dirs.add(lock);
+  files.mtimes.set(lock, Date.now() - 60_000);
+  await updateAnnotations(DIR, FOLDER, () => [], files);
+  expect(files.dirs.has(lock)).toBe(false);
+});
+
+test("the store's lock works on disk", async () => {
+  const dir = `/tmp/comonad-tests/store-lock-${crypto.randomUUID()}`;
+  const [c, d, i] = sample();
+  await Promise.all([c, d, i].map((a) => updateAnnotations(dir, FOLDER, (stored) => [...stored, a])));
+  expect((await loadAnnotations(dir, FOLDER)).annotations.length).toBe(3);
+  // Only the store file is left: no lock, no temporary file.
+  expect(await fs.readdir(dir)).toEqual([storeFileName(FOLDER)]);
+  expect(await storeVersion(dir, "/elsewhere")).toBe(null);
 });

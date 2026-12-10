@@ -1,0 +1,1360 @@
+[
+  {
+    "name": "empty",
+    "annotations": [],
+    "stale": [],
+    "expected": "# Review notes\n\nNo annotations.\n"
+  },
+  {
+    "name": "review",
+    "annotations": [
+      {
+        "kind": "comment",
+        "text": "This breaks when lo > hi.\nAssert lo <= hi first.",
+        "id": "u1",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 9
+          },
+          "end": {
+            "line": 1,
+            "column": 39
+          }
+        },
+        "quote": "Math.min(Math.max(n, lo), hi);",
+        "before": " hi: number): number {\n  return ",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "run(&config);",
+        "id": "m3",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 4
+          },
+          "end": {
+            "line": 3,
+            "column": 16
+          }
+        },
+        "quote": "run(config);",
+        "before": "    println!(\"{config:?}\");\n    ",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "id": "u2",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "export function clamp(n: number, lo: number, hi: number): number {\n  return Math.min(Math.max(n, lo), hi);\n}\n",
+        "before": "",
+        "after": "",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "  // `lo` must not exceed `hi`.\n",
+        "id": "u3",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": ": number, hi: number): number {\n",
+        "after": "  return Math.min(Math.max(n, lo",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " /* n */",
+        "id": "u4",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 25
+          },
+          "end": {
+            "line": 1,
+            "column": 25
+          }
+        },
+        "quote": "",
+        "before": "mber {\n  return Math.min(Math.ma",
+        "after": "x(n, lo), hi);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " // ```",
+        "id": "u5",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 39
+          },
+          "end": {
+            "line": 1,
+            "column": 39
+          }
+        },
+        "quote": "",
+        "before": "n Math.min(Math.max(n, lo), hi);",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "Debug output.",
+        "id": "m1",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "    println!(\"{config:?}\");\n",
+        "before": "in() {\n    let config = load();\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\n    println!(\"done\");",
+        "id": "m2",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 16
+          },
+          "end": {
+            "line": 3,
+            "column": 16
+          }
+        },
+        "quote": "",
+        "before": "(\"{config:?}\");\n    run(config);",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Name it `settings`.",
+        "id": "m0",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 8
+          },
+          "end": {
+            "line": 1,
+            "column": 14
+          }
+        },
+        "quote": "config",
+        "before": "fn main() {\n    let ",
+        "after": " = load();\n    println!(\"{config",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [],
+    "expected": "# Review notes\n\n9 notes on 2 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `src/main.rs`\n\n### 1. Comment on line 2\n\n```rust\nconfig\n```\n\nName it `settings`.\n\n### 2. Suggested deletion, line 3\n\n```rust\n    println!(\"{config:?}\");\n```\n\nDelete this line.\n\nNote: Debug output.\n\n### 3. Suggested replacement, line 4\n\n```rust\nrun(config);\n```\n\nReplace this text with:\n\n```rust\nrun(&config);\n```\n\n### 4. Suggested insertion, line 4\n\nInsert after line 4 (`run(config);`):\n\n```rust\n    println!(\"done\");\n```\n\n## `src/util.ts`\n\n### 5. Suggested deletion, lines 1–3\n\n```ts\nexport function clamp(n: number, lo: number, hi: number): number {\n  return Math.min(Math.max(n, lo), hi);\n}\n```\n\nDelete these lines.\n\n### 6. Suggested insertion, line 2\n\nInsert after line 1 (`…: number, hi: number): number {`):\n\n```ts\n  // `lo` must not exceed `hi`.\n```\n\n### 7. Comment on line 2\n\n```ts\nMath.min(Math.max(n, lo), hi);\n```\n\nThis breaks when lo > hi.\nAssert lo <= hi first.\n\n### 8. Suggested insertion, line 2\n\nInsert in line 2, at column 26, between `return Math.min(Math.ma` and `x(n, lo), hi);`:\n\n```ts\n /* n */\n```\n\n### 9. Suggested insertion, line 2\n\nAdd at the end of line 2 (`…n Math.min(Math.max(n, lo), hi);`):\n\n````ts\n // ```\n````\n"
+  },
+  {
+    "name": "review, some stale",
+    "annotations": [
+      {
+        "kind": "comment",
+        "text": "This breaks when lo > hi.\nAssert lo <= hi first.",
+        "id": "u1",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 9
+          },
+          "end": {
+            "line": 1,
+            "column": 39
+          }
+        },
+        "quote": "Math.min(Math.max(n, lo), hi);",
+        "before": " hi: number): number {\n  return ",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "run(&config);",
+        "id": "m3",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 4
+          },
+          "end": {
+            "line": 3,
+            "column": 16
+          }
+        },
+        "quote": "run(config);",
+        "before": "    println!(\"{config:?}\");\n    ",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "id": "u2",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "export function clamp(n: number, lo: number, hi: number): number {\n  return Math.min(Math.max(n, lo), hi);\n}\n",
+        "before": "",
+        "after": "",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "  // `lo` must not exceed `hi`.\n",
+        "id": "u3",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": ": number, hi: number): number {\n",
+        "after": "  return Math.min(Math.max(n, lo",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " /* n */",
+        "id": "u4",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 25
+          },
+          "end": {
+            "line": 1,
+            "column": 25
+          }
+        },
+        "quote": "",
+        "before": "mber {\n  return Math.min(Math.ma",
+        "after": "x(n, lo), hi);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " // ```",
+        "id": "u5",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 39
+          },
+          "end": {
+            "line": 1,
+            "column": 39
+          }
+        },
+        "quote": "",
+        "before": "n Math.min(Math.max(n, lo), hi);",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "Debug output.",
+        "id": "m1",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "    println!(\"{config:?}\");\n",
+        "before": "in() {\n    let config = load();\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\n    println!(\"done\");",
+        "id": "m2",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 16
+          },
+          "end": {
+            "line": 3,
+            "column": 16
+          }
+        },
+        "quote": "",
+        "before": "(\"{config:?}\");\n    run(config);",
+        "after": "\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Name it `settings`.",
+        "id": "m0",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 8
+          },
+          "end": {
+            "line": 1,
+            "column": 14
+          }
+        },
+        "quote": "config",
+        "before": "fn main() {\n    let ",
+        "after": " = load();\n    println!(\"{config",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [
+      "u1",
+      "m2",
+      "u3"
+    ],
+    "expected": "# Review notes\n\n9 notes on 2 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `src/main.rs`\n\n### 1. Comment on line 2\n\n```rust\nconfig\n```\n\nName it `settings`.\n\n### 2. Suggested deletion, line 3\n\n```rust\n    println!(\"{config:?}\");\n```\n\nDelete this line.\n\nNote: Debug output.\n\n### 3. Suggested replacement, line 4\n\n```rust\nrun(config);\n```\n\nReplace this text with:\n\n```rust\nrun(&config);\n```\n\n## `src/util.ts`\n\n### 4. Suggested deletion, lines 1–3\n\n```ts\nexport function clamp(n: number, lo: number, hi: number): number {\n  return Math.min(Math.max(n, lo), hi);\n}\n```\n\nDelete these lines.\n\n### 5. Suggested insertion, line 2\n\nInsert in line 2, at column 26, between `return Math.min(Math.ma` and `x(n, lo), hi);`:\n\n```ts\n /* n */\n```\n\n### 6. Suggested insertion, line 2\n\nAdd at the end of line 2 (`…n Math.min(Math.max(n, lo), hi);`):\n\n````ts\n // ```\n````\n\n## Notes on code that has changed\n\nThe text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.\n\n### 7. Suggested insertion in `src/main.rs`\n\nInsert after the line `run(config);`:\n\n```rust\n    println!(\"done\");\n```\n\n### 8. Suggested insertion in `src/util.ts`\n\nInsert after the line `…: number, hi: number): number {`:\n\n```ts\n  // `lo` must not exceed `hi`.\n```\n\n### 9. Comment in `src/util.ts`\n\n```ts\nMath.min(Math.max(n, lo), hi);\n```\n\nThis breaks when lo > hi.\nAssert lo <= hi first.\n"
+  },
+  {
+    "name": "edge cases",
+    "annotations": [
+      {
+        "kind": "insertion",
+        "text": "// Entry.\n",
+        "id": "e1",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "",
+        "after": "fn main() {\n    let config = loa",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "  ",
+        "id": "e2",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "();\n    println!(\"{config:?}\");\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "    let config = Config::load();\n",
+        "id": "e3",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "    let config = load();\n",
+        "before": "fn main() {\n",
+        "after": "    println!(\"{config:?}\");\n    ",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "  spaced note  ",
+        "id": "e4",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 13
+          },
+          "end": {
+            "line": 2,
+            "column": 25
+          }
+        },
+        "quote": "\"{config:?}\"",
+        "before": "t config = load();\n    println!(",
+        "after": ");\n    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "  Hm.  ",
+        "id": "e5",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 4,
+            "column": 0
+          }
+        },
+        "quote": "    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n",
+        "before": "fn main() {\n",
+        "after": "}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "/* x */",
+        "id": "l1",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 60
+          },
+          "end": {
+            "line": 1,
+            "column": 60
+          }
+        },
+        "quote": "",
+        "before": "ThatGoesOnAndOn = computeSomethi",
+        "after": "ngExpensive(argumentOne, argumen",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\n",
+        "id": "l2",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "sive(argumentOne, argumentTwo);\n",
+        "after": "\n  indented();   \n😀 emoji ``cod",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\nnext();",
+        "id": "l3",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 98
+          },
+          "end": {
+            "line": 1,
+            "column": 98
+          }
+        },
+        "quote": "",
+        "before": "nsive(argumentOne, argumentTwo);",
+        "after": "\n\n  indented();   \n😀 emoji ``co",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Emoji before.",
+        "id": "l4",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 3
+          },
+          "end": {
+            "line": 4,
+            "column": 8
+          }
+        },
+        "quote": "emoji",
+        "before": "umentTwo);\n\n  indented();   \n😀 ",
+        "after": " ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "x",
+        "id": "l5",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 13
+          },
+          "end": {
+            "line": 3,
+            "column": 13
+          }
+        },
+        "quote": "",
+        "before": "ne, argumentTwo);\n\n  indented();",
+        "after": "   \n😀 emoji ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " `y`",
+        "id": "l6",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 22
+          },
+          "end": {
+            "line": 4,
+            "column": 22
+          }
+        },
+        "quote": "",
+        "before": "ted();   \n😀 emoji ``code`` here",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "id": "n1",
+        "path": "Makefile",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "\tbuild\n",
+        "before": "all:\n",
+        "after": "",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Upper-case extension.",
+        "id": "n2",
+        "path": "src/ü/naïve.TS",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 1
+          }
+        },
+        "quote": "}",
+        "before": " Math.min(Math.max(n, lo), hi);\n",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [],
+    "expected": "# Review notes\n\n13 notes on 4 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `Makefile`\n\n### 1. Suggested deletion, line 2\n\n```\n\tbuild\n```\n\nDelete this line.\n\n## `a.rs`\n\n### 2. Suggested insertion, line 1\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 3. Suggested replacement, line 2\n\n```rust\n    let config = load();\n```\n\nReplace this line with:\n\n```rust\n    let config = Config::load();\n```\n\n### 4. Comment on lines 2–4\n\n```rust\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n```\n\nHm.\n\n### 5. Suggested deletion, line 3\n\n```rust\n\"{config:?}\"\n```\n\nDelete this text.\n\nNote: spaced note\n\n### 6. Suggested insertion, line 4\n\nInsert at the start of line 4 (`run(config);`):\n\n```rust\n  \n```\n\n## `docs/long.py`\n\n### 7. Suggested insertion, line 2\n\nInsert in line 2, at column 61, between `…ThatGoesOnAndOn = computeSomethi` and `ngExpensive(argumentOne, argumen…`:\n\n```python\n/* x */\n```\n\n### 8. Suggested insertion, line 2\n\nInsert after line 2 (`…nsive(argumentOne, argumentTwo);`):\n\n```python\nnext();\n```\n\n### 9. Suggested insertion, line 3\n\nInsert after line 2 (`…sive(argumentOne, argumentTwo);`):\n\n```python\n\n```\n\n### 10. Suggested insertion, line 4\n\nInsert in line 4, at column 14, between `indented();` and `   `:\n\n```python\nx\n```\n\n### 11. Comment on line 5\n\n```python\nemoji\n```\n\nEmoji before.\n\n### 12. Suggested insertion, line 5\n\nAdd at the end of line 5 (```😀 emoji ``code`` here```):\n\n```python\n `y`\n```\n\n## `src/ü/naïve.TS`\n\n### 13. Comment on line 3\n\n```ts\n}\n```\n\nUpper-case extension.\n"
+  },
+  {
+    "name": "stale places",
+    "annotations": [
+      {
+        "kind": "insertion",
+        "text": "\n    check(&config);",
+        "id": "a",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 24
+          },
+          "end": {
+            "line": 1,
+            "column": 24
+          }
+        },
+        "quote": "",
+        "before": "ain() {\n    let config = load();",
+        "after": "\n    println!(\"{config:?}\");\n   ",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "// Entry.\n",
+        "id": "b",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "",
+        "after": "fn main() {\n    let config = loa",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "Noise.",
+        "id": "c",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "    println!(\"{config:?}\");\n",
+        "before": "in() {\n    let config = load();\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "settings",
+        "id": "d",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 8
+          },
+          "end": {
+            "line": 3,
+            "column": 14
+          }
+        },
+        "quote": "config",
+        "before": "println!(\"{config:?}\");\n    run(",
+        "after": ");\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "/* x */",
+        "id": "s1",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 60
+          },
+          "end": {
+            "line": 1,
+            "column": 60
+          }
+        },
+        "quote": "",
+        "before": "ThatGoesOnAndOn = computeSomethi",
+        "after": "ngExpensive(argumentOne, argumen",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "first\n",
+        "id": "s2",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "ive(argumentOne, argumentTwo);\n\n",
+        "after": "  indented();   \n😀 emoji ``code",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "blank",
+        "id": "s3",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "sive(argumentOne, argumentTwo);\n",
+        "after": "\n  indented();   \n😀 emoji ``cod",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Emoji.",
+        "id": "s4",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 0
+          },
+          "end": {
+            "line": 4,
+            "column": 2
+          }
+        },
+        "quote": "😀",
+        "before": "argumentTwo);\n\n  indented();   \n",
+        "after": " emoji ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "x",
+        "id": "s5",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "\n",
+        "after": "\n\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5"
+    ],
+    "expected": "# Review notes\n\n9 notes on 3 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## Notes on code that has changed\n\nThe text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.\n\n### 1. Suggested insertion in `a.rs`\n\nInsert where the file had a blank line:\n\n```rust\nx\n```\n\n### 2. Suggested insertion in `docs/long.py`\n\nInsert right after `…ThatGoesOnAndOn = computeSomethi`:\n\n```python\n/* x */\n```\n\n### 3. Suggested insertion in `docs/long.py`\n\nInsert right after `…sive(argumentOne, argumentTwo);`:\n\n```python\nblank\n```\n\n### 4. Suggested insertion in `docs/long.py`\n\nInsert right before `  indented();`:\n\n```python\nfirst\n```\n\n### 5. Comment in `docs/long.py`\n\n```python\n😀\n```\n\nEmoji.\n\n### 6. Suggested insertion in `src/main.rs`\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 7. Suggested insertion in `src/main.rs`\n\nInsert after the line `let config = load();`:\n\n```rust\n    check(&config);\n```\n\n### 8. Suggested deletion in `src/main.rs`\n\n```rust\n    println!(\"{config:?}\");\n```\n\nDelete these lines.\n\nNote: Noise.\n\n### 9. Suggested replacement in `src/main.rs`\n\n```rust\nconfig\n```\n\nReplace this text with:\n\n```rust\nsettings\n```\n"
+  },
+  {
+    "name": "mixed",
+    "annotations": [
+      {
+        "kind": "insertion",
+        "text": "// Entry.\n",
+        "id": "e1",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "",
+        "after": "fn main() {\n    let config = loa",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "  ",
+        "id": "e2",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "();\n    println!(\"{config:?}\");\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "    let config = Config::load();\n",
+        "id": "e3",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "    let config = load();\n",
+        "before": "fn main() {\n",
+        "after": "    println!(\"{config:?}\");\n    ",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "  spaced note  ",
+        "id": "e4",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 13
+          },
+          "end": {
+            "line": 2,
+            "column": 25
+          }
+        },
+        "quote": "\"{config:?}\"",
+        "before": "t config = load();\n    println!(",
+        "after": ");\n    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "  Hm.  ",
+        "id": "e5",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 4,
+            "column": 0
+          }
+        },
+        "quote": "    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n",
+        "before": "fn main() {\n",
+        "after": "}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "/* x */",
+        "id": "l1",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 60
+          },
+          "end": {
+            "line": 1,
+            "column": 60
+          }
+        },
+        "quote": "",
+        "before": "ThatGoesOnAndOn = computeSomethi",
+        "after": "ngExpensive(argumentOne, argumen",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\n",
+        "id": "l2",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "sive(argumentOne, argumentTwo);\n",
+        "after": "\n  indented();   \n😀 emoji ``cod",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\nnext();",
+        "id": "l3",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 98
+          },
+          "end": {
+            "line": 1,
+            "column": 98
+          }
+        },
+        "quote": "",
+        "before": "nsive(argumentOne, argumentTwo);",
+        "after": "\n\n  indented();   \n😀 emoji ``co",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Emoji before.",
+        "id": "l4",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 3
+          },
+          "end": {
+            "line": 4,
+            "column": 8
+          }
+        },
+        "quote": "emoji",
+        "before": "umentTwo);\n\n  indented();   \n😀 ",
+        "after": " ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "x",
+        "id": "l5",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 13
+          },
+          "end": {
+            "line": 3,
+            "column": 13
+          }
+        },
+        "quote": "",
+        "before": "ne, argumentTwo);\n\n  indented();",
+        "after": "   \n😀 emoji ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": " `y`",
+        "id": "l6",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 22
+          },
+          "end": {
+            "line": 4,
+            "column": 22
+          }
+        },
+        "quote": "",
+        "before": "ted();   \n😀 emoji ``code`` here",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "id": "n1",
+        "path": "Makefile",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "\tbuild\n",
+        "before": "all:\n",
+        "after": "",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Upper-case extension.",
+        "id": "n2",
+        "path": "src/ü/naïve.TS",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 1
+          }
+        },
+        "quote": "}",
+        "before": " Math.min(Math.max(n, lo), hi);\n",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "\n    check(&config);",
+        "id": "a",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 24
+          },
+          "end": {
+            "line": 1,
+            "column": 24
+          }
+        },
+        "quote": "",
+        "before": "ain() {\n    let config = load();",
+        "after": "\n    println!(\"{config:?}\");\n   ",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "// Entry.\n",
+        "id": "b",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "",
+        "after": "fn main() {\n    let config = loa",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "deletion",
+        "note": "Noise.",
+        "id": "c",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "    println!(\"{config:?}\");\n",
+        "before": "in() {\n    let config = load();\n",
+        "after": "    run(config);\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "settings",
+        "id": "d",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 8
+          },
+          "end": {
+            "line": 3,
+            "column": 14
+          }
+        },
+        "quote": "config",
+        "before": "println!(\"{config:?}\");\n    run(",
+        "after": ");\n}\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "/* x */",
+        "id": "s1",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 60
+          },
+          "end": {
+            "line": 1,
+            "column": 60
+          }
+        },
+        "quote": "",
+        "before": "ThatGoesOnAndOn = computeSomethi",
+        "after": "ngExpensive(argumentOne, argumen",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "first\n",
+        "id": "s2",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "ive(argumentOne, argumentTwo);\n\n",
+        "after": "  indented();   \n😀 emoji ``code",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "blank",
+        "id": "s3",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 2,
+            "column": 0
+          },
+          "end": {
+            "line": 2,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "sive(argumentOne, argumentTwo);\n",
+        "after": "\n  indented();   \n😀 emoji ``cod",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "Emoji.",
+        "id": "s4",
+        "path": "docs/long.py",
+        "range": {
+          "start": {
+            "line": 4,
+            "column": 0
+          },
+          "end": {
+            "line": 4,
+            "column": 2
+          }
+        },
+        "quote": "😀",
+        "before": "argumentTwo);\n\n  indented();   \n",
+        "after": " emoji ``code`` here\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "insertion",
+        "text": "x",
+        "id": "s5",
+        "path": "a.rs",
+        "range": {
+          "start": {
+            "line": 1,
+            "column": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 0
+          }
+        },
+        "quote": "",
+        "before": "\n",
+        "after": "\n\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [
+      "s1",
+      "s2",
+      "e1",
+      "l2"
+    ],
+    "expected": "# Review notes\n\n22 notes on 5 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `Makefile`\n\n### 1. Suggested deletion, line 2\n\n```\n\tbuild\n```\n\nDelete this line.\n\n## `a.rs`\n\n### 2. Suggested replacement, line 2\n\n```rust\n    let config = load();\n```\n\nReplace this line with:\n\n```rust\n    let config = Config::load();\n```\n\n### 3. Comment on lines 2–4\n\n```rust\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n```\n\nHm.\n\n### 4. Suggested insertion, line 2\n\nAdd at the end of line 2:\n\n```rust\nx\n```\n\n### 5. Suggested deletion, line 3\n\n```rust\n\"{config:?}\"\n```\n\nDelete this text.\n\nNote: spaced note\n\n### 6. Suggested insertion, line 4\n\nInsert at the start of line 4 (`run(config);`):\n\n```rust\n  \n```\n\n## `docs/long.py`\n\n### 7. Suggested insertion, line 2\n\nInsert in line 2, at column 61, between `…ThatGoesOnAndOn = computeSomethi` and `ngExpensive(argumentOne, argumen…`:\n\n```python\n/* x */\n```\n\n### 8. Suggested insertion, line 2\n\nInsert after line 2 (`…nsive(argumentOne, argumentTwo);`):\n\n```python\nnext();\n```\n\n### 9. Suggested insertion, line 3\n\nAdd at the end of line 3 (`…sive(argumentOne, argumentTwo);`):\n\n```python\nblank\n```\n\n### 10. Suggested insertion, line 4\n\nInsert in line 4, at column 14, between `indented();` and `   `:\n\n```python\nx\n```\n\n### 11. Comment on line 5\n\n```python\n😀\n```\n\nEmoji.\n\n### 12. Comment on line 5\n\n```python\nemoji\n```\n\nEmoji before.\n\n### 13. Suggested insertion, line 5\n\nAdd at the end of line 5 (```😀 emoji ``code`` here```):\n\n```python\n `y`\n```\n\n## `src/main.rs`\n\n### 14. Suggested insertion, line 1\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 15. Suggested insertion, line 2\n\nInsert after line 2 (`let config = load();`):\n\n```rust\n    check(&config);\n```\n\n### 16. Suggested deletion, line 3\n\n```rust\n    println!(\"{config:?}\");\n```\n\nDelete this line.\n\nNote: Noise.\n\n### 17. Suggested replacement, line 4\n\n```rust\nconfig\n```\n\nReplace this text with:\n\n```rust\nsettings\n```\n\n## `src/ü/naïve.TS`\n\n### 18. Comment on line 3\n\n```ts\n}\n```\n\nUpper-case extension.\n\n## Notes on code that has changed\n\nThe text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.\n\n### 19. Suggested insertion in `a.rs`\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 20. Suggested insertion in `docs/long.py`\n\nInsert right after `…ThatGoesOnAndOn = computeSomethi`:\n\n```python\n/* x */\n```\n\n### 21. Suggested insertion in `docs/long.py`\n\nInsert after the line `…sive(argumentOne, argumentTwo);`:\n\n```python\n\n```\n\n### 22. Suggested insertion in `docs/long.py`\n\nInsert right before `  indented();`:\n\n```python\nfirst\n```\n"
+  }
+]

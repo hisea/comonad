@@ -39,6 +39,7 @@ function FolderView(props: { path: string }) {
   // One file is open at a time; there are no tabs.
   const openFile = signal<string | null>(null);
   const notes = folderAnnotations(props.path);
+  cleanup(() => notes.dispose());
   const reveal = signal<Reveal | null>(null);
   // A heading a link in a Markdown file asked for, in the file it opened.
   const anchor = signal<(AnchorRequest & { file: string }) | null>(null);

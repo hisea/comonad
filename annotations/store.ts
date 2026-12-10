@@ -3,6 +3,11 @@
 // is then renamed over the store file, so a crash leaves the old file or the
 // new one, never half of one. A store file that cannot be read as annotations
 // is moved aside, under another name, and reported; it is never overwritten.
+//
+// The app is not the only writer: the MCP server (`comonad-mcp`, in
+// `ext/comonad-native`) changes the same files. A change takes the store's
+// lock, the directory `<store file>.lock`, which both take; it reads the file
+// again under the lock and writes what it read with the change made.
 
 import fs from "fs/promises";
 import path from "path";
@@ -14,7 +19,10 @@ export interface StoreFs {
   readFile(path: string, encoding: "utf8"): Promise<string>;
   writeFile(path: string, data: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
-  mkdir(path: string, options: { recursive: true }): Promise<void>;
+  /** Without `recursive`, fails with `EEXIST` when the directory is there. */
+  mkdir(path: string, options?: { recursive: true }): Promise<unknown>;
+  rmdir(path: string): Promise<void>;
+  stat(path: string): Promise<{ mtimeMs: number; size: number }>;
 }
 
 /** Where the store files are: `annotations` in the app's data directory, or null when the host has none. */
@@ -97,14 +105,96 @@ export async function saveAnnotations(
   annotations: readonly Annotation[],
   files: StoreFs = fs,
 ): Promise<{ corrupt?: Loaded["corrupt"] }> {
-  const { corrupt } = await loadAnnotations(dir, folder, files);
-  await files.mkdir(dir, { recursive: true });
-  const file = path.join(dir, storeFileName(folder));
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-  const content: StoreFile = { version: VERSION, folder, annotations: [...annotations] };
-  await files.writeFile(temporary, JSON.stringify(content, null, 2) + "\n");
-  await files.rename(temporary, file);
+  const { corrupt } = await updateAnnotations(dir, folder, () => annotations, files);
   return corrupt ? { corrupt } : {};
+}
+
+/**
+ * Changes the stored annotations of the folder at absolute path `folder`
+ * under the store's lock: `update` gets them as they are on disk now and gives
+ * the ones to store. Resolves with what was stored. A store file that cannot
+ * be read as annotations is first moved aside, as `loadAnnotations` does.
+ */
+export async function updateAnnotations(
+  dir: string,
+  folder: string,
+  update: (stored: readonly Annotation[]) => readonly Annotation[],
+  files: StoreFs = fs,
+): Promise<{ annotations: readonly Annotation[]; version: StoreVersion | null; corrupt?: Loaded["corrupt"] }> {
+  await files.mkdir(dir, { recursive: true });
+  const release = await lockStore(dir, folder, files);
+  try {
+    const { annotations: stored, corrupt } = await loadAnnotations(dir, folder, files);
+    const annotations = update(stored);
+    const file = path.join(dir, storeFileName(folder));
+    const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+    const content: StoreFile = { version: VERSION, folder, annotations: [...annotations] };
+    await files.writeFile(temporary, JSON.stringify(content, null, 2) + "\n");
+    await files.rename(temporary, file);
+    // Taken under the lock: a later change by anyone else gives another one.
+    const version = await storeVersion(dir, folder, files);
+    return corrupt ? { annotations, version, corrupt } : { annotations, version };
+  } finally {
+    await release();
+  }
+}
+
+/** When a store file last changed, and its size: it changed when either differs. */
+export interface StoreVersion {
+  mtimeMs: number;
+  size: number;
+}
+
+export function sameVersion(a: StoreVersion | null, b: StoreVersion | null): boolean {
+  return a === b || (a !== null && b !== null && a.mtimeMs === b.mtimeMs && a.size === b.size);
+}
+
+/** The version of the store file of `folder`; null when there is none. */
+export async function storeVersion(dir: string, folder: string, files: StoreFs = fs): Promise<StoreVersion | null> {
+  try {
+    const { mtimeMs, size } = await files.stat(path.join(dir, storeFileName(folder)));
+    return { mtimeMs, size };
+  } catch (e) {
+    if ((e as { code?: string }).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** A lock older than this was left by a process that ended while holding it. */
+const STALE_LOCK_MS = 10_000;
+/** How long a change waits for the lock. */
+const LOCK_WAIT_MS = 5_000;
+
+/**
+ * Takes the lock of the store of `folder`, the directory `<store file>.lock`
+ * (`comonad-mcp` takes the same), and resolves with the function that gives it
+ * back. Making a directory either succeeds or finds one there, on every system.
+ */
+async function lockStore(dir: string, folder: string, files: StoreFs): Promise<() => Promise<void>> {
+  const lock = path.join(dir, storeFileName(folder)) + ".lock";
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      await files.mkdir(lock);
+      return async () => {
+        await files.rmdir(lock).catch(() => {});
+      };
+    } catch (e) {
+      if ((e as { code?: string }).code !== "EEXIST") throw e;
+    }
+    let age: number;
+    try {
+      age = Date.now() - (await files.stat(lock)).mtimeMs;
+    } catch {
+      continue; // Given back meanwhile.
+    }
+    if (age > STALE_LOCK_MS) {
+      await files.rmdir(lock).catch(() => {});
+      continue;
+    }
+    if (Date.now() > deadline) throw new Error(`the annotation store is busy (locked by ${lock})`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
 }
 
 /** The content of a store file's text; throws, saying what is wrong, when it is not one. */
@@ -135,6 +225,7 @@ function annotationProblem(a: unknown): string | null {
   }
   if (!isRange(a.range)) return "no range";
   if (!STATUSES.includes(a.status as never)) return `unknown status ${JSON.stringify(a.status)}`;
+  if (a.reply !== undefined && typeof a.reply !== "string") return "a reply that is not text";
   const optionalNote = a.note === undefined || typeof a.note === "string";
   switch (a.kind) {
     case "comment":
