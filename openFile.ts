@@ -60,14 +60,14 @@ export type SaveResult =
 /**
  * Writes `text` over the existing file at `path`, keeping its permissions
  * (`Files.save`), unless its size or mtime is no longer `expected`'s, or
- * another program changes it during the save: resolves `null` once written,
- * else why not (a conflict).
+ * another program changes it during the save: resolves with the size and
+ * mtime of the file it wrote, or with why it did not (`conflict`).
  */
 export type FileWriter = (
   path: string,
   text: string,
   expected: { size: number; mtimeMs: number },
-) => Promise<string | null>;
+) => Promise<{ conflict?: string | null; size: number; mtimeMs: number }>;
 
 export interface OpenFileOptions {
   /** How often the file is polled, in milliseconds. */
@@ -233,17 +233,23 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
         return { kind: "error", message: messageOf(e) };
       }
       // The writer checks the size and mtime again right before it replaces the file.
+      let written: { size: number; mtimeMs: number };
       try {
         const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
-        const refused = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
-        if (refused !== null) return { kind: "conflict", message: refused };
+        const result = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
+        if (result.conflict) return { kind: "conflict", message: result.conflict };
+        written = result;
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
-      // The file as saved is what was read last: the polls do not take the save for a change.
+      // The file as saved is what was read last, so the polls do not take the
+      // save for a change; but only while the path still holds that file: one
+      // another program put there since is reloaded by the next poll.
       try {
-        seen = signature(await fs.stat(path));
+        const now = await fs.stat(path);
+        const same = now.size === written.size && Math.abs(now.mtimeMs - written.mtimeMs) < 1;
+        seen = same ? signature(now) : `saved:${signature(written)}`;
       } catch {
         seen = null;
       }

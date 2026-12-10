@@ -252,3 +252,27 @@ test("openFile refuses a save when the file changes between its check and the wr
   file.close();
   await removeCopy(dir);
 });
+
+test("openFile reloads a file another program writes right after a save", async () => {
+  const dir = await copyFixture("open-save-after");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    // The real writer saves, then another program writes the file before the save is done.
+    write: async (p, text, expected) => {
+      const saved = await Files.save(p, text, expected.size, expected.mtimeMs);
+      await fs.writeFile(p, "Theirs, after the save, longer.\n");
+      return saved;
+    },
+  });
+  await until(() => file.content() !== null);
+
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  expect(file.text()).toBe("Mine.\n");
+  // Not taken for the save: the next poll shows it.
+  await file.check();
+  expect(file.text()).toBe("Theirs, after the save, longer.\n");
+  expect(file.state()).toBe("changed");
+  file.close();
+  await removeCopy(dir);
+});
