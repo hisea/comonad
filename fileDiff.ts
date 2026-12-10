@@ -14,9 +14,13 @@ import { openFile } from "./openFile";
 export const MAX_DIFF_BYTES = 5 * 1024 * 1024;
 export const MAX_DIFF_LINES = 100_000;
 
-/** One side of the diff. `absent`: there is no file on that side (added, or deleted). */
+/**
+ * One side of the diff. `absent`: there is no file on that side (added, or
+ * deleted). `bom`: the file starts with a UTF-8 byte order mark, which `text`
+ * leaves out.
+ */
 export type Side =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; bom?: true }
   | { kind: "absent" }
   | { kind: "binary" }
   | { kind: "huge" }
@@ -24,7 +28,8 @@ export type Side =
 
 /** What a diff shows: both texts, or why it cannot. */
 export type DiffContent =
-  | { kind: "texts"; oldText: string; newText: string }
+  /** `bom`: a byte order mark was added or removed, both sides being files. */
+  | { kind: "texts"; oldText: string; newText: string; bom?: "added" | "removed" }
   | { kind: "binary" }
   | { kind: "huge" }
   | { kind: "error"; message: string };
@@ -51,11 +56,11 @@ export function utf8Length(text: string): number {
 }
 
 /** `text` as a side, or `huge` when it is too large to diff: over `MAX_DIFF_BYTES` in UTF-8, or `MAX_DIFF_LINES`. */
-export function textSide(text: string): Side {
+export function textSide(text: string, bom = false): Side {
   // Each UTF-16 unit is at most 3 bytes: a text short enough is not counted byte by byte.
   const tooLarge = text.length > MAX_DIFF_BYTES || (text.length * 3 > MAX_DIFF_BYTES && utf8Length(text) > MAX_DIFF_BYTES);
   if (tooLarge || lineCount(text) > MAX_DIFF_LINES) return { kind: "huge" };
-  return { kind: "text", text };
+  return bom ? { kind: "text", text, bom: true } : { kind: "text", text };
 }
 
 /** What the diff of two sides shows; `null` while one is still being read. */
@@ -65,7 +70,9 @@ export function diffContent(oldSide: Side | null, newSide: Side | null): DiffCon
   if (oldSide.kind === "binary" || newSide.kind === "binary") return { kind: "binary" };
   if (oldSide.kind === "huge" || newSide.kind === "huge") return { kind: "huge" };
   const text = (s: Side) => (s.kind === "text" ? s.text : "");
-  return { kind: "texts", oldText: text(oldSide), newText: text(newSide) };
+  const texts = { kind: "texts" as const, oldText: text(oldSide), newText: text(newSide) };
+  if (oldSide.kind !== "text" || newSide.kind !== "text" || !oldSide.bom === !newSide.bom) return texts;
+  return { ...texts, bom: newSide.bom ? "added" : "removed" };
 }
 
 /** git's `<rev>:<path>` for a path relative to the open folder (git runs with `-C` there). */
@@ -110,7 +117,8 @@ export async function readBlob(git: Git, id: string): Promise<Side> {
   if (blob.code !== 0) return { kind: "error", message: blob.stderr.trim() || `Cannot read ${id}` };
   const text = blob.stdout;
   if (text.includes("\0") || text.includes("\uFFFD") || utf8Length(text) !== bytes) return { kind: "binary" };
-  return textSide(text);
+  // A byte order mark is left out, as the working file's reader leaves it out.
+  return text.startsWith("\uFEFF") ? textSide(text.slice(1), true) : textSide(text);
 }
 
 /** How often the base is asked about, in milliseconds. */
@@ -138,7 +146,7 @@ export function followFileDiff(git: Git, folder: string, change: Change, base: B
     newSide = computed((): Side | null => {
       const c = file.content();
       if (!c) return null;
-      if (c.kind === "text") return textSide(c.text);
+      if (c.kind === "text") return textSide(c.text, c.bom === true);
       if (c.kind === "binary") return { kind: "binary" };
       if (c.kind === "tooLarge") return { kind: "huge" };
       return { kind: "error", message: `Cannot read the file: ${c.message}` };

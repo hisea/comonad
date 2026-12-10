@@ -37,7 +37,7 @@ const GONE_BASE = "fn gone() {}\n";
 function blob(file: string, id: string, text: string): Record<string, Answer> {
   return {
     [`rev-parse --verify --quiet HEAD:./${file}`]: { stdout: `${id}\n` },
-    [`cat-file -s ${id}`]: { stdout: `${text.length}\n` },
+    [`cat-file -s ${id}`]: { stdout: `${new TextEncoder().encode(text).length}\n` },
     [`cat-file blob ${id}`]: { stdout: text },
   };
 }
@@ -188,6 +188,37 @@ test("a refresh keeps the change scrolled to, not the one last gone to by keyboa
   await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false, { timeout: 3000 });
   // The change scrolled to (the third, or the second near it), not the first plus one.
   expect(["Change 3 of 4", "Change 4 of 4"]).toContain(position(app));
+});
+
+test("a byte order mark is not a change of the first line; one added or removed is noted", async () => {
+  const BOM = "\uFEFF";
+  const base = "first\nsecond\nthird\n";
+  const { app, dir } = await openChanged("diff-bom", {
+    status: modified("kept.txt") + modified("added.txt") + modified("removed.txt"),
+    answers: {
+      ...blob("kept.txt", "fff1", BOM + base),
+      ...blob("added.txt", "fff2", base),
+      ...blob("removed.txt", "fff3", BOM + base),
+    },
+  });
+  await fs.writeFile(path.join(dir, "kept.txt"), BOM + base.replace("third", "THIRD"));
+  await fs.writeFile(path.join(dir, "added.txt"), BOM + base);
+  await fs.writeFile(path.join(dir, "removed.txt"), base);
+
+  // Both have one: only the third line changed.
+  await app.press("id:change:kept.txt");
+  await app.waitUntil(() => app.texts().includes("+1 −1"));
+  expect(app.texts()).toContain("first");
+  expect(app.shows("id:diff-bom")).toBe(false);
+
+  // One added: a note, not a change of the first line.
+  await app.press("id:change:added.txt");
+  await app.waitFor("text:Byte order mark added");
+  await app.waitUntil(() => position(app) === "No changes");
+
+  await app.press("id:change:removed.txt");
+  await app.waitFor("text:Byte order mark removed");
+  await app.waitUntil(() => position(app) === "No changes");
 });
 
 test("a binary file and a file too large show a note; a 10,000-line change shows", async () => {

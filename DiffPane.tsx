@@ -103,7 +103,11 @@ export function DiffPane(props: {
   const show = async (next: Texts) => {
     const before = shown();
     if (!before || !diff) return shown.set(next);
-    if (before.oldText === next.oldText && before.newText === next.newText) return;
+    if (before.oldText === next.oldText && before.newText === next.newText) {
+      // Only a byte order mark added or removed: the changes stay where they are.
+      if (before.bom !== next.bom) shown.set(next);
+      return;
+    }
     const n = ++refresh;
     const at = await diff.currentHunk();
     const anchor = at === null ? undefined : hunks[at];
@@ -227,6 +231,13 @@ export function DiffPane(props: {
             <If when={shown()}>
               {(texts) => (
                 <View class="flex-1">
+                  <If when={texts().bom}>
+                    {(bom) => (
+                      <Text testID="diff-bom" class="border-b border-border px-3 py-1 text-xs text-muted-foreground">
+                        {`Byte order mark ${bom()}`}
+                      </Text>
+                    )}
+                  </If>
                   {/* Hidden, not unmounted, while Markdown is rendered: the view keeps its place. */}
                   <View class={rendered() ? "hidden" : "flex-1"}>
                     <DiffView

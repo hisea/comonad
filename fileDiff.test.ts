@@ -87,6 +87,21 @@ test("readBlob checks the size before reading, and tells binary from text", asyn
   expect(await readBlob(g, "short")).toEqual({ kind: "binary" });
 });
 
+test("readBlob leaves out a byte order mark and says it had one; diffContent notes one added or removed", async () => {
+  const g = git({
+    "cat-file -s bom": { stdout: "7\n" },
+    "cat-file blob bom": { stdout: "\uFEFFabc\n" },
+  });
+  const withBom = await readBlob(g, "bom");
+  expect(withBom).toEqual({ kind: "text", text: "abc\n", bom: true });
+  const plain = textSide("abc\n");
+  expect(diffContent(withBom, textSide("abc\n", true))).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n" });
+  expect(diffContent(withBom, plain)).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n", bom: "removed" });
+  expect(diffContent(plain, withBom)).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n", bom: "added" });
+  // A whole file added or deleted is not noted.
+  expect(diffContent({ kind: "absent" }, withBom)).toEqual({ kind: "texts", oldText: "", newText: "abc\n" });
+});
+
 const hunk = (index: number, oldStart: number, newStart: number): DiffHunk => ({
   index,
   oldStart,
