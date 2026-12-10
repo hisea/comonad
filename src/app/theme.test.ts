@@ -28,6 +28,12 @@ function blend(over: string, under: string, alpha: number): string {
   return "#" + mixed.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("");
 }
 
+/** The alpha of `#rrggbbaa`, 1 for `#rrggbb`. */
+function alpha(color: string): number {
+  const hex = color.replace("#", "");
+  return hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+}
+
 /** The annotation card's title colors, by appearance (Tailwind yellow/red/green *-800 and *-300). */
 const ANNOTATION_TITLE = { light: "#854d0e", dark: "#fde047" };
 const DELETION_TITLE = { light: "#b91c1c", dark: "#fca5a5" };
@@ -52,7 +58,7 @@ test("every theme reads: text, muted text and primary buttons meet WCAG AA", () 
 test("find matches and the current match keep the code readable", () => {
   eachTheme((theme, c, scheme) => {
     for (const token of ["find", "find-current"] as const) {
-      const behind = blend(c[token], c.background, 1);
+      const behind = blend(c[token], c.background, alpha(c[token]));
       const ratio = contrast(c.foreground, behind);
       expect([`${theme.id} ${scheme} ${token}`, ratio >= 4.5]).toEqual([`${theme.id} ${scheme} ${token}`, true]);
     }

@@ -140,9 +140,9 @@ async function writeSettings(next: AppSettings): Promise<void> {
 }
 
 /** Sets a setting, previewing it (`persist: false`) or keeping it for the next launch (the default). */
-function change(patch: Partial<AppSettings>, persist: boolean): void {
+function change(patch: Partial<AppSettings>, persist: boolean, force = false): void {
   const next = { ...current(), ...patch };
-  if (next.theme === current().theme && next.appearance === current().appearance) return;
+  if (!force && next.theme === current().theme && next.appearance === current().appearance) return;
   current.set(next);
   if (!persist) return;
   // A valid file's unknown keys stay; an invalid one is replaced now that the user changed something.
@@ -151,9 +151,9 @@ function change(patch: Partial<AppSettings>, persist: boolean): void {
 }
 
 /** Chooses a color theme; `persist: false` is a live preview, not a change of the file. */
-export function setThemeId(id: string, options: { persist?: boolean } = {}): void {
+export function setThemeId(id: string, options: { persist?: boolean; force?: boolean } = {}): void {
   const theme = themeById(id);
-  change({ theme: theme.id }, options.persist !== false);
+  change({ theme: theme.id }, options.persist !== false, options.force === true);
 }
 
 /** Chooses the appearance mode; `persist: false` previews it. */

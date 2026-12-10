@@ -37,10 +37,15 @@ async function start(folder: string, data: string, colorScheme: "light" | "dark"
 
 /** The resolved color of the folder path's text, which follows `foreground`. */
 function foreground(app: App): string {
-  return app.spanStyle("id:folder-path").color;
+  try {
+    return app.spanStyle("id:folder-path-foreground").color;
+  } catch {
+    return "";
+  }
 }
 
 const COMONAD_LIGHT = "#252525ff";
+const COMONAD_DARK = "#fbfbfbff";
 const GITHUB_DARK = "#e6edf3ff";
 const GITHUB_LIGHT = "#1f2328ff";
 
@@ -130,15 +135,12 @@ test("the Color theme palette previews as the selection moves, and Escape restor
   await app.waitFor("id:command:theme.color");
   await app.keyboard.press("enter");
   await app.waitFor("id:theme-palette");
-  await app.waitFor("id:theme:comonad");
-  expect(app.accessibility("id:theme:comonad")?.selected).toBe(true);
+  await app.waitFor("id:theme:comonad");  expect(app.accessibility("id:theme:comonad")?.selected).toBe(true);
 
   // GitHub is the next theme: moving previews it before Enter or a press.
-  await app.keyboard.press("down");
-  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  await app.keyboard.press("down");  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
   await app.keyboard.press("escape");
-  await app.waitFor("id:theme-palette", { state: "gone" });
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
 
   // Escape kept no preview: nothing was written.
   await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
@@ -151,8 +153,7 @@ test("the Color theme palette previews as the selection moves, and Escape restor
   await app.waitFor("id:theme-palette");
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
-  await app.waitFor("id:theme-palette", { state: "gone" });
-  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
   await app.waitUntil(async () => {
     try {
       const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
@@ -162,6 +163,20 @@ test("the Color theme palette previews as the selection moves, and Escape restor
     }
   });
 
+  app.dispose();
+  await removeCopy(folder);
+});
+
+test("System follows the system appearance live", async () => {
+  const folder = await copyFixture("theme-system");
+  const data = await tempData("theme-system-data");
+  const app = await start(folder, data);
+  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  // The setting is System (the default), so the app follows the system.
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => foreground(app) === COMONAD_DARK);
+  await app.setColorScheme("light");
+  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
   app.dispose();
   await removeCopy(folder);
 });

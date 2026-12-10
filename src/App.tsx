@@ -543,7 +543,7 @@ function FolderView(props: { path: string }) {
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
         <View class="flex-1" selectable>
           <Text testID="folder-path" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
-            {props.path}
+            <Text testID="folder-path-foreground">{props.path}</Text>
           </Text>
         </View>
         <If when={notice()}>
@@ -728,7 +728,7 @@ function App() {
     ),
   );
   return (
-    <View class="flex-1 bg-background text-(length:--text-base)">
+    <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => <FolderView path={path()} />}
       </If>

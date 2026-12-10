@@ -297,7 +297,7 @@ export function QuickOpen(props: {
     if (!theme) return;
     themeKept = true;
     previewFrom = null;
-    setThemeId(theme.id);
+    setThemeId(theme.id, { force: true });
     props.onClose();
   };
 
