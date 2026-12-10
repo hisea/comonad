@@ -25,9 +25,9 @@ async function dataDir(name: string): Promise<string> {
   return dir;
 }
 
-async function start(folder: string, data: string): Promise<App> {
+async function start(folder: string, data: string, platform: "macos" | "windows" = "macos"): Promise<App> {
   const app = await open("./App.tsx", {
-    platform: "macos",
+    platform,
     width: 1000,
     height: 700,
     modules: native([folder], data),
@@ -77,6 +77,28 @@ test("ctrl+tab switches to the previous file; ctrl+- and ctrl+shift+- go back an
   await app.waitUntil(() => editor(app).includes("zeta"));
   await app.keyboard.press("ctrl+shift+minus");
   await app.waitUntil(() => editor(app) === NOTES);
+  await removeCopy(dir);
+  await removeCopy(data);
+});
+
+test("on Windows and Linux ctrl+- zooms, and alt+left and alt+right go back and forward", async () => {
+  const dir = await copyFixture("nav-keys-windows");
+  const data = await dataDir("nav-keys-windows-data");
+  await fs.writeFile(`${dir}/notes.txt`, NOTES);
+  const app = await start(dir, data, "windows");
+  await openFile(app, "notes.txt");
+  await app.press("text:Zeta.toml");
+  await app.waitUntil(() => editor(app).includes("zeta"));
+
+  // ctrl+- is zoom out here, not back.
+  await app.keyboard.press("ctrl+minus");
+  await app.waitFor("text:90%");
+  await app.waitUntil(() => editor(app).includes("zeta"));
+
+  await app.keyboard.press("alt+left");
+  await app.waitUntil(() => editor(app) === NOTES);
+  await app.keyboard.press("alt+right");
+  await app.waitUntil(() => editor(app).includes("zeta"));
   await removeCopy(dir);
   await removeCopy(data);
 });
