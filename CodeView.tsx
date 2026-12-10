@@ -590,6 +590,8 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
   const isText = computed(() => open.content()?.kind === "text");
   const editable = signal(false);
   const buffer = signal<string | null>(null);
+  // The editor stays while there are edits, even when the file on disk is no longer text.
+  const showsText = computed(() => isText() || buffer() !== null);
   const notice = signal<string | null>(null);
   let base = "";
   const unsaved = computed(() => buffer() !== null);
@@ -620,7 +622,9 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
     const disk = open.text();
     untracked(() => {
       const b = buffer();
-      if (b === null || disk === null) return diskMoved.set(false);
+      if (b === null) return diskMoved.set(false);
+      // Replaced on disk by a file that is not text (binary, too large).
+      if (disk === null) return diskMoved.set(open.content() !== null);
       if (open.state() !== "gone" && editorText(disk) === b) {
         base = disk;
         batch(() => {
@@ -655,25 +659,26 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
 
   let saving: Promise<boolean> | null = null;
   /**
-   * Writes the edits over the file. `over`: over the disk's text as read
-   * last rather than the one the edits began from, or as the file again
-   * when it is gone (Keep mine).
+   * Writes the edits: `save`, over the file as the edits began from it;
+   * `over` (Keep mine), over the file as read last; `recreate` (Keep mine
+   * on a deleted file), as the file again, never over one that is there.
    */
-  const write = (over: boolean): Promise<boolean> => {
+  const write = (how: "save" | "over" | "recreate"): Promise<boolean> => {
     saving ??= (async () => {
       const b = buffer();
       if (b === null) return true;
       const written = withLineEnding(b, lineEnding(base));
-      const result = !over
-        ? await open.save(written, base)
-        : gone()
-          ? await open.recreate(written)
-          : await open.save(written, open.text() ?? "");
+      const result =
+        how === "save"
+          ? await open.save(written, base)
+          : how === "recreate"
+            ? await open.recreate(written)
+            : await open.save(written, open.text());
       return settle(result, b, written);
     })().finally(() => (saving = null));
     return saving;
   };
-  const save = () => write(false);
+  const save = () => write("save");
 
   // Resolving a conflict, each way after the user confirms it.
   const name = path.basename(props.file);
@@ -690,7 +695,8 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
         : "The version on disk now is replaced by yours.",
       CONFIRM_ACTIONS.keepMine,
     );
-    if (ok && conflict()) await write(true);
+    // As confirmed: a file confirmed to be created again is never written over, should one appear meanwhile.
+    if (ok && conflict()) await write(recreating ? "recreate" : "over");
   };
   const takeDisk = async () => {
     const ok = await confirm(
@@ -711,10 +717,10 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
   // A Markdown file shows its source (which can be edited) or the text rendered, the edits included.
   const isMarkdown = /\.(md|markdown)$/i.test(props.file);
   const markdownMode = signal<"source" | "rendered">("source");
-  const rendered = computed(() => isMarkdown && isText() && markdownMode() === "rendered");
+  const rendered = computed(() => isMarkdown && showsText() && markdownMode() === "rendered");
 
   const toggle = () => {
-    if (!isText()) return;
+    if (!showsText()) return;
     // Editing is in the source.
     if (!editable()) {
       markdownMode.set("source");
@@ -745,7 +751,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
         file={props.file}
         root={props.root}
         edit={{
-          canEdit: isText(),
+          canEdit: showsText(),
           editable: editable(),
           unsaved: unsaved(),
           notice: notice(),
@@ -753,7 +759,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
           onSave: () => void save(),
         }}
         markdown={
-          isMarkdown && isText()
+          isMarkdown && showsText()
             ? { rendered: rendered(), onToggle: () => markdownMode.update((m) => (m === "source" ? "rendered" : "source")) }
             : null
         }
@@ -761,7 +767,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
       <If when={open.content()}>
         {(content) => (
           // The editor stays while the text changes, so a reload keeps the scroll position.
-          <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
+          <If when={content().kind === "text" || unsaved()} else={<Message text={describe(content())} />}>
             <If when={conflict()}>
               <ConflictBar
                 gone={gone()}
@@ -805,7 +811,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
           </If>
         )}
       </If>
-      <If when={open.content()?.kind === "text"}>
+      <If when={showsText()}>
         <StatusLine state={state()} gone={gone()} />
       </If>
     </View>

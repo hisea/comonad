@@ -35,12 +35,17 @@ const NOTES = "Notes kept beside the code.\n";
 const THEIRS = "Theirs, written by the agent.\n";
 
 /** The app on a fresh copy with `notes.txt` (`NOTES`) open: the copy, the file and the notifications shown. */
-async function openNotes(name: string) {
+async function openNotes(name: string, more: Record<string, Record<string, (...args: any[]) => unknown>> = {}) {
   const dir = await copyFixture(name);
   const file = `${dir}/notes.txt`;
   await fs.writeFile(file, NOTES);
   const shown: Shown[] = [];
-  const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 700, modules: modules([dir], shown) });
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: { ...modules([dir], shown), ...more },
+  });
   await app.waitFor("id:file-tree");
   await app.press("text:notes.txt");
   await app.waitFor("id:code-editor");
@@ -194,6 +199,69 @@ test("a file deleted while edited: Discard mine drops the edits, and it stays de
   expect(app.texts()).toContain("Deleted or renamed on disk: showing the last text read");
   expect(editor(app)).toBe(NOTES);
   await expect(fs.stat(file)).rejects.toThrow();
+  await removeCopy(dir);
+});
+
+test("a file recreated on disk while Keep mine's confirmation is open is not written over", async () => {
+  let file = "";
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const ctx = await openNotes("state-deleted-race", {
+    "nsh/base": {
+      // Confirmed only once another program made the file again, and the polls saw it.
+      "AlertDialog.show": async () => {
+        await fs.writeFile(file, THEIRS);
+        await sleep(800);
+        return { action: "confirm" };
+      },
+    },
+  });
+  const { app, dir } = ctx;
+  file = ctx.file;
+  await edit(app, "Mine.");
+  await app.waitFor("id:status:unsaved");
+  await fs.unlink(file);
+  await app.waitFor("id:status:conflict", { timeout: 1000 });
+
+  await app.press("id:keep-mine");
+  await app.waitFor("id:save-notice", { timeout: 3000 });
+  expect(await fs.readFile(file, "utf8")).toBe(THEIRS);
+  // Still in conflict, now with the new file, and the edit stays.
+  await app.waitFor("id:status:conflict");
+  expect(app.texts()).toContain("Conflict: changed on disk while you edited");
+  expect(editor(app)).toBe(NOTES + "Mine.");
+  await removeCopy(dir);
+});
+
+test("a file replaced on disk by one that is not text while edited is a conflict; Keep mine writes the text over it", async () => {
+  const { app, dir, file } = await openNotes("state-binary-keep");
+  app.onDialog(() => CONFIRM_ACTIONS.keepMine);
+  await edit(app, "Mine.");
+  await app.waitFor("id:status:unsaved");
+
+  await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
+  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:conflict-bar");
+  // The edits stay on screen.
+  expect(editor(app)).toBe(NOTES + "Mine.");
+
+  await app.press("id:keep-mine");
+  await app.waitFor("id:status:inStep");
+  expect(await fs.readFile(file, "utf8")).toBe(NOTES + "Mine.");
+  await removeCopy(dir);
+});
+
+test("a file replaced on disk by one that is not text while edited: Take disk version shows it is not text", async () => {
+  const { app, dir, file } = await openNotes("state-binary-take");
+  app.onDialog(() => CONFIRM_ACTIONS.takeDisk);
+  await edit(app, "Mine.");
+  await app.waitFor("id:status:unsaved");
+  await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
+  await app.waitFor("id:status:conflict", { timeout: 1000 });
+
+  await app.press("id:take-disk");
+  await app.waitFor("text:This file is not text.");
+  expect(app.shows("id:conflict-bar")).toBe(false);
+  expect(app.shows("id:pending-files")).toBe(false);
   await removeCopy(dir);
 });
 

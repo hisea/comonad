@@ -39,10 +39,12 @@ export interface OpenFile {
    * Writes `text` over the file, as the user's save of edits made to
    * `base`, the text they started from: refused when the file is gone, when
    * it changed on disk (its size or mtime) since it was read last, or when
-   * what was read last is not `base` (a reload since the edits began). On
-   * success, `text()` is `text` and the file is in step.
+   * what was read last is not `base` (a reload since the edits began; `null`:
+   * what was read last is not text, so a file that became binary or too
+   * large is written over only when the user chose to). On success,
+   * `text()` is `text` and the file is in step.
    */
-  save(text: string, base: string): Promise<SaveResult>;
+  save(text: string, base: string | null): Promise<SaveResult>;
   /**
    * Creates the file again with `text`, as the user's save of edits to a file
    * that is `gone`: refused (`conflict`) unless it is gone, and when another
@@ -237,12 +239,15 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     return next;
   };
 
-  const save = (text: string, base: string): Promise<SaveResult> =>
+  const save = (text: string, base: string | null): Promise<SaveResult> =>
     exclusive(async (): Promise<SaveResult> => {
       const shown = content();
-      if (closed || shown?.kind !== "text") return { kind: "error", message: "The file is not open as text." };
+      if (closed || shown === null || shown.kind === "error") {
+        return { kind: "error", message: "The file is not open." };
+      }
       // Changed on disk since the edits began, or since it was read (or gone): not written over.
-      if (shown.text !== base || state() === "gone") return { kind: "conflict" };
+      if (textOf(shown) !== base || state() === "gone") return { kind: "conflict" };
+      const bom = shown.kind === "text" && shown.bom === true;
       let stats: { size: number; mtimeMs: number };
       try {
         stats = await fs.stat(path);
@@ -255,14 +260,14 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       let written: { size: number; mtimeMs: number };
       try {
         const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
-        const result = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
+        const result = await write(path, bom ? "\uFEFF" + text : text, expected);
         if (result.conflict) return { kind: "conflict", message: result.conflict };
         written = result;
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
-      return saved(text, shown.bom === true, written);
+      return saved(text, bom, written);
     });
 
   /** After a write of `text` that made a file of size and mtime `written`: in step with it. */
