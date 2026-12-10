@@ -82,6 +82,12 @@ test("readBlob checks the size before reading, and tells binary from text", asyn
     // Decoded to a text of another length than the blob's.
     "cat-file -s short": { stdout: "9\n" },
     "cat-file blob short": { stdout: "abc\n" },
+    // A real U+FFFD (ef bf bd): its blob id matches its text.
+    "cat-file -s f488f84910273a9c74822ce1c2311781638074b0": { stdout: "3\n" },
+    "cat-file blob f488f84910273a9c74822ce1c2311781638074b0": { stdout: "\uFFFD" },
+    // A truncated sequence (f0 90 80) decoding to U+FFFD of the same length.
+    "cat-file -s 419a1686890293cec1eb3204dd52a99db60480e1": { stdout: "3\n" },
+    "cat-file blob 419a1686890293cec1eb3204dd52a99db60480e1": { stdout: "\uFFFD" },
   });
   expect(await readBlob(g, "big")).toEqual({ kind: "huge" });
   expect(g.calls).not.toContain("cat-file blob big");
@@ -90,6 +96,8 @@ test("readBlob checks the size before reading, and tells binary from text", asyn
   expect(await readBlob(g, "wide")).toEqual({ kind: "text", text: "é語\n" });
   expect(await readBlob(g, "lossy")).toEqual({ kind: "binary" });
   expect(await readBlob(g, "short")).toEqual({ kind: "binary" });
+  expect(await readBlob(g, "f488f84910273a9c74822ce1c2311781638074b0")).toEqual({ kind: "text", text: "\uFFFD" });
+  expect(await readBlob(g, "419a1686890293cec1eb3204dd52a99db60480e1")).toEqual({ kind: "binary" });
 });
 
 test("readBlob leaves out a byte order mark and says it had one; diffContent notes one added or removed", async () => {
