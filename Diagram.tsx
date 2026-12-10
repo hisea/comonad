@@ -150,7 +150,12 @@ function CardButton(props: { testID: string; label: string; onPress: () => void 
  * when it cannot be, with Mermaid's message. A new source or a theme switch
  * draws it again; an unchanged one comes from the queue's cache.
  */
-export function Diagram(props: { source: string; testID: string }) {
+export function Diagram(props: {
+  source: string;
+  testID: string;
+  /** Find's query is in the source: a match, or the match gone to. The picture cannot show where, so the card says it. */
+  found?: "match" | "current" | null;
+}) {
   const drawn = signal<Drawn>({ state: "drawing" });
   const showSource = signal(false);
   const copied = signal<"copied" | "failed" | null>(null);
@@ -200,7 +205,19 @@ export function Diagram(props: { source: string; testID: string }) {
   };
 
   return (
-    <View testID={props.testID} accessibilityLabel="Mermaid diagram" class="rounded-lg border border-border bg-muted/50 px-3 py-2.5">
+    <View
+      testID={props.testID}
+      accessibilityLabel="Mermaid diagram"
+      accessibilityState={{ selected: props.found === "current" }}
+      class={`rounded-lg border bg-muted/50 px-3 py-2.5 ${
+        props.found === "current" ? "border-orange-500 ring-2 ring-orange-500/60" : props.found ? "border-amber-500/70" : "border-border"
+      }`}
+    >
+      <If when={props.found}>
+        <Text testID={`${props.testID}-found`} class="mb-1.5 pr-20 text-xs text-amber-700 dark:text-amber-300">
+          Found in the diagram's source
+        </Text>
+      </If>
       <If when={failure()}>
         {(message) => (
           <Text testID={`${props.testID}-error`} class="mb-2 pr-20 text-[13px] leading-[19px] text-red-600 dark:text-red-400">

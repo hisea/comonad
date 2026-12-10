@@ -7,3 +7,4 @@ Comonad is a lightweight, reading-first code browser for the age of AI coding ag
 - Annotations (comments, suggested additions and deletions) are stored outside the working tree and must never modify the annotated file.
 - Do only what the task asks. Leave unrelated code alone.
 - Repository text (code, comments, commits, docs) is English.
+- Before you finish, commit all your work on the task branch with a clear message, then run `git status`: it must show nothing to commit and no untracked files. A task that ends with uncommitted changes fails and has to be redone.
