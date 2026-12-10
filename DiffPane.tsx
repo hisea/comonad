@@ -2,7 +2,7 @@
 // file's annotations: they can be made here too, on lines selected on either
 // side (see diffAnnotations.ts). Text colors are set on every Text (see App.tsx).
 
-import { batch, computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import {
   Button,
   type DiffAnnotation,
@@ -30,6 +30,7 @@ import {
   withEditedText,
 } from "./annotations/model";
 import { KIND_MARK } from "./ChangesPanel";
+import { bindCommands } from "./commands";
 import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
 import { diffLineY } from "./diffFind";
@@ -221,10 +222,40 @@ export function DiffPane(props: {
     if (canOpen) props.onOpenAt(await openLine());
   };
 
-  keymap.bind(DIFF_KEYS.nextChange, () => void step(1));
-  keymap.bind(DIFF_KEYS.previousChange, () => void step(-1));
-  keymap.bind(DIFF_KEYS.nextFile, () => props.onFile(1));
-  keymap.bind(DIFF_KEYS.previousFile, () => props.onFile(-1));
+  cleanup(
+    bindCommands([
+      {
+        id: "diff.nextChange",
+        title: "Next Change",
+        category: "Changes",
+        key: DIFF_KEYS.nextChange,
+        run: () => void step(1),
+      },
+      {
+        id: "diff.previousChange",
+        title: "Previous Change",
+        category: "Changes",
+        key: DIFF_KEYS.previousChange,
+        run: () => void step(-1),
+      },
+      {
+        id: "diff.nextFile",
+        title: "Next Changed File",
+        category: "Changes",
+        key: DIFF_KEYS.nextFile,
+        when: () => props.file.index < props.file.count - 1,
+        run: () => props.onFile(1),
+      },
+      {
+        id: "diff.previousFile",
+        title: "Previous Changed File",
+        category: "Changes",
+        key: DIFF_KEYS.previousFile,
+        when: () => props.file.index > 0,
+        run: () => props.onFile(-1),
+      },
+    ]),
+  );
 
   // The file's annotations, found in the file as the diff shows it; resolved ones are not shown.
   const path = props.change.path;
@@ -370,9 +401,34 @@ export function DiffPane(props: {
     props.notes.remove(id);
   };
 
-  keymap.bind(ACTION_KEYS.comment, () => startDraft("comment"));
-  keymap.bind(ACTION_KEYS.deletion, () => startDraft("deletion"));
-  keymap.bind(ACTION_KEYS.insertion, () => startDraft("insertion"));
+  cleanup(
+    bindCommands([
+      {
+        id: "annotate.comment",
+        title: "Comment",
+        category: "Annotate",
+        key: ACTION_KEYS.comment,
+        when: () => target() !== null,
+        run: () => startDraft("comment"),
+      },
+      {
+        id: "annotate.deletion",
+        title: "Suggest Deletion",
+        category: "Annotate",
+        key: ACTION_KEYS.deletion,
+        when: () => target()?.kind === "lines",
+        run: () => startDraft("deletion"),
+      },
+      {
+        id: "annotate.insertion",
+        title: "Suggest Insertion",
+        category: "Annotate",
+        key: ACTION_KEYS.insertion,
+        when: () => target()?.kind === "lines",
+        run: () => startDraft("insertion"),
+      },
+    ]),
+  );
 
   const form = (kind: Kind, title: string, onSave: () => void) => (
     <AnnotationForm
@@ -414,7 +470,18 @@ export function DiffPane(props: {
   // its character offsets, so two on one line are two places to go to, not one; when there are several, the
   // find bar shows them in a small preview, the current one stronger.
   const find = findSession();
-  keymap.bind(FIND_KEYS.open, () => find.show(), { when: "always" });
+  cleanup(
+    bindCommands([
+      {
+        id: "find.inFile",
+        title: "Find in File",
+        category: "Search",
+        key: FIND_KEYS.open,
+        keyOptions: { when: "always" },
+        run: () => find.show(),
+      },
+    ]),
+  );
   const findSide = signal<DiffSide>("new");
   const findText = computed(() => {
     const t = shown();

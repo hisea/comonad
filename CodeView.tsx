@@ -21,6 +21,7 @@ import type { LineChange } from "./diff";
 import { editorText } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type FileState, STATE_CLASS, stateText } from "./fileState";
+import { bindCommands } from "./commands";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import {
@@ -276,14 +277,34 @@ function TextView(props: {
     forms.remove(id);
   };
 
-  // Only while the code is shown: a Markdown file's rendered view has keys of its own.
+  // Only while the code is shown: a Markdown file's rendered view has commands of its own.
   effect(() => {
     if (!props.notes || !props.active) return;
-    return keymap.bind({
-      [ACTION_KEYS.comment]: () => startDraft("comment"),
-      [ACTION_KEYS.deletion]: () => startDraft("deletion"),
-      [ACTION_KEYS.insertion]: () => startDraft("insertion"),
-    });
+    return bindCommands([
+      {
+        id: "annotate.comment",
+        title: "Comment",
+        category: "Annotate",
+        key: ACTION_KEYS.comment,
+        when: () => selected(),
+        run: () => startDraft("comment"),
+      },
+      {
+        id: "annotate.deletion",
+        title: "Suggest Deletion",
+        category: "Annotate",
+        key: ACTION_KEYS.deletion,
+        when: () => selected(),
+        run: () => startDraft("deletion"),
+      },
+      {
+        id: "annotate.insertion",
+        title: "Suggest Insertion",
+        category: "Annotate",
+        key: ACTION_KEYS.insertion,
+        run: () => startDraft("insertion"),
+      },
+    ]);
   });
 
   // Scrolls to an annotation chosen in the panel, once it is found in the text.
@@ -731,20 +752,50 @@ function FileView(props: {
   cleanup(() => {
     if (find.open()) find.close();
   });
-  keymap.bind(
-    FIND_KEYS.open,
-    () => {
-      if (showsText() && !comparing()) find.show();
-    },
-    { when: "always" },
+  cleanup(
+    bindCommands([
+      {
+        id: "edit.toggle",
+        title: "Toggle Edit",
+        category: "Edit",
+        key: EDIT_KEY,
+        keyOptions: { when: "always" },
+        when: () => showsText() && s.canEdit(),
+        run: toggle,
+      },
+      {
+        id: "file.save",
+        title: "Save",
+        category: "File",
+        key: SAVE_KEY,
+        keyOptions: { when: "always" },
+        when: () => showsText() && s.editable(),
+        run: () => void s.save(),
+      },
+      {
+        id: "find.inFile",
+        title: "Find in File",
+        category: "Search",
+        key: FIND_KEYS.open,
+        keyOptions: { when: "always" },
+        when: () => showsText() && !comparing(),
+        run: () => find.show(),
+      },
+      {
+        id: "markdown.toggle",
+        title: "Toggle Markdown View",
+        category: "View",
+        key: MARKDOWN_TOGGLE_KEY,
+        keyOptions: { when: "always" },
+        when: () => markdown && showsText(),
+        run: () => void setMode(s.mode() === "rendered" ? "source" : "rendered"),
+      },
+    ]),
   );
   effect(() => {
     if (comparing()) untracked(() => find.open() && find.close());
   });
 
-  // "always": the editor has the focus, and counts as editing.
-  keymap.bind(EDIT_KEY, toggle, { when: "always" });
-  keymap.bind(SAVE_KEY, () => void s.save(), { when: "always" });
   // The file's own undo history, so it still works after another file was shown.
   keymap.bind("mod+z", () => {
     if (s.editable() && !find.open()) s.undo();
@@ -753,9 +804,6 @@ function FileView(props: {
     if (s.editable() && !find.open()) s.redo();
   }, { when: "always", overFocused: true });
   if (markdown) {
-    keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(s.mode() === "rendered" ? "source" : "rendered"), {
-      when: "always",
-    });
     // An annotation chosen in the panel shows in the source.
     effect(() => {
       const r = props.reveal;

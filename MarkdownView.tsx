@@ -19,7 +19,6 @@ import {
   computed,
   effect,
   host,
-  keymap,
   List,
   type ListRef,
   openUrl,
@@ -32,6 +31,7 @@ import {
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewDocument } from "nsh/base";
 import fs from "fs/promises";
 import { ACTION_KEYS, annotationForms, fileAnnotations, SelectionActions, StaleBar } from "./Annotate";
+import { bindCommands } from "./commands";
 import { insertionPoint } from "./annotations/draw";
 import type { FolderAnnotations } from "./annotations/folder";
 import type { Filter, Kind } from "./annotations/model";
@@ -317,11 +317,34 @@ export function MarkdownView(props: {
     selectable?.clearSelection();
   };
   if (props.notes) {
-    keymap.bind({
-      [ACTION_KEYS.comment]: () => startDraft("comment"),
-      [ACTION_KEYS.deletion]: () => startDraft("deletion"),
-      [ACTION_KEYS.insertion]: () => startDraft("insertion"),
-    });
+    cleanup(
+      bindCommands([
+        {
+          id: "annotate.comment",
+          title: "Comment",
+          category: "Annotate",
+          key: ACTION_KEYS.comment,
+          when: () => placement()?.ok === true,
+          run: () => startDraft("comment"),
+        },
+        {
+          id: "annotate.deletion",
+          title: "Suggest Deletion",
+          category: "Annotate",
+          key: ACTION_KEYS.deletion,
+          when: () => placement()?.ok === true,
+          run: () => startDraft("deletion"),
+        },
+        {
+          id: "annotate.insertion",
+          title: "Suggest Insertion",
+          category: "Annotate",
+          key: ACTION_KEYS.insertion,
+          when: () => placement()?.ok === true,
+          run: () => startDraft("insertion"),
+        },
+      ]),
+    );
   }
   const changed = computed(() => {
     const changes = props.changedLines;
