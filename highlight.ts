@@ -88,6 +88,18 @@ export function openHighlight(engine: Exclude<Highlighter, "nsh">): HighlightSes
   };
 }
 
+/** The inline style of one token in the current appearance. */
+export function highlightRunStyle(token: HighlightStyle, dark = colorScheme() === "dark"): Record<string, unknown> {
+  const style: Record<string, unknown> = { color: dark ? token.dark : token.light };
+  if (token.bold) style.fontWeight = "bold";
+  if (token.italic) style.fontStyle = "italic";
+  const decorations = [token.underline ? "underline" : null, token.strikethrough ? "line-through" : null].filter(
+    Boolean,
+  );
+  if (decorations.length > 0) style.textDecorationLine = decorations.join(" ");
+  return style;
+}
+
 /** The decorations of `runs` in the current appearance, with `styles`. */
 export function highlightDecorations(
   runs: readonly HighlightRun[],
@@ -98,13 +110,7 @@ export function highlightDecorations(
   for (const run of runs) {
     const token = styles[run.style];
     if (!token || run.start >= run.end) continue;
-    const style: Record<string, unknown> = { color: dark ? token.dark : token.light };
-    if (token.bold) style.fontWeight = "bold";
-    if (token.italic) style.fontStyle = "italic";
-    const decorations = [token.underline ? "underline" : null, token.strikethrough ? "line-through" : null].filter(
-      Boolean,
-    );
-    if (decorations.length > 0) style.textDecorationLine = decorations.join(" ");
+    const style = highlightRunStyle(token, dark);
     out.push({
       range: {
         start: { line: run.line, column: run.start },

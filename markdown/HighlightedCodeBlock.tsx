@@ -7,13 +7,21 @@ import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
   type HighlightRun,
-  highlightDecorations,
+  highlightRunStyle,
   highlightTextColor,
   highlightTooLarge,
   openHighlight,
   type HighlightSession,
 } from "../highlight";
 import { highlighter } from "../settings";
+
+/** Larger fences render plain: a Markdown block has no scroll window of its own. */
+const MAX_MARKDOWN_FENCE_LINES = 2_000;
+
+/** Whether `text` has more than `max` lines, without splitting all of it. */
+function exceedsLines(text: string, max: number): boolean {
+  return text.split("\n", max + 1).length > max;
+}
 
 /** One styled piece of a code block line. */
 type StyledSpan = { text: string; style: Record<string, unknown> };
@@ -106,34 +114,26 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     const engine = highlighter();
     const code = props.block.code;
     const language = props.block.language ?? "";
-    // Annotated code block: its content already carries the marks. Rendering
-    // that is what keeps an annotation visible here.
-    if (props.block.content?.length) {
-      generation++;
-      session?.finish();
-      session = null;
-      info.set(null);
-      runs.set([]);
+    const annotated = (props.block.content?.length ?? 0) > 0;
+    // A new source or setting replaces everything this block knew.
+    info.set(null);
+    runs.set([]);
+    generation++;
+    session?.finish();
+    session = null;
+    if (engine === "nsh") return;
+    if (!annotated && (language === "" || highlightTooLarge(code) || exceedsLines(code, MAX_MARKDOWN_FENCE_LINES))) {
       return;
     }
-    if (engine === "nsh" || language === "" || highlightTooLarge(code)) {
-      generation++;
-      session?.finish();
-      session = null;
-      info.set(null);
-      runs.set([]);
-      return;
-    }
-    const mine = ++generation;
-    // The native language lookup takes a name or an extension; a fence names
-    // its language, so it is given as one.
-    const path = `block.${language}`;
+    const mine = generation;
+    // For an annotated block the code is not parsed: an empty text is enough
+    // to read the theme's foreground, and the content already has its marks.
+    const path = `block.${language || "txt"}`;
     const timer = setTimeout(() => {
       const next = openHighlight(engine);
-      session?.finish();
       session = next;
       void next
-        .begin(path, code)
+        .begin(path, annotated ? "" : code)
         .then((parsed) => {
           if (mine !== generation) {
             next.finish();
@@ -142,44 +142,59 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
           if (parsed.skipped) {
             next.finish();
             if (session === next) session = null;
-            info.set(null);
-            runs.set([]);
             return;
           }
           info.set(parsed);
-          const from = 0;
-          const to = Math.max(0, parsed.lines - 1);
+          if (annotated) {
+            next.finish();
+            if (session === next) session = null;
+            return;
+          }
           const request = ++slices;
           void next
-            .slice(from, to)
+            .slice(0, Math.max(0, parsed.lines - 1))
             .then((part) => {
-              if (mine === generation && request === slices && session === next) runs.set(part.runs);
+              if (mine !== generation || request !== slices) return;
+              runs.set(part.runs);
+              next.finish();
+              if (session === next) session = null;
             })
             .catch((e) => console.warn("highlight", e));
         })
-        .catch((e) => console.warn("highlight", e));
+        .catch((e) => {
+          next.finish();
+          if (session === next) session = null;
+          console.warn("highlight", e);
+        });
     }, 30);
     return () => clearTimeout(timer);
   });
 
   const lines = computed((): StyledSpan[][] => {
     const content = props.block.content;
-    if (content?.length) return styledLines(inlineSpans(content));
-    const code = props.block.code.split("\n");
     const parsed = info();
-    if (!parsed) return code.map((text) => [{ text, style: {} }]);
     const dark = colorScheme() === "dark";
-    const decorations = highlightDecorations(runs(), parsed.styles, dark);
-    const fallback = { color: highlightTextColor(parsed, dark) };
+    const fallback: Record<string, unknown> = parsed ? { color: highlightTextColor(parsed, dark) } : {};
+    if (content?.length) return styledLines(inlineSpans(content, fallback));
+    const code = props.block.code.split("\n");
+    if (!parsed) return code.map((text) => [{ text, style: {} }]);
+    // One pass over the runs: a filter per source line is quadratic.
+    const byLine: HighlightRun[][] = [];
+    for (const run of runs()) {
+      const line = byLine[run.line];
+      if (line) line.push(run);
+      else byLine[run.line] = [run];
+    }
     return code.map((text, line) => {
-      const here = decorations.filter((d) => d.range.start.line === line);
+      const here = byLine[line] ?? [];
       const out: StyledSpan[] = [];
       let at = 0;
-      for (const d of here) {
-        const start = d.range.start.column;
-        const end = d.range.end.column;
+      for (const run of here) {
+        const start = run.start;
+        const end = run.end;
         if (start > at) out.push({ text: text.slice(at, start), style: fallback });
-        out.push({ text: text.slice(start, end), style: (d.style as Record<string, unknown>) ?? {} });
+        const token = parsed.styles[run.style];
+        out.push({ text: text.slice(start, end), style: token ? highlightRunStyle(token, dark) : fallback });
         at = end;
       }
       if (at < text.length) out.push({ text: text.slice(at), style: fallback });

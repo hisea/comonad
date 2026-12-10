@@ -140,6 +140,7 @@ test("an annotated rendered code block keeps its inline annotation marks", async
   const style = app.spanStyle("text:fn");
   expect(style.color).toBe("#ff0000ff");
   expect(style.lineThrough).toBe(true);
+  await app.waitUntil(() => app.spanStyle("text: main() {}").color === "#000000ff", { timeout: 3000 });
   app.dispose();
 });
 
@@ -181,6 +182,24 @@ test("a Markdown fence over the byte budget is not parsed", async () => {
   // The point is that this returns without a full parse or a session: the
   // text can be plain while it is far over the budget.
   await app.wait(100);
+  app.dispose();
+  await removeCopy(dir);
+});
+
+test("a Markdown fence over the line limit renders plain", async () => {
+  const dir = `/tmp/comonad-tests/highlight-long-fence-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  const code = Array.from({ length: 2001 }, () => "fn").join("\n");
+  await fs.writeFile(path.join(dir, "long.md"), "```rust\n" + code + "\n```\n");
+  const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 500,
+    host: { params: { file: path.join(dir, "long.md"), root: dir, engine: "giallo" } },
+  });
+  await app.waitFor("text:fn");
+  await app.wait(300);
+  expect(app.spanStyle("text:fn >> nth=0").color).not.toBe("#0000ffff");
   app.dispose();
   await removeCopy(dir);
 });

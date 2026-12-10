@@ -120,6 +120,12 @@ struct Session {
 /// the exact check, before any grammar is loaded or runs are kept.
 const MAX_HIGHLIGHT_BYTES: usize = 4 * 1024 * 1024;
 
+/// How many parsed sessions are kept at once. The oldest is dropped when a new
+/// one arrives; callers keep this small by finishing sessions they no longer
+/// need (the code view while a file is open, a Markdown fence right after its
+/// runs are copied).
+const SESSIONS: usize = 64;
+
 fn sessions() -> &'static Mutex<VecDeque<(String, Session)>> {
     static SESSIONS: OnceLock<Mutex<VecDeque<(String, Session)>>> = OnceLock::new();
     SESSIONS.get_or_init(|| Mutex::new(VecDeque::new()))
@@ -156,6 +162,9 @@ fn begin(session: &str, engine: &str, path: &str, text: &str) -> Result<BeginRes
     let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(id, _)| id != session);
     all.push_front((session.to_owned(), Session { runs }));
+    while all.len() > SESSIONS {
+        all.pop_back();
+    }
     Ok(info)
 }
 
@@ -724,14 +733,15 @@ mod tests {
     }
 
     #[test]
-    fn sessions_survive_more_than_256_begins() {
+    fn sessions_are_bounded_and_keep_the_newest() {
         let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
         sessions().lock().unwrap().clear();
-        for i in 0..300 {
+        for i in 0..(SESSIONS + 5) {
             begin(&format!("many-{i}"), "arborium", "x.rs", "fn main() {}\n").unwrap();
         }
-        let first = slice("many-0", 0, 1);
-        assert!(!first.runs.is_empty());
+        assert!(slice("many-0", 0, 1).runs.is_empty());
+        let newest = slice(&format!("many-{}", SESSIONS + 4), 0, 1);
+        assert!(!newest.runs.is_empty());
         sessions().lock().unwrap().clear();
     }
 

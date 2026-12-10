@@ -139,8 +139,9 @@ runs), not `Highlight.begin`; the session and its runs stay in Rust.
 | arborium | 3,792 KiB | 91,200 KiB |
 
 That is the highlighter's grammar data plus text, runs and styles. The app today reports about
-210 MB for the 26k-line spike fixture; both are within that order. A per-file session could be
-dropped sooner (currently 4 sessions are kept, and `finish` removes one).
+210 MB for the 26k-line spike fixture; both are within that order. The native store keeps at most
+64 sessions and drops the oldest when a new one arrives. A Markdown fence finishes its session as
+soon as it has copied its runs; the code view keeps one until the file changes or closes.
 
 ### Binary size added
 
@@ -298,20 +299,21 @@ nsh-base change: Comonad cannot do it from TSX today.
 
 `TextView` has `renderCodeBlock` for TSX apps (and a Rust-only `CodeHighlighter` context). The
 prototype `markdown/HighlightedCodeBlock.tsx` calls the same native session, splits each line into
-runs and renders each run as a styled `Text`. It is wired only when the setting is not `nsh`.
+runs and renders each run as a styled `Text`. Runs are grouped by line in one pass, not filtered for
+every source line. A fence of more than 2,000 lines, or over the byte budget, renders plain rather
+than sending every run to QuickJS. It is wired only when the setting is not `nsh`.
 Rendered Markdown screenshots: `rendered-markdown-giallo-light.png`, `...-dark.png`,
 `rendered-markdown-arborium-light.png`, `...-dark.png`. A test checks that `fn` in a fenced Rust
 block takes giallo's `#0000ff` and arborium's `#a449ab`; unstyled identifiers and punctuation take
 the theme's editor foreground, and an over-budget fence is left unparsed.
 
-Limits of the prototype:
+Limits of the rendered Markdown prototype:
 
 - It replaces `TextView`'s code block frame with a simple bordered view; the app's copy action
   and horizontal scrolling are not carried over.
 - An annotated code block has `TextViewCodeBlock.content`; the prototype renders those inline
   marks, so the annotation survives, but it does not also color the unmarked code in that block.
-  Selection inside the custom block is separate from `TextView`'s selection. For the real task,
-  the Rust `CodeHighlighter` route (or a small nsh-base bridge for it) is the cleaner shape.
+  Selection inside the custom block is separate from `TextView`'s selection.
 
 ## 6. Licenses
 
@@ -328,6 +330,25 @@ Limits of the prototype:
 The EUPL-1.2 issue is worth a deliberate decision: giallo is the better highlighter, but it is
 copyleft. The alternative is an nsh-base patch with syntect themes, or accepting the license
 question. Arborium's MIT/Apache-2.0 terms are simpler; its grammar crates are MIT.
+
+## Prototype limits
+
+What the real task must do properly:
+
+- **Visible-range slicing for Markdown fences.** The prototype parses a whole fence and sends all
+  its runs once, up to 2,000 lines; it does not follow the visible rows of a long fence. The real
+  task needs a line window per fence (the native session already supports line slices) so a large
+  in-budget block never moves all its runs into QuickJS at once.
+- **Session lifecycle.** The prototype has a bounded, process-wide store (64, oldest evicted) and
+  finishes Markdown sessions right after copying. The real task should give the code view one
+  explicit session per open file, finish it on close or replacement, and avoid global eviction as
+  the ownership model.
+- **DiffView.** It has no per-range token style API today, so it cannot take these colors. The
+  real task needs the small nsh-base patch described above (a `decorations` prop or a context
+  highlighter used by `diff/controller.rs`).
+- **Annotated Markdown fences.** The prototype renders `content` marks correctly and gives their
+  unmarked text the theme foreground, but it replaces the code block frame and selection. The Rust
+  `CodeHighlighter` route (or a small nsh-base bridge for it) is the cleaner shape.
 
 ## Recommendation
 
