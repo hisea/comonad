@@ -427,6 +427,32 @@ export function splitMarkdown(text: string): MdBlock[] {
   return blocks;
 }
 
+/**
+ * Where the block `key` of `before` is in `after`, the blocks of the file as
+ * changed: its index if its source is unchanged; if it changed, the place
+ * after the nearest unchanged block before it (or, with none, before the
+ * nearest unchanged block after it). -1 if `key` is not in `before` or
+ * `after` has no blocks.
+ */
+export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
+  if (after.length === 0) return -1;
+  const now = new Map(after.map((b, i) => [b.key, i]));
+  const same = now.get(key);
+  if (same !== undefined) return same;
+  const at = before.findIndex((b) => b.key === key);
+  if (at < 0) return -1;
+  for (let i = at - 1; i >= 0; i--) {
+    const j = now.get(before[i].key);
+    if (j !== undefined) return Math.min(j + 1, after.length - 1);
+  }
+  for (let i = at + 1; i < before.length; i++) {
+    const j = now.get(before[i].key);
+    if (j !== undefined) return Math.max(j - 1, 0);
+  }
+  // Nothing around it is left: about as far down the file as it was.
+  return Math.min(at, after.length - 1);
+}
+
 /** The index of the block holding source line `line`, or of the nearest one after it (the last block past the end); -1 without blocks. */
 export function blockAtLine(blocks: readonly MdBlock[], line: number): number {
   if (blocks.length === 0) return -1;

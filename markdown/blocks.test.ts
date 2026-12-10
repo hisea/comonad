@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { blockAtLine, splitMarkdown, sourceLines } from "./blocks";
+import { blockAtLine, followBlock, splitMarkdown, sourceLines } from "./blocks";
 
 /** Each block as `kind start-end` (source lines from 0, inclusive). */
 function spans(md: string): string[] {
@@ -259,6 +259,36 @@ test("every non-blank line is in exactly one block, and blocks are in order", ()
   for (const b of blocks) for (let l = b.startLine; l <= b.endLine; l++) covered[l]++;
   lines.forEach((l, k) => expect(covered[k]).toBe(l.trim() === "" && covered[k] === 0 ? 0 : 1));
   for (let k = 1; k < blocks.length; k++) expect(blocks[k].startLine).toBeGreaterThan(blocks[k - 1].endLine);
+});
+
+test("followBlock finds an unchanged block by its key, wherever it moved", () => {
+  const before = splitMarkdown(md("# A", "", "one", "", "two", "", "three"));
+  const after = splitMarkdown(md("new", "", "new too", "", "# A", "", "one", "", "two", "", "three"));
+  expect(followBlock(before, after, before[2].key)).toBe(4);
+});
+
+test("followBlock finds a changed block after the unchanged one before it, not by its old line", () => {
+  const before = splitMarkdown(md("# A", "", "one", "", "two", "", "three", "", "four"));
+  // Blocks added above, and the block itself ("two") changed.
+  const after = splitMarkdown(
+    md("x1", "", "x2", "", "x3", "", "# A", "", "one", "", "two, changed", "", "three", "", "four"),
+  );
+  expect(followBlock(before, after, before[2].key)).toBe(5);
+  expect(after[5].source).toBe("two, changed");
+  // Blocks removed above, and it changed.
+  const removed = splitMarkdown(md("one", "", "two, changed", "", "three", "", "four"));
+  expect(removed[followBlock(before, removed, before[2].key)].source).toBe("two, changed");
+});
+
+test("followBlock uses the unchanged block after it when none before it is left", () => {
+  const before = splitMarkdown(md("a", "", "b", "", "c"));
+  const after = splitMarkdown(md("a2", "", "b2", "", "c"));
+  expect(after[followBlock(before, after, before[1].key)].source).toBe("b2");
+  // Nothing is left: about as far down as it was; unknown keys and empty files give -1.
+  const all = splitMarkdown(md("p", "", "q", "", "r"));
+  expect(followBlock(before, all, before[1].key)).toBe(1);
+  expect(followBlock(before, after, "nope")).toBe(-1);
+  expect(followBlock(before, [], before[0].key)).toBe(-1);
 });
 
 test("blockAtLine finds the block holding a line, or the next one", () => {

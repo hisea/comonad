@@ -11,7 +11,7 @@ import { TextView, type TextViewClasses } from "nsh/base";
 import fs from "fs/promises";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
-import { blockAtLine, type MdBlock, splitMarkdown } from "./markdown/blocks";
+import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdown/blocks";
 import { blockDocuments } from "./markdown/documents";
 import { linkTarget } from "./markdown/links";
 
@@ -111,8 +111,9 @@ export function MarkdownView(props: {
     shown = next;
     const t = top;
     if (!before || before === next || !t) return;
-    let index = next.findIndex((b) => b.key === t.key);
-    if (index < 0) index = blockAtLine(next, t.startLine);
+    // Changed itself, it is found by the unchanged blocks around it: its old
+    // line number means nothing once lines above it were added or removed.
+    const index = followBlock(before, next, t.key);
     if (index < 0) return;
     setTimeout(() => list?.scrollToIndex({ index, viewOffset: -t.offset }), 0);
   });
