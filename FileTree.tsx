@@ -22,13 +22,16 @@ const REFRESH_MS = 1500;
  * The open folder's tree in the sidebar. A folder's children are read when it
  * is expanded, and the open folders are read again every `REFRESH_MS`, so the
  * tree follows the disk; files changed in the last minute are marked.
- * Selecting a file reports it with `onOpen`. The files in `annotated`
- * (absolute paths) are marked, and `current`, the open file, is selected.
+ * Selecting a file reports it with `onOpen`; when that resolves `false` (the
+ * file was not opened), the open file is selected again. The files in
+ * `annotated` (absolute paths) are marked, so is `unsaved`, the file with
+ * unsaved changes, and `current`, the open file, is selected.
  */
 export function FileTree(props: {
   root: string;
-  onOpen: (file: string) => void;
+  onOpen: (file: string) => void | Promise<boolean>;
   annotated?: ReadonlySet<string>;
+  unsaved?: string | null;
   current?: string | null;
 }) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
@@ -129,6 +132,15 @@ export function FileTree(props: {
           ✎
         </Text>
       </If>
+      <If when={!item.folder && props.unsaved === item.id}>
+        <Text
+          testID={`unsaved:${item.label}`}
+          accessibilityLabel="Unsaved changes"
+          class="text-xs font-bold text-foreground"
+        >
+          ●
+        </Text>
+      </If>
       <If when={!item.folder && recent().has(item.id)}>
         <Text
           testID={`recent:${item.label}`}
@@ -157,7 +169,14 @@ export function FileTree(props: {
         onExpand={(e) => void load(e.id)}
         onSelectedChange={(e) => {
           selected.set(e.selected);
-          if (!folders.has(e.selected) && !e.selected.endsWith(CUT)) props.onOpen(e.selected);
+          if (folders.has(e.selected) || e.selected.endsWith(CUT)) return;
+          const opened = props.onOpen(e.selected);
+          // Not opened (the user kept the unsaved changes): the open file stays selected.
+          if (opened instanceof Promise) {
+            void opened.then((ok) => {
+              if (!ok && selected() === e.selected) selected.set(props.current ?? null);
+            });
+          }
         }}
       />
     </View>
