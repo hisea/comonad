@@ -427,17 +427,36 @@ export function splitMarkdown(text: string): MdBlock[] {
   return blocks;
 }
 
-/** Past this many cells, the middle of two block lists is not aligned block by block. */
-const MAX_ALIGN = 2_000_000;
+/** What tells two blocks apart for following one: its kind and source. */
+const contentOf = (b: MdBlock) => `${b.kind}\u0000${b.source}`;
+
+/** The indexes of each block content in `blocks[from, to)`. */
+function positions(blocks: readonly MdBlock[], from: number, to: number): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (let i = from; i < to; i++) {
+    const c = contentOf(blocks[i]);
+    const list = out.get(c);
+    if (list) list.push(i);
+    else out.set(c, [i]);
+  }
+  return out;
+}
 
 /**
  * Where the block `key` of `before` is in `after`, the blocks of the file as
- * changed. The two lists are aligned by their blocks' sources (the longest
- * common subsequence), not by keys: a key counts repeats of the same source,
- * so it moves to another copy when copies are added or removed above it. A
- * block kept in the alignment is found where it went; a changed one, right
- * after the nearest kept block before it. -1 if `key` is not in `before` or
- * `after` has no blocks.
+ * changed; -1 if `key` is not in `before` or `after` has no blocks. Linear in
+ * the number of blocks.
+ *
+ * Blocks are followed by their content, not their keys: a key counts repeats
+ * of the same source, so it moves to another copy when copies are added or
+ * removed above it.
+ * - The common start and end of the two lists are kept in place.
+ * - In the changed middle, a block whose content is still there is found by
+ *   it: the copy of the same rank among its copies when there are as many,
+ *   else the copy nearest its old place shifted by the change in length.
+ * - A changed block is looked for between its nearest neighbours whose
+ *   content is in the middle exactly once on both sides: the block there
+ *   most like it, else the one as far in as it was.
  */
 export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
   if (after.length === 0) return -1;
@@ -459,42 +478,46 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
   if (at >= endA) return Math.min(at - endA + endB, last);
 
   // The changed middle: before[start, endA) against after[start, endB).
-  const n = endA - start;
-  const m = endB - start;
-  if ((n + 1) * (m + 1) > MAX_ALIGN) return Math.min(start + (at - start), last);
-  // lcs[i][j]: the longest common subsequence of before[start + i ..] and after[start + j ..].
-  const w = m + 1;
-  const lcs = new Int32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i * w + j] = same(before[start + i], after[start + j])
-        ? lcs[(i + 1) * w + j + 1] + 1
-        : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+  const was = positions(before, start, endA);
+  const now = positions(after, start, endB);
+  const shift = endB - endA;
+
+  const content = contentOf(before[at]);
+  const copies = now.get(content);
+  if (copies) {
+    const old = was.get(content)!;
+    if (old.length === copies.length) return copies[old.indexOf(at)];
+    let best = copies[0];
+    for (const c of copies) if (Math.abs(c - (at + shift)) < Math.abs(best - (at + shift))) best = c;
+    return best;
+  }
+
+  // Changed: between the nearest neighbours found for sure (in the middle
+  // once on each side, or the common start and end).
+  const unique = (i: number) => {
+    const c = contentOf(before[i]);
+    return was.get(c)!.length === 1 && now.get(c)?.length === 1 ? now.get(c)![0] : -1;
+  };
+  let from = start;
+  let fromOld = start;
+  for (let i = at - 1; i >= start; i--) {
+    const j = unique(i);
+    if (j >= 0) {
+      from = j + 1;
+      fromOld = i + 1;
+      break;
     }
   }
-  // Walk the alignment from the top, to the kept blocks around `at`.
-  let i = 0;
-  let j = 0;
-  let from = start; // after the last kept block before `at`
-  let fromOld = start; // the same place in `before`
-  let to = endB; // the first kept block after `at`
-  while (i < n && j < m) {
-    if (same(before[start + i], after[start + j])) {
-      if (start + i === at) return start + j;
-      if (start + i > at) {
-        to = start + j;
-        break;
-      }
-      from = start + j + 1;
-      fromOld = start + i + 1;
-      i++;
-      j++;
-    } else if (lcs[(i + 1) * w + j] >= lcs[i * w + j + 1]) i++;
-    else j++;
+  let to = endB;
+  for (let i = at + 1; i < endA; i++) {
+    const j = unique(i);
+    if (j >= from) {
+      to = j;
+      break;
+    }
   }
-  // Changed: in the new blocks between those two, the one most like it (an
-  // edit keeps most of a block; a copy of another block added there does
-  // not), else the one as far into them as it was.
+  // The block there most like it (an edit keeps most of a block; a copy of
+  // another block added there does not), else the one as far in as it was.
   const old = before[at];
   const offset = at - fromOld;
   let best = -1;

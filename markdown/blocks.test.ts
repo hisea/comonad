@@ -1,5 +1,7 @@
 import { expect, test } from "nsh/test";
-import { blockAtLine, followBlock, splitMarkdown, sourceLines } from "./blocks";
+import fs from "fs/promises";
+import { MARKDOWN_FIXTURE } from "../testing";
+import { blockAtLine, followBlock, type MdBlock, splitMarkdown, sourceLines } from "./blocks";
 
 /** Each block as `kind start-end` (source lines from 0, inclusive). */
 function spans(md: string): string[] {
@@ -296,6 +298,85 @@ test("followBlock is not misled by repeated blocks whose counts shift", () => {
   const more = splitMarkdown(md(dup, "", "Intro", "", dup, "", dup, "", "Text"));
   expect(followBlock(copies, more, copies[2].key)).toBe(3);
   expect(followBlock(copies, more, copies[1].key)).toBe(2);
+});
+
+/** The 5,000-line fixture, its blocks, and the index of the block whose source starts with `prefix`. */
+async function big() {
+  const text = await fs.readFile(`${MARKDOWN_FIXTURE}/big.md`, "utf8");
+  const blocks = splitMarkdown(text);
+  const find = (bs: readonly MdBlock[], prefix: string) => bs.findIndex((b) => b.source.startsWith(prefix));
+  return { text, blocks, find };
+}
+
+test("followBlock follows a lower block of the 5,000-line fixture when blocks are added or removed above it", async () => {
+  const { text, blocks, find } = await big();
+  const at = find(blocks, "This section describes step 150 ");
+  expect(at).toBeGreaterThan(1000);
+  const key = blocks[at].key;
+
+  const added = splitMarkdown(`Added one.\n\nAdded two.\n\n| x |\n|---|\n\n${text}`);
+  expect(added[followBlock(blocks, added, key)].source).toBe(blocks[at].source);
+  expect(followBlock(blocks, added, key)).toBe(at + 3);
+
+  // Section 1 removed: about 15 blocks fewer above it.
+  const cut = text.slice(0, text.indexOf("## Section 1:")) + text.slice(text.indexOf("## Section 2:"));
+  const removed = splitMarkdown(cut);
+  const i = followBlock(blocks, removed, key);
+  expect(removed[i].source).toBe(blocks[at].source);
+  expect(i).toBeLessThan(at);
+});
+
+test("followBlock follows an edited block far down a 10,000-line file with blocks added above", async () => {
+  const { text, find } = await big();
+  const doubled = text + "\n" + text.replace(/step (\d+)/g, "stage $1");
+  const blocks = splitMarkdown(doubled);
+  const at = find(blocks, "This section describes stage 150 ");
+  expect(at).toBeGreaterThan(2400);
+  const edited = splitMarkdown(
+    `Added one.\n\nAdded two.\n\n${doubled.replace("describes stage 150 of", "describes stage 150 (edited) of")}`,
+  );
+  const i = followBlock(blocks, edited, blocks[at].key);
+  expect(edited[i].source).toContain("describes stage 150 (edited) of");
+});
+
+test("followBlock follows a lower block of the 5,000-line fixture that is edited, in place or with blocks added above", async () => {
+  const { text, blocks, find } = await big();
+  const at = find(blocks, "This section describes step 150 ");
+  const key = blocks[at].key;
+  const edit = (t: string) => t.replace("describes step 150 of the plan", "describes step 150 of the plan (edited)");
+
+  const inPlace = splitMarkdown(edit(text));
+  expect(followBlock(blocks, inPlace, key)).toBe(at);
+
+  const both = splitMarkdown(`Added.\n\n${edit(text.slice(text.indexOf("## Section 3:")))}`);
+  const i = followBlock(blocks, both, key);
+  expect(both[i].source).toContain("describes step 150 of the plan (edited)");
+});
+
+test("followBlock follows one of many identical blocks of the 5,000-line fixture", async () => {
+  const { text, blocks, find } = await big();
+  // The rule closing section 150: one of about 160 identical `---` blocks.
+  const at = find(blocks, "## Section 151:") - 1;
+  expect(blocks[at].source).toBe("---");
+  const key = blocks[at].key;
+  const after150 = (bs: readonly MdBlock[], i: number) => bs[i + 1].source.startsWith("## Section 151:");
+
+  // Another rule added at the top: the copies' counts all shift.
+  const ruled = splitMarkdown(`---\n\n${text}`);
+  const i = followBlock(blocks, ruled, key);
+  expect(ruled[i].source).toBe("---");
+  expect(after150(ruled, i)).toBe(true);
+
+  // Rules removed above it.
+  const fewer = splitMarkdown(text.replace("\n---\n", "\n").replace("\n---\n", "\n"));
+  const j = followBlock(blocks, fewer, key);
+  expect(fewer[j].source).toBe("---");
+  expect(after150(fewer, j)).toBe(true);
+
+  // An edited block next to it, and a rule added above: still the same rule.
+  const mixed = splitMarkdown(`---\n\n${text.replace("Then write it down.", "Then write it down, twice.")}`);
+  const k = followBlock(blocks, mixed, key);
+  expect(after150(mixed, k)).toBe(true);
 });
 
 test("followBlock uses the unchanged block after it when none before it is left", () => {
