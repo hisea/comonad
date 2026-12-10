@@ -30,6 +30,41 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - The file on disk is the single source of truth.
 - Cross-platform, native.
 
+## Annotations over MCP
+
+`comonad-mcp` is an MCP server, on stdio, that lets a coding agent fetch your annotations and mark them handled. It reads and writes the same annotation store as the app, whether the app is running or not. It never touches the annotated files.
+
+Build and install it (needs Rust):
+
+```sh
+cargo install --locked --path ext/comonad-native --bin comonad-mcp
+```
+
+This puts `comonad-mcp` in `~/.cargo/bin`. It is a separate program, not part of the app, because an nsh app's TSX cannot read standard input and the app's host is a GUI.
+
+**Claude Code:**
+
+```sh
+claude mcp add --scope user comonad -- comonad-mcp
+```
+
+**Codex**, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.comonad]
+command = "comonad-mcp"
+```
+
+Tools (paths are relative to the folder; `folder` is the absolute path of the folder you opened in Comonad):
+
+- `list_folders`: the folders that have annotations, with pending and handled counts.
+- `list_annotations(folder, file?, status?)`: `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). The result also has the same Markdown text that "Copy for agent" gives. Pending annotations listed here show as sent in the app.
+- `get_annotation(folder, id)`.
+- `mark_handled(folder, id, reply)`: the reply shows in the app, under Resolved.
+- `reopen(folder, id)`.
+
+The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows); pass `--data-dir DIR` to use another one. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
+
 ## Name
 
 A monad models computations that produce effects. A comonad is its dual: a value read from a focus within a context. Agents write; Comonad reads.

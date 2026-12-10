@@ -1,12 +1,24 @@
 // The annotations of the open folder, as the UI sees them: a reactive list,
 // which of them are stale, and the store behind it. Every change is saved to
 // the store (outside the folder); the annotated files are only ever read.
+// The MCP server changes the store too (an agent marks a note handled): the
+// store is polled, and what changed there is merged into the list, as each
+// save merges the list into what the store has then.
 
 import { batch, signal, untracked } from "nsh";
 import fs from "fs/promises";
 import { anchorAll } from "./anchor";
+import { mergeAnnotations } from "./merge";
 import type { Annotation, Status } from "./model";
-import { defaultStoreDir, loadAnnotations, saveAnnotations, type StoreFs } from "./store";
+import {
+  defaultStoreDir,
+  loadAnnotations,
+  sameVersion,
+  type StoreFs,
+  type StoreVersion,
+  storeVersion,
+  updateAnnotations,
+} from "./store";
 
 export interface FolderAnnotations {
   /** The folder's absolute path. */
@@ -29,12 +41,18 @@ export interface FolderAnnotations {
   anchorFile(path: string, text: string): void;
   /** Resolves once every change so far is in the store. */
   saved(): Promise<void>;
+  /** Takes in what others changed in the store now, without waiting for the next poll. */
+  refresh(): Promise<void>;
+  /** Stops following the store. */
+  dispose(): void;
 }
 
 export interface FolderAnnotationsOptions {
   /** Where the store files are (default: the app's data directory); `null`: nowhere, kept in memory only. */
   dir?: string | null;
   files?: StoreFs;
+  /** How often the store is checked for changes made by others, in ms (default 1000; 0: never). */
+  pollMs?: number;
 }
 
 /** The annotations of the folder at absolute path `folder`, read from the store. */
@@ -50,7 +68,11 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
   // Never written before it was read, nor when it belongs to another folder.
   let writable = false;
   let dirty = false;
+  // Saves and checks of the store run one after the other.
   let saving: Promise<void> = Promise.resolve();
+  // What the store had when it was last read or written, and its version then.
+  let base: readonly Annotation[] = [];
+  let known: StoreVersion | null = null;
 
   const save = () => {
     if (dir === null) return;
@@ -59,8 +81,18 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
     saving = saving.then(async () => {
       if (!dirty) return;
       dirty = false;
+      const local = untracked(() => list());
       try {
-        const { corrupt } = await saveAnnotations(dir, folder, list(), files);
+        const { annotations, version, corrupt } = await updateAnnotations(
+          dir,
+          folder,
+          (stored) => mergeAnnotations(base, local, stored),
+          files,
+        );
+        base = annotations;
+        known = version;
+        // Others' changes the store had; the app's changes made during the save are kept.
+        list.set(mergeAnnotations(local, untracked(() => list()), annotations));
         if (corrupt) error.set(`The annotation store could not be read and was kept as ${corrupt.keptAs}.`);
       } catch (e) {
         error.set(`Cannot save annotations: ${e instanceof Error ? e.message : String(e)}`);
@@ -68,9 +100,35 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
     });
   };
 
+  // Takes in what others changed in the store since it was last read or written.
+  const check = (): Promise<void> => {
+    if (dir === null || !writable) return saving;
+    saving = saving.then(async () => {
+      try {
+        const version = await storeVersion(dir, folder, files);
+        if (sameVersion(version, known)) return;
+        const { annotations, corrupt } = await loadAnnotations(dir, folder, files);
+        list.set(mergeAnnotations(base, untracked(() => list()), annotations));
+        base = annotations;
+        known = corrupt ? null : version;
+        if (corrupt) {
+          error.set(`The annotation store could not be read (${corrupt.reason}); it was kept as ${corrupt.keptAs}.`);
+        }
+      } catch (e) {
+        error.set(`Cannot read annotations: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    });
+    return saving;
+  };
+
+  let poll: ReturnType<typeof setInterval> | undefined;
   if (dir !== null) {
-    void loadAnnotations(dir, folder, files).then(
-      ({ annotations, corrupt }) => {
+    const read = async () => {
+      const version = await storeVersion(dir, folder, files).catch(() => null);
+      return { version, ...(await loadAnnotations(dir, folder, files)) };
+    };
+    void read().then(
+      ({ version, annotations, corrupt }) => {
         batch(() => {
           // Annotations made while it was read come after the saved ones.
           const made = list();
@@ -80,6 +138,8 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
           }
           loaded.set(true);
         });
+        base = annotations;
+        known = corrupt ? null : version;
         writable = true;
         if (dirty) save();
       },
@@ -90,6 +150,8 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
         });
       },
     );
+    const every = options.pollMs ?? 1000;
+    if (every > 0) poll = setInterval(() => void check(), every);
   }
 
   const setStale = (path: string, ids: Iterable<string>) => {
@@ -160,6 +222,10 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
         last = saving;
         await last;
       } while (last !== saving);
+    },
+    refresh: () => check(),
+    dispose() {
+      clearInterval(poll);
     },
   };
 }
