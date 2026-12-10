@@ -90,8 +90,9 @@ test("other files have no Rendered / Source switch", async () => {
   const app = await openFolder(MARKDOWN_FIXTURE);
   await app.press("text:docs");
   await app.press("text:pic.png");
-  await app.waitFor("text:This file is not text.");
+  await app.waitFor("text:docs/pic.png");
   expect(app.shows("id:markdown-mode")).toBe(false);
+  expect(app.shows("id:code-editor")).toBe(false);
 });
 
 test("a relative link opens the file in Comonad; one with an anchor goes to the heading", async () => {

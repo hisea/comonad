@@ -18,6 +18,6 @@ test("readFileContent tells text from binary", async () => {
     kind: "text",
     text: "Notes kept beside the code.\n",
   });
-  expect(await readFileContent(`${FIXTURE}/image.png`)).toEqual({ kind: "binary" });
+  expect((await readFileContent(`${FIXTURE}/image.png`)).kind).toBe("image");
   expect((await readFileContent(`${FIXTURE}/missing.txt`)).kind).toBe("error");
 });
