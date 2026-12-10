@@ -1,6 +1,6 @@
 import { batch, cleanup, computed, keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 import path from "path";
 import { AnnotationsPanel } from "./Annotate";
 import { ChangesPanel } from "./ChangesPanel";
@@ -11,6 +11,7 @@ import { absoluteIn } from "./annotations/paths";
 import { CodeView, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
+import { confirmUnsaved, unsavedFile } from "./edit";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
@@ -81,9 +82,22 @@ function FolderView(props: { path: string }) {
   // "always": the read-only editor has the focus while reading, and counts as editing otherwise.
   keymap.bind(COPY_KEY, () => void copy(), { when: "always" });
 
-  const select = (a: Annotation) => {
+  /** Whether `file` may be opened: the open file's unsaved changes, if any, were saved or discarded. */
+  const mayOpen = (file: string): Promise<boolean> =>
+    file === openFile() ? Promise.resolve(true) : confirmUnsaved();
+
+  /** Opens `file` (a press in the tree); says whether it did. */
+  const open = async (file: string): Promise<boolean> => {
+    if (!(await mayOpen(file))) return false;
+    openFile.set(file);
+    return true;
+  };
+
+  const select = async (a: Annotation) => {
+    const file = absoluteIn(props.path, a.path);
+    if (!(await mayOpen(file))) return;
     batch(() => {
-      openFile.set(absoluteIn(props.path, a.path));
+      openFile.set(file);
       reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
     });
   };
@@ -128,8 +142,9 @@ function FolderView(props: { path: string }) {
         <View class="w-64 border-r border-border">
           <FileTree
             root={props.path}
-            onOpen={(file) => openFile.set(file)}
+            onOpen={open}
             annotated={annotated()}
+            unsaved={unsavedFile()?.file ?? null}
             changed={changed()}
             current={openFile()}
           />
@@ -140,13 +155,13 @@ function FolderView(props: { path: string }) {
             <ChangesPanel
               changes={changes}
               git={git}
-              onOpen={(p) => openFile.set(path.join(props.path, ...p.split("/")))}
+              onOpen={(p) => void open(path.join(props.path, ...p.split("/")))}
             />
           </View>
         </If>
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
-            <AnnotationsPanel notes={notes} onSelect={select} onCopy={() => void copy()} />
+            <AnnotationsPanel notes={notes} onSelect={(a) => void select(a)} onCopy={() => void copy()} />
           </View>
         </If>
       </View>
@@ -166,8 +181,23 @@ function App() {
 
 void openLaunchFolder();
 
+// Closing the window or quitting asks first about unsaved changes.
+const closeWindow = async () => {
+  if (await confirmUnsaved()) Window.get("main")?.close();
+};
+Application.on("quitRequest", async () => {
+  if (await confirmUnsaved()) Application.quit();
+  else Application.cancelQuitRequest();
+});
+
+/** The window's title: the unsaved file's name, marked, before the app's. */
+function title(): string {
+  const unsaved = unsavedFile();
+  return unsaved ? `● ${path.basename(unsaved.file)} — Comonad` : "Comonad";
+}
+
 mount(() => (
-  <Window id="main" title="Comonad">
+  <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
     <App />
   </Window>
 ));

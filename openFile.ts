@@ -1,5 +1,6 @@
 // The open file and how it stands with the disk. The file on disk is the
-// source of truth: this module only reads it, and follows it as it changes.
+// source of truth: this module reads it and follows it as it changes, and
+// writes it only when the user saves (`save`), never over a change on disk.
 //
 // nsh 0.9.0 has no file-watch API in TSX, so the file is polled with `stat`
 // (its mtime and size) every `pollMs`, and checked again on `check()` (the
@@ -7,6 +8,7 @@
 
 import { batch, signal } from "nsh";
 import fs from "fs/promises";
+import { Files } from "comonad-native";
 import { changedLines, type LineChange } from "./diff";
 import { type FileContent, readFileContent } from "./file";
 
@@ -33,15 +35,47 @@ export interface OpenFile {
   changedLines(): readonly LineChange[];
   /** Checks the disk now, as a poll does. */
   check(): Promise<void>;
+  /**
+   * Writes `text` over the file, as the user's save of edits made to
+   * `base`, the text they started from: refused when the file is gone, when
+   * it changed on disk (its size or mtime) since it was read last, or when
+   * what was read last is not `base` (a reload since the edits began). On
+   * success, `text()` is `text` and the file is in step.
+   */
+  save(text: string, base: string): Promise<SaveResult>;
   /** Stops following the disk. */
   close(): void;
 }
+
+/**
+ * How a save went: `conflict`, the file changed on disk since it was read (or
+ * is gone), or during the save, and was not written over; `message` is the
+ * writer's reason, which names both paths when it kept two versions.
+ */
+export type SaveResult =
+  | { kind: "saved" }
+  | { kind: "conflict"; message?: string }
+  | { kind: "error"; message: string };
+
+/**
+ * Writes `text` over the existing file at `path`, keeping its permissions
+ * (`Files.save`), unless its size or mtime is no longer `expected`'s, or
+ * another program changes it during the save: resolves with the size and
+ * mtime of the file it wrote, or with why it did not (`conflict`).
+ */
+export type FileWriter = (
+  path: string,
+  text: string,
+  expected: { size: number; mtimeMs: number },
+) => Promise<{ conflict?: string | null; size: number; mtimeMs: number }>;
 
 export interface OpenFileOptions {
   /** How often the file is polled, in milliseconds. */
   pollMs?: number;
   /** How long `changed` lasts, in milliseconds. */
   noticeMs?: number;
+  /** How a save writes the file (default `Files.save`: a temporary file renamed over it). */
+  write?: FileWriter;
 }
 
 /** What a `stat` of the file says, to tell a change by. */
@@ -55,10 +89,16 @@ function isMissing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+function messageOf(e: unknown): string {
+  const err = e as { code?: string; message?: string };
+  return err.message ?? err.code ?? String(e);
+}
+
 /** Opens `path` and follows it on disk until `close()`. */
 export function openFile(path: string, options: OpenFileOptions = {}): OpenFile {
   const pollMs = options.pollMs ?? 250;
   const noticeMs = options.noticeMs ?? 3000;
+  const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
 
   const state = signal<DiskState>("inStep");
   const content = signal<FileContent | null>(null);
@@ -68,7 +108,8 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
   let closed = false;
   let pollTimer: number | undefined;
   let noticeTimer: number | undefined;
-  let running: Promise<void> | null = null;
+  // The poll or save under way: one at a time.
+  let running: Promise<unknown> | null = null;
 
   const textOf = (c: FileContent | null) => (c?.kind === "text" ? c.text : null);
 
@@ -154,16 +195,73 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     await load(sig);
   };
 
-  /** One poll at a time: a check while one runs waits for it. */
+  /** One poll at a time: a check while one runs waits for it; a check while a save runs, for the save. */
+  let polling: Promise<void> | null = null;
   const check = (): Promise<void> => {
     if (closed) return Promise.resolve();
-    if (!running) {
-      running = poll()
+    if (!polling) {
+      polling = exclusive(poll)
         .catch((e) => console.warn("openFile", path, e))
-        .finally(() => (running = null));
+        .finally(() => (polling = null));
     }
-    return running;
+    return polling;
   };
+
+  /** Runs `task` once the poll or save under way is done, alone. */
+  const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
+    const before = running ?? Promise.resolve();
+    const next = before.catch(() => {}).then(task);
+    const mine = next.finally(() => {
+      if (running === mine) running = null;
+    });
+    running = mine;
+    return next;
+  };
+
+  const save = (text: string, base: string): Promise<SaveResult> =>
+    exclusive(async (): Promise<SaveResult> => {
+      const shown = content();
+      if (closed || shown?.kind !== "text") return { kind: "error", message: "The file is not open as text." };
+      // Changed on disk since the edits began, or since it was read (or gone): not written over.
+      if (shown.text !== base || state() === "gone") return { kind: "conflict" };
+      let stats: { size: number; mtimeMs: number };
+      try {
+        stats = await fs.stat(path);
+        if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
+      } catch (e) {
+        if (isMissing(e)) return { kind: "conflict" };
+        return { kind: "error", message: messageOf(e) };
+      }
+      // The writer checks the size and mtime again right before it replaces the file.
+      let written: { size: number; mtimeMs: number };
+      try {
+        const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
+        const result = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
+        if (result.conflict) return { kind: "conflict", message: result.conflict };
+        written = result;
+      } catch (e) {
+        if (isMissing(e)) return { kind: "conflict" };
+        return { kind: "error", message: messageOf(e) };
+      }
+      // The file as saved is what was read last, so the polls do not take the
+      // save for a change; but only while the path still holds that file: one
+      // another program put there since is reloaded by the next poll.
+      try {
+        const now = await fs.stat(path);
+        const same = now.size === written.size && Math.abs(now.mtimeMs - written.mtimeMs) < 1;
+        seen = same ? signature(now) : `saved:${signature(written)}`;
+      } catch {
+        seen = null;
+      }
+      if (closed) return { kind: "saved" };
+      clearNotice();
+      batch(() => {
+        content.set(shown.bom ? { kind: "text", text, bom: true } : { kind: "text", text });
+        changes.set([]);
+        state.set("inStep");
+      });
+      return { kind: "saved" };
+    });
 
   const loop = async () => {
     await check();
@@ -178,6 +276,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     text: () => textOf(content()),
     changedLines: () => changes(),
     check,
+    save,
     close: () => {
       closed = true;
       if (pollTimer !== undefined) clearTimeout(pollTimer);

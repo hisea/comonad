@@ -5,6 +5,7 @@ import { signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { Folders, Launch } from "comonad-native";
+import { confirmUnsaved } from "./edit";
 
 const current = signal<string | null>(null);
 
@@ -13,14 +14,22 @@ export function openFolder(): string | null {
   return current();
 }
 
-/** Makes `dir` the open folder if it is an existing directory; says whether it did. */
-export async function setOpenFolder(dir: string): Promise<boolean> {
+/**
+ * Makes `dir` the open folder if it is an existing directory, once the open
+ * file's unsaved changes, if any, are saved or discarded (the user is asked);
+ * says whether it did. `confirm` asks (tests stand in for the user).
+ */
+export async function setOpenFolder(
+  dir: string,
+  confirm: () => Promise<boolean> = confirmUnsaved,
+): Promise<boolean> {
   const resolved = path.resolve(dir);
   try {
     if (!(await fs.stat(resolved)).isDirectory()) return false;
   } catch {
     return false;
   }
+  if (resolved !== current() && !(await confirm())) return false;
   current.set(resolved);
   return true;
 }
