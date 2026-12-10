@@ -167,6 +167,29 @@ test("the diff follows the file and the base, and stays at the change it was at"
   await app.waitUntil(() => position(app) === "Change 2 of 2");
 });
 
+test("a refresh keeps the change scrolled to, not the one last gone to by keyboard", async () => {
+  // Three changes of 40 lines each, far apart: the diff is taller than the view.
+  const base = Array.from({ length: 400 }, (_, i) => `line ${i}`);
+  const changed = base.map((l, i) => ((i >= 20 && i < 60) || (i >= 180 && i < 220) || (i >= 340 && i < 380) ? `${l} changed` : l));
+  const { app, dir } = await openChanged("diff-scrolled", {
+    status: modified("long.txt"),
+    answers: blob("long.txt", "eee1", base.join("\n") + "\n"),
+  });
+  const file = path.join(dir, "long.txt");
+  await fs.writeFile(file, changed.join("\n") + "\n");
+  await app.press("id:change:long.txt");
+  await app.waitUntil(() => position(app) === "3 changes");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 1 of 3");
+
+  // The reader scrolls down to the last change, then the file changes above the first one.
+  await app.scroll("id:diff-view", 4000);
+  await fs.writeFile(file, ["line 0 changed", ...changed.slice(1)].join("\n") + "\n");
+  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false, { timeout: 3000 });
+  // The change scrolled to (the third, or the second near it), not the first plus one.
+  expect(["Change 3 of 4", "Change 4 of 4"]).toContain(position(app));
+});
+
 test("a binary file and a file too large show a note; a 10,000-line change shows", async () => {
   const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i}`).join("\n") + "\n";
   const { app, dir } = await openChanged("diff-large", {

@@ -35,9 +35,26 @@ function lineCount(text: string): number {
   return n;
 }
 
-/** `text` as a side, or `huge` when it is too large to diff. */
+/** The length of `text` in UTF-8 bytes (a lone surrogate counts as U+FFFD's 3, as an encoder writes it). */
+export function utf8Length(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/** `text` as a side, or `huge` when it is too large to diff: over `MAX_DIFF_BYTES` in UTF-8, or `MAX_DIFF_LINES`. */
 export function textSide(text: string): Side {
-  if (text.length > MAX_DIFF_BYTES || lineCount(text) > MAX_DIFF_LINES) return { kind: "huge" };
+  // Each UTF-16 unit is at most 3 bytes: a text short enough is not counted byte by byte.
+  const tooLarge = text.length > MAX_DIFF_BYTES || (text.length * 3 > MAX_DIFF_BYTES && utf8Length(text) > MAX_DIFF_BYTES);
+  if (tooLarge || lineCount(text) > MAX_DIFF_LINES) return { kind: "huge" };
   return { kind: "text", text };
 }
 
@@ -75,15 +92,25 @@ export async function baseBlob(git: Git, base: Base, change: Change): Promise<{ 
   return { id: out.code === 0 ? out.stdout.trim() || null : null };
 }
 
-/** Reads blob `id` as a side: its size first, so a huge one is never read. */
+/**
+ * Reads blob `id` as a side: its size first, so a huge one is never read.
+ *
+ * git's output comes decoded as UTF-8, invalid bytes replaced with U+FFFD,
+ * so bytes that are not UTF-8 show as a replacement character, or as text
+ * of another length than the blob's. Either makes the blob binary, as the
+ * working file is when it does not decode (`readFileContent`); a text that
+ * holds U+FFFD itself is taken for binary too.
+ */
 export async function readBlob(git: Git, id: string): Promise<Side> {
   const size = await git(["cat-file", "-s", id]);
   if (size.code !== 0) return { kind: "error", message: size.stderr.trim() || `Cannot read ${id}` };
-  if (Number(size.stdout.trim()) > MAX_DIFF_BYTES) return { kind: "huge" };
+  const bytes = Number(size.stdout.trim());
+  if (bytes > MAX_DIFF_BYTES) return { kind: "huge" };
   const blob = await git(["cat-file", "blob", id]);
   if (blob.code !== 0) return { kind: "error", message: blob.stderr.trim() || `Cannot read ${id}` };
-  if (blob.stdout.includes("\0")) return { kind: "binary" };
-  return textSide(blob.stdout);
+  const text = blob.stdout;
+  if (text.includes("\0") || text.includes("\uFFFD") || utf8Length(text) !== bytes) return { kind: "binary" };
+  return textSide(text);
 }
 
 /** How often the base is asked about, in milliseconds. */

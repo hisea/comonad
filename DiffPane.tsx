@@ -105,7 +105,7 @@ export function DiffPane(props: {
     if (!before || !diff) return shown.set(next);
     if (before.oldText === next.oldText && before.newText === next.newText) return;
     const n = ++refresh;
-    const at = current() ?? (await diff.currentHunk());
+    const at = await diff.currentHunk();
     const anchor = at === null ? undefined : hunks[at];
     if (n !== refresh) return;
     shown.set(next);

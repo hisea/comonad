@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
-import { baseBlob, blobSpec, diffContent, MAX_DIFF_BYTES, MAX_DIFF_LINES, nearestHunk, readBlob, textSide } from "./fileDiff";
+import { baseBlob, blobSpec, diffContent, MAX_DIFF_BYTES, MAX_DIFF_LINES, nearestHunk, readBlob, textSide, utf8Length } from "./fileDiff";
 import type { Git } from "./git";
 
 function git(answers: Record<string, { code?: number; stdout?: string }>): Git & { calls: string[] } {
@@ -23,6 +23,18 @@ test("textSide gives up on text too large or too long to diff", () => {
   expect(textSide("a\nb\n")).toEqual({ kind: "text", text: "a\nb\n" });
   expect(textSide("x".repeat(MAX_DIFF_BYTES + 1)).kind).toBe("huge");
   expect(textSide("\n".repeat(MAX_DIFF_LINES)).kind).toBe("huge");
+});
+
+test("utf8Length counts bytes, and textSide's limit is in bytes", () => {
+  expect(utf8Length("a")).toBe(1);
+  expect(utf8Length("é")).toBe(2);
+  expect(utf8Length("語")).toBe(3);
+  expect(utf8Length("😀")).toBe(4);
+  // Fewer UTF-16 units than the limit, but more bytes.
+  const wide = "語".repeat(Math.floor(MAX_DIFF_BYTES / 3) + 1);
+  expect(wide.length).toBeLessThan(MAX_DIFF_BYTES);
+  expect(textSide(wide).kind).toBe("huge");
+  expect(textSide("語".repeat(1000)).kind).toBe("text");
 });
 
 test("diffContent: an absent side is empty; binary, huge and errors win over text", () => {
@@ -57,11 +69,22 @@ test("readBlob checks the size before reading, and tells binary from text", asyn
     "cat-file blob bin": { stdout: "a\0b\n" },
     "cat-file -s txt": { stdout: "4\n" },
     "cat-file blob txt": { stdout: "abc\n" },
+    "cat-file -s wide": { stdout: "6\n" },
+    "cat-file blob wide": { stdout: "é語\n" },
+    // Not UTF-8, decoded with replacement characters: 0xff 0xfe 0x41 0x0a.
+    "cat-file -s lossy": { stdout: "4\n" },
+    "cat-file blob lossy": { stdout: "��A\n" },
+    // Decoded to a text of another length than the blob's.
+    "cat-file -s short": { stdout: "9\n" },
+    "cat-file blob short": { stdout: "abc\n" },
   });
   expect(await readBlob(g, "big")).toEqual({ kind: "huge" });
   expect(g.calls).not.toContain("cat-file blob big");
   expect(await readBlob(g, "bin")).toEqual({ kind: "binary" });
   expect(await readBlob(g, "txt")).toEqual({ kind: "text", text: "abc\n" });
+  expect(await readBlob(g, "wide")).toEqual({ kind: "text", text: "é語\n" });
+  expect(await readBlob(g, "lossy")).toEqual({ kind: "binary" });
+  expect(await readBlob(g, "short")).toEqual({ kind: "binary" });
 });
 
 const hunk = (index: number, oldStart: number, newStart: number): DiffHunk => ({
