@@ -54,10 +54,10 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
 
 test("a deleted file stays on screen, marked gone, until it comes back", async () => {
   const dir = await copyFixture("sync-gone");
-  const file = `${dir}/README.md`;
+  const file = `${dir}/Zeta.toml`;
   const text = await fs.readFile(file, "utf8");
   const app = await openCopy(dir);
-  await app.press("text:README.md");
+  await app.press("text:Zeta.toml");
   await app.waitUntil(() => app.value("id:code-editor") === text);
 
   await fs.unlink(file);
@@ -78,7 +78,7 @@ test("the gone notice goes when another file is opened", async () => {
   const dir = await copyFixture("sync-other");
   const app = await openCopy(dir);
   await app.press("text:README.md");
-  await app.waitFor("id:code-editor");
+  await app.waitFor("id:markdown-view");
   await fs.rename(`${dir}/README.md`, `${dir}/README.old.md`);
   await app.waitFor("id:status:changed", { timeout: 1000 });
   await app.press("text:Zeta.toml");

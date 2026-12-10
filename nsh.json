@@ -20,6 +20,7 @@
       "kinds": ["normal"]
     },
     "clipboard": true,
+    "openUrl": { "schemes": ["http", "https", "mailto"] },
     "notifications": true,
     "application": true
   }
