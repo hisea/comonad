@@ -47,19 +47,27 @@ export interface OpenFile {
   close(): void;
 }
 
-/** How a save went: `conflict`, the file changed on disk since it was read (or is gone), and was not written. */
-export type SaveResult = { kind: "saved" } | { kind: "conflict" } | { kind: "error"; message: string };
+/**
+ * How a save went: `conflict`, the file changed on disk since it was read (or
+ * is gone), or during the save, and was not written over; `message` is the
+ * writer's reason, which names both paths when it kept two versions.
+ */
+export type SaveResult =
+  | { kind: "saved" }
+  | { kind: "conflict"; message?: string }
+  | { kind: "error"; message: string };
 
 /**
  * Writes `text` over the existing file at `path`, keeping its permissions
- * (`Files.save`), unless its size or mtime is no longer `expected`'s, checked
- * just before the file is replaced: resolves whether it wrote.
+ * (`Files.save`), unless its size or mtime is no longer `expected`'s, or
+ * another program changes it during the save: resolves `null` once written,
+ * else why not (a conflict).
  */
 export type FileWriter = (
   path: string,
   text: string,
   expected: { size: number; mtimeMs: number },
-) => Promise<boolean>;
+) => Promise<string | null>;
 
 export interface OpenFileOptions {
   /** How often the file is polled, in milliseconds. */
@@ -227,7 +235,8 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       // The writer checks the size and mtime again right before it replaces the file.
       try {
         const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
-        if (!(await write(path, shown.bom ? "\uFEFF" + text : text, expected))) return { kind: "conflict" };
+        const refused = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
+        if (refused !== null) return { kind: "conflict", message: refused };
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };

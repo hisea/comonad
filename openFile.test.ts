@@ -246,7 +246,7 @@ test("openFile refuses a save when the file changes between its check and the wr
   });
   await until(() => file.content() !== null);
 
-  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect((await file.save("Mine.\n", "Notes kept beside the code.\n")).kind).toBe("conflict");
   expect(await fs.readFile(path, "utf8")).toBe("Theirs, in the gap.\n");
   expect(await fs.readdir(`${dir}/docs`)).toEqual(["notes.txt"]);
   file.close();

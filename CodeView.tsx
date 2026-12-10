@@ -550,7 +550,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
       const result = await open.save(written, base);
       if (result.kind !== "saved") {
         notice.set(
-          result.kind === "conflict"
+          result.kind === "conflict" && !result.message
             ? "Not saved: the file changed on disk since it was opened"
             : `Not saved: ${result.message}`,
         );
