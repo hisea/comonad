@@ -64,11 +64,14 @@ test("front matter shows as YAML or TOML code", () => {
   expect(docs.document(toml[0])).toEqual({ blocks: [{ type: "codeBlock", language: "toml", code: "title = 'A'" }] });
 });
 
-test("mermaid blocks are plain code", () => {
+test("mermaid blocks are custom nodes the view draws as diagrams, at the top level or nested", () => {
   const docs = blockDocuments("/r/a.md", "/r");
-  const blocks = splitMarkdown(md("```mermaid", "graph TD", "  A --> B", "```"));
+  const blocks = splitMarkdown(
+    md("```mermaid", "graph TD", "  A --> B", "```", "", "- item", "", "  ```Mermaid", "  graph TD", "  ```"),
+  );
   docs.update(blocks);
-  expect(docs.document(blocks[0])).toEqual({ blocks: [{ type: "codeBlock", language: "mermaid", code: "graph TD\n  A --> B" }] });
+  expect(docs.document(blocks[0])).toEqual({ blocks: [{ type: "custom", name: "mermaid", text: "graph TD\n  A --> B" }] });
+  expect(JSON.stringify(docs.document(blocks[1]))).toContain('"name":"mermaid"');
 });
 
 test("images: local ones from their file, remote ones as their alt text", () => {

@@ -22,6 +22,7 @@
 
 import type { TextViewBlock, TextViewDocument, TextViewInline } from "nsh/base";
 import { fenceOpen, indentOf, listMarker, stripIndent } from "./blocks";
+import { MERMAID_EXTENSION } from "./diagrams";
 
 /** A block's rendered text, and where each of its UTF-16 units is in the block's source. */
 export interface BlockMap {
@@ -41,6 +42,8 @@ interface Visitor {
   linkEnd(): void;
   /** A code block's code: what replaces the block. */
   codeBlock(block: TextViewBlock & { type: "codeBlock" }): TextViewBlock;
+  /** A custom block (a ```mermaid fence a Markdown extension made): what replaces it. */
+  customBlock(block: TextViewBlock & { type: "custom" }): TextViewBlock;
 }
 
 /** The text a leaf node shows, or `null` for a node that holds other nodes. */
@@ -105,6 +108,8 @@ function walk(doc: TextViewDocument, v: Visitor): TextViewDocument {
         };
       case "codeBlock":
         return v.codeBlock(b);
+      case "custom":
+        return v.customBlock(b);
       case "math": {
         const [node] = v.inline({ type: "math", tex: b.tex }, b.tex);
         return node && node.type !== "math" ? { type: "paragraph", content: [node] } : b;
@@ -301,6 +306,49 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     cursor = k;
   };
 
+  /** Maps `code`, a code block's or a nested ```mermaid fence's code, from the fence that opens it. */
+  const mapCode = (code: string) => {
+    // The code block's first line: the next one with something on it, past a line that is only
+    // an empty list item's marker (`-`, then the code on the lines below).
+    let k = cursor;
+    for (;;) {
+      while (k < source.length && /\s/.test(source[k])) k++;
+      const start = source.lastIndexOf("\n", k - 1) + 1;
+      const { end, text } = lineAt(start);
+      const item = listMarker(text.slice(QUOTE_MARKERS.exec(text)![0].length));
+      if (!item?.empty || end >= source.length) break;
+      k = end + 1;
+    }
+    const lineStart = source.lastIndexOf("\n", k - 1) + 1;
+    const lineEnd = source.indexOf("\n", lineStart) < 0 ? source.length : source.indexOf("\n", lineStart);
+    const line = lineAt(lineStart).text;
+    const quote = QUOTE_MARKERS.exec(line)![0];
+    // After a quote's markers, the line with a list item's marker blanked out: columns stay the same.
+    const rest = line.slice(quote.length);
+    const marker = listMarker(rest);
+    const blank = marker
+      ? rest.replace(/^( {0,3})([-+*]|\d{1,9}[.)])/, (_, sp: string, m: string) => sp + " ".repeat(m.length))
+      : rest;
+    // The container's content column: the item's on its marker's line, else the item's above.
+    const column = marker && !marker.empty ? marker.contentIndent : itemColumn(lineStart, indentOf(rest));
+    const past = column < 0 ? -1 : indentOf(blank) - column;
+    if (past >= 0 && past <= 3 && fenceOpen(stripIndent(blank, column))) {
+      // A fence (0 to 3 columns past the content column, as the splitter reads one): its code starts
+      // on the next line; the info string (```js) is not code.
+      cursor = lineEnd + 1;
+      piece(code);
+    } else if (past >= 4 && !quote && indentedCode(lineStart, code, column + 4, quote + blank)) {
+      // Indented code, mapped line by line.
+    } else if (past >= 0 && past <= 3 && lineStart === 0 && !marker && !quote) {
+      // Front matter (`---` or `+++` above it): its lines follow, as they are.
+      piece(code);
+    } else {
+      // Not read here (indented code in a quote, a lazy continuation, ...): nothing of it is
+      // mapped, so a selection in it is refused rather than placed wrongly.
+      push(code, () => -1);
+    }
+  };
+
   walk(doc, {
     sep: (s) => push(s, () => -1),
     inline(node, s) {
@@ -327,45 +375,12 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     },
     linkEnd: skipLinkTail,
     codeBlock(b) {
-      // The code block's first line: the next one with something on it, past a line that is only
-      // an empty list item's marker (`-`, then the code on the lines below).
-      let k = cursor;
-      for (;;) {
-        while (k < source.length && /\s/.test(source[k])) k++;
-        const start = source.lastIndexOf("\n", k - 1) + 1;
-        const { end, text } = lineAt(start);
-        const item = listMarker(text.slice(QUOTE_MARKERS.exec(text)![0].length));
-        if (!item?.empty || end >= source.length) break;
-        k = end + 1;
-      }
-      const lineStart = source.lastIndexOf("\n", k - 1) + 1;
-      const lineEnd = source.indexOf("\n", lineStart) < 0 ? source.length : source.indexOf("\n", lineStart);
-      const line = lineAt(lineStart).text;
-      const quote = QUOTE_MARKERS.exec(line)![0];
-      // After a quote's markers, the line with a list item's marker blanked out: columns stay the same.
-      const rest = line.slice(quote.length);
-      const marker = listMarker(rest);
-      const blank = marker
-        ? rest.replace(/^( {0,3})([-+*]|\d{1,9}[.)])/, (_, sp: string, m: string) => sp + " ".repeat(m.length))
-        : rest;
-      // The container's content column: the item's on its marker's line, else the item's above.
-      const column = marker && !marker.empty ? marker.contentIndent : itemColumn(lineStart, indentOf(rest));
-      const past = column < 0 ? -1 : indentOf(blank) - column;
-      if (past >= 0 && past <= 3 && fenceOpen(stripIndent(blank, column))) {
-        // A fence (0 to 3 columns past the content column, as the splitter reads one): its code starts
-        // on the next line; the info string (```js) is not code.
-        cursor = lineEnd + 1;
-        piece(b.code);
-      } else if (past >= 4 && !quote && indentedCode(lineStart, b.code, column + 4, quote + blank)) {
-        // Indented code, mapped line by line.
-      } else if (past >= 0 && past <= 3 && lineStart === 0 && !marker && !quote) {
-        // Front matter (`---` or `+++` above it): its lines follow, as they are.
-        piece(b.code);
-      } else {
-        // Not read here (indented code in a quote, a lazy continuation, ...): nothing of it is
-        // mapped, so a selection in it is refused rather than placed wrongly.
-        push(b.code, () => -1);
-      }
+      mapCode(b.code);
+      return b;
+    },
+    customBlock(b) {
+      // A ```mermaid fence nested in a list or a quote, made a custom block by the Markdown extension: its code maps as a code block's.
+      if (b.name === MERMAID_EXTENSION.name) mapCode(b.text ?? "");
       return b;
     },
   });
@@ -493,6 +508,11 @@ export function markDocument(
       if (parts.every((r) => r.style === null)) return b;
       const content = parts.map((r): TextViewInline => (r.style ? wrap(r.style, [{ type: "text", text: r.text }]) : { type: "text", text: r.text }));
       return { ...b, content };
+    },
+    customBlock(b) {
+      // A diagram's source: the card draws no text to mark, but the map counts its code.
+      if (b.name === MERMAID_EXTENSION.name) k += b.text?.length ?? 0;
+      return b;
     },
   });
 }

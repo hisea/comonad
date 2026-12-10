@@ -250,6 +250,28 @@ test("a file replaced on disk by one that is not text while edited is a conflict
   await removeCopy(dir);
 });
 
+test("a file replaced on disk by one that is not text while edited: clearing the edits keeps them", async () => {
+  const { app, dir, file } = await openNotes("state-binary-clear");
+  app.onDialog(() => CONFIRM_ACTIONS.keepMine);
+  await edit(app, "Mine.");
+  await app.waitFor("id:status:unsaved");
+
+  await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
+  await app.waitFor("id:status:conflict", { timeout: 1000 });
+
+  // Clear the editor: the disk is not text, so an empty buffer is not a return to it.
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("backspace");
+  await app.waitUntil(() => editor(app) === "" && app.shows("id:code-editor"));
+  expect(app.shows("id:status:conflict")).toBe(true);
+
+  // Keep mine writes the cleared text over the binary file.
+  await app.press("id:keep-mine");
+  await app.waitFor("id:status:inStep");
+  expect(await fs.readFile(file, "utf8")).toBe("");
+  await removeCopy(dir);
+});
+
 test("a file replaced on disk by one that is not text while edited: Take disk version shows it is not text", async () => {
   const { app, dir, file } = await openNotes("state-binary-take");
   app.onDialog(() => CONFIRM_ACTIONS.takeDisk);

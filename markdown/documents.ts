@@ -5,6 +5,7 @@
 
 import { TextView, type TextViewDocument } from "nsh/base";
 import type { MdBlock } from "./blocks";
+import { MERMAID_EXTENSION } from "./diagrams";
 import { headingAnchors, referenceDefinitions, resolveImages, uniqueAnchors } from "./links";
 
 export interface BlockDocuments {
@@ -46,7 +47,7 @@ export function blockDocuments(file: string, root: string | null): BlockDocument
   const parse = (b: MdBlock, text: string): TextViewDocument => {
     parses++;
     if (b.kind === "frontMatter") return frontMatterDocument(b.source);
-    return resolveImages(TextView.parse(text), file, root);
+    return resolveImages(TextView.parse(text, null, [MERMAID_EXTENSION]), file, root);
   };
 
   const document = (b: MdBlock): TextViewDocument => {
