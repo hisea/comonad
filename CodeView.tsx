@@ -150,6 +150,12 @@ export interface Reveal {
   n: number;
 }
 
+/** Asks the code view to put the caret on a line, from 0, and scroll to it (`n` tells two asks apart). */
+export interface GoTo {
+  line: number;
+  n: number;
+}
+
 const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
 
 /** The keys that make the open file editable, or read-only again. */
@@ -172,6 +178,7 @@ function TextView(props: {
   decorations: EditorDecoration[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
+  goTo: GoTo | null;
 }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
@@ -323,6 +330,20 @@ function TextView(props: {
     revealedN = r.n;
     revealed.set(a.id);
     setTimeout(() => editor?.revealPosition(a.range.start, true), 0);
+  });
+
+  // Goes to a line asked for (from the diff), once.
+  let wentN = -1;
+  effect(() => {
+    const g = props.goTo;
+    if (!g || g.n === wentN) return;
+    wentN = g.n;
+    const at = { line: Math.max(0, Math.min(g.line, lines().length - 1)), column: 0 };
+    setTimeout(() => {
+      editor?.setSelections([{ anchor: at, head: at }]);
+      editor?.revealPosition(at, true);
+      editor?.focus();
+    }, 0);
   });
 
   const form = (kind: Kind, title: string, onSave: () => void) => (
@@ -502,7 +523,13 @@ function FileHeader(props: {
 }
 
 /** One open file, following the disk until it is closed (another file opened). */
-function FileView(props: { file: string; root: string | null; notes: FolderAnnotations | null; reveal: Reveal | null }) {
+function FileView(props: {
+  file: string;
+  root: string | null;
+  notes: FolderAnnotations | null;
+  reveal: Reveal | null;
+  goTo: GoTo | null;
+}) {
   const open = openFile(props.file);
   cleanup(() => open.close());
   // Changes made while the app was in the background show as it comes back.
@@ -627,6 +654,7 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
                 decorations={decorations()}
                 notes={props.notes}
                 reveal={props.reveal}
+                goTo={props.goTo}
               />
             </View>
             <If when={rendered()}>
@@ -649,6 +677,7 @@ export function CodeView(props: {
   root?: string | null;
   notes?: FolderAnnotations | null;
   reveal?: Reveal | null;
+  goTo?: GoTo | null;
 }) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
@@ -657,7 +686,13 @@ export function CodeView(props: {
         {(file) => (
           <Each of={[file()]}>
             {(f) => (
-              <FileView file={f()} root={props.root ?? null} notes={props.notes ?? null} reveal={props.reveal ?? null} />
+              <FileView
+                file={f()}
+                root={props.root ?? null}
+                notes={props.notes ?? null}
+                reveal={props.reveal ?? null}
+                goTo={props.goTo ?? null}
+              />
             )}
           </Each>
         )}

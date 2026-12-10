@@ -191,7 +191,7 @@ function failure(e: unknown): ChangesResult {
 }
 
 /** The commit a base resolves to now, or a message saying why it does not. */
-async function baseCommit(git: Git, base: Exclude<Base, { kind: "head" }>): Promise<{ hash: string } | { message: string }> {
+export async function baseCommit(git: Git, base: Exclude<Base, { kind: "head" }>): Promise<{ hash: string } | { message: string }> {
   if (base.kind === "branch") {
     const out = await git(["merge-base", "HEAD", base.name]);
     if (out.code === 0) return { hash: out.stdout.trim() };

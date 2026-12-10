@@ -1,0 +1,83 @@
+import { expect, test } from "nsh/test";
+import type { DiffHunk } from "nsh/base";
+import { baseBlob, blobSpec, diffContent, MAX_DIFF_BYTES, MAX_DIFF_LINES, nearestHunk, readBlob, textSide } from "./fileDiff";
+import type { Git } from "./git";
+
+function git(answers: Record<string, { code?: number; stdout?: string }>): Git & { calls: string[] } {
+  const calls: string[] = [];
+  const run = async (args: readonly string[]) => {
+    const key = args.join(" ");
+    calls.push(key);
+    const a = answers[key] ?? { code: 1 };
+    return { code: a.code ?? 0, stdout: a.stdout ?? "", stderr: "" };
+  };
+  return Object.assign(run, { calls });
+}
+
+test("blobSpec names a path relative to the folder, inside it or above it", () => {
+  expect(blobSpec("HEAD", "src/a b.rs")).toBe("HEAD:./src/a b.rs");
+  expect(blobSpec("c0ffee", "../up.rs")).toBe("c0ffee:../up.rs");
+});
+
+test("textSide gives up on text too large or too long to diff", () => {
+  expect(textSide("a\nb\n")).toEqual({ kind: "text", text: "a\nb\n" });
+  expect(textSide("x".repeat(MAX_DIFF_BYTES + 1)).kind).toBe("huge");
+  expect(textSide("\n".repeat(MAX_DIFF_LINES)).kind).toBe("huge");
+});
+
+test("diffContent: an absent side is empty; binary, huge and errors win over text", () => {
+  expect(diffContent(null, { kind: "absent" })).toBeNull();
+  expect(diffContent({ kind: "absent" }, { kind: "text", text: "new" })).toEqual({ kind: "texts", oldText: "", newText: "new" });
+  expect(diffContent({ kind: "text", text: "old" }, { kind: "absent" })).toEqual({ kind: "texts", oldText: "old", newText: "" });
+  expect(diffContent({ kind: "binary" }, { kind: "text", text: "" })).toEqual({ kind: "binary" });
+  expect(diffContent({ kind: "text", text: "" }, { kind: "huge" })).toEqual({ kind: "huge" });
+  expect(diffContent({ kind: "error", message: "no" }, { kind: "binary" })).toEqual({ kind: "error", message: "no" });
+});
+
+test("baseBlob finds the file at HEAD, at a branch's merge base, and under its old name", async () => {
+  const g = git({
+    "rev-parse --verify --quiet HEAD:./src/a.rs": { stdout: "aaa\n" },
+    "merge-base HEAD main": { stdout: "c0ffee\n" },
+    "rev-parse --verify --quiet c0ffee:./old.rs": { stdout: "bbb\n" },
+  });
+  expect(await baseBlob(g, { kind: "head" }, { path: "src/a.rs", kind: "modified" })).toEqual({ id: "aaa" });
+  expect(await baseBlob(g, { kind: "branch", name: "main" }, { path: "new.rs", kind: "renamed", from: "old.rs" })).toEqual({ id: "bbb" });
+  // Not in the base (or no commit yet): an empty old side.
+  expect(await baseBlob(g, { kind: "head" }, { path: "src/none.rs", kind: "modified" })).toEqual({ id: null });
+  // An added file asks git nothing.
+  const before = g.calls.length;
+  expect(await baseBlob(g, { kind: "head" }, { path: "src/new.rs", kind: "added" })).toEqual({ id: null });
+  expect(g.calls.length).toBe(before);
+});
+
+test("readBlob checks the size before reading, and tells binary from text", async () => {
+  const g = git({
+    "cat-file -s big": { stdout: `${MAX_DIFF_BYTES + 1}\n` },
+    "cat-file -s bin": { stdout: "4\n" },
+    "cat-file blob bin": { stdout: "a\0b\n" },
+    "cat-file -s txt": { stdout: "4\n" },
+    "cat-file blob txt": { stdout: "abc\n" },
+  });
+  expect(await readBlob(g, "big")).toEqual({ kind: "huge" });
+  expect(g.calls).not.toContain("cat-file blob big");
+  expect(await readBlob(g, "bin")).toEqual({ kind: "binary" });
+  expect(await readBlob(g, "txt")).toEqual({ kind: "text", text: "abc\n" });
+});
+
+const hunk = (index: number, oldStart: number, newStart: number): DiffHunk => ({
+  index,
+  oldStart,
+  oldLines: 1,
+  newStart,
+  newLines: 1,
+  file: 0,
+});
+
+test("nearestHunk follows a change by the text that stayed the same", () => {
+  // Lines added above in the file: the old (base) text stayed, and the change at old line 40 is now the third.
+  const after = [hunk(0, 0, 0), hunk(1, 10, 15), hunk(2, 40, 45)];
+  expect(nearestHunk(after, hunk(1, 40, 40), true)).toBe(2);
+  // The base changed: the file stayed.
+  expect(nearestHunk(after, hunk(0, 30, 15), false)).toBe(1);
+  expect(nearestHunk([], hunk(0, 0, 0), true)).toBeNull();
+});
