@@ -201,12 +201,18 @@ fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
     result
 }
 
-/// Moves `from` over `to`, replacing `to` when it exists. `fs::rename` does
-/// that on every platform: on Windows it uses `MoveFileExW` with
-/// `MOVEFILE_REPLACE_EXISTING` (or `FILE_RENAME_FLAG_REPLACE_IF_EXISTS`).
-/// What can still fail there is a store file another process (the app, reading
-/// it) has open without delete sharing: that passes within moments, so the
-/// move is tried again for up to a second.
+/// Moves `from` over `to`, replacing `to` when it exists.
+///
+/// An existing `to` is handled by `std::fs::rename` itself, on every platform.
+/// Its documentation (<https://doc.rust-lang.org/std/fs/fn.rename.html>) says:
+/// "If `to` already exists, it will be replaced." On Windows it moves with
+/// `MoveFileExW` and `MOVEFILE_REPLACE_EXISTING`, or with
+/// `SetFileInformationByHandle` and `FILE_RENAME_FLAG_REPLACE_IF_EXISTS`.
+///
+/// What can still fail on Windows is a sharing violation: another process
+/// (the app, reading the store) has `to` open without delete sharing, and the
+/// move fails with `PermissionDenied`. That passes within moments, so only
+/// that error is retried, for up to a second; any other error is returned.
 fn replace(from: &Path, to: &Path) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
@@ -287,6 +293,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "newer");
         // No temporary file is left beside it.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_succeeds_over_an_existing_destination() {
+        let dir = std::env::temp_dir().join(format!("comonad-mcp-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("new.tmp"), dir.join("store.json"));
+        fs::write(&to, "old").unwrap();
+        fs::write(&from, "new").unwrap();
+        replace(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+        assert!(!from.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
