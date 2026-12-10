@@ -30,14 +30,14 @@ The test files use absolute paths under `/Users/hai/Code/comonad-spike/spike`, a
 
 | # | Point | Result | Evidence |
 |---|---|---|---|
-| 1 | Code, comment | **Works** | `App.test.tsx`; `shots/1-2-code-annotations.png`; the test checks that the file's bytes and mtime did not change |
+| 1 | Code, comment | **Works** | `src/App.test.tsx`; `shots/1-2-code-annotations.png`; the test checks that the file's bytes and mtime did not change |
 | 2 | Code, suggestions | **Works**, with caveats on insertions | same test and screenshot |
-| 3 | Anchoring | **Works** (the app does it) | `Sync.test.tsx`; `shots/3-before.png`, `3-after.png`; a real shell edit: `shots/3-shell-edit.png` |
-| 4 | Diff | **Works** | `Diff.test.tsx`; `shots/4-diff-patch.png`, `4-diff-texts.png` |
+| 3 | Anchoring | **Works** (the app does it) | `src/files/Sync.test.tsx`; `shots/3-before.png`, `3-after.png`; a real shell edit: `shots/3-shell-edit.png` |
+| 4 | Diff | **Works** | `src/diff/Diff.test.tsx`; `shots/4-diff-patch.png`, `4-diff-texts.png` |
 | 5 | Markdown | **Works with a workaround** | `Md.test.tsx` (4 of 4 selections mapped correctly); `shots/5-md.png`, `5-md-after-edit.png`; `SelProbe.test.tsx`, `shots/5-selprobe.png` |
-| 6 | Disk sync | **Works** (polling `stat`) | `Sync.test.tsx`: reload 63–288 ms after the write; `sed` from a shell: about 216 ms |
+| 6 | Disk sync | **Works** (polling `stat`) | `src/files/Sync.test.tsx`: reload 63–288 ms after the write; `sed` from a shell: about 216 ms |
 | 7 | Feel | **Fast** | packaged app, start to code on screen: median 142 ms (728 lines) and 158 ms (26k lines); 26k-line scroll: 120 fps, 0% dropped frames |
-| 8 | Mermaid / git in the sandbox | **Mermaid works with a workaround**; **git works** | `Md.test.tsx` mermaid test, `shots/8-mermaid.png`; `Diff.test.tsx` logs `ls refused with ERR_ACCESS_DENIED` |
+| 8 | Mermaid / git in the sandbox | **Mermaid works with a workaround**; **git works** | `Md.test.tsx` mermaid test, `shots/8-mermaid.png`; `src/diff/Diff.test.tsx` logs `ls refused with ERR_ACCESS_DENIED` |
 
 ### 1. Code, comment: works
 
@@ -72,19 +72,19 @@ The test files use absolute paths under `/Users/hai/Code/comonad-spike/spike`, a
 ### 3. Anchoring: works (the app does it)
 
 - **What nsh gives:** the Editor moves decorations and blocks along with edits typed in the editor. A reload is
-  different: it replaces the whole `value`. So the app re-anchors annotations itself (`anchor.ts` → `reanchor`).
+  different: it replaces the whole `value`. So the app re-anchors annotations itself (`src/annotations/anchor.ts` → `reanchor`).
 - **How `reanchor` works:**
   1. Each annotation keeps its quoted text plus up to 32 characters of context on each side.
   2. On reload, every occurrence of the quote in the new text is a candidate.
   3. The candidate whose context matches best wins; ties go to the one nearest the old place.
   4. If the quote no longer appears, the annotation is stale. It moves to a "STALE" bar above the editor instead of
      being drawn in the text.
-- **Verified in `Sync.test.tsx`, headless and on macOS:**
+- **Verified in `src/files/Sync.test.tsx`, headless and on macOS:**
   - Five lines inserted at the top and `mod error;` removed: the comment moves from line 253 to 258, the insertion
     from 258 to 262, and the deletion becomes stale.
   - A second copy of the quoted lines added near the top of the file: the comment stays on the original place, chosen
     by its context.
-- **Verified with a real shell edit:** `nsh run App.tsx`, annotations added through `nsh test --attach`, then
+- **Verified with a real shell edit:** `nsh run src/App.tsx`, annotations added through `nsh test --attach`, then
   `sed -i` on the file. The comment moved from line 253 to 255 and the deletion became stale
   (`shots/3-shell-edit.png`).
 

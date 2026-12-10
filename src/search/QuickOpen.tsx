@@ -1,0 +1,344 @@
+// Quick Open (cmd+P) and the command palette (cmd+shift+P): one small palette
+// over the window. It filters the open folder's files by fuzzy path, and
+// commands by the same fuzzy matcher; typing `>` switches to commands and
+// deleting it switches back, as in VS Code.
+
+import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
+import { relativePath } from "../code/CodeView";
+import { commands, type CommandMatch, matchingCommands } from "../app/commands";
+import { rankPaths, RESULT_LIMIT, type RankedPath, searchPaths } from "./fuzzy";
+import { type FileIndex, parseQuickQuery } from "./fileIndex";
+import type { PaletteRequest } from "../app/palette";
+
+/** How often an open palette reads the git file list again. */
+const REFRESH_MS = 5_000;
+
+interface Segment {
+  text: string;
+  match: boolean;
+  index: number;
+}
+
+/** `path` cut into plain and matched runs, for highlighting. */
+function segmentsOf(path: string, positions: readonly number[]): Segment[] {
+  if (positions.length === 0) return [{ text: path, match: false, index: 0 }];
+  const segments: Segment[] = [];
+  let at = 0;
+  let i = 0;
+  while (i < positions.length) {
+    const start = positions[i];
+    let end = start;
+    while (i + 1 < positions.length && positions[i + 1] === end + 1) {
+      i++;
+      end = positions[i];
+    }
+    if (start > at) segments.push({ text: path.slice(at, start), match: false, index: segments.length });
+    segments.push({ text: path.slice(start, end + 1), match: true, index: segments.length });
+    at = end + 1;
+    i++;
+  }
+  if (at < path.length) segments.push({ text: path.slice(at), match: false, index: segments.length });
+  return segments;
+}
+
+function MatchedText(props: { text: string; positions: readonly number[]; testIDPrefix?: string; class?: string }) {
+  return (
+    <Text class={props.class}>
+      <Each of={segmentsOf(props.text, props.positions)}>
+        {(segment) =>
+          segment().match ? (
+            <Text
+              testID={props.testIDPrefix ? `${props.testIDPrefix}:${segment().index}` : undefined}
+              class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-400/30"
+            >
+              {segment().text}
+            </Text>
+          ) : (
+            <Text>{segment().text}</Text>
+          )
+        }
+      </Each>
+    </Text>
+  );
+}
+
+function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={`quick:${props.entry.path}`}
+      accessibilityLabel={props.entry.path}
+      accessibilityState={{ selected: props.selected }}
+      focusable={false}
+      onPress={props.onPress}
+      class={`w-full flex-row items-center rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+        props.selected ? "bg-accent" : ""
+      }`}
+    >
+      <MatchedText
+        text={props.entry.path}
+        positions={props.entry.positions}
+        testIDPrefix={`quick-match:${props.entry.path}`}
+        class="line-clamp-1 flex-1 text-sm text-foreground"
+      />
+    </Button>
+  );
+}
+
+function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={`command:${props.entry.id}`}
+      accessibilityLabel={props.entry.title}
+      accessibilityState={{ selected: props.selected }}
+      focusable={false}
+      onPress={props.onPress}
+      class={`w-full flex-row items-center gap-3 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+        props.selected ? "bg-accent" : ""
+      }`}
+    >
+      <MatchedText
+        text={props.entry.title}
+        positions={props.entry.positions}
+        testIDPrefix={`command-match:${props.entry.id}`}
+        class="line-clamp-1 flex-1 text-sm text-foreground"
+      />
+      <Text testID={`command-category:${props.entry.id}`} class="text-xs text-muted-foreground">
+        {props.entry.category}
+      </Text>
+      <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-xs text-muted-foreground">
+        {props.entry.key ? keymap.label(props.entry.key) : ""}
+      </Text>
+    </Button>
+  );
+}
+
+/**
+ * The palette. `request.mode` says whether it opens on files or commands.
+ * `recent` holds absolute paths, most recent first; `onOpen` gets the file's
+ * relative path with "/" separators and the line from 0 when the query names
+ * one. Commands run themselves.
+ */
+export function QuickOpen(props: {
+  request: PaletteRequest;
+  root?: string | null;
+  files?: FileIndex | null;
+  recent?: readonly string[];
+  onOpen?: (file: string, line: number | null) => void;
+  onClose: () => void;
+}) {
+  const query = signal(props.request.mode === "commands" ? ">" : "");
+  const selected = signal(0);
+  const results = signal<readonly RankedPath[]>([]);
+  const loaded = signal(false);
+  const commandMode = computed(() => query().startsWith(">"));
+  const commandQuery = computed(() => (commandMode() ? query().slice(1).trimStart() : ""));
+  const parsed = computed(() => parseQuickQuery(commandMode() ? "" : query()));
+  const recent = computed<RankedPath[]>(() =>
+    (props.recent ?? []).map((file) => ({ path: relativePath(props.root ?? null, file), score: 0, positions: [] })),
+  );
+  const recentFiles = computed<readonly RankedPath[]>(() => (parsed().text.length === 0 ? recent() : results()));
+  const shownCommands = computed<readonly CommandMatch[]>(() =>
+    commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
+  );
+  const count = computed(() => (commandMode() ? shownCommands().length : recentFiles().length));
+  const at = computed(() => (count() === 0 ? 0 : Math.min(selected(), count() - 1)));
+  const showFileSearch = computed(() => !commandMode() && parsed().text.length > 0);
+
+  let disposed = false;
+  let generation = 0;
+  let searchedVersion = -1;
+  let cancel: () => void = () => {};
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let refreshing = false;
+  let started = false;
+  cleanup(() => {
+    disposed = true;
+    cancel();
+    if (timer !== undefined) clearInterval(timer);
+  });
+
+  const startSearch = (value: string) => {
+    const nextGeneration = ++generation;
+    cancel();
+    cancel = () => {};
+    const text = parseQuickQuery(value).text;
+    if (value.startsWith(">") || text.length === 0 || !loaded() || !props.files) {
+      results.set([]);
+      return;
+    }
+    searchedVersion = props.files.version();
+    const paths = props.files.files();
+    if (paths.length <= 5_000) {
+      results.set(rankPaths(text, paths, RESULT_LIMIT, props.files.lowerFiles()));
+      return;
+    }
+    cancel = searchPaths(
+      text,
+      paths,
+      (matches) => {
+        if (disposed || nextGeneration !== generation) return;
+        results.set(matches);
+        if (selected() >= matches.length) selected.set(0);
+      },
+      { limit: RESULT_LIMIT, lowerPaths: props.files.lowerFiles(), chunk: 5_000 },
+    );
+  };
+
+  // A list read before is shown at once; in a git folder git reads it again
+  // in the background, and at most every REFRESH_MS while the palette stays open.
+  const refresh = async () => {
+    if (disposed || refreshing || !props.files || commandMode()) return;
+    refreshing = true;
+    try {
+      await props.files.refresh();
+      // The query may have changed while git ran: search the current one, never
+      // the one the refresh started with.
+      const current = query();
+      if (!disposed && !current.startsWith(">") && props.files.version() !== searchedVersion && parseQuickQuery(current).text.length > 0) {
+        startSearch(current);
+      }
+    } finally {
+      refreshing = false;
+    }
+  };
+
+  // The file list is read on the first file-mode use, not when the palette
+  // opens on commands: cmd+shift+P shows commands without waiting for git.
+  const startFiles = () => {
+    if (started || !props.files) return;
+    started = true;
+    const files = props.files;
+    const hadCache = files.loadedNow();
+    void files.ensureLoaded().then(
+      () => {
+        if (disposed) return;
+        loaded.set(true);
+        startSearch(query());
+        if (hadCache) void refresh();
+        timer = setInterval(() => void refresh(), REFRESH_MS);
+      },
+      () => {
+        if (!disposed) loaded.set(true);
+      },
+    );
+  };
+  effect(() => {
+    if (!commandMode()) startFiles();
+  });
+
+  // Command+Shift+P or Command+P while the palette is open resets it to that mode.
+  let requested = props.request.n;
+  effect(() => {
+    const request = props.request;
+    if (request.n === requested) return;
+    requested = request.n;
+    query.set(request.mode === "commands" ? ">" : "");
+    selected.set(0);
+    startSearch(query());
+  });
+
+  const move = (step: 1 | -1) => {
+    const total = count();
+    if (total === 0) return;
+    selected.update((i) => (i + step + total) % total);
+  };
+
+  const choose = (index: number) => {
+    if (commandMode()) {
+      const command = shownCommands()[index];
+      if (!command) return;
+      props.onClose();
+      commands.run(command.id);
+      return;
+    }
+    const entry = recentFiles()[index];
+    if (!entry || !props.onOpen) return;
+    props.onOpen(entry.path, parsed().line);
+  };
+
+  keymap.bind(
+    {
+      down: () => move(1),
+      up: () => move(-1),
+      "ctrl+n": () => move(1),
+      "ctrl+p": () => move(-1),
+      enter: () => choose(at()),
+      escape: () => props.onClose(),
+    },
+    { when: "always", overFocused: true },
+  );
+
+  return (
+    <View testID={commandMode() ? "command-palette" : "quick-open"} class="absolute inset-0 items-center bg-black/20 pt-14">
+      <View class="w-[560px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
+        <View class="border-b border-border px-3 py-2">
+          <Input
+            testID="quick-input"
+            accessibilityLabel={commandMode() ? "Commands" : "Go to file"}
+            class="w-full rounded-sm border border-input px-2 py-1 text-sm text-foreground"
+            placeholder={commandMode() ? "Type a command…" : "Go to file (path:line) · > commands"}
+            value={query()}
+            autoFocus
+            selectTextOnFocus={!commandMode()}
+            selectedRange={commandMode() ? { start: query().length } : undefined}
+            autoCapitalize="none"
+            autoCorrect={false}
+            submitBehavior="submit"
+            onChange={(e) => {
+              query.set(e.value);
+              selected.set(0);
+              startSearch(e.value);
+            }}
+            onSubmit={() => choose(at())}
+          />
+        </View>
+        <If when={commandMode()}>
+          <If when={shownCommands().length > 0}>
+            <Scroll class="max-h-80">
+              <View testID="command-results" class="py-1">
+                <Each of={shownCommands()}>
+                  {(entry, i) => (
+                    <CommandRow entry={entry()} selected={i() === at()} onPress={() => choose(i())} />
+                  )}
+                </Each>
+              </View>
+            </Scroll>
+          </If>
+          <If when={shownCommands().length === 0}>
+            <View class="px-3 py-4">
+              <Text testID="command-empty" class="text-sm text-muted-foreground">
+                {commandQuery().length > 0 ? "No matching commands" : "No commands available"}
+              </Text>
+            </View>
+          </If>
+        </If>
+        <If when={!commandMode()}>
+          <If when={recentFiles().length > 0}>
+            <Scroll class="max-h-80">
+              <View testID="quick-results" class="py-1">
+                <Each of={recentFiles()}>
+                  {(entry, i) => (
+                    <Row entry={entry()} selected={i() === at()} onPress={() => choose(i())} />
+                  )}
+                </Each>
+              </View>
+            </Scroll>
+          </If>
+          <If when={loaded() && showFileSearch() && recentFiles().length === 0}>
+            <View class="px-3 py-4">
+              <Text testID="quick-empty" class="text-sm text-muted-foreground">
+                No matching files
+              </Text>
+            </View>
+          </If>
+        </If>
+        <View class="border-t border-border px-3 py-1.5">
+          <Text class="text-xs text-muted-foreground">
+            {commandMode() ? "↑↓ move · Enter run · Esc close" : "↑↓ move · Enter open · Esc close"}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}

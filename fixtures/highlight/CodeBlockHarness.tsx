@@ -5,8 +5,8 @@
 import { mount, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { HighlightedCodeBlock } from "../../markdown/HighlightedCodeBlock";
-import { setHighlighter } from "../../settings";
+import { HighlightedCodeBlock } from "../../src/markdown/HighlightedCodeBlock";
+import { setHighlighter } from "../../src/app/settings";
 
 setHighlighter("giallo");
 

@@ -1,4 +1,4 @@
-//! The app's annotation store (`annotations/store.ts`), read and changed from
+//! The app's annotation store (`src/annotations/store.ts`), read and changed from
 //! outside the app: one JSON file per folder in `annotations` in the app's data
 //! directory. A change takes the store's lock (the directory `<file>.lock`,
 //! which the app takes too), reads the file again, changes only what it must,
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn names_store_files_as_the_app_does() {
-        // The app's name for this folder: annotations/store.test.ts checks the same.
+        // The app's name for this folder: src/annotations/store.test.ts checks the same.
         assert_eq!(
             store_file_name("/Users/me/project"),
             "Users-me-project-8779b387e6b0f90a33ebde9693f1e59fd750ec3c2df5d78aed6505e3971f119e.json"

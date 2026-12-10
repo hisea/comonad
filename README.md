@@ -33,6 +33,16 @@ The decisions behind these principles are recorded in [docs/decisions.md](docs/d
 - The file on disk is the single source of truth.
 - Cross-platform, native.
 
+## Layout
+
+Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` holds folder
+opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
+reading, disk sync and editing, `src/code/` the code view and find, `src/markdown/` rendered
+Markdown and diagrams, `src/diff/` changes and diffs, `src/annotations/` the annotation model,
+store, export and MCP connect UI, and `src/search/` Quick Open, the fuzzy matcher and search.
+Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
+`docs/`, `vendor/` and `ext/comonad-native/` stay where they are.
+
 ## Annotations over MCP
 
 `comonad-mcp` is an MCP server, on stdio, that lets a coding agent fetch your annotations and mark them handled. It reads and writes the same annotation store as the app, whether the app is running or not. It never touches the annotated files.

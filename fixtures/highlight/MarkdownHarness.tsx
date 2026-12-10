@@ -4,8 +4,8 @@
 import { host, mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import fs from "fs/promises";
-import { MarkdownView } from "../../MarkdownView";
-import { setHighlighter, type Highlighter } from "../../settings";
+import { MarkdownView } from "../../src/markdown/MarkdownView";
+import { setHighlighter, type Highlighter } from "../../src/app/settings";
 
 const FILE = String(host.params.file ?? "");
 const ROOT = String(host.params.root ?? FILE.slice(0, FILE.lastIndexOf("/")));
