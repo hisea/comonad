@@ -576,12 +576,12 @@ function FileHeader(props: {
 }
 
 /** The open file's status line: one of the four states, in words, in its color. */
-function StatusLine(props: { state: FileState; gone: boolean }) {
+function StatusLine(props: { state: FileState; gone: boolean; kind?: "text" | "image" }) {
   return (
     <View class="flex-row items-center gap-1.5 border-t border-border px-3 py-1">
       <Text class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>●</Text>
       <Text testID={`status:${props.state}`} class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>
-        {stateText(props.state, props.gone)}
+        {stateText(props.state, props.gone, props.kind ?? "text")}
       </Text>
     </View>
   );
@@ -960,7 +960,7 @@ function FileView(props: {
         )}
       </If>
       <If when={showsText() || showsImage()}>
-        <StatusLine state={s.state()} gone={s.gone()} />
+        <StatusLine state={s.state()} gone={s.gone()} kind={showsImage() ? "image" : "text"} />
       </If>
     </View>
   );

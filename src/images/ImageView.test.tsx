@@ -84,7 +84,7 @@ test("a replaced image reloads, and a deleted one shows the gone state", async (
   await app.waitFor("text:Changed on disk: reloaded");
 
   await fs.unlink(file);
-  await app.waitFor("text:Deleted or renamed on disk: showing the last text read", { timeout: 2000 });
+  await app.waitFor("text:Deleted or renamed on disk: this image is gone", { timeout: 2000 });
   await app.waitFor("id:image-gone");
   expect(app.texts()).toContain("Deleted or renamed on disk: this image is gone.");
 
