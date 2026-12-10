@@ -1,0 +1,210 @@
+// The Changes panel: the files changed in the open folder against a base,
+// and the choice of that base. Text colors are set on every Text (see App.tsx).
+
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
+import { type Base, baseLabel, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
+import type { FolderChanges } from "./folderChanges";
+import type { Git } from "./git";
+
+/** The letter and color that mark a change, in the panel and the tree. */
+export const KIND_MARK: Record<ChangeKind, { letter: string; label: string; class: string }> = {
+  added: { letter: "A", label: "Added", class: "text-emerald-600 dark:text-emerald-400" },
+  modified: { letter: "M", label: "Modified", class: "text-orange-600 dark:text-orange-400" },
+  deleted: { letter: "D", label: "Deleted", class: "text-red-600 dark:text-red-400" },
+  renamed: { letter: "R", label: "Renamed", class: "text-violet-600 dark:text-violet-400" },
+};
+
+function fileName(p: string): string {
+  return p.slice(p.lastIndexOf("/") + 1);
+}
+
+function dirName(p: string): string {
+  const at = p.lastIndexOf("/");
+  return at < 0 ? "" : p.slice(0, at);
+}
+
+function ChoiceButton(props: { testID: string; label: string; detail?: string; chosen: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      onPress={props.onPress}
+      class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
+    >
+      <Text class="line-clamp-1 text-xs text-foreground">{props.label}</Text>
+      <If when={props.detail}>
+        {(d) => <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{d()}</Text>}
+      </If>
+    </Button>
+  );
+}
+
+/** The choices of base: HEAD, a branch, a recent commit or any commit by name. */
+function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => void }) {
+  const branches = signal<Branch[]>([]);
+  const commits = signal<Commit[]>([]);
+  const rev = signal("");
+  void readBaseChoices(props.git).then((c) => {
+    branches.set(c.branches);
+    commits.set(c.commits);
+  });
+  const useRev = () => {
+    const r = rev().trim();
+    if (r) props.onChoose({ kind: "commit", rev: r });
+  };
+  return (
+    <View testID="base-chooser" class="max-h-80 border-b border-border">
+      <Scroll class="py-1">
+        <ChoiceButton
+          testID="base:head"
+          label={baseLabel(HEAD_BASE)}
+          chosen={props.base.kind === "head"}
+          onPress={() => props.onChoose(HEAD_BASE)}
+        />
+        <If when={branches().length > 0}>
+          <Text class="px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Branch (since the merge base)</Text>
+          <Each of={branches()}>
+            {(b) => (
+              <ChoiceButton
+                testID={`base:branch:${b().name}`}
+                label={b().name}
+                detail={b().current ? "current" : undefined}
+                chosen={sameBase(props.base, { kind: "branch", name: b().name })}
+                onPress={() => props.onChoose({ kind: "branch", name: b().name })}
+              />
+            )}
+          </Each>
+        </If>
+        <If when={commits().length > 0}>
+          <Text class="px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Commit</Text>
+          <Each of={commits()}>
+            {(c) => (
+              <ChoiceButton
+                testID={`base:commit:${c().short}`}
+                label={c().short}
+                detail={c().subject}
+                chosen={sameBase(props.base, { kind: "commit", rev: c().short })}
+                onPress={() => props.onChoose({ kind: "commit", rev: c().short })}
+              />
+            )}
+          </Each>
+        </If>
+      </Scroll>
+      <View class="flex-row items-center gap-1.5 px-3 py-1.5">
+        <Input
+          testID="base-rev"
+          accessibilityLabel="Commit or ref"
+          class="flex-1 rounded-sm border border-input px-2 py-0.5 text-xs text-foreground"
+          placeholder="Any commit or ref"
+          value={rev()}
+          autoCapitalize="none"
+          autoCorrect={false}
+          submitBehavior="submit"
+          onChange={(e) => rev.set(e.value)}
+          onSubmit={useRev}
+        />
+        <Button testID="base-rev-use" onPress={useRev} class="rounded-sm px-2 py-0.5 hover:bg-accent">
+          <Text class="text-xs text-foreground">Use</Text>
+        </Button>
+      </View>
+    </View>
+  );
+}
+
+function ChangeRow(props: { change: Change; onOpen: (path: string) => void }) {
+  const mark = () => KIND_MARK[props.change.kind];
+  const gone = () => props.change.kind === "deleted";
+  return (
+    <Button
+      testID={`change:${props.change.path}`}
+      accessibilityLabel={`${mark().label}: ${props.change.path}`}
+      disabled={gone()}
+      onPress={() => props.onOpen(props.change.path)}
+      class="mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+    >
+      <Text class={`w-3 text-xs font-medium ${mark().class}`}>{mark().letter}</Text>
+      <Text class={`line-clamp-1 text-xs text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
+      <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+        {props.change.from !== undefined ? `← ${props.change.from}` : dirName(props.change.path)}
+      </Text>
+    </Button>
+  );
+}
+
+/**
+ * The files changed in the open folder against the base, which can be
+ * switched. Pressing a file reports its path in the folder with `onOpen`; a
+ * deleted file cannot be opened.
+ */
+export function ChangesPanel(props: { changes: FolderChanges; git: Git; onOpen: (path: string) => void }) {
+  const choosing = signal(false);
+  const result = computed(() => props.changes.result());
+  const list = computed(() => {
+    const r = result();
+    return r?.state === "ok" ? r.changes : [];
+  });
+  const choose = (base: Base) => {
+    props.changes.setBase(base);
+    choosing.set(false);
+  };
+  return (
+    <View testID="changes-panel" class="flex-1">
+      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+        <Text class="flex-1 text-sm font-medium text-foreground">Changes</Text>
+        <If when={result()?.state === "ok"}>
+          <Text testID="changes-count" class="text-xs text-muted-foreground">
+            {list().length === 1 ? "1 file" : `${list().length} files`}
+          </Text>
+        </If>
+      </View>
+      <If when={result()?.state !== "not-repo"}>
+        <Button
+          testID="base-toggle"
+          accessibilityLabel="Choose the base"
+          onPress={() => choosing.update((v) => !v)}
+          class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
+        >
+          <Text class="text-xs text-muted-foreground">Against</Text>
+          <Text testID="base-label" class="line-clamp-1 flex-1 text-xs text-foreground">
+            {baseLabel(props.changes.base())}
+          </Text>
+          <Text class="text-xs text-muted-foreground">{choosing() ? "▴" : "▾"}</Text>
+        </Button>
+        <If when={choosing()}>
+          <BaseChooser git={props.git} base={props.changes.base()} onChoose={choose} />
+        </If>
+      </If>
+      <If when={result()} else={<Text class="px-3 py-2 text-sm text-muted-foreground">Reading changes…</Text>}>
+        {(r) => (
+          <If when={r().state === "ok"} else={<Problem result={r()} />}>
+            <If
+              when={list().length > 0}
+              else={<Text testID="no-changes" class="px-3 py-2 text-sm text-muted-foreground">No changes</Text>}
+            >
+              <Scroll class="flex-1 py-1">
+                <Each of={list()}>{(c) => <ChangeRow change={c()} onOpen={props.onOpen} />}</Each>
+              </Scroll>
+            </If>
+          </If>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function Problem(props: { result: Exclude<ReturnType<FolderChanges["result"]>, null> }) {
+  return (
+    <If
+      when={props.result.state === "not-repo"}
+      else={
+        <Text testID="changes-error" class="px-3 py-2 text-sm text-red-700 dark:text-red-300">
+          {props.result.state === "error" ? props.result.message : ""}
+        </Text>
+      }
+    >
+      <Text testID="not-repo" class="px-3 py-2 text-sm text-muted-foreground">
+        This folder is not in a git repository.
+      </Text>
+    </If>
+  );
+}
