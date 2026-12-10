@@ -1,6 +1,7 @@
-// Editing the open file: its line endings, and the one file with unsaved
-// changes. Nothing is saved without the user asking: cmd/ctrl+S, or "Save"
-// in the prompt shown before the changes would be lost.
+// Editing files: their line endings, and every file with unsaved changes while
+// the folder is open. Nothing is saved without the user asking: cmd/ctrl+S, or
+// "Save all" in the one prompt shown before closing the folder or quitting.
+// Switching files never asks: their edits stay in memory.
 
 import { signal, untracked } from "nsh";
 import { AlertDialog } from "nsh/base";
@@ -33,7 +34,7 @@ export function withLineEnding(text: string, ending: LineEnding): string {
   return ending === "\n" ? text : text.replace(/\r?\n/g, "\r\n");
 }
 
-/** The open file while it has unsaved changes. */
+/** A file while it has unsaved changes. */
 export interface Unsaved {
   /** Its absolute path. */
   file: string;
@@ -43,57 +44,92 @@ export interface Unsaved {
   gone: boolean;
   /** Saves it; says whether it did (it does not over a change on disk). */
   save(): Promise<boolean>;
+  /** Drops the edits, showing the disk's text again. */
+  discard(): void;
 }
 
-const unsaved = signal<Unsaved | null>(null);
+const unsaved = signal<ReadonlyMap<string, Unsaved>>(new Map());
 
-/** The open file with unsaved changes, if any (reactive). */
-export function unsavedFile(): Unsaved | null {
-  return unsaved();
+function sameEntry(a: Unsaved, b: Unsaved): boolean {
+  return a === b || (a.conflict === b.conflict && a.gone === b.gone && a.save === b.save && a.discard === b.discard);
+}
+
+/** Every file with unsaved changes, the one edited first first (reactive). */
+export function unsavedFiles(): Unsaved[] {
+  return [...unsaved().values()];
+}
+
+/** How many files have unsaved changes (reactive). */
+export function unsavedCount(): number {
+  return unsaved().size;
+}
+
+/** The file with unsaved changes at absolute path `file`, if any (reactive). */
+export function unsavedAt(file: string): Unsaved | null {
+  return unsaved().get(file) ?? null;
 }
 
 /** Marks `file` as having unsaved changes (`entry`), or not (`null`). */
 export function setUnsaved(file: string, entry: Unsaved | null): void {
   untracked(() => {
-    if (entry) unsaved.set(entry);
-    else if (unsaved()?.file === file) unsaved.set(null);
+    const current = unsaved().get(file) ?? null;
+    if (!entry) {
+      if (!current) return;
+      const next = new Map(unsaved());
+      next.delete(file);
+      unsaved.set(next);
+      return;
+    }
+    if (current && sameEntry(current, entry)) return;
+    unsaved.set(new Map(unsaved()).set(file, entry));
   });
 }
 
 /** The prompt's buttons, by what `AlertDialog.show` reports. */
-export const PROMPT_ACTIONS = { save: "Save", discard: "Discard", cancel: "Cancel" } as const;
+export const PROMPT_ACTIONS = { saveAll: "Save all", discardAll: "Discard all", cancel: "Cancel" } as const;
 
 let asking: Promise<boolean> | null = null;
 
 /**
- * Before what would lose the unsaved changes (opening another file, closing
- * the window, quitting): asks Save, Discard or Cancel. Resolves `true` when
- * nothing is unsaved, the file was saved, or the user chose to discard the
- * changes; `false` to stay (Cancel, or a save that failed).
+ * Before what would lose unsaved changes (closing the folder, the window, or
+ * quitting): one prompt lists every file, with Save all, Discard all or
+ * Cancel. Resolves `true` when nothing is unsaved, every file was saved, or
+ * the user chose to discard the changes; `false` to stay (Cancel, or a save
+ * that failed).
  */
 export function confirmUnsaved(): Promise<boolean> {
-  if (!untracked(() => unsaved())) return Promise.resolve(true);
+  if (untracked(unsavedCount) === 0) return Promise.resolve(true);
   // Asked once at a time: a second ask (quitting while the prompt is up) shares the answer.
   asking ??= ask().finally(() => (asking = null));
   return asking;
 }
 
 async function ask(): Promise<boolean> {
-  const entry = untracked(() => unsaved());
-  if (!entry) return true;
+  const entries = untracked(unsavedFiles);
+  if (entries.length === 0) return true;
+  const names = entries.map((e) => path.basename(e.file));
+  const many = entries.length > 1;
   const { action } = await AlertDialog.show({
-    title: `Save the changes to ${path.basename(entry.file)}?`,
-    description: "Your changes are lost if you do not save them.",
+    title: many ? `Save the changes to ${entries.length} files?` : `Save the changes to ${names[0]}?`,
+    description: `${many ? "These files have unsaved changes" : "This file has unsaved changes"}: ${names.join(", ")}. Your changes are lost if you do not save them.`,
     actions: [
-      { id: "save", label: PROMPT_ACTIONS.save, role: "default" },
-      { id: "discard", label: PROMPT_ACTIONS.discard, role: "destructive" },
+      { id: "save", label: PROMPT_ACTIONS.saveAll, role: "default" },
+      { id: "discard", label: PROMPT_ACTIONS.discardAll, role: "destructive" },
       { id: "cancel", label: PROMPT_ACTIONS.cancel, role: "cancel" },
     ],
     closeOnEscape: true,
   });
-  if (action === "save") return entry.save();
+  if (action === "save") {
+    for (const entry of entries) {
+      if (!(await entry.save())) return false;
+    }
+    return true;
+  }
   if (action === "discard") {
-    setUnsaved(entry.file, null);
+    for (const entry of entries) {
+      entry.discard();
+      setUnsaved(entry.file, null);
+    }
     return true;
   }
   return false;

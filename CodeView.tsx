@@ -18,12 +18,12 @@ import type { FolderAnnotations } from "./annotations/folder";
 import { type Filter, type Kind, type Range, comparePositions } from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
-import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
+import { editorText } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
-import { type FileState, fileState, STATE_CLASS, stateText } from "./fileState";
-import { FIND_KEYS, FindBar, type FindSession, findSession } from "./FindBar";
+import { type FileState, STATE_CLASS, stateText } from "./fileState";
+import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
-import { openFile, type SaveResult } from "./openFile";
+import type { FileSession } from "./session";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
@@ -84,9 +84,9 @@ export interface Reveal {
 export interface GoTo {
   line: number;
   n: number;
+  /** A Markdown file goes to its source for it (a line of the diff), not to the view it was left in. */
+  source?: boolean;
 }
-
-const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
 
 /** The keys that make the open file editable, or read-only again. */
 export const EDIT_KEY = "mod+shift+e";
@@ -117,8 +117,18 @@ function TextView(props: {
   active: boolean;
   /** The file's find. */
   find: FindSession;
+  /** The selection to keep while the file is open. */
+  selection: Range;
+  onSelection: (selection: Range) => void;
+  /** The line at the top of the view to restore, and as it scrolls. */
+  topLine: number;
+  onTopLine: (line: number) => void;
 }) {
   let editor: EditorRef | undefined;
+  // The scroll from putting the view back where it was is not a jump.
+  let ignoreScrollUntil = 0;
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(scrollTimer));
   // Made editable: typing goes to the editor.
   effect(() => {
     if (props.editable) setTimeout(() => editor?.focus(), 0);
@@ -128,7 +138,7 @@ function TextView(props: {
   const lines = computed(() => props.text.split("\n"));
   const { live, stale } = fileAnnotations(props);
 
-  const selection = signal<Range>(NO_SELECTION);
+  const selection = () => props.selection;
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
   const revealed = signal<string | null>(null);
   const forms = annotationForms(props, live, () => editor?.focus());
@@ -194,6 +204,7 @@ function TextView(props: {
     if (!g || g.n === wentN) return;
     wentN = g.n;
     const at = { line: Math.max(0, Math.min(g.line, lines().length - 1)), column: 0 };
+    ignoreScrollUntil = Date.now() + 150;
     setTimeout(() => {
       editor?.setSelections([{ anchor: at, head: at }]);
       editor?.revealPosition(at, true);
@@ -249,12 +260,40 @@ function TextView(props: {
           ref={(r) => {
             editor = r;
             props.onEditor?.(r);
+            // Back from another file: the selection and the line it was left at.
+            const restore = props.selection;
+            const top = props.topLine;
+            const hasSelection =
+              restore.start.line !== 0 ||
+              restore.start.column !== 0 ||
+              restore.end.line !== 0 ||
+              restore.end.column !== 0;
+            // Only the scroll that puts the view back is ignored: a fresh
+            // file starts at the top and records its jumps from the start.
+            ignoreScrollUntil = top > 0 || hasSelection ? Date.now() + 200 : 0;
+            setTimeout(() => {
+              const at = { line: Math.max(0, Math.min(restore.start.line, lines().length - 1)), column: restore.start.column };
+              const head = { line: Math.max(0, Math.min(restore.end.line, lines().length - 1)), column: restore.end.column };
+              if (at.line !== 0 || at.column !== 0 || head.line !== 0 || head.column !== 0) {
+                editor?.setSelections([{ anchor: at, head }]);
+              }
+              if (top > 0) editor?.scrollToLine(top);
+            }, 0);
           }}
           class="flex-1"
           value={props.value}
           language={path.basename(props.file)}
           readOnly={!props.editable}
           onChange={(e) => props.onEdit(e.value)}
+          onScroll={() => {
+            if (Date.now() < ignoreScrollUntil) return;
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(() => {
+              const at = editor;
+              if (!at) return;
+              void at.visibleRange().then((r) => props.onTopLine(r.start.line)).catch(() => {});
+            }, 40);
+          }}
           decorations={decorations()}
           blocks={blocks()}
           renderBlock={renderBlock}
@@ -264,7 +303,7 @@ function TextView(props: {
             const s = e.selections[e.selections.length - 1];
             if (!s) return;
             batch(() => {
-              selection.set({ start: s.anchor, end: s.head });
+              props.onSelection({ start: s.anchor, end: s.head });
               if (revealed() !== null) revealed.set(null);
             });
           }}
@@ -466,7 +505,7 @@ function askForNotifications(): void {
 
 /** One open file, following the disk until it is closed (another file opened). */
 function FileView(props: {
-  file: string;
+  session: FileSession;
   root: string | null;
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
@@ -474,9 +513,12 @@ function FileView(props: {
   anchor: AnchorRequest | null;
   onOpenFile?: (file: string, anchor: string | null) => void;
   goTo: GoTo | null;
+  /** The line at the top of the view, as it scrolls: the folder's history follows it. */
+  onTopLine?: (file: string, line: number) => void;
 }) {
-  const open = openFile(props.file);
-  cleanup(() => open.close());
+  const s = props.session;
+  const file = s.file;
+  const open = s.open;
   // Changes made while the app was in the background show as it comes back.
   try {
     currentWindow().on("focusChange", (e) => {
@@ -487,112 +529,20 @@ function FileView(props: {
   }
 
   const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
-  const relative = relativePath(props.root, props.file);
+  const relative = relativePath(props.root, file);
 
-  // Editing: read-only until the user asks. `buffer` is the editor's text
-  // while it differs from the file's, `base` the file's text it was edited
-  // from. Nothing is written until the user saves.
-  const isText = computed(() => open.content()?.kind === "text");
-  const editable = signal(false);
-  const buffer = signal<string | null>(null);
   // The editor stays while there are edits, even when the file on disk is no longer text.
-  const showsText = computed(() => isText() || buffer() !== null);
-  const notice = signal<string | null>(null);
-  let base = "";
-  const unsaved = computed(() => buffer() !== null);
-  const diskText = () => open.text() ?? "";
-  const value = computed(() => buffer() ?? editorText(diskText()));
-  // The text as it would be saved: annotations follow it, the user's edits included.
-  const text = computed(() => {
-    const b = buffer();
-    return b === null ? diskText() : withLineEnding(b, lineEnding(diskText()));
-  });
-
-  const onEdit = (next: string) => {
-    const disk = diskText();
-    if (next === editorText(disk)) return buffer.set(null);
-    if (buffer() === null) base = disk;
-    buffer.set(next);
-  };
-
-  // How the file stands: the four states of the status line. `diskMoved`:
-  // with edits, the disk's text is no longer the one they began from.
-  const gone = computed(() => open.state() === "gone");
-  const diskMoved = signal(false);
-  const state = computed(() => fileState(open.state(), unsaved(), diskMoved()));
-  const conflict = computed(() => state() === "conflict");
-  // As the disk's text is read again while there are edits: back to where
-  // they began, no conflict; the same as the edits, nothing is unsaved.
-  effect(() => {
-    const disk = open.text();
-    untracked(() => {
-      const b = buffer();
-      if (b === null) return diskMoved.set(false);
-      // Replaced on disk by a file that is not text (binary, too large).
-      if (disk === null) return diskMoved.set(open.content() !== null);
-      if (open.state() !== "gone" && editorText(disk) === b) {
-        base = disk;
-        batch(() => {
-          diskMoved.set(false);
-          buffer.set(null);
-        });
-        return;
-      }
-      diskMoved.set(disk !== base);
-    });
-  });
-
-  /** After a write of `written`, made from the editor's text `b`: says whether it saved. */
-  const settle = (result: SaveResult, b: string, written: string): boolean => {
-    if (result.kind !== "saved") {
-      notice.set(
-        result.kind === "conflict" && !result.message
-          ? "Not saved: the file changed on disk since it was opened"
-          : `Not saved: ${result.message}`,
-      );
-      return false;
-    }
-    notice.set(null);
-    base = written;
-    batch(() => {
-      diskMoved.set(false);
-      // Typed on while it saved: still unsaved.
-      if (buffer() === b) buffer.set(null);
-    });
-    return true;
-  };
-
-  let saving: Promise<boolean> | null = null;
-  /**
-   * Writes the edits: `save`, over the file as the edits began from it;
-   * `over` (Keep mine), over the file as read last; `recreate` (Keep mine
-   * on a deleted file), as the file again, never over one that is there.
-   */
-  const write = (how: "save" | "over" | "recreate"): Promise<boolean> => {
-    saving ??= (async () => {
-      const b = buffer();
-      if (b === null) return true;
-      const written = withLineEnding(b, lineEnding(base));
-      const result =
-        how === "save"
-          ? await open.save(written, base)
-          : how === "recreate"
-            ? await open.recreate(written)
-            : await open.save(written, open.text());
-      return settle(result, b, written);
-    })().finally(() => (saving = null));
-    return saving;
-  };
-  const save = () => write("save");
+  const isText = computed(() => open.content()?.kind === "text");
+  const showsText = computed(() => isText() || s.unsaved());
 
   // Resolving a conflict, each way after the user confirms it.
-  const name = path.basename(props.file);
+  const name = path.basename(file);
   const comparing = signal(false);
   effect(() => {
-    if (!conflict()) untracked(() => comparing() && comparing.set(false));
+    if (!s.conflict()) untracked(() => comparing() && comparing.set(false));
   });
   const keepMine = async () => {
-    const recreating = gone();
+    const recreating = s.gone();
     const ok = await confirm(
       recreating ? `Create ${name} again with your text?` : `Save your version of ${name} over the disk's?`,
       recreating
@@ -601,68 +551,61 @@ function FileView(props: {
       CONFIRM_ACTIONS.keepMine,
     );
     // As confirmed: a file confirmed to be created again is never written over, should one appear meanwhile.
-    if (ok && conflict()) await write(recreating ? "recreate" : "over");
+    if (ok && s.conflict()) await s.write(recreating ? "recreate" : "over");
   };
   const takeDisk = async () => {
     const ok = await confirm(
       `Discard your changes to ${name}?`,
-      gone()
+      s.gone()
         ? "It was deleted or renamed on disk: the last text read stays shown, and your edits are lost."
         : "The version on disk is shown, and your edits are lost.",
-      gone() ? CONFIRM_ACTIONS.discard : CONFIRM_ACTIONS.takeDisk,
+      s.gone() ? CONFIRM_ACTIONS.discard : CONFIRM_ACTIONS.takeDisk,
     );
-    if (!ok || !conflict()) return;
-    notice.set(null);
-    batch(() => {
-      diskMoved.set(false);
-      buffer.set(null);
-    });
+    if (!ok || !s.conflict()) return;
+    s.discard();
   };
 
   // A Markdown file opens rendered, the edits included; its source is the
   // code view, which can be edited. The editor stays mounted (hidden) while
-  // the file is rendered, so the edit history stays. Switching keeps the
-  // source line at the top of the view.
-  const markdown = isMarkdown(props.file);
-  const mode = signal<MarkdownMode>("rendered");
-  const rendered = computed(() => markdown && showsText() && mode() === "rendered");
-  const startLine = signal(0);
-  let topLine = 0;
+  // the file is rendered. Switching keeps the source line at the top of the view.
+  const markdown = isMarkdown(file);
   let editor: EditorRef | undefined;
   const setMode = async (next: MarkdownMode) => {
-    if (next === mode()) return;
+    if (next === s.mode()) return;
     if (next === "rendered") {
-      let line = topLine;
+      let line = s.topLine();
       try {
         if (editor) line = (await editor.visibleRange()).start.line;
       } catch {
         // Not laid out: the last line known is close enough.
       }
-      batch(() => {
-        startLine.set(line);
-        mode.set("rendered");
-      });
+      s.setTopLine(line);
+      s.setMode("rendered");
       return;
     }
-    mode.set("source");
-    if (editor && topLine > 0) {
+    s.setMode("source");
+    if (editor && s.topLine() > 0) {
       // Into view from below: the line lands at the top.
-      editor.scrollToLine(Math.max(0, value().split("\n").length - 1));
-      editor.scrollToLine(topLine);
+      editor.scrollToLine(Math.max(0, s.value().split("\n").length - 1));
+      editor.scrollToLine(s.topLine());
     }
   };
 
   const toggle = () => {
-    if (!showsText()) return;
+    if (!s.canEdit()) return;
     // Editing is in the source.
-    if (!editable()) {
+    if (!s.editable()) {
       void setMode("source");
       askForNotifications();
     }
-    editable.update((v) => !v);
+    s.setEditable(!s.editable());
   };
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
-  const find = findSession();
+  const find = s.find;
+  // The find bar belongs to the file being shown: switching closes it, the query stays.
+  cleanup(() => {
+    if (find.open()) find.close();
+  });
   keymap.bind(
     FIND_KEYS.open,
     () => {
@@ -676,9 +619,16 @@ function FileView(props: {
 
   // "always": the editor has the focus, and counts as editing.
   keymap.bind(EDIT_KEY, toggle, { when: "always" });
-  keymap.bind(SAVE_KEY, () => void save(), { when: "always" });
+  keymap.bind(SAVE_KEY, () => void s.save(), { when: "always" });
+  // The file's own undo history, so it still works after another file was shown.
+  keymap.bind("mod+z", () => {
+    if (s.editable() && !find.open()) s.undo();
+  }, { when: "always", overFocused: true });
+  keymap.bind("mod+shift+z", () => {
+    if (s.editable() && !find.open()) s.redo();
+  }, { when: "always", overFocused: true });
   if (markdown) {
-    keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(mode() === "rendered" ? "source" : "rendered"), {
+    keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(s.mode() === "rendered" ? "source" : "rendered"), {
       when: "always",
     });
     // An annotation chosen in the panel shows in the source.
@@ -689,21 +639,15 @@ function FileView(props: {
         void setMode("source");
       }
     });
-    // So does a line asked for (from the diff view).
+    // So does a line asked for from the diff view.
     effect(() => {
-      if (props.goTo) void setMode("source");
+      if (props.goTo?.source) void setMode("source");
     });
   }
 
-  // The app knows of the unsaved changes, to ask before they would be lost.
-  effect(() =>
-    setUnsaved(props.file, unsaved() ? { file: props.file, conflict: conflict(), gone: gone(), save } : null),
-  );
-  cleanup(() => setUnsaved(props.file, null));
-
   // As the file is read (again) or edited, its annotations are found in it again and the stale ones noted.
   effect(() => {
-    const t = open.text() === null ? null : text();
+    const t = open.text() === null ? null : s.text();
     const notes = props.notes;
     if (t !== null && notes?.loaded()) notes.anchorFile(relative, t);
   });
@@ -711,26 +655,26 @@ function FileView(props: {
   return (
     <View class="flex-1 bg-background">
       <FileHeader
-        file={props.file}
+        file={file}
         root={props.root}
         edit={{
           canEdit: showsText(),
-          editable: editable(),
-          unsaved: unsaved(),
-          notice: notice(),
+          editable: s.editable(),
+          unsaved: s.unsaved(),
+          notice: s.notice(),
           onToggle: toggle,
-          onSave: () => void save(),
+          onSave: () => void s.save(),
         }}
-        mode={markdown && showsText() ? mode() : null}
+        mode={markdown && showsText() ? s.mode() : null}
         onMode={(m) => void setMode(m)}
       />
       <If when={open.content()}>
         {(content) => (
           // The editor stays while the text changes, so a reload keeps the scroll position.
-          <If when={content().kind === "text" || unsaved()} else={<Message text={describe(content())} />}>
-            <If when={conflict()}>
+          <If when={content().kind === "text" || s.unsaved()} else={<Message text={describe(content())} />}>
+            <If when={s.conflict()}>
               <ConflictBar
-                gone={gone()}
+                gone={s.gone()}
                 comparing={comparing()}
                 onKeepMine={() => void keepMine()}
                 onTakeDisk={() => void takeDisk()}
@@ -740,23 +684,30 @@ function FileView(props: {
             <If when={find.open() && !comparing()}>
               <FindBar find={find} />
             </If>
-            {/* Hidden, not unmounted, while Markdown is rendered or compared: the edit history stays. */}
-            <View class={rendered() || comparing() ? "hidden" : "flex-1"}>
+            {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
+            <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>
               <TextView
-                file={props.file}
+                file={file}
                 path={relative}
-                value={value()}
-                text={text()}
-                editable={editable()}
-                onEdit={onEdit}
+                value={s.value()}
+                text={s.text()}
+                editable={s.editable()}
+                onEdit={(next) => s.edit(next)}
                 decorations={decorations()}
                 notes={props.notes}
                 reveal={props.reveal}
                 filter={props.filter}
                 onEditor={(e) => (editor = e)}
                 goTo={props.goTo}
-                active={!rendered() && !comparing()}
+                active={!rendered(s.mode(), markdown, showsText()) && !comparing()}
                 find={find}
+                selection={s.selection()}
+                onSelection={(selection) => s.setSelection(selection)}
+                topLine={s.topLine()}
+                onTopLine={(line) => {
+                  s.setTopLine(line);
+                  props.onTopLine?.(file, line);
+                }}
               />
             </View>
             <If when={comparing()}>
@@ -764,21 +715,25 @@ function FileView(props: {
               <DiffView
                 testID="compare-view"
                 class="flex-1"
-                oldValue={gone() ? "" : editorText(diskText())}
-                newValue={value()}
+                oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
+                newValue={s.value()}
                 language={name}
               />
             </If>
-            <If when={rendered() && !comparing()}>
+            <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>
               <MarkdownView
-                file={props.file}
+                file={file}
                 root={props.root}
-                text={text()}
+                text={s.text()}
                 changedLines={open.changedLines()}
-                startLine={untracked(startLine)}
+                startLine={untracked(s.topLine)}
+                goToLine={props.goTo}
                 anchor={props.anchor}
                 onOpenFile={props.onOpenFile}
-                onTopLine={(line) => (topLine = line)}
+                onTopLine={(line) => {
+                  s.setTopLine(line);
+                  props.onTopLine?.(file, line);
+                }}
                 path={relative}
                 notes={props.notes}
                 filter={props.filter}
@@ -789,15 +744,20 @@ function FileView(props: {
         )}
       </If>
       <If when={showsText()}>
-        <StatusLine state={state()} gone={gone()} />
+        <StatusLine state={s.state()} gone={s.gone()} />
       </If>
     </View>
   );
 }
 
+/** Whether a Markdown file is shown rendered. */
+function rendered(mode: MarkdownMode, markdown: boolean, showsText: boolean): boolean {
+  return markdown && showsText && mode === "rendered";
+}
+
 /** The open file: the editor for text, a plain message for anything else. */
 export function CodeView(props: {
-  file: string | null;
+  session: FileSession | null;
   root?: string | null;
   notes?: FolderAnnotations | null;
   reveal?: Reveal | null;
@@ -808,16 +768,18 @@ export function CodeView(props: {
   /** A link in a Markdown file asks to open another file of the folder. */
   onOpenFile?: (file: string, anchor: string | null) => void;
   goTo?: GoTo | null;
+  /** The line at the top of the view, as it scrolls: the folder's history follows it. */
+  onTopLine?: (file: string, line: number) => void;
 }) {
-  // Each file gets a view of its own: a fresh editor, scrolled to the top.
+  // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
     <View class="flex-1">
-      <If when={props.file} else={<Message text="No file open" />}>
-        {(file) => (
-          <Each of={[file()]}>
+      <If when={props.session} else={<Message text="No file open" />}>
+        {(session) => (
+          <Each of={[session().file]}>
             {(f) => (
               <FileView
-                file={f()}
+                session={session()}
                 root={props.root ?? null}
                 notes={props.notes ?? null}
                 reveal={props.reveal ?? null}
@@ -825,6 +787,7 @@ export function CodeView(props: {
                 anchor={props.anchor?.file === f() ? props.anchor : null}
                 onOpenFile={props.onOpenFile}
                 goTo={props.goTo ?? null}
+                onTopLine={props.onTopLine}
               />
             )}
           </Each>

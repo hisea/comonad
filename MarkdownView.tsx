@@ -122,6 +122,8 @@ export function MarkdownView(props: {
   changedLines: readonly LineChange[];
   /** The source line to open at (from 0). */
   startLine?: number;
+  /** A line asked for while the view is shown (`n` tells two asks apart). */
+  goToLine?: { line: number; n: number } | null;
   /** A heading to scroll to. */
   anchor?: AnchorRequest | null;
   /** A link to another file of the folder was pressed: open it, then go to `anchor`. */
@@ -420,6 +422,18 @@ export function MarkdownView(props: {
     if (!a || a.n === anchorN) return;
     anchorN = a.n;
     setTimeout(() => goTo(a.anchor), 0);
+  });
+
+  // A source line asked for (going back or forward in the history).
+  let lineN = -1;
+  effect(() => {
+    const g = props.goToLine;
+    if (!g || g.n === lineN) return;
+    lineN = g.n;
+    setTimeout(() => {
+      const index = blockAtLine(blocks(), Math.max(0, g.line));
+      list?.scrollToIndex({ index, animated: false });
+    }, 0);
   });
 
   const openLink = async (url: string) => {

@@ -15,11 +15,13 @@ import { DiffPane } from "./DiffPane";
 import { FileTree } from "./FileTree";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
-import { confirmUnsaved, unsavedFile } from "./edit";
+import { confirmUnsaved, unsavedAt, unsavedFiles } from "./edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState";
 import { chooseFolder, openFolder, openLaunchFolder, storeDir } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
+import { FolderMemory, folderNavigation } from "./recent";
+import { fileSessions, type FileSession } from "./session";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
@@ -39,27 +41,93 @@ function EmptyState() {
   );
 }
 
-/** Above the tree, the file with unsaved changes, in conflict with the disk or not: a press opens it. */
-function PendingFile(props: { root: string; file: string; conflict: boolean; onOpen: () => void }) {
-  const state = () => (props.conflict ? "conflict" : "unsaved");
+/** The files with unsaved changes, under the header: each opens its file. */
+function UnsavedPanel(props: { root: string; files: readonly { file: string; conflict: boolean }[]; onOpen: (file: string) => void }) {
   return (
-    <View testID="pending-files" class="border-b border-border py-1">
-      <Button
-        testID={`pending:${relativePath(props.root, props.file)}`}
-        accessibilityLabel={`${props.conflict ? "Conflict" : "Unsaved"}: ${relativePath(props.root, props.file)}`}
-        onPress={props.onOpen}
-        class="mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
-      >
-        <Text class={`text-xs font-medium ${STATE_CLASS[state()]}`}>{props.conflict ? "Conflict" : "Unsaved"}</Text>
-        <Text class="line-clamp-1 flex-1 text-xs text-foreground">{relativePath(props.root, props.file)}</Text>
-      </Button>
+    <View testID="pending-files" class="flex-row flex-wrap gap-1 border-b border-border bg-background px-3 py-1.5">
+      <Each of={props.files}>
+        {(entry) => {
+          const file = () => entry().file;
+          const rel = () => relativePath(props.root, file());
+          return (
+            <Button
+              testID={`pending:${rel()}`}
+              accessibilityLabel={`${entry().conflict ? "Conflict" : "Unsaved"}: ${rel()}`}
+              onPress={() => props.onOpen(file())}
+              class="flex-row items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
+            >
+              <Text class={`text-xs font-medium ${STATE_CLASS[entry().conflict ? "conflict" : "unsaved"]}`}>
+                {entry().conflict ? "!" : "●"}
+              </Text>
+              <Text class="line-clamp-1 text-xs text-foreground">{rel()}</Text>
+            </Button>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+/** The recent files switcher: most recent first, the selection moved by ctrl+tab while ctrl is held. */
+function RecentSwitcher(props: {
+  root: string;
+  files: readonly string[];
+  selected: number;
+  onChoose: (index: number) => void;
+}) {
+  return (
+    <View testID="recent-switcher" class="absolute left-0 right-0 top-14 items-center">
+      <View class="w-[430px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
+        <View class="border-b border-border px-3 py-1.5">
+          <Text class="text-xs text-muted-foreground">Recent files</Text>
+        </View>
+        <Each of={props.files}>
+          {(file, i) => {
+            const rel = () => relativePath(props.root, file());
+            const dir = () => path.dirname(rel());
+            const note = () => unsavedAt(file());
+            return (
+              <Button
+                testID={`recent:${rel()}`}
+                accessibilityLabel={rel()}
+                onPress={() => props.onChoose(i())}
+                class={`w-full flex-row items-center gap-2 px-3 py-1.5 text-left hover:bg-accent ${
+                  i() === props.selected ? "bg-accent" : ""
+                }`}
+              >
+                <Text class={`w-3 text-xs ${note()?.conflict ? STATE_CLASS.conflict : STATE_CLASS.unsaved}`}>
+                  {note() ? (note()!.conflict ? "!" : "●") : ""}
+                </Text>
+                <Text class="line-clamp-1 text-sm text-foreground">{path.basename(rel())}</Text>
+                <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+                  {dir() === "." ? "" : dir()}
+                </Text>
+              </Button>
+            );
+          }}
+        </Each>
+      </View>
     </View>
   );
 }
 
 function FolderView(props: { path: string }) {
-  // One file is open at a time; there are no tabs.
+  // One file is shown at a time; there are no tabs. The sessions keep each
+  // file's state while the folder is open.
+  const sessions = fileSessions();
+  // Recent files and the back/forward history, remembered across launches.
+  const memory =
+    folderNavigation(props.path) ??
+    new FolderMemory(props.path, null, { recent: [], history: [], index: 0 });
+  cleanup(() => {
+    sessions.dispose();
+    memory.dispose();
+  });
   const openFile = signal<string | null>(null);
+  const activeSession = computed((): FileSession | null => {
+    const file = openFile();
+    return file ? sessions.get(file) : null;
+  });
   // The store is polled: what an agent changes over MCP shows without a restart.
   const notes = folderAnnotations(props.path, { dir: storeDir() });
   cleanup(() => notes.dispose());
@@ -72,7 +140,7 @@ function FolderView(props: { path: string }) {
   const goTo = signal<GoTo | null>(null);
   // The panel appears on demand.
   const showPanel = signal(false);
-  keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
+  keymap.bind("mod+shift+a", () => showPanel.update((v) => !v), { when: "always" });
 
   // What git says changed, followed while the folder is open: the tree marks it, the panel lists it.
   const git = gitIn(props.path);
@@ -94,7 +162,7 @@ function FolderView(props: { path: string }) {
     const c = diffChange();
     return c ? JSON.stringify([c.path, c.kind, c.from ?? null, changes.base()]) : null;
   });
-  keymap.bind("mod+shift+g", () => showChanges.update((v) => !v));
+  keymap.bind("mod+shift+g", () => showChanges.update((v) => !v), { when: "always" });
 
   // The files with annotations the filter shows.
   const annotated = computed(
@@ -102,6 +170,19 @@ function FolderView(props: { path: string }) {
   );
   // Neither sent nor handled.
   const pending = computed(() => notes.all().filter((a) => a.status === "pending").length);
+
+  // Every file with unsaved changes, shown in the header and under it.
+  const unsaved = () => unsavedFiles();
+  const unsavedSet = computed(() => new Set(unsaved().map((u) => u.file)));
+  const conflictSet = computed(() => new Set(unsaved().filter((u) => u.conflict).map((u) => u.file)));
+  const showUnsaved = signal(false);
+  let lastUnsaved = 0;
+  effect(() => {
+    const n = unsaved().length;
+    if (n > lastUnsaved) showUnsaved.set(true);
+    if (n === 0) showUnsaved.set(false);
+    lastUnsaved = n;
+  });
 
   // "Copy for agent", and a short notice of what it did.
   const notice = signal<string | null>(null);
@@ -122,39 +203,47 @@ function FolderView(props: { path: string }) {
       copying = false;
     }
   };
-  // "always": the read-only editor has the focus while reading, and counts as editing otherwise.
+  // "always": the read-only editor has the focus, and counts as editing otherwise.
   keymap.bind(COPY_KEY, () => void copy(), { when: "always" });
 
-  /** Whether `file` may be opened: the open file's unsaved changes, if any, were saved or discarded. */
-  const mayOpen = (file: string): Promise<boolean> =>
-    file === openFile() ? Promise.resolve(true) : confirmUnsaved();
+  /** Shows `file`; `line` is asked for (it is also where the file's state starts), and `history` records the visit. */
+  const showFile = (
+    file: string,
+    options: { line?: number; source?: boolean; anchor?: string | null; history?: boolean } = {},
+  ) => {
+    const session = sessions.open(file);
+    if (options.line !== undefined) session.setTopLine(options.line);
+    const line = options.line ?? session.topLine();
+    batch(() => {
+      diffPath.set(null);
+      reveal.set(null);
+      openFile.set(file);
+      anchor.set(
+        options.anchor ? { file, anchor: options.anchor, n: (anchor()?.n ?? 0) + 1 } : null,
+      );
+      goTo.set(
+        options.line !== undefined
+          ? { line: options.line, n: (goTo()?.n ?? 0) + 1, source: options.source }
+          : null,
+      );
+    });
+    if (options.history === false) memory.touch(file);
+    else memory.visit(file, line);
+  };
 
   /** Opens `file` (a press in the tree); says whether it did. */
   const open = async (file: string): Promise<boolean> => {
-    if (!(await mayOpen(file))) return false;
-    batch(() => {
-      diffPath.set(null);
-      goTo.set(null);
-      openFile.set(file);
-      anchor.set(null);
-    });
+    if (file !== openFile()) showFile(file);
     return true;
   };
 
   /** Opens `file` from a link in a Markdown file, then goes to its heading `heading`. */
   const openLinked = async (file: string, heading: string | null) => {
-    if (!(await mayOpen(file))) return;
-    batch(() => {
-      diffPath.set(null);
-      goTo.set(null);
-      openFile.set(file);
-      anchor.update((a) => (heading ? { file, anchor: heading, n: (a?.n ?? 0) + 1 } : null));
-    });
+    showFile(file, { anchor: heading });
   };
 
-  /** Shows the diff of a changed file (a press in the Changes panel); the code view's unsaved edits are settled first. */
+  /** Shows the diff of a changed file (a press in the Changes panel). */
   const showDiff = async (p: string) => {
-    if (diffPath() === null && !(await confirmUnsaved())) return;
     diffPath.set(p);
   };
   const stepFile = (step: 1 | -1) => {
@@ -163,28 +252,99 @@ function FolderView(props: { path: string }) {
   };
   /** Opens the diff's file in the code view at `line`. */
   const openAt = (p: string, line: number) => {
-    batch(() => {
-      diffPath.set(null);
-      anchor.set(null);
-      openFile.set(path.join(props.path, ...p.split("/")));
-      goTo.update((g) => ({ line, n: (g?.n ?? 0) + 1 }));
-    });
+    showFile(path.join(props.path, ...p.split("/")), { line, source: true });
   };
 
   const select = async (a: Annotation) => {
     const file = absoluteIn(props.path, a.path);
-    if (!(await mayOpen(file))) return;
-    batch(() => {
-      diffPath.set(null);
-      goTo.set(null);
-      openFile.set(file);
-      anchor.set(null);
-      reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
-    });
+    showFile(file, { line: a.range.start.line, source: true });
+    reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
   };
 
+  /** Goes back or forward in the history, to a file and line. */
+  const stepHistory = (delta: 1 | -1) => {
+    const location = memory.step(delta);
+    if (!location) return;
+    showFile(location.file, { line: location.line, history: false });
+  };
+  // ctrl+- and ctrl+shift+- (the minus key): back and forward.
+  keymap.bind("ctrl+minus", () => stepHistory(-1), { when: "always" });
+  keymap.bind("ctrl+shift+minus", () => stepHistory(1), { when: "always" });
+
+  // Recent files: ctrl+tab opens the switcher; while ctrl is held, tab moves
+  // the selection; letting ctrl go opens it. A quick tap opens the previous file.
+  const switchOpen = signal(false);
+  const switchIndex = signal(0);
+  const recentFiles = computed(() => memory.recent());
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
+  let releasesSeen = false;
+  cleanup(() => clearTimeout(switchTimer));
+  const closeSwitcher = () => {
+    clearTimeout(switchTimer);
+    switchTimer = undefined;
+    switchOpen.set(false);
+  };
+  const chooseSwitch = (index = untracked(switchIndex)) => {
+    if (!untracked(switchOpen)) return;
+    const file = recentFiles()[index];
+    closeSwitcher();
+    if (file) showFile(file);
+  };
+  // A quick ctrl+tab tap has no key release under the headless engine: it
+  // opens the selection after a moment. On a desktop, the key releases heard
+  // by onKeyUp open it as ctrl comes up instead.
+  const later = () => {
+    clearTimeout(switchTimer);
+    if (releasesSeen) return;
+    switchTimer = setTimeout(() => {
+      switchTimer = undefined;
+      if (untracked(switchOpen)) chooseSwitch();
+    }, 450);
+  };
+  const moveSwitcher = (step: 1 | -1) => {
+    const n = recentFiles().length;
+    if (n === 0) return;
+    if (!untracked(switchOpen)) {
+      switchIndex.set(step === 1 ? Math.min(1, n - 1) : n - 1);
+      switchOpen.set(true);
+    } else {
+      switchIndex.update((i) => (i + step + n) % n);
+    }
+    later();
+  };
+  keymap.bind("ctrl+tab", () => moveSwitcher(1), { when: "always", repeat: true });
+  keymap.bind("ctrl+shift+tab", () => moveSwitcher(-1), { when: "always", repeat: true });
+  // A window that loses the focus invents no key releases: choose as if ctrl came up.
+  effect(() => {
+    if (lifecycle() !== "active" && untracked(switchOpen)) chooseSwitch();
+  });
+  effect(() => {
+    if (!switchOpen()) return;
+    return keymap.bind(
+      {
+        enter: () => chooseSwitch(),
+        escape: () => closeSwitcher(),
+      },
+      { when: "always", overFocused: true },
+    );
+  });
+
   return (
-    <View class="flex-1 bg-background">
+    <View
+      class="flex-1 bg-background"
+      onKeyUp={(e) => {
+        // A key release is heard: on a desktop, wait for ctrl itself to come up.
+        releasesSeen = true;
+        if (!switchOpen()) return;
+        clearTimeout(switchTimer);
+        switchTimer = undefined;
+        if (!e.modifiers.control) chooseSwitch();
+      }}
+      onMouseUp={(e) => {
+        if (e.button === "back") stepHistory(-1);
+        else if (e.button === "forward") stepHistory(1);
+      }}
+    >
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
         <View class="flex-1" selectable>
           <Text testID="folder-path" class="text-sm text-foreground">
@@ -197,6 +357,18 @@ function FolderView(props: { path: string }) {
               {text()}
             </Text>
           )}
+        </If>
+        <If when={unsaved().length > 0}>
+          <Button
+            testID="unsaved-count"
+            accessibilityLabel={`${unsaved().length} files with unsaved changes`}
+            onPress={() => showUnsaved.update((v) => !v)}
+            class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showUnsaved() ? "bg-accent" : ""}`}
+          >
+            <Text testID="unsaved-count-text" class="text-xs text-foreground">
+              {`${unsaved().length} unsaved`}
+            </Text>
+          </Button>
         </If>
         <Button
           testID="toggle-changes"
@@ -219,17 +391,17 @@ function FolderView(props: { path: string }) {
           </Text>
         </Button>
       </View>
+      <If when={showUnsaved() && unsaved().length > 0}>
+        <UnsavedPanel root={props.path} files={unsaved()} onOpen={(file) => void open(file)} />
+      </If>
       <View class="flex-1 flex-row">
         <View class="w-64 border-r border-border">
-          <If when={unsavedFile()}>
-            {(u) => <PendingFile root={props.path} file={u().file} conflict={u().conflict} onOpen={() => void open(u().file)} />}
-          </If>
           <FileTree
             root={props.path}
             onOpen={open}
             annotated={annotated()}
-            unsaved={unsavedFile()?.file ?? null}
-            conflict={unsavedFile()?.conflict ? unsavedFile()!.file : null}
+            unsaved={unsavedSet()}
+            conflict={conflictSet()}
             changed={changed()}
             current={openFile()}
           />
@@ -238,7 +410,7 @@ function FolderView(props: { path: string }) {
           when={diffPath()}
           else={
             <CodeView
-              file={openFile()}
+              session={activeSession()}
               root={props.path}
               notes={notes}
               reveal={reveal()}
@@ -246,6 +418,7 @@ function FolderView(props: { path: string }) {
               anchor={anchor()}
               onOpenFile={openLinked}
               filter={filter()}
+              onTopLine={(file, line) => memory.scroll(file, line)}
             />
           }
         >
@@ -302,6 +475,14 @@ function FolderView(props: { path: string }) {
           </View>
         </If>
       </View>
+      <If when={switchOpen()}>
+        <RecentSwitcher
+          root={props.path}
+          files={recentFiles()}
+          selected={switchIndex()}
+          onChoose={(index) => chooseSwitch(index)}
+        />
+      </If>
     </View>
   );
 }
@@ -318,11 +499,13 @@ function App() {
 
 void openLaunchFolder();
 
-// Closing the window or quitting asks first about unsaved changes.
+// Closing the window or quitting asks once about every file with unsaved changes.
 const closeWindow = async () => {
+  folderNavigation(openFolder() ?? "")?.save();
   if (await confirmUnsaved()) Window.get("main")?.close();
 };
 Application.on("quitRequest", async () => {
+  folderNavigation(openFolder() ?? "")?.save();
   if (await confirmUnsaved()) Application.quit();
   else Application.cancelQuitRequest();
 });
@@ -338,14 +521,14 @@ const notifyConflict = conflictNotifier(
   },
 );
 effect(() => {
-  const u = unsavedFile();
-  notifyConflict(u?.conflict ? { file: u.file, gone: u.gone } : null);
+  const u = unsavedFiles().find((x) => x.conflict);
+  notifyConflict(u ? { file: u.file, gone: u.gone } : null);
 });
 
-/** The window's title: the unsaved file's name, marked, before the app's. */
+/** The window's title: how many files are unsaved, before the app's. */
 function title(): string {
-  const unsaved = unsavedFile();
-  return unsaved ? `● ${path.basename(unsaved.file)} — Comonad` : "Comonad";
+  const count = unsavedFiles().length;
+  return count > 0 ? `● ${count} unsaved — Comonad` : "Comonad";
 }
 
 // The diagram engine sits behind the app: it draws the Markdown files'
