@@ -1,0 +1,116 @@
+// Anchoring: finding an annotation's place again in a new version of its file.
+//
+// An annotation keeps the text it quotes and some context on each side. In the
+// new text, every occurrence of the quote is a candidate; the one whose context
+// matches the remembered context best wins, and among equals the one nearest
+// the old place. When the quote no longer occurs, the annotation is stale: it
+// keeps its old range and context, so it is found again if the quote comes back.
+//
+// An insertion at a position quotes nothing; its place is found by its context
+// alone, the longest piece of it around the position that still occurs.
+
+import {
+  type Annotation,
+  type Position,
+  comparePositions,
+  lineStarts,
+  positionAt,
+  quoteAt,
+} from "./model";
+
+export interface Anchored<A extends Annotation = Annotation> {
+  /** The annotation with its range and context taken from the new text (unchanged when stale). */
+  annotation: A;
+  /** Its quote is no longer in the text. */
+  stale: boolean;
+}
+
+/** The fewest characters of context that place an insertion at a position. */
+const MIN_POINT_CONTEXT = 8;
+
+/** Finds `annotation` in `text`, a version of its file. */
+export function anchor<A extends Annotation>(annotation: A, text: string, starts = lineStarts(text)): Anchored<A> {
+  const from =
+    annotation.quote.length > 0 ? bestOccurrence(annotation, text, starts) : bestPoint(annotation, text, starts);
+  if (from === null) return { annotation, stale: true };
+  const to = from + annotation.quote.length;
+  const range = { start: positionAt(starts, from), end: positionAt(starts, to) };
+  const { before, after } = quoteAt(text, from, to);
+  const same =
+    comparePositions(range.start, annotation.range.start) === 0 &&
+    comparePositions(range.end, annotation.range.end) === 0 &&
+    before === annotation.before &&
+    after === annotation.after;
+  return { annotation: same ? annotation : { ...annotation, range, before, after }, stale: false };
+}
+
+/** Finds each of `annotations` in `text`, a version of their file. */
+export function anchorAll<A extends Annotation>(annotations: readonly A[], text: string): Anchored<A>[] {
+  const starts = lineStarts(text);
+  return annotations.map((a) => anchor(a, text, starts));
+}
+
+/** The offset of the occurrence of the quote that fits best, or null when there is none. */
+function bestOccurrence(a: Annotation, text: string, starts: readonly number[]): number | null {
+  const offsets: number[] = [];
+  for (let i = text.indexOf(a.quote); i !== -1; i = text.indexOf(a.quote, i + 1)) offsets.push(i);
+  return pick(a, text, starts, offsets);
+}
+
+/**
+ * The offset of an insertion at a position: where the most of its context
+ * around the position still occurs, at least MIN_POINT_CONTEXT characters of it
+ * (or all of it, when it has fewer), or null when it does not occur.
+ */
+function bestPoint(a: Annotation, text: string, starts: readonly number[]): number | null {
+  let b = a.before.length;
+  let f = a.after.length;
+  const min = Math.min(MIN_POINT_CONTEXT, b + f);
+  while (b + f >= min) {
+    const left = a.before.slice(a.before.length - b);
+    const needle = left + a.after.slice(0, f);
+    const offsets: number[] = [];
+    for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) offsets.push(i + b);
+    if (offsets.length > 0) return pick(a, text, starts, offsets);
+    if (b + f === 0) break;
+    if (b >= f) b--;
+    else f--;
+  }
+  return null;
+}
+
+/** Of `offsets` where the quote occurs, the one whose context fits best, nearest the old place among equals. */
+function pick(a: Annotation, text: string, starts: readonly number[], offsets: readonly number[]): number | null {
+  let best: number | null = null;
+  let bestScore = -1;
+  let bestDistance: Position = { line: 0, column: 0 };
+  for (const offset of offsets) {
+    const end = offset + a.quote.length;
+    const score =
+      commonSuffixLength(text.slice(Math.max(0, offset - a.before.length), offset), a.before) +
+      commonPrefixLength(text.slice(end, end + a.after.length), a.after);
+    const pos = positionAt(starts, offset);
+    const distance = {
+      line: Math.abs(pos.line - a.range.start.line),
+      column: Math.abs(pos.column - a.range.start.column),
+    };
+    if (score > bestScore || (score === bestScore && comparePositions(distance, bestDistance) < 0)) {
+      best = offset;
+      bestScore = score;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function commonSuffixLength(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n++;
+  return n;
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n;
+}
