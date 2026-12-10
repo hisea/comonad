@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture } from "./testing";
+import { copyFixture, removeCopy } from "./testing";
 
 // The headless engine cannot start processes (nsh 0.9.0): git's answers are
 // stood in for, as in Changes.test.tsx, and the files are a copy of the
@@ -138,10 +138,9 @@ test("Open in code opens the file in the code view at the change", async () => {
   await app.press("id:diff-open");
   await app.waitUntil(() => app.value("id:code-editor")?.includes('let name = "reader"') ?? false);
   expect(app.shows("id:diff-pane")).toBe(false);
-  // The caret is on the change's line (7): the next match of "greet" after it is the second of three.
+  // The caret is on the change's line (7): find goes to the first match of "greet" after it, the second of three.
   await app.keyboard.press("mod+f");
   await app.type("id:find-input", "greet");
-  await app.press("id:find-next");
   await app.waitUntil(() => app.texts().includes("2 of 3"));
 });
 
@@ -268,4 +267,85 @@ test("a Markdown file's rendered view marks the changed blocks", async () => {
   await app.press("id:diff-rendered");
   await app.waitFor("id:diff-markdown", { state: "gone" });
   expect(app.shows("id:change-position")).toBe(true);
+});
+
+/** A long file whose one change is at the top: its line 200, far below it, is collapsed in the diff. */
+const LONG_BASE = Array.from({ length: 300 }, (_, i) => (i === 200 ? "fn needle() {}" : `// line ${i}`)).join("\n") + "\n";
+const LONG_NEW = LONG_BASE.replace("// line 2\n", "// changed here\n");
+
+const findCount = (app: App) => app.texts().find((t) => /^(No matches|Invalid regex|\d+ matches|\d+ of \d+)$/.test(t)) ?? "";
+
+test("find in the diff: the new text by default, the old one on demand; a collapsed match is expanded and scrolled to", async () => {
+  const { app, dir } = await openChanged("diff-find", {
+    status: modified("src/long.rs"),
+    answers: blob("src/long.rs", "ddd1", LONG_BASE),
+  });
+  await fs.writeFile(path.join(dir, "src", "long.rs"), LONG_NEW);
+  await app.press("id:change:src/long.rs");
+  await app.waitUntil(() => position(app) === "1 change");
+  expect(app.texts()).not.toContain("fn needle() {}");
+
+  await app.keyboard.press("mod+f");
+  await app.type("id:find-input", "changed here");
+  await app.waitUntil(() => findCount(app) === "1 of 1");
+  // The old text has it not.
+  await app.press("id:find-old");
+  await app.waitUntil(() => findCount(app) === "No matches");
+  expect(String(app.accessibility("id:find-old")?.pressed)).toBe("true");
+  await app.press("id:find-old");
+  await app.waitUntil(() => findCount(app) === "1 of 1");
+
+  // Far below the change, in collapsed lines: they are shown, and the view goes there.
+  await app.clear("id:find-input");
+  await app.type("id:find-input", "needle");
+  await app.waitUntil(() => findCount(app) === "1 of 1");
+  await app.waitUntil(() => app.texts().includes("fn needle() {}"), { timeout: 3000 });
+  expect(app.texts()).not.toContain("// changed here");
+
+  // Next and previous go around; an invalid regex is a quiet note.
+  await app.clear("id:find-input");
+  await app.type("id:find-input", "line 29");
+  await app.waitUntil(() => findCount(app) === "1 of 11");
+  await app.keyboard.press("mod+shift+g");
+  await app.waitUntil(() => findCount(app) === "11 of 11");
+  await app.keyboard.press("mod+g");
+  await app.waitUntil(() => findCount(app) === "1 of 11");
+  await app.press("id:find-regex");
+  await app.type("id:find-input", "(");
+  await app.waitUntil(() => findCount(app) === "Invalid regex");
+
+  await app.keyboard.press("escape");
+  await app.waitFor("id:find-bar", { state: "gone" });
+});
+
+test("find in the diff keeps each occurrence's place on a line, not only the line", async () => {
+  const { app, dir } = await openChanged("diff-find-same-line", {
+    status: modified("same.txt"),
+    answers: blob("same.txt", "ddd2", "foo\n"),
+  });
+  await fs.writeFile(path.join(dir, "same.txt"), "foo foo\n");
+  await app.press("id:change:same.txt");
+  await app.waitUntil(() => position(app) === "1 change");
+
+  await app.keyboard.press("mod+f");
+  await app.type("id:find-input", "foo");
+  await app.waitUntil(() => findCount(app) === "1 of 2");
+  const at = () => app.accessibility("id:diff-find-match")?.label ?? "";
+  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+
+  // The second occurrence is another match, not the same line again.
+  await app.keyboard.press("mod+g");
+  await app.waitUntil(() => findCount(app) === "2 of 2");
+  await app.waitUntil(() => at().includes("column 5"), { timeout: 3000 });
+  await app.keyboard.press("mod+g");
+  await app.waitUntil(() => findCount(app) === "1 of 2");
+  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+
+  // A line selected in the diff fills the query with its text.
+  await app.keyboard.press("escape");
+  await app.waitFor("id:find-bar", { state: "gone" });
+  await app.press("text:foo foo");
+  await app.keyboard.press("mod+f");
+  await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
+  await removeCopy(dir);
 });

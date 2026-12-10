@@ -44,6 +44,23 @@ export function markColors(dark: boolean): typeof LIGHT {
   return dark ? DARK : LIGHT;
 }
 
+/** Find's matches: every one tinted, the current one stronger. */
+const FOUND = {
+  light: {
+    match: { kind: "highlight", background: "rgba(245, 158, 11, 0.3)" },
+    current: { kind: "highlight", background: "rgba(249, 115, 22, 0.65)" },
+  },
+  dark: {
+    match: { kind: "highlight", background: "rgba(245, 158, 11, 0.28)" },
+    current: { kind: "highlight", background: "rgba(251, 146, 60, 0.6)" },
+  },
+} satisfies Record<string, Record<"match" | "current", MarkStyle>>;
+
+/** The colors of find's matches, in the light or the dark appearance. */
+export function foundColors(dark: boolean): Record<"match" | "current", MarkStyle> {
+  return dark ? FOUND.dark : FOUND.light;
+}
+
 const tone = (a: Annotation): Tone => (a.status === "resolved" ? "handled" : a.status);
 
 /**

@@ -42,7 +42,9 @@ import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdow
 import { mermaidSource } from "./markdown/diagrams";
 import { blockDocuments } from "./markdown/documents";
 import { linkTarget } from "./markdown/links";
-import { blockMarks, cardBlock, cardsByBlock, draftLine } from "./markdown/marks";
+import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "./find";
+import type { FindSession } from "./FindBar";
+import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./markdown/marks";
 import { placeSelection, type RenderedSelection } from "./markdown/selection";
 import { type BlockMap, blockMap, markDocument } from "./markdown/sourceMap";
 
@@ -102,6 +104,14 @@ function touches(b: MdBlock, changes: readonly LineChange[]): boolean {
   return changes.some(({ from, to }) => b.startLine <= Math.max(from, to - 1) && b.endLine >= from);
 }
 
+/** A match of find, in the rendered text of block `block` (a diagram's source). */
+interface FoundMatch extends Match {
+  block: number;
+}
+
+/** How far below the top of the view a match is put as it is gone to (points). */
+const FOUND_MARGIN = 120;
+
 export function MarkdownView(props: {
   /** The file's absolute path. */
   file: string;
@@ -124,6 +134,8 @@ export function MarkdownView(props: {
   notes?: FolderAnnotations | null;
   /** Which annotations are drawn (default: all). */
   filter?: Filter;
+  /** The file's find: the rendered text is searched block by block. */
+  find?: FindSession | null;
 }) {
   const docs = blockDocuments(props.file, props.root);
   const blocks = computed(() => {
@@ -163,11 +175,54 @@ export function MarkdownView(props: {
     }
     return map;
   };
-  /** A block's document, with the annotations' marks drawn in it. */
+  // Find: each block's rendered text (a diagram's source), its matches, and the one gone to.
+  const searchText = (b: MdBlock): string => mermaidSource(b) ?? mapOf(b)!.text;
+  const found = computed((): { matches: FoundMatch[]; error: string | null } | null => {
+    const q = props.find?.active();
+    const re = q ? compileQuery(q) : null;
+    if (!re) return null;
+    if (!(re instanceof RegExp)) return { matches: [], error: re.error };
+    const all = blocks();
+    const matches: FoundMatch[] = [];
+    for (let i = 0; i < all.length && matches.length < MATCH_LIMIT; i++) {
+      for (const m of findMatches(searchText(all[i]), re, MATCH_LIMIT - matches.length)) matches.push({ block: i, ...m });
+    }
+    return { matches, error: null };
+  });
+  const current = signal<number | null>(null);
+  // Each block's matches, with their index among all.
+  const foundIn = computed(() => {
+    const out = new Map<string, (Match & { index: number })[]>();
+    const f = found();
+    if (!f) return out;
+    const all = blocks();
+    f.matches.forEach((m, index) => {
+      const key = all[m.block].key;
+      const list = out.get(key);
+      if (list) list.push({ start: m.start, end: m.end, index });
+      else out.set(key, [{ start: m.start, end: m.end, index }]);
+    });
+    return out;
+  });
+
+  /** A block's document, with the annotations' marks and find's matches drawn in it. */
   const documentOf = (b: MdBlock): TextViewDocument => {
     const doc = docs.document(b);
-    const marks = blockMarks(b, live(), draftRange(), colorScheme() === "dark");
-    return marks.length ? markDocument(doc, mapOf(b)!, marks) : doc;
+    const dark = colorScheme() === "dark";
+    const marks = blockMarks(b, live(), draftRange(), dark);
+    const hits = foundIn().get(b.key);
+    if (!marks.length && !hits) return doc;
+    const colors = foundColors(dark);
+    const c = hits ? current() : null;
+    const rendered = (hits ?? []).map((h) => ({ start: h.start, end: h.end, style: h.index === c ? colors.current : colors.match }));
+    return markDocument(doc, mapOf(b)!, marks, rendered);
+  };
+  /** Whether a diagram's source holds a match, or the current one. */
+  const diagramFound = (b: MdBlock): "match" | "current" | null => {
+    const hits = foundIn().get(b.key);
+    if (!hits) return null;
+    const c = current();
+    return hits.some((h) => h.index === c) ? "current" : "match";
   };
   const cards = computed(() => cardsByBlock(blocks(), live()));
   // The block the draft's form goes under.
@@ -279,6 +334,66 @@ export function MarkdownView(props: {
     setTimeout(() => list?.scrollToIndex({ index, viewOffset: -t.offset }), 0);
   });
 
+  // Find: going to a match scrolls its block into view, the match near the top of the view.
+  let revealed: { block: number; line: number } | null = null;
+  const goToMatch = (i: number, force: boolean) => {
+    current.set(i);
+    const m = untracked(found)?.matches[i];
+    if (!m) return;
+    const b = untracked(blocks)[m.block];
+    const text = searchText(b);
+    let line = 0;
+    for (let k = text.indexOf("\n"); k !== -1 && k < m.start; k = text.indexOf("\n", k + 1)) line++;
+    // Typed on, the match stays on the line in view: the view stays.
+    if (!force && revealed?.block === m.block && revealed.line === line) return;
+    revealed = { block: m.block, line };
+    const lineHeight = b.kind === "code" ? 21 : 27;
+    list?.scrollToIndex({ index: m.block, viewOffset: FOUND_MARGIN - line * lineHeight, animated: false });
+  };
+  const step = (dir: 1 | -1) => {
+    const n = untracked(found)?.matches.length ?? 0;
+    if (n === 0) return;
+    const c = untracked(current);
+    goToMatch(c === null ? (dir === 1 ? 0 : n - 1) : (c + dir + n) % n, true);
+  };
+  // A new query goes to its first match from the block at the top of the view; a reload keeps the one gone to.
+  let foundFor: string | null = null;
+  effect(() => {
+    const f = found();
+    const q = props.find?.active();
+    untracked(() => {
+      if (!f || f.matches.length === 0) {
+        foundFor = null;
+        revealed = null;
+        current.set(null);
+        return;
+      }
+      const key = JSON.stringify(q);
+      if (key === foundFor) {
+        const c = current();
+        current.set(c === null ? null : Math.min(c, f.matches.length - 1));
+        return;
+      }
+      foundFor = key;
+      const from = top ? Math.max(0, blockAtLine(blocks(), top.startLine)) : 0;
+      goToMatch(firstFrom(f.matches, from, (m) => m.block) ?? 0, false);
+    });
+  });
+  effect(() => {
+    const find = props.find;
+    if (!find) return;
+    return find.attach({
+      result: () => {
+        const f = found();
+        return f ? { count: f.matches.length, current: current(), error: f.error } : null;
+      },
+      next: () => step(1),
+      previous: () => step(-1),
+      selectedText: () => untracked(selection)?.text ?? null,
+      focus: () => selectable?.focus(),
+    });
+  });
+
   // A heading asked for: by a link in this file, or in the one that linked here.
   const notice = signal<string | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -379,7 +494,7 @@ export function MarkdownView(props: {
                     />
                   }
                 >
-                  {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} />}
+                  {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} found={diagramFound(b())} />}
                 </If>
                 <Each of={cards().get(b().key) ?? []}>{(a) => <View class="mt-2">{forms.card(a)}</View>}</Each>
                 <If when={draftKey() === b().key}>

@@ -7,8 +7,8 @@ import {
   type EditorBlock,
   type EditorDecoration,
   type EditorRef,
+  type EditorSearch,
   type EditorSearchResult,
-  Input,
 } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
@@ -21,6 +21,7 @@ import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type FileState, fileState, STATE_CLASS, stateText } from "./fileState";
+import { FIND_KEYS, FindBar, type FindSession, findSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import { openFile, type SaveResult } from "./openFile";
 
@@ -46,59 +47,6 @@ function describe(content: FileContent): string {
     default:
       return "";
   }
-}
-
-function matchCount(result: EditorSearchResult | null, query: string): string {
-  if (!query) return "";
-  if (!result) return "";
-  if (result.error) return "Invalid search";
-  if (result.count === 0) return "No matches";
-  const of = result.count >= 10_000 ? "10,000+" : String(result.count);
-  return result.current == null ? `${of} matches` : `${result.current + 1} of ${of}`;
-}
-
-/** The find bar over the editor: next / previous and a match count. Escape closes it. */
-function FindBar(props: {
-  query: string;
-  result: EditorSearchResult | null;
-  onQuery: (query: string) => void;
-  onNext: () => void;
-  onPrevious: () => void;
-  onClose: () => void;
-}) {
-  // "always": the find field has the focus, and a text input keeps Escape otherwise.
-  keymap.bind("escape", () => props.onClose(), { when: "always" });
-  return (
-    <View testID="find-bar" class="flex-row items-center gap-2 border-b border-border bg-background px-3 py-1.5">
-      <Input
-        testID="find-input"
-        accessibilityLabel="Find"
-        class="w-64 rounded-sm border border-input px-2 py-1 text-sm text-foreground"
-        placeholder="Find"
-        value={props.query}
-        autoFocus
-        selectTextOnFocus
-        autoCapitalize="none"
-        autoCorrect={false}
-        submitBehavior="submit"
-        onChange={(e) => props.onQuery(e.value)}
-        onSubmit={() => props.onNext()}
-      />
-      <Text testID="find-count" class="min-w-20 text-xs text-muted-foreground">
-        {matchCount(props.result, props.query)}
-      </Text>
-      <Button testID="find-previous" accessibilityLabel="Previous match" onPress={props.onPrevious} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">↑</Text>
-      </Button>
-      <Button testID="find-next" accessibilityLabel="Next match" onPress={props.onNext} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">↓</Text>
-      </Button>
-      <View class="flex-1" />
-      <Button testID="find-close" accessibilityLabel="Close find" onPress={props.onClose} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">×</Text>
-      </Button>
-    </View>
-  );
 }
 
 /** The editor's marks for the lines a reload changed: a tint, a gutter bar and a mark on the overview ruler. */
@@ -165,19 +113,12 @@ function TextView(props: {
   /** The editor, once there is one. */
   onEditor?: (editor: EditorRef) => void;
   goTo: GoTo | null;
-  /** It is shown: the annotation keys are its own. */
+  /** It is shown: the annotation keys and find are its own. */
   active: boolean;
+  /** The file's find. */
+  find: FindSession;
 }) {
   let editor: EditorRef | undefined;
-  const finding = signal(false);
-  const query = signal("");
-  const result = signal<EditorSearchResult | null>(null);
-
-  keymap.bind("mod+f", () => finding.set(true));
-  const close = () => {
-    finding.set(false);
-    editor?.focus();
-  };
   // Made editable: typing goes to the editor.
   effect(() => {
     if (props.editable) setTimeout(() => editor?.focus(), 0);
@@ -260,6 +201,37 @@ function TextView(props: {
     }, 0);
   });
 
+  // Find: the editor finds by itself while the code is shown.
+  const search = computed((): EditorSearch | null => {
+    const q = props.active ? props.find.active() : null;
+    return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex } : null;
+  });
+  const result = signal<EditorSearchResult | null>(null);
+  effect(() => {
+    if (!props.active) return;
+    return props.find.attach({
+      result: () => {
+        const r = search() ? result() : null;
+        return r && { count: r.count, current: r.current ?? null, error: r.error };
+      },
+      next: () => editor?.run("findNext"),
+      previous: () => editor?.run("findPrevious"),
+      selectedText: () => rangeText(props.value, untracked(selection)),
+      focus: () => editor?.focus(),
+    });
+  });
+  // As the query changes, the first match from the selection's start is selected (as one types).
+  effect(() => {
+    if (!search()) return;
+    const timer = setTimeout(() => {
+      if (!editor) return;
+      const at = ordered(untracked(selection)).start;
+      editor.setSelections([{ anchor: at, head: at }]);
+      editor.run("findNext");
+    }, 0);
+    return () => clearTimeout(timer);
+  });
+
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
@@ -267,16 +239,6 @@ function TextView(props: {
 
   return (
     <View class="flex-1 bg-background">
-      <If when={finding()}>
-        <FindBar
-          query={query()}
-          result={result()}
-          onQuery={(q) => query.set(q)}
-          onNext={() => editor?.run("findNext")}
-          onPrevious={() => editor?.run("findPrevious")}
-          onClose={close}
-        />
-      </If>
       <If when={stale().length > 0}>
         <StaleBar stale={stale()} onDelete={remove} />
       </If>
@@ -296,7 +258,7 @@ function TextView(props: {
           decorations={decorations()}
           blocks={blocks()}
           renderBlock={renderBlock}
-          search={finding() && query() ? { query: query() } : null}
+          search={search()}
           onSearchChange={(e) => result.set(e.result)}
           onSelectionChange={(e) => {
             const s = e.selections[e.selections.length - 1];
@@ -313,6 +275,15 @@ function TextView(props: {
       </View>
     </View>
   );
+}
+
+/** The text of `range` in `value` (lines split at "\n"). */
+function rangeText(value: string, range: Range): string {
+  const { start, end } = ordered(range);
+  const lines = value.split("\n");
+  if (start.line === end.line) return (lines[start.line] ?? "").slice(start.column, end.column);
+  const middle = lines.slice(start.line + 1, end.line);
+  return [(lines[start.line] ?? "").slice(start.column), ...middle, (lines[end.line] ?? "").slice(0, end.column)].join("\n");
 }
 
 /** `file`'s path relative to `root`, with "/" separators; `file` itself when it is not in `root`. */
@@ -690,6 +661,19 @@ function FileView(props: {
     }
     editable.update((v) => !v);
   };
+  // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
+  const find = findSession();
+  keymap.bind(
+    FIND_KEYS.open,
+    () => {
+      if (showsText() && !comparing()) find.show();
+    },
+    { when: "always" },
+  );
+  effect(() => {
+    if (comparing()) untracked(() => find.open() && find.close());
+  });
+
   // "always": the editor has the focus, and counts as editing.
   keymap.bind(EDIT_KEY, toggle, { when: "always" });
   keymap.bind(SAVE_KEY, () => void save(), { when: "always" });
@@ -753,6 +737,9 @@ function FileView(props: {
                 onCompare={() => comparing.update((v) => !v)}
               />
             </If>
+            <If when={find.open() && !comparing()}>
+              <FindBar find={find} />
+            </If>
             {/* Hidden, not unmounted, while Markdown is rendered or compared: the edit history stays. */}
             <View class={rendered() || comparing() ? "hidden" : "flex-1"}>
               <TextView
@@ -769,6 +756,7 @@ function FileView(props: {
                 onEditor={(e) => (editor = e)}
                 goTo={props.goTo}
                 active={!rendered() && !comparing()}
+                find={find}
               />
             </View>
             <If when={comparing()}>
@@ -794,6 +782,7 @@ function FileView(props: {
                 path={relative}
                 notes={props.notes}
                 filter={props.filter}
+                find={find}
               />
             </If>
           </If>

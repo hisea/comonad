@@ -1,0 +1,212 @@
+// Find in the open file (cmd+F), one bar for every view of a file: the code
+// view, the rendered Markdown and the diff. A view that shows the file
+// attaches itself to the file's find session as its target: it finds the
+// query, counts and highlights the matches, and goes to the next or the
+// previous one. The session keeps the query while the file is open; the last
+// query typed in any file is offered in the next one.
+
+import { cleanup, computed, effect, type InputRef, type JSX, keymap, signal, Text, untracked, View } from "nsh";
+import { Button, Input } from "nsh/base";
+import { EMPTY_QUERY, escapeRegex, type FindQuery, type FindResult, matchCount, selectionQuery } from "./find";
+
+/** The find keys. Next, previous and the toggles are bound while the bar is open. */
+export const FIND_KEYS = {
+  open: "mod+f",
+  next: "mod+g",
+  previous: "mod+shift+g",
+  caseSensitive: "mod+alt+c",
+  wholeWord: "mod+alt+w",
+  regex: "mod+alt+r",
+} as const;
+
+/** A view that finds the session's query in what it shows. */
+export interface FindTarget {
+  /** What it found: `null` while it has not looked yet. */
+  result(): FindResult | null;
+  next(): void;
+  previous(): void;
+  /** The text selected in the view, if any: opening the bar looks for it. */
+  selectedText(): string | null;
+  /** Gives the keyboard focus back to the view, as the bar closes. */
+  focus(): void;
+}
+
+/** The last query looked for, in any file: offered in a file that has none. */
+let lastQuery: FindQuery | null = null;
+
+/** Find in one open file: the bar's state, and the view that finds. */
+export interface FindSession {
+  /** The bar is open. */
+  open(): boolean;
+  query(): FindQuery;
+  /** What the views look for: the query while the bar is open and it is not empty, else `null`. */
+  active(): FindQuery | null;
+  setQuery(query: FindQuery): void;
+  /** Opens the bar (cmd+F): with the view's selected text as the query, else the file's, else the last one. */
+  show(): void;
+  /** Closes the bar, the focus back to the view. */
+  close(): void;
+  /** Makes `target` the view that finds, until the function it returns is called. */
+  attach(target: FindTarget): () => void;
+  target(): FindTarget | null;
+  /** Counts the times the bar asked to be focused: it focuses its field and selects its text at each. */
+  focusRequests(): number;
+}
+
+export function findSession(): FindSession {
+  const open = signal(false);
+  const query = signal<FindQuery>(EMPTY_QUERY);
+  const target = signal<FindTarget | null>(null);
+  const focusN = signal(0);
+  const active = computed(() => (open() && query().text ? query() : null));
+
+  const setQuery = (q: FindQuery) => {
+    query.set(q);
+    if (q.text) lastQuery = q;
+  };
+
+  return {
+    open,
+    query,
+    active,
+    setQuery,
+    show() {
+      untracked(() => {
+        const q = query();
+        const selected = selectionQuery(target()?.selectedText());
+        if (selected) setQuery({ ...q, text: q.regex ? escapeRegex(selected) : selected });
+        else if (!q.text && lastQuery) setQuery(lastQuery);
+        open.set(true);
+        focusN.update((n) => n + 1);
+      });
+    },
+    close() {
+      open.set(false);
+      untracked(target)?.focus();
+    },
+    attach(t) {
+      target.set(t);
+      return () => {
+        if (untracked(target) === t) target.set(null);
+      };
+    },
+    target,
+    focusRequests: focusN,
+  };
+}
+
+/** A toggle of the find bar (Match case, Whole word, Regex; the diff's Old). */
+export function FindToggle(props: { testID: string; label: string; text: string; on: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      // The field keeps the focus: typing goes on in the query.
+      focusable={false}
+      accessibilityLabel={props.label}
+      accessibilityState={{ pressed: props.on }}
+      tooltip={props.label}
+      onPress={props.onPress}
+      class={`rounded-sm px-1.5 py-0.5 hover:bg-accent ${props.on ? "bg-accent ring-1 ring-border" : ""}`}
+    >
+      <Text class={`font-mono text-xs ${props.on ? "text-foreground" : "text-muted-foreground"}`}>{props.text}</Text>
+    </Button>
+  );
+}
+
+const hint = (keys: string) => {
+  try {
+    return keymap.label(keys);
+  } catch {
+    return keys;
+  }
+};
+
+/**
+ * The find bar of a file's session: the query, Match case, Whole word and
+ * Regex, the count, next and previous. Enter and cmd+G go to the next match,
+ * shift+Enter and cmd+shift+G to the previous one; Escape closes it.
+ * `children` go after the toggles (the diff's side).
+ */
+export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
+  const find = props.find;
+  let input: InputRef | undefined;
+  const result = computed(() => find.target()?.result() ?? null);
+  const error = computed(() => result()?.error ?? null);
+  const q = () => find.query();
+  const toggle = (key: "caseSensitive" | "wholeWord" | "regex") => find.setQuery({ ...q(), [key]: !q()[key] });
+  const next = () => find.target()?.next();
+  const previous = () => find.target()?.previous();
+
+  // "always": the find field has the focus, and a text input keeps these keys otherwise.
+  keymap.bind(
+    {
+      escape: () => find.close(),
+      [FIND_KEYS.next]: next,
+      [FIND_KEYS.previous]: previous,
+      [FIND_KEYS.caseSensitive]: () => toggle("caseSensitive"),
+      [FIND_KEYS.wholeWord]: () => toggle("wholeWord"),
+      [FIND_KEYS.regex]: () => toggle("regex"),
+    },
+    { when: "always" },
+  );
+  // Shift+Enter only while the field has the focus: elsewhere it is the editor's.
+  let unbindShiftEnter: (() => void) | null = null;
+  const focused = (on: boolean) => {
+    unbindShiftEnter?.();
+    unbindShiftEnter = on ? keymap.bind("shift+enter", previous, { when: "always", forFocus: true }) : null;
+  };
+  cleanup(() => unbindShiftEnter?.());
+
+  // Each cmd+F focuses the field and selects its text, also while it is open.
+  effect(() => {
+    find.focusRequests();
+    const timer = setTimeout(() => {
+      input?.focus();
+      input?.setSelection(0, untracked(q).text.length);
+    }, 0);
+    return () => clearTimeout(timer);
+  });
+
+  return (
+    <View testID="find-bar" class="flex-row items-center gap-1.5 border-b border-border bg-background px-3 py-1.5">
+      <Input
+        testID="find-input"
+        ref={(r) => (input = r)}
+        accessibilityLabel="Find"
+        class={`w-64 rounded-sm border px-2 py-1 text-sm text-foreground ${error() ? "border-red-500/60" : "border-input"}`}
+        placeholder="Find"
+        value={q().text}
+        autoFocus
+        selectTextOnFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        submitBehavior="submit"
+        onFocus={() => focused(true)}
+        onBlur={() => focused(false)}
+        onChange={(e) => find.setQuery({ ...q(), text: e.value })}
+        onSubmit={next}
+      />
+      <FindToggle testID="find-case" label={`Match case (${hint(FIND_KEYS.caseSensitive)})`} text="Aa" on={q().caseSensitive} onPress={() => toggle("caseSensitive")} />
+      <FindToggle testID="find-word" label={`Whole word (${hint(FIND_KEYS.wholeWord)})`} text="ab|" on={q().wholeWord} onPress={() => toggle("wholeWord")} />
+      <FindToggle testID="find-regex" label={`Regex (${hint(FIND_KEYS.regex)})`} text=".*" on={q().regex} onPress={() => toggle("regex")} />
+      {props.children}
+      <Text
+        testID="find-count"
+        accessibilityLabel={error() ?? undefined}
+        class={`ml-1 min-w-20 text-xs ${error() ? "text-red-600/80 dark:text-red-400/80" : "text-muted-foreground"}`}
+      >
+        {matchCount(result(), q().text)}
+      </Text>
+      <Button focusable={false} testID="find-previous" accessibilityLabel={`Previous match (${hint(FIND_KEYS.previous)})`} onPress={previous} class="rounded-sm px-2 py-1 hover:bg-accent">
+        <Text class="text-sm text-foreground">↑</Text>
+      </Button>
+      <Button focusable={false} testID="find-next" accessibilityLabel={`Next match (${hint(FIND_KEYS.next)})`} onPress={next} class="rounded-sm px-2 py-1 hover:bg-accent">
+        <Text class="text-sm text-foreground">↓</Text>
+      </Button>
+      <View class="flex-1" />
+      <Button testID="find-close" accessibilityLabel="Close find" onPress={() => find.close()} class="rounded-sm px-2 py-1 hover:bg-accent">
+        <Text class="text-sm text-foreground">×</Text>
+      </Button>
+    </View>
+  );
+}
