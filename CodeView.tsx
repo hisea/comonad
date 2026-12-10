@@ -28,6 +28,7 @@ import {
   type HighlightRun,
   highlightDecorations,
   highlightTextColor,
+  highlightTooLarge,
   openHighlight,
   type HighlightSession,
 } from "./highlight";
@@ -172,6 +173,7 @@ function TextView(props: {
   const visibleBottom = signal(80);
   const runs = signal<HighlightRun[]>([]);
   const parse = signal<HighlightInfo | null>(null);
+  const tooLarge = signal(false);
   let session: HighlightSession | null = null;
   let generation = 0;
   let slices = 0;
@@ -187,7 +189,9 @@ function TextView(props: {
     // A new parse clears the old colors at once: they belong to other text.
     parse.set(null);
     runs.set([]);
-    if (engine === "nsh") {
+    const oversized = engine !== "nsh" && highlightTooLarge(value);
+    tooLarge.set(oversized);
+    if (engine === "nsh" || oversized) {
       generation++;
       session?.finish();
       session = null;
@@ -389,7 +393,7 @@ function TextView(props: {
           lineHeight={editorLine()}
           value={props.value}
           language={path.basename(props.file)}
-          highlighting={highlighter() === "nsh"}
+          highlighting={highlighter() === "nsh" || tooLarge()}
           styles={
             parse()
               ? { content: { color: highlightTextColor(parse()!, colorScheme() === "dark") } }

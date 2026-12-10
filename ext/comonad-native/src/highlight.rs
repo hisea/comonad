@@ -112,9 +112,11 @@ struct Session {
     runs: Vec<HighlightRun>,
 }
 
-/// How many recent sessions are kept. One file shows at a time; the rest are
-/// an edit or a switch's leftovers until `finish` runs.
-const SESSIONS: usize = 4;
+/// How many recent sessions are kept. One file shows at a time, but a
+/// rendered Markdown view can start a session per visible fenced block; the
+/// cap is high enough that those blocks' first slices all find their session.
+/// `finish` removes a session as soon as its view goes away.
+const SESSIONS: usize = 256;
 
 fn sessions() -> &'static Mutex<VecDeque<(String, Session)>> {
     static SESSIONS: OnceLock<Mutex<VecDeque<(String, Session)>>> = OnceLock::new();
@@ -410,9 +412,14 @@ fn zed_theme(dark: bool) -> Result<ZedTheme, String> {
             styles.insert(key.clone(), style);
         }
     }
+    // Zed's editor foreground is the code's text color. Its `style.text` is
+    // the UI's, and older themes only have that; `syntax.text` wins where a
+    // theme gives it.
     let text = syntax
         .get("text")
         .and_then(zed_style)
+        .or_else(|| style.get("editor.foreground").and_then(zed_style))
+        .or_else(|| style.get("text").and_then(zed_style))
         .unwrap_or_else(|| StyleSpec {
             light: "#000000".into(),
             dark: "#ffffff".into(),
@@ -435,6 +442,16 @@ fn zed_theme(dark: bool) -> Result<ZedTheme, String> {
 }
 
 fn zed_style(value: &serde_json::Value) -> Option<StyleSpec> {
+    if let Some(color) = value.as_str() {
+        return Some(StyleSpec {
+            light: color.to_owned(),
+            dark: color.to_owned(),
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+        });
+    }
     let color = value["color"].as_str()?.to_owned();
     let font_style = value["font_style"].as_str().unwrap_or("");
     let weight = value["font_weight"].as_u64().unwrap_or(400);
@@ -672,6 +689,17 @@ mod tests {
             .output()
             .ok()?;
         String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    }
+
+    #[test]
+    fn zed_default_text_uses_editor_foreground() {
+        let dark = zed_theme(true).unwrap();
+        let light = zed_theme(false).unwrap();
+        assert_eq!(dark.text.dark, "#acb2beff");
+        assert_eq!(light.text.light, "#242529ff");
+        let (info, _) = arborium_highlight("rust", "struct S;\n").unwrap();
+        assert_eq!(info.foreground_dark, "#acb2beff");
+        assert_eq!(info.foreground_light, "#242529ff");
     }
 
     #[test]

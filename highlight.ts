@@ -43,6 +43,18 @@ export interface HighlightSlice {
   runs: HighlightRun[];
 }
 
+/**
+ * Above this size the experimental highlighter leaves the file to nsh's own
+ * colors: a full parse and all its runs would cost more than a reading app
+ * should spend on one file. The 26,000-line spike fixture is about 1.3 MB.
+ */
+export const MAX_HIGHLIGHT_BYTES = 4 * 1024 * 1024;
+
+/** Whether `text` is too large to hand to the experimental highlighter. */
+export function highlightTooLarge(text: string): boolean {
+  return text.length > MAX_HIGHLIGHT_BYTES;
+}
+
 /** A parsed text, kept in Rust between scrolls. */
 export interface HighlightSession {
   readonly id: string;

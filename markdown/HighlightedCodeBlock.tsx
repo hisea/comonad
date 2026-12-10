@@ -3,7 +3,7 @@
 // apps; this uses the same native parse and style runs as the code view.
 
 import { colorScheme, computed, effect, signal, Text, View } from "nsh";
-import type { TextViewCodeBlock } from "nsh/base";
+import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
   type HighlightRun,
@@ -12,6 +12,81 @@ import {
   type HighlightSession,
 } from "../highlight";
 import { highlighter } from "../settings";
+
+/** One styled piece of a code block line. */
+type StyledSpan = { text: string; style: Record<string, unknown> };
+
+/** `base` with `extra` over it, joining text decorations instead of replacing them. */
+function mergeStyle(base: Record<string, unknown>, extra: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...base, ...extra };
+  const first = typeof base.textDecorationLine === "string" ? base.textDecorationLine : "";
+  const second = typeof extra.textDecorationLine === "string" ? extra.textDecorationLine : "";
+  if (first && second && first !== second) {
+    const parts = [...first.split(" "), ...second.split(" ")].filter((p, i, all) => p && all.indexOf(p) === i);
+    out.textDecorationLine = parts.join(" ");
+  }
+  return out;
+}
+
+/** Flattens `TextViewCodeBlock.content` (annotations' inline marks) to styled text. */
+function inlineSpans(nodes: readonly TextViewInline[], inherited: Record<string, unknown> = {}): StyledSpan[] {
+  const out: StyledSpan[] = [];
+  for (const node of nodes) {
+    switch (node.type) {
+      case "text":
+        out.push({ text: node.text, style: inherited });
+        break;
+      case "strong":
+        out.push(...inlineSpans(node.content, mergeStyle(inherited, { fontWeight: "bold" })));
+        break;
+      case "emphasis":
+        out.push(...inlineSpans(node.content, mergeStyle(inherited, { fontStyle: "italic" })));
+        break;
+      case "strikethrough":
+        out.push(...inlineSpans(node.content, mergeStyle(inherited, { textDecorationLine: "line-through" })));
+        break;
+      case "underline":
+        out.push(...inlineSpans(node.content, mergeStyle(inherited, { textDecorationLine: "underline" })));
+        break;
+      case "highlight":
+        out.push(...inlineSpans(node.content, { ...inherited, backgroundColor: node.color }));
+        break;
+      case "textStyle":
+        out.push(...inlineSpans(node.content, { ...inherited, color: node.color }));
+        break;
+      case "link":
+        out.push(...inlineSpans(node.content, inherited));
+        break;
+      case "code":
+        out.push({ text: node.code, style: inherited });
+        break;
+      case "keyboard":
+        out.push({ text: node.text, style: inherited });
+        break;
+      case "break":
+        out.push({ text: "\n", style: inherited });
+        break;
+      default:
+        // Images, formulas, custom nodes and footnotes do not occur in a code
+        // block's content; leave them out rather than guess their text.
+        break;
+    }
+  }
+  return out;
+}
+
+/** `spans` cut at line breaks, one array of spans per line. */
+function styledLines(spans: readonly StyledSpan[]): StyledSpan[][] {
+  const lines: StyledSpan[][] = [[]];
+  for (const span of spans) {
+    const parts = span.text.split("\n");
+    parts.forEach((text, i) => {
+      if (i > 0) lines.push([]);
+      if (text) lines[lines.length - 1].push({ text, style: span.style });
+    });
+  }
+  return lines;
+}
 
 /** The code block with each token in its theme's color, built from the runs. */
 export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: string }) {
@@ -24,6 +99,16 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     const engine = highlighter();
     const code = props.block.code;
     const language = props.block.language ?? "";
+    // Annotated code block: its content already carries the marks. Rendering
+    // that is what keeps an annotation visible here.
+    if (props.block.content?.length) {
+      generation++;
+      session?.finish();
+      session = null;
+      info.set(null);
+      runs.set([]);
+      return;
+    }
     if (engine === "nsh" || language === "") return;
     const mine = ++generation;
     // The native language lookup takes a name or an extension; a fence names
@@ -56,14 +141,16 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     return () => clearTimeout(timer);
   });
 
-  const lines = computed(() => {
+  const lines = computed((): StyledSpan[][] => {
+    const content = props.block.content;
+    if (content?.length) return styledLines(inlineSpans(content));
     const code = props.block.code.split("\n");
     const parsed = info();
-    if (!parsed) return code.map((text) => [{ text, style: {} as Record<string, unknown> }]);
+    if (!parsed) return code.map((text) => [{ text, style: {} }]);
     const decorations = highlightDecorations(runs(), parsed.styles, colorScheme() === "dark");
     return code.map((text, line) => {
       const here = decorations.filter((d) => d.range.start.line === line);
-      const out: { text: string; style: Record<string, unknown> }[] = [];
+      const out: StyledSpan[] = [];
       let at = 0;
       for (const d of here) {
         const start = d.range.start.column;

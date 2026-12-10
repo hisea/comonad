@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Highlight } from "comonad-native";
+import { highlightTooLarge, MAX_HIGHLIGHT_BYTES } from "./highlight";
 import type { Highlighter } from "./settings";
 import { removeCopy } from "./testing";
 
@@ -128,6 +129,67 @@ test("the Markdown harness gives code blocks the native colors", async () => {
     app.dispose();
   }
 });
+
+test("an annotated rendered code block keeps its inline annotation marks", async () => {
+  const app = await open("./fixtures/highlight/CodeBlockHarness.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 400,
+  });
+  await app.waitFor("text:fn");
+  const style = app.spanStyle("text:fn");
+  expect(style.color).toBe("#ff0000ff");
+  expect(style.lineThrough).toBe(true);
+  app.dispose();
+});
+
+test("eight fenced blocks keep their own highlight sessions", async () => {
+  const dir = `/tmp/comonad-tests/highlight-blocks-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  const body = Array.from(
+    { length: 8 },
+    (_, i) => `## Block ${i}\n\n\`\`\`rust\nfn item${i}() -> u32 { ${i} }\n\`\`\`\n`,
+  ).join("\n");
+  await fs.writeFile(path.join(dir, "blocks.md"), body);
+  const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
+    platform: "macos",
+    width: 900,
+    height: 1100,
+    host: { params: { file: path.join(dir, "blocks.md"), root: dir, engine: "giallo" } },
+  });
+  await app.waitFor("text:fn");
+  await app.waitUntil(() => app.count("text:fn") === 8, { timeout: 5000 });
+  expect(app.count("text:fn")).toBe(8);
+  app.dispose();
+  await removeCopy(dir);
+});
+
+test("text over the highlighter budget is left to nsh", async () => {
+  expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES))).toBe(false);
+  expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES + 1))).toBe(true);
+
+  const dir = `/tmp/comonad-tests/highlight-huge-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  const line = "fn f() {}\n";
+  const text = line.repeat(Math.ceil((MAX_HIGHLIGHT_BYTES + 1024) / line.length));
+  await fs.writeFile(path.join(dir, "huge.rs"), text);
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    storage: { "experimental.highlighter": "giallo" },
+    modules: native([dir]),
+  });
+  await app.waitFor("id:file-tree");
+  const start = performance.now();
+  await app.press("text:huge.rs");
+  await app.waitFor("id:code-editor");
+  const elapsed = performance.now() - start;
+  console.log(`open over-budget file with giallo: ${elapsed.toFixed(0)} ms to the text`);
+  expect(elapsed).toBeLessThan(1000);
+  app.dispose();
+  await removeCopy(dir);
+}, 60_000);
 
 test("rendered Markdown code blocks take the experimental highlighter's colors", async () => {
   const colors: Record<string, string> = {};

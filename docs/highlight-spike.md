@@ -83,9 +83,10 @@ test -v` and should be silenced or the grammar set trimmed in the real task.
   `capture_to_slot`-style collapsing is avoided in this prototype (raw captures are looked up in
   the Zed theme by exact name and then by parent), but tree-sitter queries still differ from Zed's.
 - Rendered Markdown code blocks are colored by a `renderCodeBlock` prototype
-  (`rendered-markdown-giallo-*.png`, `rendered-markdown-arborium-*.png`). It ignores the block's
-  `content` field, so an annotation drawn inside a rendered code block needs a follow-up; the
-  source view and the default nsh path are unaffected.
+  (`rendered-markdown-giallo-*.png`, `rendered-markdown-arborium-*.png`). Its
+  `TextViewCodeBlock.content` (annotations' inline marks) is rendered instead of
+  the token colors, so an annotation inside a rendered code block stays visible;
+  the source view and the default nsh path are unaffected.
 
 ## 2. Speed, memory, size, build time
 
@@ -227,7 +228,10 @@ color:
 The result is faithful for the common keys (keyword, function, string, comment, type, variable,
 number, constant, property, tag) and approximate for nested captures and markup. It also drops
 styles that Zed can express but this prototype does not read (`font_weight` is turned into bold,
-`font_style` into italic/underline/strikethrough; nothing else).
+`font_style` into italic/underline/strikethrough; nothing else). The default text color is the
+theme's `syntax.text`, else `style.editor.foreground`, else `style.text`: One Dark/Light have no
+`syntax.text`, so unstyled identifiers and punctuation use the editor foreground (`#acb2be` /
+`#242529`), not a hard-coded black or white.
 
 ### Using the other format with each
 
@@ -250,6 +254,9 @@ The prototype is in `CodeView.tsx`:
   indentation, but `highlighting={false}` so nsh does not also color.
 - A native session is made per file/setting. The visible line range plus 40 lines is decorated;
   `onScroll` updates it after the existing 40 ms debounce. Edits re-parse after 80 ms.
+- Above **4 MiB** of text the experimental highlighter does not start: nsh's own colors stay on,
+  so a 64 MiB text file cannot trigger a full native parse or retain all its runs. The 32,001-line
+  spike file is about 1.3 MB and stays under the budget.
 - Highlight decorations are first in the decoration list, then the app's change decorations, then
   annotation decorations, so annotations still win.
 - The editor's `styles.content.color` is set to the theme's text color for the current
@@ -296,13 +303,11 @@ block takes giallo's `#0000ff` and arborium's `#a449ab`.
 
 Limits of the prototype:
 
-- It replaces `TextView`'s code block frame with a simple bordered view; the app's copy action,
-  horizontal scrolling and the original code-block content/annotations are not carried over.
-- An annotated code block has `TextViewCodeBlock.content`; the prototype ignores it, so annotated
-  code in a rendered Markdown file loses its inline highlight. That needs either a renderer for
-  `content`, or an nsh-base `CodeHighlighter` exposed to TSX that keeps the built-in frame and
-  selection.
-- Selection inside the custom block is separate from `TextView`'s selection. For the real task,
+- It replaces `TextView`'s code block frame with a simple bordered view; the app's copy action
+  and horizontal scrolling are not carried over.
+- An annotated code block has `TextViewCodeBlock.content`; the prototype renders those inline
+  marks, so the annotation survives, but it does not also color the unmarked code in that block.
+  Selection inside the custom block is separate from `TextView`'s selection. For the real task,
   the Rust `CodeHighlighter` route (or a small nsh-base bridge for it) is the cleaner shape.
 
 ## 6. Licenses
