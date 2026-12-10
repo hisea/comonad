@@ -13,7 +13,9 @@
         "--model",
         "opencode-go/deepseek-v4.1-flash"
       ],
-      "count": 1
+      "count": 1,
+      "stallSecs": 900,
+      "wallTimeSecs": 7200
     },
     "radian": {
       "use": "radian/agent",
@@ -21,9 +23,13 @@
         "--provider",
         "opencode-go",
         "--model",
-        "deepseek-v4.1-flash"
+        "deepseek-v4.1-flash",
+        "--max-model-calls",
+        "1000"
       ],
-      "count": 1
+      "count": 1,
+      "stallSecs": 900,
+      "wallTimeSecs": 7200
     }
   },
   "reviewer": {
