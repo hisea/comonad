@@ -30,6 +30,10 @@ arborium = { version = "2.18.2", default-features = false, features = [
     "lang-yaml",
 ] }
 serde_json = "1"
+base64 = "0.22"
+# An image's pixel size from its header only: no decoder, so a huge image is
+# guarded before it is shown (images.rs).
+imagesize = { version = "0.15", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]

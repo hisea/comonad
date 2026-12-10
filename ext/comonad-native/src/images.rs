@@ -1,0 +1,325 @@
+//! Reading an image's details without decoding it, and the bytes of an image
+//! at a git revision for the changes view. The image element decodes pixels
+//! off the UI thread; this module only reads headers, so a large or huge image
+//! is noted before any decoder sees it.
+
+use std::path::Path;
+
+use base64::Engine;
+use nsh_core::prelude::*;
+
+/// How many bytes of a file are read to recognize and measure it.
+const HEADER_BYTES: usize = 64 * 1024;
+
+/// The biggest image whose bytes the changes view carries to TSX.
+const BLOB_LIMIT: u64 = 50 * 1024 * 1024;
+
+/// What an image file is, and how large it is.
+#[derive(JsObject)]
+pub struct ImageInfo {
+    /// `png`, `jpeg`, `gif`, `webp`, `bmp`, `ico`, `svg`, or `unknown`.
+    pub format: String,
+    /// Width in pixels (an SVG's in points).
+    pub width: f64,
+    /// Height in pixels (an SVG's in points).
+    pub height: f64,
+    /// The file's size in bytes.
+    pub size: f64,
+    /// Its modification time, as `fs.stat`'s `mtimeMs`.
+    pub mtime_ms: f64,
+}
+
+/// An image at a git revision, as a data URI and its details.
+#[derive(JsObject)]
+pub struct GitImage {
+    /// `data:<mime>;base64,…`; empty when the image is over [`BLOB_LIMIT`].
+    pub data: String,
+    /// `png`, `jpeg`, `gif`, `webp`, `bmp`, `ico`, `svg`, or `unknown`.
+    pub format: String,
+    /// Width in pixels (an SVG's in points).
+    pub width: f64,
+    /// Height in pixels (an SVG's in points).
+    pub height: f64,
+    /// The blob's size in bytes.
+    pub size: f64,
+}
+
+/// Reading an image's header, and a git blob's bytes.
+#[module]
+pub struct Images;
+
+#[module]
+impl Images {
+    /// `path`'s format and pixel size, from its header: no pixels are decoded.
+    /// Rejects when the file cannot be read.
+    pub fn metadata(path: String) -> Later<ImageInfo> {
+        Later::new(async move {
+            let result = blocking(move || info(Path::new(&path))).await.map_err(|e| e.to_string())?;
+            result.map_err(|e| e.to_string())
+        })
+    }
+
+    /// The bytes of blob `id` in the git repository `folder`, as a data URI,
+    /// with its format and pixel size. `null` when git cannot read the blob.
+    pub fn git_blob(folder: String, id: String) -> Later<Option<GitImage>> {
+        Later::new(async move {
+            let result = blocking(move || blob(&folder, &id)).await.map_err(|e| e.to_string())?;
+            result.map_err(|e| e.to_string())
+        })
+    }
+}
+
+fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
+}
+
+/// The header of the file at `path`.
+pub fn info(path: &Path) -> std::io::Result<ImageInfo> {
+    let meta = std::fs::metadata(path)?;
+    let mut head = Vec::with_capacity(HEADER_BYTES);
+    {
+        use std::io::Read;
+        let file = std::fs::File::open(path)?;
+        file.take(HEADER_BYTES as u64).read_to_end(&mut head)?;
+    }
+    let format = format_of(path, &head);
+    let (width, height) = if format == "svg" {
+        svg_size(&head)
+    } else {
+        match imagesize::size(path) {
+            Ok(size) => (size.width as f64, size.height as f64),
+            Err(_) => (0.0, 0.0),
+        }
+    };
+    Ok(ImageInfo {
+        format,
+        width,
+        height,
+        size: meta.len() as f64,
+        mtime_ms: mtime_ms(&meta),
+    })
+}
+
+/// The format a file's name and first bytes name.
+pub fn format_of(path: &Path, head: &[u8]) -> String {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return "png".into();
+    }
+    if head.starts_with(b"\xff\xd8\xff") {
+        return "jpeg".into();
+    }
+    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        return "gif".into();
+    }
+    if head.len() >= 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        return "webp".into();
+    }
+    if head.starts_with(b"BM") {
+        return "bmp".into();
+    }
+    if head.starts_with(b"\0\0\x01\0") {
+        return "ico".into();
+    }
+    let text = String::from_utf8_lossy(&head[..head.len().min(4096)]);
+    if looks_like_svg(&text) {
+        return "svg".into();
+    }
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "png".into(),
+        Some("jpg" | "jpeg" | "jpe") => "jpeg".into(),
+        Some("gif") => "gif".into(),
+        Some("webp") => "webp".into(),
+        Some("bmp") => "bmp".into(),
+        Some("ico") => "ico".into(),
+        Some("svg" | "svgz") => "svg".into(),
+        _ => "unknown".into(),
+    }
+}
+
+/// Whether `text` starts an SVG document (allowing an XML declaration,
+/// comments and whitespace).
+fn looks_like_svg(text: &str) -> bool {
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    while rest.starts_with("<?xml") || rest.starts_with("<!--") || rest.starts_with("<!DOCTYPE") {
+        let end = if rest.starts_with("<?xml") {
+            rest.find("?>").map(|i| i + 2)
+        } else if rest.starts_with("<!--") {
+            rest.find("-->").map(|i| i + 3)
+        } else {
+            rest.find('>').map(|i| i + 1)
+        };
+        let Some(end) = end else { return false };
+        rest = rest[end..].trim_start();
+    }
+    rest.starts_with("<svg")
+}
+
+/// An SVG's size in points: its `width` and `height`, or its `viewBox`.
+/// `0 × 0` when it names neither.
+fn svg_size(head: &[u8]) -> (f64, f64) {
+    let text = String::from_utf8_lossy(head);
+    let Some(start) = text.find("<svg") else { return (0.0, 0.0) };
+    let end = text[start..].find('>').map(|i| start + i).unwrap_or(text.len());
+    let tag = &text[start..end];
+    let width = svg_length(tag, "width");
+    let height = svg_length(tag, "height");
+    if let (Some(w), Some(h)) = (width, height) {
+        return (w, h);
+    }
+    if let Some(view) = attr(tag, "viewBox") {
+        let nums: Vec<f64> = view
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        if nums.len() == 4 {
+            let w = width.unwrap_or(nums[2]);
+            let h = height.unwrap_or(nums[3]);
+            return (w, h);
+        }
+    }
+    (width.unwrap_or(0.0), height.unwrap_or(0.0))
+}
+
+/// The value of `name` in the tag `tag`, without quotes.
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let at = tag.find(&format!("{name}="))? + name.len() + 1;
+    let rest = tag[at..].trim_start();
+    let quote = rest.chars().next()?;
+    if quote == '"' || quote == '\'' {
+        let body = &rest[1..];
+        let end = body.find(quote)?;
+        Some(&body[..end])
+    } else {
+        let end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/').unwrap_or(rest.len());
+        Some(&rest[..end])
+    }
+}
+
+/// A CSS length in points; `%`, `em` and unitless values are not points.
+fn svg_length(tag: &str, name: &str) -> Option<f64> {
+    let value = attr(tag, name)?.trim();
+    let numeric = value
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
+        .trim();
+    let n: f64 = numeric.parse().ok()?;
+    let lower = value.to_ascii_lowercase();
+    if lower.ends_with('%') || lower.ends_with("em") || lower.ends_with("ex") {
+        return None;
+    }
+    if lower.ends_with("pt") {
+        return Some(n);
+    }
+    if lower.ends_with("pc") {
+        return Some(n * 12.0);
+    }
+    if lower.ends_with("in") {
+        return Some(n * 72.0);
+    }
+    if lower.ends_with("cm") {
+        return Some(n * 72.0 / 2.54);
+    }
+    if lower.ends_with("mm") {
+        return Some(n * 72.0 / 25.4);
+    }
+    Some(n)
+}
+
+/// The bytes of blob `id` in repository `folder`, with its details.
+pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
+    // Only an object id reaches git: never an option or a revision expression.
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .arg("cat-file")
+        .arg("blob")
+        .arg(id)
+        .output();
+    let out = match out {
+        Ok(out) if out.status.success() => out,
+        _ => return Ok(None),
+    };
+    let bytes = out.stdout;
+    let format = format_of(Path::new(""), &bytes);
+    let (width, height) = if format == "svg" {
+        svg_size(&bytes)
+    } else {
+        match imagesize::blob_size(&bytes) {
+            Ok(size) => (size.width as f64, size.height as f64),
+            Err(_) => (0.0, 0.0),
+        }
+    };
+    let size = bytes.len() as u64;
+    let data = if size <= BLOB_LIMIT {
+        let mime = match format.as_str() {
+            "png" => "image/png",
+            "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "bmp" => "image/bmp",
+            "ico" => "image/x-icon",
+            "svg" => "image/svg+xml",
+            _ => "application/octet-stream",
+        };
+        format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
+    } else {
+        String::new()
+    };
+    Ok(Some(GitImage { data, format, width, height, size: size as f64 }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut v = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        v.extend_from_slice(&width.to_be_bytes());
+        v.extend_from_slice(&height.to_be_bytes());
+        v.extend_from_slice(&[8, 6, 0, 0, 0]);
+        v
+    }
+
+    #[test]
+    fn recognizes_each_format_by_its_header() {
+        assert_eq!(format_of(Path::new("a.png"), &png(1, 1)), "png");
+        assert_eq!(format_of(Path::new("a.jpg"), b"\xff\xd8\xff\xe0rest"), "jpeg");
+        assert_eq!(format_of(Path::new("a.gif"), b"GIF89a......"), "gif");
+        assert_eq!(format_of(Path::new("a.webp"), b"RIFF\0\0\0\0WEBPVP8 "), "webp");
+        assert_eq!(format_of(Path::new("a.bmp"), b"BM\0\0\0\0"), "bmp");
+        assert_eq!(format_of(Path::new("a.ico"), b"\0\0\x01\0rest"), "ico");
+        assert_eq!(format_of(Path::new("a.svg"), br#"<?xml version="1.0"?><svg width="10" height="20"/>"#), "svg");
+        assert_eq!(format_of(Path::new("a.txt"), b"hello"), "unknown");
+    }
+
+    #[test]
+    fn measures_an_svg_from_width_and_view_box() {
+        assert_eq!(svg_size(br#"<svg width="120" height="40"></svg>"#), (120.0, 40.0));
+        assert_eq!(svg_size(br#"<svg viewBox="0 0 24 12"></svg>"#), (24.0, 12.0));
+        assert_eq!(svg_size(br#"<svg width="10px" viewBox="0 0 5 4"></svg>"#), (10.0, 4.0));
+    }
+
+    #[test]
+    fn reads_a_png_header_without_decoding_it() {
+        let dir = std::env::temp_dir().join(format!("comonad-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.png");
+        std::fs::write(&path, png(123, 321)).unwrap();
+        let info = info(&path).unwrap();
+        assert_eq!(info.format, "png");
+        assert_eq!((info.width, info.height), (123.0, 321.0));
+        assert_eq!(info.size, 29.0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

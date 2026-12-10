@@ -11,6 +11,7 @@
 //! own. The app reaches it only through `Mcp`, for its tests.
 
 pub mod highlight;
+pub mod images;
 pub mod mcp;
 
 use nsh_core::file_dialog::OpenDialog;
@@ -25,6 +26,7 @@ fn native(registry: &mut Registry) {
         .module::<Dirs>()
         .module::<Files>()
         .module::<Mcp>()
+        .module::<images::Images>()
         .module::<highlight::Highlight>();
 }
 
