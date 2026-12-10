@@ -73,36 +73,38 @@ export function dataDirArgument(args: readonly string[], cwd: string): string | 
  */
 export const DATA_DIR_ROOT = "/tmp/comonad-tests";
 
-/** `dir` when the app may keep its store there (see DATA_DIR_ROOT); null otherwise. */
-export function usableDataDir(dir: string | null): string | null {
-  return dir !== null && dir.startsWith(DATA_DIR_ROOT + "/") ? dir : null;
-}
-
-let launchDataDir: string | null = null;
-
 /**
- * The data directory the annotation store is in: the one given with
- * `--data-dir` when the app may write there (the tests give one), else the
- * app's own; null when there is none.
+ * The data directory the annotation store is in: `dir` (null: there is none,
+ * as in headless runs), and whether it was given with `--data-dir`. Or, when
+ * the one given cannot be used, why: the app then uses no store at all, rather
+ * than another one than the user asked for.
  */
-export function dataDir(): string | null {
-  return launchDataDir ?? process.dataDir ?? null;
+export type DataDirChoice = { dir: string | null; given: boolean } | { unusable: string };
+
+/** The data directory to use when `--data-dir` gave `given` (null: none given) and the app's own is `own`. */
+export function chooseDataDir(given: string | null, own: string | null): DataDirChoice {
+  if (given === null) return { dir: own, given: false };
+  if (given.startsWith(DATA_DIR_ROOT + "/")) return { dir: given, given: true };
+  return {
+    unusable:
+      `The data directory ${given}, given with --data-dir, cannot be used: the app may only write in its own ` +
+      `data directory or in ${DATA_DIR_ROOT}. Annotations are kept only until the app quits.`,
+  };
 }
 
-/** Whether the data directory is the one given with `--data-dir`, not the app's own. */
-export function dataDirGiven(): boolean {
-  return launchDataDir !== null;
+let launchDataDir: DataDirChoice | null = null;
+
+/** The data directory to use, as the command line chose it (the app's own until it was read). */
+export function dataDir(): DataDirChoice {
+  return launchDataDir ?? { dir: process.dataDir ?? null, given: false };
 }
 
 /** Opens the folder given on the command line, if any and if it is a directory. */
 export async function openLaunchFolder(): Promise<void> {
   const args = await Launch.args();
   const cwd = await Launch.cwd();
-  const given = dataDirArgument(args, cwd);
-  launchDataDir = usableDataDir(given);
-  if (given !== null && launchDataDir === null) {
-    console.warn(`--data-dir ${given} ignored: the app may only write in its own data directory or ${DATA_DIR_ROOT}`);
-  }
+  launchDataDir = chooseDataDir(dataDirArgument(args, cwd), process.dataDir ?? null);
+  if ("unusable" in launchDataDir) console.error(launchDataDir.unusable);
   const dir = folderArgument(args, cwd);
   if (dir) await setOpenFolder(dir);
 }

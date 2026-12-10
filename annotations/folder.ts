@@ -55,6 +55,8 @@ export interface FolderAnnotationsOptions {
   files?: StoreFs;
   /** How often the store is checked for changes made by others, in ms (default 1000; 0: never). */
   pollMs?: number;
+  /** Why there is no store to use, shown as the error from the start. */
+  error?: string;
 }
 
 /** The annotations of the folder at absolute path `folder`, read from the store. */
@@ -65,7 +67,7 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
   const list = signal<readonly Annotation[]>([]);
   const stale = signal<ReadonlySet<string>>(new Set());
   const loaded = signal(dir === null);
-  const error = signal<string | null>(null);
+  const error = signal<string | null>(options.error ?? null);
 
   // Never written before it was read, nor when it belongs to another folder.
   let writable = false;

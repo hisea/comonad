@@ -189,16 +189,23 @@ test("Connect an agent shows the MCP configuration for the open folder and copie
   await tearDown(folder, data);
 });
 
-test("a --data-dir the app may not write in is ignored, and the configuration leaves it out", async () => {
+test("a --data-dir the app may not write in is reported, and no other store is used instead", async () => {
   const folder = await copyFixture("replies-ungranted");
-  const app = await openMain(folder, "/Users/nobody/comonad-data");
-  await app.press("id:toggle-annotations");
+  const given = "/Users/nobody/comonad-data";
+  const app = await openMain(folder, given);
+  // The panel opens by itself to say so.
+  await app.waitFor("id:annotations-panel");
+  const said = app.texts().join("\n");
+  expect(said).toContain(`The data directory ${given}, given with --data-dir, cannot be used`);
+  expect(said).toContain("Annotations are kept only until the app quits.");
+
+  // No configuration that would point an agent at a store the app does not use.
   await app.press("id:connect-agent");
-  await app.waitFor("id:agent-config");
-  const snippet = JSON.stringify({ mcpServers: { comonad: { command: "comonad-mcp" } } }, null, 2);
-  expect(app.texts()).toContain(snippet);
-  expect(app.texts().join("\n")).not.toContain("--data-dir");
-  // Annotations still work, kept where the app may keep them.
+  await app.waitFor("id:agent-config-unavailable");
+  expect(app.shows("id:agent-config")).toBe(false);
+  expect(app.shows("id:copy-agent-config")).toBe(false);
+
+  // Annotations still work, in memory.
   await annotate(app, 2, "m", "Why a String?");
   await app.waitFor("id:annotation:3");
   expect(app.texts()).not.toContain("Cannot save annotations");

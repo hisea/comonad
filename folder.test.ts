@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { agentConfig } from "./connect";
-import { dataDirArgument, folderArgument, openFolder, setOpenFolder, usableDataDir } from "./folder";
+import { chooseDataDir, dataDirArgument, folderArgument, openFolder, setOpenFolder } from "./folder";
 
 const FIXTURE = decodeURIComponent(new URL("./fixtures/sample", import.meta.url).pathname);
 
@@ -39,12 +39,18 @@ test("dataDirArgument takes --data-dir's value; the folder is still the last arg
   expect(dataDirArgument(["--data-dir", "--other"], "/home")).toBe(null);
 });
 
-test("a --data-dir is used only where the app may write: the tests' root", () => {
-  expect(usableDataDir("/tmp/comonad-tests/run-1-data")).toBe("/tmp/comonad-tests/run-1-data");
-  expect(usableDataDir("/Users/me/comonad-data")).toBe(null);
-  expect(usableDataDir("/tmp/comonad-tests")).toBe(null);
-  expect(usableDataDir("/tmp/comonad-tests-other/data")).toBe(null);
-  expect(usableDataDir(null)).toBe(null);
+test("a --data-dir is used where the app may write (the tests' root); elsewhere it is reported, never replaced", () => {
+  const own = "/Users/me/Library/Application Support/app.comonad";
+  expect(chooseDataDir(null, own)).toEqual({ dir: own, given: false });
+  expect(chooseDataDir(null, null)).toEqual({ dir: null, given: false });
+  expect(chooseDataDir("/tmp/comonad-tests/run-1-data", own)).toEqual({ dir: "/tmp/comonad-tests/run-1-data", given: true });
+  for (const given of ["/Users/me/comonad-data", "/tmp/comonad-tests", "/tmp/comonad-tests-other/data"]) {
+    const choice = chooseDataDir(given, own);
+    expect("unusable" in choice).toBe(true);
+    // Not the app's own store instead.
+    expect("dir" in choice).toBe(false);
+    if ("unusable" in choice) expect(choice.unusable).toContain(`The data directory ${given}, given with --data-dir, cannot be used`);
+  }
 });
 
 test("the agent's MCP configuration goes in the folder's .mcp.json, with the data directory when one is given", () => {
