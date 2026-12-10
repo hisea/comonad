@@ -1,4 +1,4 @@
-import { batch, computed, keymap, mount, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { AnnotationsPanel } from "./Annotate";
@@ -7,6 +7,7 @@ import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
 import { CodeView, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
+import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
@@ -36,8 +37,33 @@ function FolderView(props: { path: string }) {
   const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
 
-  const annotated = computed(() => new Set(notes.all().map((a) => absoluteIn(props.path, a.path))));
+  // Resolved annotations are no longer shown in the files.
+  const annotated = computed(
+    () => new Set(notes.all().filter((a) => a.status !== "resolved").map((a) => absoluteIn(props.path, a.path))),
+  );
   const pending = computed(() => notes.all().filter((a) => a.status === "pending").length);
+
+  // "Copy for agent", and a short notice of what it did.
+  const notice = signal<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(noticeTimer));
+  const showNotice = (text: string) => {
+    clearTimeout(noticeTimer);
+    notice.set(text);
+    noticeTimer = setTimeout(() => notice.set(null), 3000);
+  };
+  let copying = false;
+  const copy = async () => {
+    if (copying) return;
+    copying = true;
+    try {
+      showNotice(copyNotice(await copyForAgent(notes)));
+    } finally {
+      copying = false;
+    }
+  };
+  // "always": the read-only editor has the focus while reading, and counts as editing otherwise.
+  keymap.bind(COPY_KEY, () => void copy(), { when: "always" });
 
   const select = (a: Annotation) => {
     batch(() => {
@@ -54,6 +80,13 @@ function FolderView(props: { path: string }) {
             {props.path}
           </Text>
         </View>
+        <If when={notice()}>
+          {(text) => (
+            <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-xs text-foreground">
+              {text()}
+            </Text>
+          )}
+        </If>
         <Button
           testID="toggle-annotations"
           accessibilityLabel="Annotations"
@@ -77,7 +110,7 @@ function FolderView(props: { path: string }) {
         <CodeView file={openFile()} root={props.path} notes={notes} reveal={reveal()} />
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
-            <AnnotationsPanel notes={notes} onSelect={select} />
+            <AnnotationsPanel notes={notes} onSelect={select} onCopy={() => void copy()} />
           </View>
         </If>
       </View>

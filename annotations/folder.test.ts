@@ -98,3 +98,28 @@ test("anchorFile moves annotations with their text, and marks the ones gone as s
   notes.remove("b");
   expect([...notes.stale()]).toEqual(["c"]);
 });
+
+test("setStatus changes the status of the given annotations and saves it", async () => {
+  const files = new MemoryFs();
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files });
+  await until(() => notes.loaded());
+  notes.add(comment("a", 0));
+  notes.add(comment("b", 1));
+  notes.add(comment("c", 2));
+  const status = () => notes.all().map((a) => [a.id, a.status]);
+
+  notes.setStatus(["a", "b"], "sent");
+  expect(status()).toEqual([["a", "sent"], ["b", "sent"], ["c", "pending"]]);
+  notes.setStatus(["a"], "pending");
+  notes.setStatus(["b"], "resolved");
+  expect(status()).toEqual([["a", "pending"], ["b", "resolved"], ["c", "pending"]]);
+  // Nothing changes: the list stays the same list.
+  const before = notes.all();
+  notes.setStatus(["b"], "resolved");
+  notes.setStatus(["missing"], "sent");
+  expect(notes.all()).toBe(before);
+
+  await notes.saved();
+  const stored = JSON.parse(files.files.get(STORE)!);
+  expect(stored.annotations.map((a: { id: string; status: string }) => [a.id, a.status])).toEqual(status());
+});
