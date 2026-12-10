@@ -1,6 +1,7 @@
 //! Comonad's Rust, an nshm of its own (`nsh.json` `"dependencies"`): what
 //! the app imports from `comonad-native`. It holds only what nsh 0.9.0 does
-//! not give TSX: the system's folder dialog and the app's command line.
+//! not give TSX: the system's folder dialog, the app's command line, listing
+//! a very large directory and saving a file in place.
 //! The TypeScript declarations are generated into
 //! `.nsh/types/comonad-native.d.ts`.
 //!
@@ -17,7 +18,12 @@ use nsh_core::prelude::*;
 /// What the nshm exports to TSX, imported from `comonad-native`.
 #[native_module("comonad-native")]
 fn native(registry: &mut Registry) {
-    registry.module::<Folders>().module::<Launch>().module::<Dirs>().module::<Mcp>();
+    registry
+        .module::<Folders>()
+        .module::<Launch>()
+        .module::<Dirs>()
+        .module::<Files>()
+        .module::<Mcp>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests
@@ -116,5 +122,436 @@ impl Launch {
         std::env::current_dir()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default()
+    }
+}
+
+/// Saving a file the user edited. nsh's `fs` cannot set a file's
+/// permissions, and writes at most 8 MiB (nsh 0.9.0).
+#[module]
+pub struct Files;
+
+#[module]
+impl Files {
+    /// Replaces the existing file at `path` with `text` (UTF-8): writes a
+    /// temporary file in the same directory, gives it the file's
+    /// permissions, and renames it over the file, so a failure leaves the
+    /// old file whole. A symlink stays a symlink: its target is replaced.
+    /// Resolves with the saved file's size and mtime, or with why it was not
+    /// saved (`conflict`): the file's size is not `size` or its mtime not
+    /// `mtime_ms` (as `fs.stat` gives them), so it changed since the caller
+    /// read it, or another program changed it during the save. A conflict
+    /// never replaces the other program's file; where both versions are
+    /// kept, the reason names both paths.
+    pub fn save(path: String, text: String, size: f64, mtime_ms: f64) -> Later<SaveOutcome> {
+        Later::new(async move {
+            let outcome = blocking(move || save(&path, &text, Expected { size, mtime_ms }))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(match outcome {
+                Outcome::Written { size, mtime_ms } => SaveOutcome { conflict: None, size, mtime_ms },
+                Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
+            })
+        })
+    }
+}
+
+/// How `Files.save` went.
+#[derive(JsObject)]
+pub struct SaveOutcome {
+    /// Why it was not saved (a conflict); `null` once saved.
+    pub conflict: Option<String>,
+    /// The size of the file it wrote (0 for a conflict).
+    pub size: f64,
+    /// The mtime of the file it wrote, as `fs.stat`'s `mtimeMs` (0 for a
+    /// conflict): what is at the path now is that file only while its size
+    /// and mtime are these.
+    pub mtime_ms: f64,
+}
+
+/// The size and mtime the caller read the file with.
+#[derive(Clone, Copy)]
+struct Expected {
+    size: f64,
+    mtime_ms: f64,
+}
+
+impl Expected {
+    /// Whether `meta` still has them; the mtime to within a millisecond, as
+    /// `fs.stat`'s `mtimeMs` may round it.
+    fn matches(&self, meta: &std::fs::Metadata) -> bool {
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs_f64() * 1000.0);
+        meta.len() as f64 == self.size && mtime_ms.is_some_and(|m| (m - self.mtime_ms).abs() < 1.0)
+    }
+}
+
+/// Where a save stands, for tests to act between its steps.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Step {
+    /// The original was moved aside and found as expected.
+    MovedAside,
+    /// The new file is in the original's place; the original is still aside.
+    Linked,
+}
+
+/// How a save went, when it did not fail.
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    /// The new file is at the path, with this size and mtime.
+    Written { size: f64, mtime_ms: f64 },
+    /// Refused, with why: nothing was written over another program's file.
+    Conflict(String),
+}
+
+impl Outcome {
+    #[cfg(test)]
+    fn conflict(&self) -> Option<&str> {
+        match self {
+            Outcome::Conflict(reason) => Some(reason),
+            Outcome::Written { .. } => None,
+        }
+    }
+}
+
+type Saved = Result<Outcome, String>;
+
+/// The size and mtime (in milliseconds) of `meta`.
+fn stamp_of(meta: &std::fs::Metadata) -> (f64, f64) {
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or_default();
+    (meta.len() as f64, mtime_ms)
+}
+
+/// Refused because the file changed before it was replaced.
+fn changed(path: &str) -> Outcome {
+    Outcome::Conflict(format!("{path} changed on disk since it was read"))
+}
+
+fn save(path: &str, text: &str, expected: Expected) -> Saved {
+    save_with(path, text, expected, &|_| {})
+}
+
+/// `save`, calling `between` at each `Step`.
+///
+/// Threat model: the save is manual and the disk is the source of truth, so
+/// a change made by another program is shown as a conflict and the user
+/// decides. The save does not try to be safe against another program
+/// writing the same file during its own few milliseconds: such a write is
+/// accepted, and disk sync shows it afterwards as a change on disk. What it
+/// does guarantee:
+/// - no step renames or writes over the path: the new file gets there with
+///   a hard link, which fails rather than replaces;
+/// - no data is deleted on a failure or in doubt: once the original is
+///   moved aside, anything unexpected keeps it (the `.orig` file) and the
+///   conflict or error names it. Only a plain success removes it.
+///
+/// A rename cannot compare and replace in one step, so the file is replaced
+/// in steps that each refuse to lose a change made by another program:
+/// 1. the new text goes to a temporary file;
+/// 2. the original is renamed aside (atomic): from then on nothing new can
+///    land on it through its path, and its size and mtime are checked;
+/// 3. the temporary file is hard-linked at the path, which fails, rather
+///    than replaces, when another program created a file there meanwhile;
+/// 4. the original aside is checked again (a program that had it open may
+///    have written to it): changed, it is kept beside the new file, and the
+///    conflict names both.
+fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step)) -> Saved {
+    use std::io::Write;
+
+    let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("{path} is not a file"));
+    }
+    if !expected.matches(&meta) {
+        return Ok(changed(path));
+    }
+    let dir = target.parent().ok_or_else(|| format!("{path} has no directory"))?;
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let unique = format!("{}-{stamp}", std::process::id());
+    let temp = dir.join(format!(".{name}.comonad-{unique}.tmp"));
+    let aside = dir.join(format!(".{name}.comonad-{unique}.orig"));
+
+    // 1. The new text, with the original's permissions.
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::set_permissions(&temp, meta.permissions())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e.to_string());
+    }
+
+    // 2. The original aside, checked there.
+    if let Err(e) = std::fs::rename(&target, &aside) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e.to_string());
+    }
+    let moved = match std::fs::metadata(&aside) {
+        Ok(moved) if expected.matches(&moved) => moved,
+        Ok(_) => {
+            let _ = std::fs::remove_file(&temp);
+            return put_back(&aside, &target).map(|kept| kept.map_or_else(|| changed(path), Outcome::Conflict));
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            return put_back(&aside, &target).and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
+        }
+    };
+    between(Step::MovedAside);
+
+    // 3. The new file at the path, unless another program made one there.
+    if let Err(e) = std::fs::hard_link(&temp, &target) {
+        let _ = std::fs::remove_file(&temp);
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            // Theirs stays at the path, and the original stays aside.
+            return Ok(Outcome::Conflict(both_kept(&target, &aside)));
+        }
+        return put_back(&aside, &target).and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
+    }
+    // The file now at the path, as written: the temporary name is the same file.
+    let written = std::fs::metadata(&temp).map(|m| stamp_of(&m));
+    let _ = std::fs::remove_file(&temp);
+    let Ok((size, mtime_ms)) = written else {
+        return Ok(Outcome::Conflict(both_kept(&target, &aside)));
+    };
+    between(Step::Linked);
+
+    // 4. Written to through an open handle meanwhile: both versions stay, the user decides.
+    if !unchanged(&aside, &moved) {
+        return Ok(Outcome::Conflict(both_kept(&target, &aside)));
+    }
+    let _ = std::fs::remove_file(&aside);
+    Ok(Outcome::Written { size, mtime_ms })
+}
+
+/// Whether the file at `aside` still has the size and mtime of `moved`.
+fn unchanged(aside: &std::path::Path, moved: &std::fs::Metadata) -> bool {
+    std::fs::metadata(aside).is_ok_and(|after| stamp_of(&after) == stamp_of(moved))
+}
+
+/// The conflict when the file at `target` and the other program's version at `aside` are both kept.
+fn both_kept(target: &std::path::Path, aside: &std::path::Path) -> String {
+    format!(
+        "{} changed during the save: both versions are kept, the file as it is now at {} and the other at {}",
+        target.display(),
+        target.display(),
+        aside.display()
+    )
+}
+
+/// Links the original at `aside` back at `target` (never over a file there):
+/// `Ok(None)` once back; `Ok(Some(reason))` when another program made a file
+/// at `target` meanwhile, so both are kept.
+fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<String>, String> {
+    match std::fs::hard_link(aside, target) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(aside);
+            Ok(None)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Some(both_kept(target, aside))),
+        Err(e) => Err(format!("{e}; the file is kept as {}", aside.display())),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{Expected, Step, save, save_with};
+    use std::os::unix::fs::PermissionsExt;
+
+    /// The file's size and mtime now, as a caller that just read it has them.
+    fn expected(file: &std::path::Path) -> Expected {
+        let meta = std::fs::metadata(file).unwrap();
+        let mtime = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+        Expected { size: meta.len() as f64, mtime_ms: mtime.as_secs_f64() * 1000.0 }
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("comonad-save-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_keeps_the_permissions_and_leaves_no_temporary_file() {
+        let dir = temp_dir("mode");
+        let file = dir.join("run.sh");
+        std::fs::write(&file, "old\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o750)).unwrap();
+
+        assert_eq!(save(file.to_str().unwrap(), "new\n", expected(&file)).unwrap().conflict(), None);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777, 0o750);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_through_a_symlink_replaces_its_target() {
+        let dir = temp_dir("link");
+        let target = dir.join("target.txt");
+        let link = dir.join("link.txt");
+        std::fs::write(&target, "old\n").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert_eq!(save(link.to_str().unwrap(), "new\n", expected(&target)).unwrap().conflict(), None);
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_refuses_a_missing_file() {
+        let dir = temp_dir("missing");
+        let none = Expected { size: 0.0, mtime_ms: 0.0 };
+        assert!(save(dir.join("missing.txt").to_str().unwrap(), "new\n", none).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_refuses_a_file_that_changed_since_it_was_read() {
+        let dir = temp_dir("changed");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+        std::fs::write(&file, "theirs, longer\n").unwrap();
+
+        assert!(save(file.to_str().unwrap(), "mine\n", read).unwrap().conflict().is_some());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs, longer\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_keeps_a_file_another_program_creates_while_the_original_is_aside() {
+        let dir = temp_dir("created");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+
+        let theirs = |step: Step| {
+            if step == Step::MovedAside {
+                std::fs::write(&file, "theirs\n").unwrap();
+            }
+        };
+        let outcome = save_with(file.to_str().unwrap(), "mine\n", read, &theirs).unwrap();
+        let reason = outcome.conflict().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
+        // In doubt, nothing is deleted: the original stays aside, named in the conflict.
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &file)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "old\n");
+        assert!(reason.contains(&*kept[0].to_string_lossy()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_keeps_both_versions_when_the_original_is_written_through_an_open_handle() {
+        use std::io::Write;
+        let dir = temp_dir("handle");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+        // Another program has the file open before the save starts.
+        let handle = std::cell::RefCell::new(std::fs::OpenOptions::new().append(true).open(&file).unwrap());
+
+        let theirs = |step: Step| {
+            if step == Step::Linked {
+                handle.borrow_mut().write_all(b"theirs\n").unwrap();
+            }
+        };
+        let outcome = save_with(file.to_str().unwrap(), "mine\n", read, &theirs).unwrap();
+        let reason = outcome.conflict().unwrap();
+        // The new file stays at the path; theirs is kept beside it, and the reason names both.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine\n");
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &file)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "old\ntheirs\n");
+        assert!(reason.contains(&*file.to_string_lossy()));
+        assert!(reason.contains(&*kept[0].to_string_lossy()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_puts_back_an_original_replaced_before_it_was_moved_aside() {
+        let dir = temp_dir("replaced");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+        // Replaced (a rename over it, as editors save) after the caller read it.
+        let other = dir.join("other.txt");
+        std::fs::write(&other, "theirs, longer\n").unwrap();
+        std::fs::rename(&other, &file).unwrap();
+
+        assert!(save(file.to_str().unwrap(), "mine\n", read).unwrap().conflict().is_some());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs, longer\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_reports_the_size_and_mtime_of_the_file_it_wrote() {
+        let dir = temp_dir("stamp");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+
+        let outcome = save(file.to_str().unwrap(), "newer\n", expected(&file)).unwrap();
+        let now = expected(&file);
+        assert_eq!(outcome, super::Outcome::Written { size: now.size, mtime_ms: now.mtime_ms });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_keeps_an_original_written_through_an_open_handle_when_a_file_appears_at_the_path() {
+        use std::io::Write;
+        let dir = temp_dir("handle-created");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+        let handle = std::cell::RefCell::new(std::fs::OpenOptions::new().append(true).open(&file).unwrap());
+
+        // Once the original is aside: written through the handle, and a new file made at the path.
+        let theirs = |step: Step| {
+            if step == Step::MovedAside {
+                handle.borrow_mut().write_all(b"theirs\n").unwrap();
+                std::fs::write(&file, "another\n").unwrap();
+            }
+        };
+        let outcome = save_with(file.to_str().unwrap(), "mine\n", read, &theirs).unwrap();
+        let reason = outcome.conflict().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "another\n");
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &file)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "old\ntheirs\n");
+        assert!(reason.contains(&*kept[0].to_string_lossy()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

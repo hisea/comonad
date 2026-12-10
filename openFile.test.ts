@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import fs from "fs/promises";
+import { Files } from "comonad-native";
 import { openFile } from "./openFile";
 import { copyFixture, removeCopy } from "./testing";
 
@@ -134,6 +135,144 @@ test("openFile shows why a missing file cannot be read", async () => {
   await until(() => file.content() !== null);
   expect(file.content()?.kind).toBe("error");
   expect(file.state()).toBe("inStep");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile saves: the file holds the text, and the save is not taken for a change on disk", async () => {
+  const dir = await copyFixture("open-save");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+
+  expect(await file.save("Saved notes.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  expect(await fs.readFile(path, "utf8")).toBe("Saved notes.\n");
+  expect(file.text()).toBe("Saved notes.\n");
+  await file.check();
+  expect(file.state()).toBe("inStep");
+  expect(file.changedLines()).toEqual([]);
+
+  // Saved again on top of the first save.
+  expect(await file.save("Saved twice.\n", "Saved notes.\n")).toEqual({ kind: "saved" });
+  expect(await fs.readFile(path, "utf8")).toBe("Saved twice.\n");
+  // No temporary file is left beside it.
+  expect(await fs.readdir(`${dir}/docs`)).toEqual(["notes.txt"]);
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses to save over a change on disk it has not read yet", async () => {
+  const dir = await copyFixture("open-save-conflict");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+
+  await fs.writeFile(path, "Changed outside, and longer.\n");
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect(await fs.readFile(path, "utf8")).toBe("Changed outside, and longer.\n");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses to save edits made to a text that was reloaded since", async () => {
+  const dir = await copyFixture("open-save-reloaded");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+
+  await fs.writeFile(path, "Changed outside.\n");
+  await file.check();
+  expect(file.text()).toBe("Changed outside.\n");
+  // The edits began from the text as it was first read.
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect(await fs.readFile(path, "utf8")).toBe("Changed outside.\n");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses to save a file that is gone", async () => {
+  const dir = await copyFixture("open-save-gone");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+
+  await fs.unlink(path);
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect(await fs.exists(path)).toBe(false);
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile reports a failed write and keeps its text", async () => {
+  const dir = await copyFixture("open-save-error");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    write: async () => {
+      throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    },
+  });
+  await until(() => file.content() !== null);
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "error", message: "disk full" });
+  expect(file.text()).toBe("Notes kept beside the code.\n");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile keeps a UTF-8 byte order mark through a save", async () => {
+  const dir = await copyFixture("open-save-bom");
+  const path = `${dir}/bom.txt`;
+  await fs.writeFile(path, new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x0a]));
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+  expect(file.text()).toBe("a\n");
+
+  expect(await file.save("b\n", "a\n")).toEqual({ kind: "saved" });
+  expect([...(await fs.readFile(path))]).toEqual([0xef, 0xbb, 0xbf, 0x62, 0x0a]);
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses a save when the file changes between its check and the write", async () => {
+  const dir = await copyFixture("open-save-gap");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    // Another program writes the file right after the check, then the real writer runs.
+    write: async (p, text, expected) => {
+      await fs.writeFile(p, "Theirs, in the gap.\n");
+      return Files.save(p, text, expected.size, expected.mtimeMs);
+    },
+  });
+  await until(() => file.content() !== null);
+
+  expect((await file.save("Mine.\n", "Notes kept beside the code.\n")).kind).toBe("conflict");
+  expect(await fs.readFile(path, "utf8")).toBe("Theirs, in the gap.\n");
+  expect(await fs.readdir(`${dir}/docs`)).toEqual(["notes.txt"]);
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile reloads a file another program writes right after a save", async () => {
+  const dir = await copyFixture("open-save-after");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    // The real writer saves, then another program writes the file before the save is done.
+    write: async (p, text, expected) => {
+      const saved = await Files.save(p, text, expected.size, expected.mtimeMs);
+      await fs.writeFile(p, "Theirs, after the save, longer.\n");
+      return saved;
+    },
+  });
+  await until(() => file.content() !== null);
+
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  expect(file.text()).toBe("Mine.\n");
+  // Not taken for the save: the next poll shows it.
+  await file.check();
+  expect(file.text()).toBe("Theirs, after the save, longer.\n");
+  expect(file.state()).toBe("changed");
   file.close();
   await removeCopy(dir);
 });

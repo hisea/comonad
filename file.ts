@@ -1,5 +1,5 @@
 // Reading a file for the code view. Comonad only reads here: the file on disk
-// is the source of truth and is never written.
+// is the source of truth, written only when the user saves (`openFile.ts`).
 
 import fs from "fs/promises";
 
@@ -8,7 +8,8 @@ export const READ_LIMIT = 64 * 1024 * 1024;
 
 /** What the code view shows for a file. */
 export type FileContent =
-  | { kind: "text"; text: string }
+  /** `bom`: the file starts with a UTF-8 byte order mark, which `text` leaves out. */
+  | { kind: "text"; text: string; bom?: true }
   | { kind: "binary" }
   | { kind: "tooLarge"; size: number }
   | { kind: "error"; message: string };
@@ -23,13 +24,20 @@ export function decodeText(bytes: Uint8Array): string | null {
   }
 }
 
+/** Whether `bytes` start with a UTF-8 byte order mark (which decoding drops). */
+function hasBom(bytes: Uint8Array): boolean {
+  return bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+}
+
 /** Reads `file` for the code view. */
 export async function readFileContent(file: string): Promise<FileContent> {
   try {
     const stats = await fs.stat(file);
     if (stats.size > READ_LIMIT) return { kind: "tooLarge", size: stats.size };
-    const text = decodeText(await fs.readFile(file));
-    return text === null ? { kind: "binary" } : { kind: "text", text };
+    const bytes = await fs.readFile(file);
+    const text = decodeText(bytes);
+    if (text === null) return { kind: "binary" };
+    return hasBom(bytes) ? { kind: "text", text, bom: true } : { kind: "text", text };
   } catch (e) {
     const err = e as { code?: string; message?: string };
     return { kind: "error", message: err.code ?? err.message ?? String(e) };
