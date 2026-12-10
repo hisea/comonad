@@ -90,6 +90,22 @@ test("lists, tables, quotes, code and front matter map back to their source", ()
   expect(placed(text, selectIn(text, "link and an alt"))).toBe("link][r] and an ![alt");
 });
 
+test("a code block's code is found after its opening fence, not in its info string", () => {
+  const text = md("```js", "js", "```");
+  const p = placeSelection(selectIn(text, "js"), splitMarkdown(text), mapOf);
+  expect(p?.ok && p.range).toEqual({ start: { line: 1, column: 0 }, end: { line: 1, column: 2 } });
+  // In a list item and in a quote too.
+  const item = md("- ```ts", "  ts", "  ```");
+  const q = placeSelection(selectIn(item, "ts"), splitMarkdown(item), mapOf);
+  expect(q?.ok && q.range.start).toEqual({ line: 1, column: 2 });
+  const quoted = md("> ~~~sh", "> sh", "> ~~~");
+  const r = placeSelection(selectIn(quoted, "sh"), splitMarkdown(quoted), mapOf);
+  expect(r?.ok && r.range.start).toEqual({ line: 1, column: 2 });
+  // Indented code has no fence: found where it is.
+  const indented = md("    code here");
+  expect(placed(indented, selectIn(indented, "code"))).toBe("code");
+});
+
 test("a selection across blocks runs from the first block's text to the last's", () => {
   const text = md("First paragraph here.", "", "- one", "- two", "", "Last words.");
   const blocks = splitMarkdown(text);

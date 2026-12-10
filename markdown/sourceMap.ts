@@ -126,6 +126,12 @@ function walk(doc: TextViewDocument, v: Visitor): TextViewDocument {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * An opening code fence right at the cursor: after white space, a quote's `>`
+ * and a list item's marker, the fence and its info string, to the line's end.
+ */
+const FENCE_LINE = /[\s>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:`{3,}|~{3,})[^\n]*(?:\n|$)/y;
+
 /** How far ahead a character of a piece that is not in the source as it shows is looked for. */
 const NEAR = 32;
 
@@ -260,6 +266,10 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     },
     linkEnd: skipLinkTail,
     codeBlock(b) {
+      // A fenced block's code starts after its opening fence line: its info string (```js) is not code.
+      FENCE_LINE.lastIndex = cursor;
+      const fence = FENCE_LINE.exec(source);
+      if (fence) cursor = fence.index + fence[0].length;
       piece(b.code);
       return b;
     },
