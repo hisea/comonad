@@ -39,13 +39,36 @@ test("listDirectory shows the first entries of a directory readdir refuses as to
       return ["f2", "sub/", ".git/", "f1"];
     },
   });
-  expect(asked).toEqual(["/r", READDIR_LIMIT]);
+  expect(asked).toEqual(["/r", READDIR_LIMIT + 1]);
   expect(listing.entries).toEqual([
     { path: "/r/sub", name: "sub", isDirectory: true },
     { path: "/r/f1", name: "f1", isDirectory: false },
     { path: "/r/f2", name: "f2", isDirectory: false },
   ]);
+  // Fewer than 10,000 entries (refused for 1 MiB of names): all of them, not cut.
+  expect(listing.truncated).toBe(false);
+});
+
+test("listDirectory cuts a directory of more than 10,000 entries at 10,000", async () => {
+  const listing = await listDirectory("/r", {
+    readdir: async () => {
+      throw Object.assign(new Error("directory exceeded the fs.readdir limit"), { code: "ERR_OUT_OF_RANGE" });
+    },
+    listFirst: async (_d, limit) => Array.from({ length: limit }, (_, i) => `f${i}`),
+  });
+  expect(listing.entries.length).toBe(READDIR_LIMIT);
   expect(listing.truncated).toBe(true);
+});
+
+test("listDirectory does not cut a directory of exactly 10,000 entries", async () => {
+  const listing = await listDirectory("/r", {
+    readdir: async () => {
+      throw Object.assign(new Error("directory exceeded the fs.readdir limit"), { code: "ERR_OUT_OF_RANGE" });
+    },
+    listFirst: async () => Array.from({ length: READDIR_LIMIT }, (_, i) => `f${i}`),
+  });
+  expect(listing.entries.length).toBe(READDIR_LIMIT);
+  expect(listing.truncated).toBe(false);
 });
 
 test("listDirectory passes on other errors", async () => {
