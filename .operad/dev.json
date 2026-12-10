@@ -13,7 +13,17 @@
         "--model",
         "opencode-go/deepseek-v4.1-flash"
       ],
-      "count": 2
+      "count": 1
+    },
+    "radian": {
+      "use": "radian/agent",
+      "args": [
+        "--provider",
+        "opencode-go",
+        "--model",
+        "deepseek-v4.1-flash"
+      ],
+      "count": 1
     }
   },
   "reviewer": {
