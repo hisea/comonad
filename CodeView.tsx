@@ -210,6 +210,12 @@ function TextView(props: {
             next.finish();
             return;
           }
+          if (info.skipped) {
+            tooLarge.set(true);
+            next.finish();
+            if (session === next) session = null;
+            return;
+          }
           parse.set(info);
         })
         .catch((e) => console.warn("highlight", e));

@@ -67,6 +67,9 @@ pub struct BeginResult {
     pub styles: Vec<HighlightStyle>,
     /// How many runs the whole text has.
     pub run_count: u32,
+    /// The text was too large for the experimental highlighter, so nothing
+    /// was parsed or kept.
+    pub skipped: bool,
 }
 
 /// A slice of the visible runs.
@@ -112,11 +115,10 @@ struct Session {
     runs: Vec<HighlightRun>,
 }
 
-/// How many recent sessions are kept. One file shows at a time, but a
-/// rendered Markdown view can start a session per visible fenced block; the
-/// cap is high enough that those blocks' first slices all find their session.
-/// `finish` removes a session as soon as its view goes away.
-const SESSIONS: usize = 256;
+/// The most UTF-8 bytes `begin` parses. The TSX side only has UTF-16 code
+/// units, which can undercount a non-ASCII text's bytes by almost 3x; this is
+/// the exact check, before any grammar is loaded or runs are kept.
+const MAX_HIGHLIGHT_BYTES: usize = 4 * 1024 * 1024;
 
 fn sessions() -> &'static Mutex<VecDeque<(String, Session)>> {
     static SESSIONS: OnceLock<Mutex<VecDeque<(String, Session)>>> = OnceLock::new();
@@ -125,6 +127,22 @@ fn sessions() -> &'static Mutex<VecDeque<(String, Session)>> {
 
 fn begin(session: &str, engine: &str, path: &str, text: &str) -> Result<BeginResult, String> {
     let started = Instant::now();
+    if text.len() > MAX_HIGHLIGHT_BYTES {
+        let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(id, _)| id != session);
+        return Ok(BeginResult {
+            language: "plain".to_owned(),
+            lines: 0,
+            parse_ms: started.elapsed().as_secs_f64() * 1000.0,
+            foreground_light: String::new(),
+            foreground_dark: String::new(),
+            background_light: String::new(),
+            background_dark: String::new(),
+            styles: Vec::new(),
+            run_count: 0,
+            skipped: true,
+        });
+    }
     let family = language_family(path);
     let (info, runs) = match engine {
         "giallo" => giallo_highlight(&family, text)?,
@@ -138,9 +156,6 @@ fn begin(session: &str, engine: &str, path: &str, text: &str) -> Result<BeginRes
     let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(id, _)| id != session);
     all.push_front((session.to_owned(), Session { runs }));
-    while all.len() > SESSIONS {
-        all.pop_back();
-    }
     Ok(info)
 }
 
@@ -318,6 +333,7 @@ fn giallo_highlight(family: &str, text: &str) -> Result<(BeginResult, Vec<Highli
         background_dark: dark_theme.default_style.background.as_hex(),
         run_count: runs.len() as u32,
         styles,
+        skipped: false,
     };
     Ok((info, runs))
 }
@@ -389,6 +405,7 @@ fn arborium_highlight(family: &str, text: &str) -> Result<(BeginResult, Vec<High
         background_dark: dark.background.clone(),
         run_count: runs.len() as u32,
         styles,
+        skipped: false,
     };
     Ok((info, runs))
 }
@@ -626,6 +643,10 @@ fn language_family(path: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Session tests share the process-wide map; other tests must not clear it
+    /// while one of them is checking what `begin` kept.
+    static SESSION_TEST: Mutex<()> = Mutex::new(());
+
     #[test]
     fn families_follow_extensions() {
         assert_eq!(language_family("/a/b/main.tsx"), "tsx");
@@ -703,7 +724,31 @@ mod tests {
     }
 
     #[test]
+    fn sessions_survive_more_than_256_begins() {
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        sessions().lock().unwrap().clear();
+        for i in 0..300 {
+            begin(&format!("many-{i}"), "arborium", "x.rs", "fn main() {}\n").unwrap();
+        }
+        let first = slice("many-0", 0, 1);
+        assert!(!first.runs.is_empty());
+        sessions().lock().unwrap().clear();
+    }
+
+    #[test]
+    fn begin_skips_text_over_the_utf8_budget() {
+        let text = "€".repeat(MAX_HIGHLIGHT_BYTES / 3 + 1);
+        assert!(text.len() > MAX_HIGHLIGHT_BYTES);
+        assert!(text.encode_utf16().count() < MAX_HIGHLIGHT_BYTES);
+        let info = begin("too-big", "giallo", "x.rs", &text).unwrap();
+        assert!(info.skipped);
+        assert_eq!(info.run_count, 0);
+        assert!(slice("too-big", 0, 10).runs.is_empty());
+    }
+
+    #[test]
     fn runs_are_line_local_and_slices_cut() {
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let (_, runs) = arborium_highlight("rust", "fn main() {}\nlet x = 1;\n").unwrap();
         assert!(runs.iter().all(|r| r.line <= 1 && r.start < r.end));
         let mut all = sessions().lock().unwrap();

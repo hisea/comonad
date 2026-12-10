@@ -36,6 +36,8 @@ export interface HighlightInfo {
   backgroundLight: string;
   backgroundDark: string;
   styles: HighlightStyle[];
+  /** The text was over the byte budget: nothing was parsed. */
+  skipped: boolean;
 }
 
 /** The visible part of a parse. */
@@ -47,6 +49,11 @@ export interface HighlightSlice {
  * Above this size the experimental highlighter leaves the file to nsh's own
  * colors: a full parse and all its runs would cost more than a reading app
  * should spend on one file. The 26,000-line spike fixture is about 1.3 MB.
+ *
+ * TSX can only count UTF-16 code units; this is a cheap upper-bound filter.
+ * The native `begin` also checks the exact UTF-8 byte length before it parses,
+ * so a BMP text just under this unit count cannot bypass it with 3-byte
+ * characters.
  */
 export const MAX_HIGHLIGHT_BYTES = 4 * 1024 * 1024;
 

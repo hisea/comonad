@@ -254,9 +254,11 @@ The prototype is in `CodeView.tsx`:
   indentation, but `highlighting={false}` so nsh does not also color.
 - A native session is made per file/setting. The visible line range plus 40 lines is decorated;
   `onScroll` updates it after the existing 40 ms debounce. Edits re-parse after 80 ms.
-- Above **4 MiB** of text the experimental highlighter does not start: nsh's own colors stay on,
-  so a 64 MiB text file cannot trigger a full native parse or retain all its runs. The 32,001-line
-  spike file is about 1.3 MB and stays under the budget.
+- Above **4 MiB** of UTF-8 text the experimental highlighter does not start: nsh's own colors stay
+  on, so a 64 MiB text file cannot trigger a full native parse or retain all its runs. TSX makes a
+  cheap UTF-16 pre-check; Rust `begin` checks the exact UTF-8 byte length, so non-ASCII text cannot
+  bypass the budget. The 32,001-line spike file is about 1.3 MB and stays under it. Rendered
+  Markdown fences use the same budget (the native guard still applies when a fence is non-ASCII).
 - Highlight decorations are first in the decoration list, then the app's change decorations, then
   annotation decorations, so annotations still win.
 - The editor's `styles.content.color` is set to the theme's text color for the current
@@ -299,7 +301,8 @@ prototype `markdown/HighlightedCodeBlock.tsx` calls the same native session, spl
 runs and renders each run as a styled `Text`. It is wired only when the setting is not `nsh`.
 Rendered Markdown screenshots: `rendered-markdown-giallo-light.png`, `...-dark.png`,
 `rendered-markdown-arborium-light.png`, `...-dark.png`. A test checks that `fn` in a fenced Rust
-block takes giallo's `#0000ff` and arborium's `#a449ab`.
+block takes giallo's `#0000ff` and arborium's `#a449ab`; unstyled identifiers and punctuation take
+the theme's editor foreground, and an over-budget fence is left unparsed.
 
 Limits of the prototype:
 

@@ -2,12 +2,14 @@
 // `TextView`'s `renderCodeBlock` replaces its own syntect rendering for TSX
 // apps; this uses the same native parse and style runs as the code view.
 
-import { colorScheme, computed, effect, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, signal, Text, View } from "nsh";
 import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
   type HighlightRun,
   highlightDecorations,
+  highlightTextColor,
+  highlightTooLarge,
   openHighlight,
   type HighlightSession,
 } from "../highlight";
@@ -95,6 +97,11 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
   let session: HighlightSession | null = null;
   let generation = 0;
   let slices = 0;
+  cleanup(() => {
+    generation++;
+    session?.finish();
+    session = null;
+  });
   effect(() => {
     const engine = highlighter();
     const code = props.block.code;
@@ -109,7 +116,14 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
       runs.set([]);
       return;
     }
-    if (engine === "nsh" || language === "") return;
+    if (engine === "nsh" || language === "" || highlightTooLarge(code)) {
+      generation++;
+      session?.finish();
+      session = null;
+      info.set(null);
+      runs.set([]);
+      return;
+    }
     const mine = ++generation;
     // The native language lookup takes a name or an extension; a fence names
     // its language, so it is given as one.
@@ -123,6 +137,13 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
         .then((parsed) => {
           if (mine !== generation) {
             next.finish();
+            return;
+          }
+          if (parsed.skipped) {
+            next.finish();
+            if (session === next) session = null;
+            info.set(null);
+            runs.set([]);
             return;
           }
           info.set(parsed);
@@ -147,7 +168,9 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     const code = props.block.code.split("\n");
     const parsed = info();
     if (!parsed) return code.map((text) => [{ text, style: {} }]);
-    const decorations = highlightDecorations(runs(), parsed.styles, colorScheme() === "dark");
+    const dark = colorScheme() === "dark";
+    const decorations = highlightDecorations(runs(), parsed.styles, dark);
+    const fallback = { color: highlightTextColor(parsed, dark) };
     return code.map((text, line) => {
       const here = decorations.filter((d) => d.range.start.line === line);
       const out: StyledSpan[] = [];
@@ -155,12 +178,12 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
       for (const d of here) {
         const start = d.range.start.column;
         const end = d.range.end.column;
-        if (start > at) out.push({ text: text.slice(at, start), style: {} });
+        if (start > at) out.push({ text: text.slice(at, start), style: fallback });
         out.push({ text: text.slice(start, end), style: (d.style as Record<string, unknown>) ?? {} });
         at = end;
       }
-      if (at < text.length) out.push({ text: text.slice(at), style: {} });
-      return out.length > 0 ? out : [{ text: "", style: {} }];
+      if (at < text.length) out.push({ text: text.slice(at), style: fallback });
+      return out.length > 0 ? out : [{ text: "", style: fallback }];
     });
   });
 

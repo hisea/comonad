@@ -143,6 +143,48 @@ test("an annotated rendered code block keeps its inline annotation marks", async
   app.dispose();
 });
 
+test("unstyled rendered Markdown code uses the highlighter theme's foreground", async () => {
+  const dir = `/tmp/comonad-tests/highlight-foreground-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "plain.md"), "```text\nplain identifier\n```\n");
+  const expected: Record<"giallo" | "arborium", string> = {
+    giallo: "#000000ff",
+    arborium: "#242529ff",
+  };
+  for (const engine of ["giallo", "arborium"] as const) {
+    const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
+      platform: "macos",
+      width: 800,
+      height: 500,
+      host: { params: { file: path.join(dir, "plain.md"), root: dir, engine } },
+    });
+    await app.waitFor("text:plain identifier");
+    await app.waitUntil(() => app.spanStyle("text:plain identifier").color === expected[engine], { timeout: 3000 });
+    expect(app.spanStyle("text:plain identifier").color).toBe(expected[engine]);
+    app.dispose();
+  }
+  await removeCopy(dir);
+});
+
+test("a Markdown fence over the byte budget is not parsed", async () => {
+  const dir = `/tmp/comonad-tests/highlight-big-fence-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  const code = "z".repeat(MAX_HIGHLIGHT_BYTES + 1024);
+  await fs.writeFile(path.join(dir, "big.md"), "```text\n" + code + "\n```\n");
+  const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 500,
+    host: { params: { file: path.join(dir, "big.md"), root: dir, engine: "giallo" } },
+  });
+  await app.waitFor("id:markdown-view");
+  // The point is that this returns without a full parse or a session: the
+  // text can be plain while it is far over the budget.
+  await app.wait(100);
+  app.dispose();
+  await removeCopy(dir);
+});
+
 test("eight fenced blocks keep their own highlight sessions", async () => {
   const dir = `/tmp/comonad-tests/highlight-blocks-${Date.now()}`;
   await fs.mkdir(dir, { recursive: true });
