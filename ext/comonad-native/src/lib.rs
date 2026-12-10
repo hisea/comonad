@@ -211,11 +211,17 @@ fn save(path: &str, text: &str, expected: Expected) -> Saved {
 
 /// `save`, calling `between` at each `Step`.
 ///
-/// No step renames or writes over the path: the new file gets there with a
-/// hard link, which fails rather than replaces, or both versions are kept
-/// and the save reports a conflict for the user to decide. Races are not
-/// closed beyond that: a program that writes the file after these checks
-/// wins, and the app sees it as a change on disk at its next poll.
+/// Threat model: the save is manual and the disk is the source of truth, so
+/// a change made by another program is shown as a conflict and the user
+/// decides. The save does not try to be safe against another program
+/// writing the same file during its own few milliseconds: such a write is
+/// accepted, and disk sync shows it afterwards as a change on disk. What it
+/// does guarantee:
+/// - no step renames or writes over the path: the new file gets there with
+///   a hard link, which fails rather than replaces;
+/// - no data is deleted on a failure or in doubt: once the original is
+///   moved aside, anything unexpected keeps it (the `.orig` file) and the
+///   conflict or error names it. Only a plain success removes it.
 ///
 /// A rename cannot compare and replace in one step, so the file is replaced
 /// in steps that each refuse to lose a change made by another program:
@@ -283,12 +289,7 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
     if let Err(e) = std::fs::hard_link(&temp, &target) {
         let _ = std::fs::remove_file(&temp);
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            // Theirs stays at the path. The original aside goes only while it
-            // is still as read: written to through an open handle, it is kept.
-            if unchanged(&aside, &moved) {
-                let _ = std::fs::remove_file(&aside);
-                return Ok(changed(path));
-            }
+            // Theirs stays at the path, and the original stays aside.
             return Ok(Outcome::Conflict(both_kept(&target, &aside)));
         }
         return put_back(&aside, &target).and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
@@ -296,7 +297,9 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
     // The file now at the path, as written: the temporary name is the same file.
     let written = std::fs::metadata(&temp).map(|m| stamp_of(&m));
     let _ = std::fs::remove_file(&temp);
-    let (size, mtime_ms) = written.map_err(|e| e.to_string())?;
+    let Ok((size, mtime_ms)) = written else {
+        return Ok(Outcome::Conflict(both_kept(&target, &aside)));
+    };
     between(Step::Linked);
 
     // 4. Written to through an open handle meanwhile: both versions stay, the user decides.
@@ -418,9 +421,18 @@ mod tests {
                 std::fs::write(&file, "theirs\n").unwrap();
             }
         };
-        assert!(save_with(file.to_str().unwrap(), "mine\n", read, &theirs).unwrap().conflict().is_some());
+        let outcome = save_with(file.to_str().unwrap(), "mine\n", read, &theirs).unwrap();
+        let reason = outcome.conflict().unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // In doubt, nothing is deleted: the original stays aside, named in the conflict.
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &file)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "old\n");
+        assert!(reason.contains(&*kept[0].to_string_lossy()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
