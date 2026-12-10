@@ -518,6 +518,9 @@ export function AnnotationsPanel(props: {
   onFilter: (f: Filter) => void;
   /** The MCP configuration for the folder. */
   agent: AgentConfig;
+  /** Whether the instructions for connecting an agent show. */
+  showConnect: boolean;
+  onShowConnect: (open: boolean) => void;
   onSelect: (a: Annotation) => void;
   onCopy: () => void;
 }) {
@@ -525,7 +528,6 @@ export function AnnotationsPanel(props: {
   const handled = computed(() => props.notes.all().filter(isHandled).length);
   // Pending: neither sent nor handled, what "Copy for agent" copies.
   const pending = computed(() => props.notes.all().filter((a) => a.status === "pending").length);
-  const showConnect = signal(false);
   return (
     <View testID="annotations-panel" class="flex-1">
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
@@ -551,14 +553,14 @@ export function AnnotationsPanel(props: {
       </View>
       <Button
         testID="connect-agent"
-        accessibilityLabel={showConnect() ? "Hide how to connect an agent" : "Connect an agent"}
-        onPress={() => showConnect.update((v) => !v)}
+        accessibilityLabel={props.showConnect ? "Hide how to connect an agent" : "Connect an agent"}
+        onPress={() => props.onShowConnect(!props.showConnect)}
         class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
       >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{showConnect() ? "▾" : "▸"}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.showConnect ? "▾" : "▸"}</Text>
         <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Connect an agent</Text>
       </Button>
-      <If when={showConnect()}>
+      <If when={props.showConnect}>
         <ConnectAgent config={props.agent} />
       </If>
       <View class="flex-row border-b border-border px-3 py-1.5">

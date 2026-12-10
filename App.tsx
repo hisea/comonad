@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setTheme, signal, Text, untracked, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setTheme, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
@@ -12,10 +12,23 @@ import { agentConfig } from "./connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
 import { DiagramEngineView } from "./Diagram";
 import { DiffPane } from "./DiffPane";
-import { CommandPalette } from "./CommandPalette";
-import { APP_COMMANDS, BACK_KEY, FORWARD_KEY } from "./commands";
+import {
+  type AppCommand,
+  BACK_KEY,
+  bindCommands,
+  commands,
+  FORWARD_KEY,
+  OPEN_FOLDER_KEY,
+  PALETTE_ALIAS_KEY,
+  PALETTE_KEY,
+  QUICK_OPEN_KEY,
+  ZOOM_COMMANDS,
+  ZOOM_IN_SHIFT_KEY,
+} from "./commands";
+import { closePalette, openPalette, paletteRequest } from "./palette";
 import { FileTree } from "./FileTree";
 import { QuickOpen } from "./QuickOpen";
+import { SearchPanel } from "./SearchPanel";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./edit";
@@ -30,6 +43,38 @@ import { loadZoom, themeForZoom, zoomLevel, zoomNotice } from "./zoom";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
+
+// The commands that need no folder, or only the folder's path: Open Folder, the
+// palette, Quick Open when a folder is open, and zoom.
+const APP_COMMANDS: readonly AppCommand[] = [
+  {
+    id: "folder.open",
+    title: "Open Folder",
+    category: "File",
+    key: OPEN_FOLDER_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    run: () => void chooseFolder(),
+  },
+  {
+    id: "palette.commands",
+    title: "Show All Commands",
+    category: "View",
+    key: PALETTE_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    remember: false,
+    run: () => openPalette("commands"),
+  },
+  {
+    id: "quick-open",
+    title: "Quick Open",
+    category: "Go",
+    key: QUICK_OPEN_KEY,
+    keyOptions: { when: "always" },
+    when: () => openFolder() !== null,
+    run: () => openPalette("files"),
+  },
+  ...ZOOM_COMMANDS,
+];
 
 function EmptyState() {
   return (
@@ -143,9 +188,11 @@ function FolderView(props: { path: string }) {
   // A heading a link in a Markdown file asked for, in the file it opened.
   const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
   const goTo = signal<GoTo | null>(null);
-  // The panel appears on demand.
+  // The panel appears on demand; "Connect an agent" can open it with its instructions shown.
   const showPanel = signal(false);
-  keymap.bind("mod+shift+a", () => showPanel.update((v) => !v), { when: "always" });
+  const showConnect = signal(false);
+  // A file opened from Quick Open or a link can be shown in the tree.
+  const revealFile = signal<{ file: string; n: number } | null>(null);
 
   // What git says changed, followed while the folder is open: the tree marks it, the panel lists it.
   const git = gitIn(props.path);
@@ -156,8 +203,7 @@ function FolderView(props: { path: string }) {
   });
   const changed = computed(() => changesByPath(props.path, changeList()));
   const showChanges = signal(false);
-  const showQuickOpen = signal(false);
-  keymap.bind("mod+p", () => showQuickOpen.update((v) => !v), { when: "always" });
+  const showSearch = signal(false);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
 
@@ -171,7 +217,6 @@ function FolderView(props: { path: string }) {
     const c = diffChange();
     return c ? JSON.stringify([c.path, c.kind, c.from ?? null, changes.base()]) : null;
   });
-  keymap.bind("mod+shift+g", () => showChanges.update((v) => !v), { when: "always" });
 
   // The files with annotations the filter shows.
   const annotated = computed(
@@ -212,8 +257,14 @@ function FolderView(props: { path: string }) {
       copying = false;
     }
   };
-  // "always": the read-only editor has the focus, and counts as editing otherwise.
-  keymap.bind(COPY_KEY, () => void copy(), { when: "always" });
+  const openRelative = () => {
+    const file = openFile();
+    if (file) void Clipboard.writeText(relativePath(props.path, file));
+  };
+  const copyAbsolute = () => {
+    const file = openFile();
+    if (file) void Clipboard.writeText(file);
+  };
 
   /** Shows `file`; `line` is asked for (it is also where the file's state starts), and `history` records the visit. */
   const showFile = (
@@ -296,8 +347,6 @@ function FolderView(props: { path: string }) {
   };
   // ctrl+- and ctrl+shift+- on macOS; alt+left and alt+right elsewhere,
   // where ctrl+- is zoom out.
-  keymap.bind(BACK_KEY, () => stepHistory(-1), { when: "always", overFocused: true });
-  keymap.bind(FORWARD_KEY, () => stepHistory(1), { when: "always", overFocused: true });
 
   // Recent files: ctrl+tab opens the switcher; while ctrl is held, tab moves
   // the selection; letting ctrl go opens it. A quick tap opens the previous file.
@@ -340,7 +389,7 @@ function FolderView(props: { path: string }) {
     }
     later();
   };
-  keymap.bind("ctrl+tab", () => moveSwitcher(1), { when: "always", repeat: true });
+  // The reverse of "Switch to Recent File": the same action without a row of its own.
   keymap.bind("ctrl+shift+tab", () => moveSwitcher(-1), { when: "always", repeat: true });
   // A window that loses the focus invents no key releases: choose as if ctrl came up.
   effect(() => {
@@ -356,6 +405,100 @@ function FolderView(props: { path: string }) {
       { when: "always", overFocused: true },
     );
   });
+
+  cleanup(
+    bindCommands([
+      {
+        id: "annotations.copy",
+        title: "Copy Annotations for Agent",
+        category: "Annotations",
+        key: COPY_KEY,
+        keyOptions: { when: "always" },
+        run: () => void copy(),
+      },
+      {
+        id: "annotations.show",
+        title: "Show Annotations Panel",
+        category: "Annotations",
+        key: "mod+shift+a",
+        keyOptions: { when: "always" },
+        run: () => showPanel.update((v) => !v),
+      },
+      {
+        id: "annotations.connect",
+        title: "Connect an Agent",
+        category: "Annotations",
+        run: () => batch(() => {
+          showPanel.set(true);
+          showConnect.set(true);
+        }),
+      },
+      {
+        id: "changes.show",
+        title: "Show Changes",
+        category: "Changes",
+        key: "mod+shift+g",
+        keyOptions: { when: "always" },
+        run: () => showChanges.update((v) => !v),
+      },
+      {
+        id: "search.files",
+        title: "Search in Files",
+        category: "Search",
+        key: "mod+shift+f",
+        keyOptions: { when: "always" },
+        run: () => showSearch.set(true),
+      },
+      {
+        id: "history.back",
+        title: "Go Back",
+        category: "Go",
+        key: BACK_KEY,
+        keyOptions: { when: "always", overFocused: true },
+        run: () => stepHistory(-1),
+      },
+      {
+        id: "history.forward",
+        title: "Go Forward",
+        category: "Go",
+        key: FORWARD_KEY,
+        keyOptions: { when: "always", overFocused: true },
+        run: () => stepHistory(1),
+      },
+      {
+        id: "switch.recent",
+        title: "Switch to Recent File",
+        category: "Go",
+        key: "ctrl+tab",
+        keyOptions: { when: "always", repeat: true },
+        run: () => moveSwitcher(1),
+      },
+      {
+        id: "file.reveal",
+        title: "Reveal Open File in Tree",
+        category: "File",
+        when: () => openFile() !== null,
+        run: () => {
+          const file = openFile();
+          if (file) revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }));
+        },
+      },
+      {
+        id: "file.copyRelativePath",
+        title: "Copy Relative Path",
+        category: "File",
+        when: () => openFile() !== null,
+        run: openRelative,
+      },
+      {
+        id: "file.copyAbsolutePath",
+        title: "Copy Absolute Path",
+        category: "File",
+        when: () => openFile() !== null,
+        run: copyAbsolute,
+      },
+    ]),
+  );
 
   return (
     <View
@@ -432,6 +575,7 @@ function FolderView(props: { path: string }) {
             conflict={conflictSet()}
             changed={changed()}
             current={openFile()}
+            reveal={revealFile()}
             onListing={(dir, listing) => files.syncListing(dir, listing)}
           />
         </View>
@@ -495,6 +639,16 @@ function FolderView(props: { path: string }) {
             />
           </View>
         </If>
+        <If when={showSearch()}>
+          <View class="w-72 border-l border-border">
+            <SearchPanel
+              root={props.path}
+              files={files}
+              onOpen={(file, line) => showFile(file, { line, source: true })}
+              onClose={() => showSearch.set(false)}
+            />
+          </View>
+        </If>
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
             <AnnotationsPanel
@@ -502,6 +656,8 @@ function FolderView(props: { path: string }) {
               filter={filter()}
               onFilter={(f) => filter.set(f)}
               agent={agent}
+              showConnect={showConnect()}
+              onShowConnect={(open) => showConnect.set(open)}
               onSelect={(a) => void select(a)}
               onCopy={() => void copy()}
             />
@@ -516,27 +672,44 @@ function FolderView(props: { path: string }) {
           onChoose={(index) => chooseSwitch(index)}
         />
       </If>
-      <If when={showQuickOpen()}>
-        <QuickOpen
-          root={props.path}
-          files={files}
-          recent={recentFiles()}
-          onOpen={(file, line) => {
-            showQuickOpen.set(false);
-            showFile(absoluteIn(props.path, file), line === null ? {} : { line, source: true });
-          }}
-          onClose={() => showQuickOpen.set(false)}
-        />
+      <If when={paletteRequest()}>
+        {(request) => (
+          <QuickOpen
+            request={request()}
+            root={props.path}
+            files={files}
+            recent={recentFiles()}
+            onOpen={(file, line) => {
+              closePalette();
+              showFile(absoluteIn(props.path, file), line === null ? {} : { line, source: true });
+            }}
+            onClose={closePalette}
+          />
+        )}
       </If>
     </View>
   );
 }
 
 function App() {
+  cleanup(bindCommands(APP_COMMANDS));
+  // The palette's former key stays an alias, and Command++ is Command+Shift+=.
+  cleanup(
+    keymap.bind(
+      {
+        [PALETTE_ALIAS_KEY]: () => openPalette("commands"),
+        [ZOOM_IN_SHIFT_KEY]: () => void commands.run("zoom-in"),
+      },
+      { when: "always", overFocused: true },
+    ),
+  );
   return (
     <View class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => <FolderView path={path()} />}
+      </If>
+      <If when={!openFolder()}>
+        <If when={paletteRequest()}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
       </If>
       <If when={zoomNotice()}>
         {(level) => (
@@ -564,9 +737,9 @@ if (isAvailable) {
   Menu.setApplicationMenu([
     {
       label: "View",
-      submenu: APP_COMMANDS.map((command) => ({
-        label: command.label,
-        shortcut: command.shortcut,
+      submenu: ZOOM_COMMANDS.map((command) => ({
+        label: command.title,
+        shortcut: command.key ?? undefined,
         onSelect: command.run,
       })),
     },
@@ -612,7 +785,6 @@ mount(() => (
     <View class="flex-1 text-(length:--text-base)">
       <DiagramEngineView />
       <App />
-      <CommandPalette />
     </View>
   </Window>
 ));
