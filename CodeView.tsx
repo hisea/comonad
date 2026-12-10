@@ -1,7 +1,10 @@
-import { effect, keymap, signal, Text, View } from "nsh";
-import { Button, Editor, type EditorRef, type EditorSearchResult, Input } from "nsh/base";
+import { cleanup, computed, keymap, signal, Text, View } from "nsh";
+import { Button, Editor, type EditorDecoration, type EditorRef, type EditorSearchResult, Input } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
 import path from "path";
-import { type FileContent, READ_LIMIT, readFileContent } from "./file";
+import type { LineChange } from "./diff";
+import { type FileContent, READ_LIMIT } from "./file";
+import { type DiskState, openFile } from "./openFile";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
@@ -80,8 +83,33 @@ function FindBar(props: {
   );
 }
 
+/** The editor's marks for the lines a reload changed: a tint, a gutter bar and a mark on the overview ruler. */
+function changeDecorations(changes: readonly LineChange[], text: string): EditorDecoration[] {
+  if (changes.length === 0) return [];
+  const lines = text.split("\n");
+  const last = lines.length - 1;
+  return changes.map(({ from, to }) => {
+    if (from === to) {
+      // Lines deleted here: a mark between two lines.
+      const at = { line: Math.min(from, last), column: 0 };
+      return {
+        range: { start: at, end: at },
+        gutter: { class: "bg-amber-500" },
+        overviewRuler: { class: "bg-amber-500" },
+      };
+    }
+    const end = Math.min(to, lines.length) - 1;
+    return {
+      range: { start: { line: from, column: 0 }, end: { line: end, column: lines[end].length } },
+      lineClass: "bg-amber-400/15",
+      gutter: { class: "bg-amber-500" },
+      overviewRuler: { class: "bg-amber-500" },
+    };
+  });
+}
+
 /** One file, read-only, with find (cmd+f). */
-function TextView(props: { file: string; text: string }) {
+function TextView(props: { file: string; text: string; decorations: EditorDecoration[] }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
   const query = signal("");
@@ -113,6 +141,7 @@ function TextView(props: { file: string; text: string }) {
         value={props.text}
         language={path.basename(props.file)}
         readOnly
+        decorations={props.decorations}
         search={finding() && query() ? { query: query() } : null}
         onSearchChange={(e) => result.set(e.result)}
       />
@@ -120,35 +149,72 @@ function TextView(props: { file: string; text: string }) {
   );
 }
 
-/** The open file: the editor for text, a plain message for anything else. */
-export function CodeView(props: { file: string | null }) {
-  const content = signal<{ file: string; content: FileContent } | null>(null);
-
-  let latest: string | null = null;
-  const show = async (file: string | null) => {
-    latest = file;
-    if (!file) return content.set(null);
-    const loaded = await readFileContent(file);
-    if (latest === file) content.set({ file, content: loaded });
+/** The file's header: its path, and how it stands with the disk. */
+function FileHeader(props: { file: string; root: string | null; state: DiskState }) {
+  const shown = () => {
+    const prefix = props.root ? props.root.replace(/\/*$/, "/") : null;
+    return prefix && props.file.startsWith(prefix) ? props.file.slice(prefix.length) : props.file;
   };
+  return (
+    <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
+      <View class="flex-1" selectable>
+        <Text testID="file-path" class="line-clamp-1 text-sm text-foreground">
+          {shown()}
+        </Text>
+      </View>
+      <If when={props.state === "changed"}>
+        <Text testID="disk-notice" class="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
+          Changed on disk
+        </Text>
+      </If>
+      <If when={props.state === "gone"}>
+        <Text testID="disk-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">
+          Deleted or moved on disk: showing the last text read
+        </Text>
+      </If>
+    </View>
+  );
+}
 
-  effect(() => void show(props.file));
+/** One open file, following the disk until it is closed (another file opened). */
+function FileView(props: { file: string; root: string | null }) {
+  const open = openFile(props.file);
+  cleanup(() => open.close());
+  // Changes made while the app was in the background show as it comes back.
+  try {
+    currentWindow().on("focusChange", (e) => {
+      if (e.focused) void open.check();
+    });
+  } catch {
+    // No window to follow (a host without one): the polls are enough.
+  }
 
-  // Each load is a new object, so each file gets a view of its own (a fresh
-  // editor, scrolled to the top).
+  const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
+
+  return (
+    <View class="flex-1 bg-background">
+      <FileHeader file={props.file} root={props.root} state={open.state()} />
+      <If when={open.content()}>
+        {(content) => (
+          // The editor stays while the text changes, so a reload keeps the scroll position.
+          <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
+            <TextView file={props.file} text={open.text() ?? ""} decorations={decorations()} />
+          </If>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** The open file: the editor for text, a plain message for anything else. */
+export function CodeView(props: { file: string | null; root?: string | null }) {
+  // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
     <View class="flex-1">
-      <If when={content()} else={<Message text={props.file ? "" : "No file open"} />}>
-        <Each of={content() ? [content()!] : []}>
-          {(c) => {
-            const { file, content: loaded } = c();
-            return loaded.kind === "text" ? (
-              <TextView file={file} text={loaded.text} />
-            ) : (
-              <Message text={describe(loaded)} />
-            );
-          }}
-        </Each>
+      <If when={props.file} else={<Message text="No file open" />}>
+        {(file) => (
+          <Each of={[file()]}>{(f) => <FileView file={f()} root={props.root ?? null} />}</Each>
+        )}
       </If>
     </View>
   );

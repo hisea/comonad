@@ -37,7 +37,7 @@ function FolderView(props: { path: string }) {
         <View class="w-64 border-r border-border">
           <FileTree root={props.path} onOpen={(file) => openFile.set(file)} />
         </View>
-        <CodeView file={openFile()} />
+        <CodeView file={openFile()} root={props.path} />
       </View>
     </View>
   );

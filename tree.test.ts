@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { arrange, listDirectory, READDIR_LIMIT } from "./tree";
+import { arrange, listDirectory, READDIR_LIMIT, RECENT_MS, recentlyChanged, sameListing } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });
 const dir = (name: string) => ({ name, isDirectory: () => true });
@@ -58,4 +58,23 @@ test("listDirectory passes on other errors", async () => {
       listFirst: async () => [],
     }),
   ).rejects.toMatchObject({ code: "EACCES" });
+});
+
+test("sameListing compares the entries and the cut", () => {
+  const a = arrange("/r", [file("a"), dir("d")]);
+  expect(sameListing(a, arrange("/r", [dir("d"), file("a")]))).toBe(true);
+  expect(sameListing(a, arrange("/r", [file("a"), file("d")]))).toBe(false);
+  expect(sameListing(a, arrange("/r", [file("a")]))).toBe(false);
+  expect(sameListing(a, arrange("/r", [file("a"), dir("d")], true))).toBe(false);
+});
+
+test("recentlyChanged gives the files changed in the last minute", async () => {
+  const now = 1_000_000;
+  const times: Record<string, number> = { "/r/new": now - 5_000, "/r/old": now - RECENT_MS - 1 };
+  const listing = arrange("/r", [file("new"), file("old"), file("gone"), dir("d")]);
+  const stat = async (f: string) => {
+    if (!(f in times)) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+    return { mtimeMs: times[f] };
+  };
+  expect(Array.from(await recentlyChanged([listing], now, stat))).toEqual(["/r/new"]);
 });
