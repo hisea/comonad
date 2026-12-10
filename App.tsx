@@ -13,6 +13,7 @@ import { agentConfig } from "./connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
 import { DiffPane } from "./DiffPane";
 import { FileTree } from "./FileTree";
+import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedFile } from "./edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState";
@@ -66,6 +67,8 @@ function FolderView(props: { path: string }) {
   // Which annotations the panel, the code view and the tree show.
   const filter = signal<Filter>("all");
   const reveal = signal<Reveal | null>(null);
+  // A heading a link in a Markdown file asked for, in the file it opened.
+  const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
   const goTo = signal<GoTo | null>(null);
   // The panel appears on demand.
   const showPanel = signal(false);
@@ -133,8 +136,20 @@ function FolderView(props: { path: string }) {
       diffPath.set(null);
       goTo.set(null);
       openFile.set(file);
+      anchor.set(null);
     });
     return true;
+  };
+
+  /** Opens `file` from a link in a Markdown file, then goes to its heading `heading`. */
+  const openLinked = async (file: string, heading: string | null) => {
+    if (!(await mayOpen(file))) return;
+    batch(() => {
+      diffPath.set(null);
+      goTo.set(null);
+      openFile.set(file);
+      anchor.update((a) => (heading ? { file, anchor: heading, n: (a?.n ?? 0) + 1 } : null));
+    });
   };
 
   /** Shows the diff of a changed file (a press in the Changes panel); the code view's unsaved edits are settled first. */
@@ -150,6 +165,7 @@ function FolderView(props: { path: string }) {
   const openAt = (p: string, line: number) => {
     batch(() => {
       diffPath.set(null);
+      anchor.set(null);
       openFile.set(path.join(props.path, ...p.split("/")));
       goTo.update((g) => ({ line, n: (g?.n ?? 0) + 1 }));
     });
@@ -162,6 +178,7 @@ function FolderView(props: { path: string }) {
       diffPath.set(null);
       goTo.set(null);
       openFile.set(file);
+      anchor.set(null);
       reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
     });
   };
@@ -220,7 +237,16 @@ function FolderView(props: { path: string }) {
         <If
           when={diffPath()}
           else={
-            <CodeView file={openFile()} root={props.path} notes={notes} reveal={reveal()} goTo={goTo()} filter={filter()} />
+            <CodeView
+              file={openFile()}
+              root={props.path}
+              notes={notes}
+              reveal={reveal()}
+              goTo={goTo()}
+              anchor={anchor()}
+              onOpenFile={openLinked}
+              filter={filter()}
+            />
           }
         >
           {(p) => (

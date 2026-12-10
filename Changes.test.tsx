@@ -67,8 +67,8 @@ test("outside a git repository the panel says so, and the rest works as before",
   await app.waitFor("text:This folder is not in a git repository.");
   expect(app.shows("id:base-toggle")).toBe(false);
   expect(app.count("id:changed:README.md")).toBe(0);
-  await app.press("text:README.md");
-  await app.waitUntil(() => app.value("id:code-editor") === "# Sample\n\nA fixture folder for the tests.\n");
+  await app.press("text:Zeta.toml");
+  await app.waitUntil(() => app.value("id:code-editor") === 'name = "zeta"\n');
 });
 
 test("lists the changes against HEAD, marks them in the tree, and opens a file", async () => {
@@ -102,7 +102,8 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   expect(app.accessibility("id:change:src/main.rs")?.selected).toBe(false);
   // The tree goes back to the code view.
   await app.press("id:file-tree >> text:README.md");
-  await app.waitUntil(() => app.value("id:code-editor")?.startsWith("# Sample") ?? false);
+  // Markdown shows rendered.
+  await app.waitFor("text:A fixture folder for the tests.");
   expect(app.shows("id:diff-pane")).toBe(false);
 });
 

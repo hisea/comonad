@@ -224,7 +224,7 @@ test("the panel lists the annotations by file; choosing one opens its file", asy
   await write(app, "// end of greet");
 
   await app.press("text:README.md");
-  await app.waitFor("text:# Sample");
+  await app.waitFor("text:A fixture folder for the tests.");
   expect(app.shows("id:annotations-panel")).toBe(false);
   await app.press("id:toggle-annotations");
   await app.waitFor("id:annotations-panel");

@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, keymap, Notifications, Scroll, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
 import {
   AlertDialog,
   Button,
@@ -9,7 +9,6 @@ import {
   type EditorRef,
   type EditorSearchResult,
   Input,
-  TextView as RichText,
 } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
@@ -42,6 +41,7 @@ import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type FileState, fileState, STATE_CLASS, stateText } from "./fileState";
+import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import { openFile, type SaveResult } from "./openFile";
 
 /** A plain message in place of the editor. */
@@ -193,6 +193,8 @@ function TextView(props: {
   reveal: Reveal | null;
   /** Which annotations are drawn. */
   filter: Filter;
+  /** The editor, once there is one. */
+  onEditor?: (editor: EditorRef) => void;
   goTo: GoTo | null;
 }) {
   let editor: EditorRef | undefined;
@@ -419,7 +421,10 @@ function TextView(props: {
         <Editor
           testID="code-editor"
           accessibilityLabel={path.basename(props.file)}
-          ref={(r) => (editor = r)}
+          ref={(r) => {
+            editor = r;
+            props.onEditor?.(r);
+          }}
           class="flex-1"
           value={props.value}
           language={path.basename(props.file)}
@@ -452,6 +457,31 @@ export function relativePath(root: string | null, file: string): string {
   return (root ? relativeTo(root, file) : null) ?? file;
 }
 
+/** Whether `file` is Markdown, shown rendered by default. */
+export function isMarkdown(file: string): boolean {
+  return /\.(md|markdown)$/i.test(file);
+}
+
+/** How a Markdown file is shown. */
+export type MarkdownMode = "rendered" | "source";
+
+/** Switches a Markdown file between rendered and source. */
+export const MARKDOWN_TOGGLE_KEY = "mod+shift+v";
+
+function ModeButton(props: { mode: MarkdownMode; current: MarkdownMode; label: string; onPress: () => void }) {
+  const on = () => props.mode === props.current;
+  return (
+    <Button
+      testID={`view-${props.mode}`}
+      accessibilityLabel={`${props.label} (⌘⇧V)`}
+      onPress={props.onPress}
+      class={`rounded-sm px-2 py-0.5 ${on() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
+    >
+      <Text class={`text-xs ${on() ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
+    </Button>
+  );
+}
+
 /** How editing the open file stands, for its header. */
 interface EditState {
   /** It is text, so it can be edited. */
@@ -464,13 +494,14 @@ interface EditState {
   onSave: () => void;
 }
 
-/** The file's header: its path, how it stands with the disk, and editing it. */
+/** The file's header: its path, how it stands with the disk, editing it, and for Markdown, how it is shown. */
 function FileHeader(props: {
   file: string;
   root: string | null;
   edit: EditState;
-  /** A Markdown file: whether it is shown rendered, and switching between its source and rendered views. */
-  markdown: { rendered: boolean; onToggle: () => void } | null;
+  /** A Markdown file: how it is shown; `null` for other files. */
+  mode: MarkdownMode | null;
+  onMode: (mode: MarkdownMode) => void;
 }) {
   const shown = () => relativePath(props.root, props.file);
   return (
@@ -497,16 +528,12 @@ function FileHeader(props: {
           <Text class="text-xs text-foreground">Save</Text>
         </Button>
       </If>
-      <If when={props.markdown}>
-        {(md) => (
-          <Button
-            testID="toggle-markdown"
-            accessibilityLabel={md().rendered ? "Show source" : "Show rendered"}
-            onPress={md().onToggle}
-            class="rounded-sm px-2 py-0.5 hover:bg-accent"
-          >
-            <Text class="text-xs text-foreground">{md().rendered ? "Source" : "Rendered"}</Text>
-          </Button>
+      <If when={props.mode}>
+        {(mode) => (
+          <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
+            <ModeButton mode="rendered" current={mode()} label="Rendered" onPress={() => props.onMode("rendered")} />
+            <ModeButton mode="source" current={mode()} label="Source" onPress={() => props.onMode("source")} />
+          </View>
         )}
       </If>
       <If when={props.edit.canEdit}>
@@ -610,6 +637,8 @@ function FileView(props: {
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
   filter: Filter;
+  anchor: AnchorRequest | null;
+  onOpenFile?: (file: string, anchor: string | null) => void;
   goTo: GoTo | null;
 }) {
   const open = openFile(props.file);
@@ -756,16 +785,44 @@ function FileView(props: {
     });
   };
 
-  // A Markdown file shows its source (which can be edited) or the text rendered, the edits included.
-  const isMarkdown = /\.(md|markdown)$/i.test(props.file);
-  const markdownMode = signal<"source" | "rendered">("source");
-  const rendered = computed(() => isMarkdown && showsText() && markdownMode() === "rendered");
+  // A Markdown file opens rendered, the edits included; its source is the
+  // code view, which can be edited. The editor stays mounted (hidden) while
+  // the file is rendered, so the edit history stays. Switching keeps the
+  // source line at the top of the view.
+  const markdown = isMarkdown(props.file);
+  const mode = signal<MarkdownMode>("rendered");
+  const rendered = computed(() => markdown && showsText() && mode() === "rendered");
+  const startLine = signal(0);
+  let topLine = 0;
+  let editor: EditorRef | undefined;
+  const setMode = async (next: MarkdownMode) => {
+    if (next === mode()) return;
+    if (next === "rendered") {
+      let line = topLine;
+      try {
+        if (editor) line = (await editor.visibleRange()).start.line;
+      } catch {
+        // Not laid out: the last line known is close enough.
+      }
+      batch(() => {
+        startLine.set(line);
+        mode.set("rendered");
+      });
+      return;
+    }
+    mode.set("source");
+    if (editor && topLine > 0) {
+      // Into view from below: the line lands at the top.
+      editor.scrollToLine(Math.max(0, value().split("\n").length - 1));
+      editor.scrollToLine(topLine);
+    }
+  };
 
   const toggle = () => {
     if (!showsText()) return;
     // Editing is in the source.
     if (!editable()) {
-      markdownMode.set("source");
+      void setMode("source");
       askForNotifications();
     }
     editable.update((v) => !v);
@@ -773,6 +830,23 @@ function FileView(props: {
   // "always": the editor has the focus, and counts as editing.
   keymap.bind(EDIT_KEY, toggle, { when: "always" });
   keymap.bind(SAVE_KEY, () => void save(), { when: "always" });
+  if (markdown) {
+    keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(mode() === "rendered" ? "source" : "rendered"), {
+      when: "always",
+    });
+    // An annotation chosen in the panel shows in the source.
+    effect(() => {
+      const r = props.reveal;
+      const notes = props.notes;
+      if (r && notes && untracked(() => notes.all().some((a) => a.id === r.id && a.path === relative))) {
+        void setMode("source");
+      }
+    });
+    // So does a line asked for (from the diff view).
+    effect(() => {
+      if (props.goTo) void setMode("source");
+    });
+  }
 
   // The app knows of the unsaved changes, to ask before they would be lost.
   effect(() =>
@@ -800,11 +874,8 @@ function FileView(props: {
           onToggle: toggle,
           onSave: () => void save(),
         }}
-        markdown={
-          isMarkdown && showsText()
-            ? { rendered: rendered(), onToggle: () => markdownMode.update((m) => (m === "source" ? "rendered" : "source")) }
-            : null
-        }
+        mode={markdown && showsText() ? mode() : null}
+        onMode={(m) => void setMode(m)}
       />
       <If when={open.content()}>
         {(content) => (
@@ -832,6 +903,7 @@ function FileView(props: {
                 notes={props.notes}
                 reveal={props.reveal}
                 filter={props.filter}
+                onEditor={(e) => (editor = e)}
                 goTo={props.goTo}
               />
             </View>
@@ -846,11 +918,16 @@ function FileView(props: {
               />
             </If>
             <If when={rendered() && !comparing()}>
-              <Scroll testID="markdown-rendered" class="flex-1 bg-background">
-                <View class="p-6" selectable>
-                  <RichText markdown={text()} class="text-foreground" />
-                </View>
-              </Scroll>
+              <MarkdownView
+                file={props.file}
+                root={props.root}
+                text={text()}
+                changedLines={open.changedLines()}
+                startLine={untracked(startLine)}
+                anchor={props.anchor}
+                onOpenFile={props.onOpenFile}
+                onTopLine={(line) => (topLine = line)}
+              />
             </If>
           </If>
         )}
@@ -870,6 +947,10 @@ export function CodeView(props: {
   reveal?: Reveal | null;
   /** Which annotations are drawn (default: all). */
   filter?: Filter;
+  /** A heading to go to in the open Markdown file (asked for by a link). */
+  anchor?: (AnchorRequest & { file: string }) | null;
+  /** A link in a Markdown file asks to open another file of the folder. */
+  onOpenFile?: (file: string, anchor: string | null) => void;
   goTo?: GoTo | null;
 }) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
@@ -885,6 +966,8 @@ export function CodeView(props: {
                 notes={props.notes ?? null}
                 reveal={props.reveal ?? null}
                 filter={props.filter ?? "all"}
+                anchor={props.anchor?.file === f() ? props.anchor : null}
+                onOpenFile={props.onOpenFile}
                 goTo={props.goTo ?? null}
               />
             )}

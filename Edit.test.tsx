@@ -304,15 +304,20 @@ test("Markdown source is edited like code, and the rendered view shows the edite
   const dir = await copyFixture("edit-markdown");
   const file = `${dir}/README.md`;
   const text = await fs.readFile(file, "utf8");
-  const app = await openIn(dir, "README.md");
-  expect(app.shows("id:markdown-rendered")).toBe(false);
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 700, modules: native([dir]) });
+  await app.waitFor("id:file-tree");
+  await app.press("text:README.md");
+  // Markdown opens rendered; Edit goes to the source.
+  await app.waitFor("id:markdown-view");
+  expect(app.shows("id:code-editor")).toBe(false);
 
   await edit(app, "\nAn edited line.\n");
+  await app.waitFor("id:code-editor");
   await app.waitFor("id:status:unsaved");
 
   // Rendered: the edit shows, not yet saved.
-  await app.press("id:toggle-markdown");
-  await app.waitFor("id:markdown-rendered");
+  await app.press("id:view-rendered");
+  await app.waitFor("id:markdown-view");
   await app.waitFor("text:An edited line.");
   expect(await fs.readFile(file, "utf8")).toBe(text);
 
@@ -320,7 +325,7 @@ test("Markdown source is edited like code, and the rendered view shows the edite
   await app.press("id:toggle-edit");
   await app.press("id:toggle-edit");
   await app.waitFor("text:Editing");
-  await app.waitFor("id:markdown-rendered", { state: "gone" });
+  await app.waitFor("id:markdown-view", { state: "gone" });
   // Typed key by key: undo takes it back in steps.
   let undone = 0;
   while (editor(app) !== text && undone < 40) {
