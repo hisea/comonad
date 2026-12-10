@@ -1356,5 +1356,111 @@
       "l2"
     ],
     "expected": "# Review notes\n\n22 notes on 5 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `Makefile`\n\n### 1. Suggested deletion, line 2\n\n```\n\tbuild\n```\n\nDelete this line.\n\n## `a.rs`\n\n### 2. Suggested replacement, line 2\n\n```rust\n    let config = load();\n```\n\nReplace this line with:\n\n```rust\n    let config = Config::load();\n```\n\n### 3. Comment on lines 2–4\n\n```rust\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n```\n\nHm.\n\n### 4. Suggested insertion, line 2\n\nAdd at the end of line 2:\n\n```rust\nx\n```\n\n### 5. Suggested deletion, line 3\n\n```rust\n\"{config:?}\"\n```\n\nDelete this text.\n\nNote: spaced note\n\n### 6. Suggested insertion, line 4\n\nInsert at the start of line 4 (`run(config);`):\n\n```rust\n  \n```\n\n## `docs/long.py`\n\n### 7. Suggested insertion, line 2\n\nInsert in line 2, at column 61, between `…ThatGoesOnAndOn = computeSomethi` and `ngExpensive(argumentOne, argumen…`:\n\n```python\n/* x */\n```\n\n### 8. Suggested insertion, line 2\n\nInsert after line 2 (`…nsive(argumentOne, argumentTwo);`):\n\n```python\nnext();\n```\n\n### 9. Suggested insertion, line 3\n\nAdd at the end of line 3 (`…sive(argumentOne, argumentTwo);`):\n\n```python\nblank\n```\n\n### 10. Suggested insertion, line 4\n\nInsert in line 4, at column 14, between `indented();` and `   `:\n\n```python\nx\n```\n\n### 11. Comment on line 5\n\n```python\n😀\n```\n\nEmoji.\n\n### 12. Comment on line 5\n\n```python\nemoji\n```\n\nEmoji before.\n\n### 13. Suggested insertion, line 5\n\nAdd at the end of line 5 (```😀 emoji ``code`` here```):\n\n```python\n `y`\n```\n\n## `src/main.rs`\n\n### 14. Suggested insertion, line 1\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 15. Suggested insertion, line 2\n\nInsert after line 2 (`let config = load();`):\n\n```rust\n    check(&config);\n```\n\n### 16. Suggested deletion, line 3\n\n```rust\n    println!(\"{config:?}\");\n```\n\nDelete this line.\n\nNote: Noise.\n\n### 17. Suggested replacement, line 4\n\n```rust\nconfig\n```\n\nReplace this text with:\n\n```rust\nsettings\n```\n\n## `src/ü/naïve.TS`\n\n### 18. Comment on line 3\n\n```ts\n}\n```\n\nUpper-case extension.\n\n## Notes on code that has changed\n\nThe text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.\n\n### 19. Suggested insertion in `a.rs`\n\nInsert at the start of the file:\n\n```rust\n// Entry.\n```\n\n### 20. Suggested insertion in `docs/long.py`\n\nInsert right after `…ThatGoesOnAndOn = computeSomethi`:\n\n```python\n/* x */\n```\n\n### 21. Suggested insertion in `docs/long.py`\n\nInsert after the line `…sive(argumentOne, argumentTwo);`:\n\n```python\n\n```\n\n### 22. Suggested insertion in `docs/long.py`\n\nInsert right before `  indented();`:\n\n```python\nfirst\n```\n"
+  },
+  {
+    "name": "diff review: removed code and two bases",
+    "annotations": [
+      {
+        "kind": "comment",
+        "text": "Keep the old name.",
+        "id": "r1",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 7,
+            "column": 0
+          },
+          "end": {
+            "line": 7,
+            "column": 0
+          }
+        },
+        "quote": "    let name = \"world\";\n",
+        "before": "\n\nfn main() {\n",
+        "after": "    let name = \"reader\";\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending",
+        "removed": true,
+        "base": "HEAD"
+      },
+      {
+        "kind": "comment",
+        "text": "Say what it is for.",
+        "id": "c1",
+        "path": "src/main.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 41
+          }
+        },
+        "quote": "// A small Rust file for Comonad's tests.",
+        "before": "",
+        "after": "\n\nfn greet",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending",
+        "base": "HEAD"
+      },
+      {
+        "kind": "comment",
+        "text": "Why was this removed?",
+        "id": "r2",
+        "path": "src/util.ts",
+        "range": {
+          "start": {
+            "line": 3,
+            "column": 0
+          },
+          "end": {
+            "line": 3,
+            "column": 0
+          }
+        },
+        "quote": "export const OLD = 1;\n",
+        "before": "x\n",
+        "after": "y\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending",
+        "removed": true,
+        "base": "main"
+      }
+    ],
+    "stale": [
+      "r2"
+    ],
+    "expected": "# Review notes\n\n3 notes on 2 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\nBase: the changes against `HEAD` and against `main`.\n\n## `src/main.rs`\n\n### 1. Comment on line 1\n\n```rust\n// A small Rust file for Comonad's tests.\n```\n\nSay what it is for.\n\n### 2. Comment on removed code, after line 7\n\nRemoved by the change against `HEAD`:\n\n```rust\n    let name = \"world\";\n```\n\nKeep the old name.\n\n## Notes on code that has changed\n\nThe text these notes quote is no longer in their files, so they have no line numbers. Find where they apply now, if anywhere.\n\n### 3. Comment on removed code in `src/util.ts`\n\nRemoved by the change against `main`:\n\n```ts\nexport const OLD = 1;\n```\n\nWhy was this removed?\n"
+  },
+  {
+    "name": "removed code at the start of a file, without a base",
+    "annotations": [
+      {
+        "kind": "comment",
+        "text": "Bring it back.",
+        "id": "r3",
+        "path": "notes.txt",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 0
+          }
+        },
+        "quote": "old first line\n",
+        "before": "",
+        "after": "new first line\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending",
+        "removed": true
+      }
+    ],
+    "stale": [],
+    "expected": "# Review notes\n\n1 note on 1 file. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `notes.txt`\n\n### 1. Comment on removed code, at the start of the file\n\nRemoved by the change:\n\n```\nold first line\n```\n\nBring it back.\n"
   }
 ]

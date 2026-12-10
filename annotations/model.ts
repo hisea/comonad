@@ -60,12 +60,23 @@ interface Common {
   status: Status;
   /** What the agent said it did, when it marked the annotation handled over MCP. */
   reply?: string;
+  /**
+   * Made in the diff view: what the changes were measured against there, as
+   * git names it ("HEAD", a branch, a commit), so the agent knows what was
+   * reviewed.
+   */
+  base?: string;
 }
 
-/** A comment on a range. */
+/**
+ * A comment on a range; or, with `removed`, on code a change removed: its
+ * `quote` is the removed text, which is not in the file, and its `range` is
+ * the empty place in the file where the text was, found again by its context.
+ */
 export interface Comment extends Common {
   kind: "comment";
   text: string;
+  removed?: true;
 }
 
 /** A suggestion to delete a range. */
@@ -86,7 +97,7 @@ export type Kind = Annotation["kind"];
 
 /** What only a comment, a deletion or an insertion has. */
 export type Content =
-  | { kind: "comment"; text: string }
+  | { kind: "comment"; text: string; removed?: true }
   | { kind: "deletion"; note?: string }
   | { kind: "insertion"; text: string; note?: string };
 
@@ -156,4 +167,61 @@ export function createAnnotation(
     createdAt: (args.now ?? new Date()).toISOString(),
     status: "pending",
   };
+}
+
+/**
+ * The content of a new annotation of `kind` from what was written in its
+ * form, `text`; `prefix` goes before an insertion's text (a line break for
+ * new lines). A deletion's empty note is no note.
+ */
+export function draftContent(kind: Kind, text: string, prefix = ""): Content {
+  if (kind === "comment") return { kind: "comment", text };
+  if (kind === "deletion") return text.trim() ? { kind: "deletion", note: text } : { kind: "deletion" };
+  return { kind: "insertion", text: prefix + text };
+}
+
+/** What an annotation's form edits: a comment's text, a deletion's note, an insertion's lines. */
+export function editableText(a: Annotation): string {
+  if (a.kind === "comment") return a.text;
+  if (a.kind === "deletion") return a.note ?? "";
+  return a.text.startsWith("\n") ? a.text.slice(1) : a.text;
+}
+
+/** `a` with what its form edits set to `text` (see `editableText`). */
+export function withEditedText(a: Annotation, text: string): Annotation {
+  if (a.kind === "comment") return { ...a, text };
+  if (a.kind === "deletion") {
+    const { note: _, ...rest } = a;
+    return text.trim() ? { ...rest, note: text } : rest;
+  }
+  return { ...a, text: (a.text.startsWith("\n") ? "\n" : "") + text };
+}
+
+/** A comment on code a change removed (see `Comment`). */
+export function isRemoved(a: Annotation): boolean {
+  return a.kind === "comment" && a.removed === true;
+}
+
+/**
+ * Makes a comment on `removed`, text a change took out of the file at `path`,
+ * at `at`: the place in the file's current text, `text`, where it was.
+ */
+export function createRemovedComment(args: {
+  path: string;
+  text: string;
+  at: Position;
+  removed: string;
+  comment: string;
+  id?: string;
+  now?: Date;
+}): Annotation {
+  const point = createAnnotation({
+    path: args.path,
+    text: args.text,
+    range: { start: args.at, end: args.at },
+    content: { kind: "comment", text: args.comment, removed: true },
+    id: args.id,
+    now: args.now,
+  });
+  return { ...point, quote: args.removed };
 }

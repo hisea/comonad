@@ -58,7 +58,7 @@ command = "comonad-mcp"
 Tools (paths are relative to the folder; `folder` is the absolute path of the folder you opened in Comonad):
 
 - `list_folders`: the folders that have annotations, with pending and handled counts.
-- `list_annotations(folder, file?, status?)`: `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). The result also has the same Markdown text that "Copy for agent" gives. Pending annotations listed here show as sent in the app.
+- `list_annotations(folder, file?, status?)`: `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). A comment made on removed lines in the diff has `removed` set: its quote is the removed code, and its lines are where that code was. One made in the diff also has the `base` the changes were measured against. The result also has the same Markdown text that "Copy for agent" gives. Pending annotations listed here show as sent in the app.
 - `get_annotation(folder, id)`.
 - `mark_handled(folder, id, reply)`: the annotation shows as handled in the app, muted, with the reply under it; it can be reopened or deleted there. The Annotations panel filters pending, handled or all annotations.
 - `reopen(folder, id)`.

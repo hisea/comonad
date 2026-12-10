@@ -8,7 +8,7 @@ import type { AgentConfig } from "./connect";
 import { COPY_HINT } from "./copy";
 import type { FolderAnnotations } from "./annotations/folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./annotations/draw";
-import { type Annotation, type Filter, type Kind, comparePositions, FILTERS, isHandled, shownBy } from "./annotations/model";
+import { type Annotation, type Filter, type Kind, comparePositions, FILTERS, isHandled, isRemoved, shownBy } from "./annotations/model";
 
 /** The keys of the three actions. */
 export const ACTION_KEYS: Record<Kind, string> = {
@@ -33,8 +33,8 @@ function SmallButton(props: { testID?: string; label: string; accessibilityLabel
   );
 }
 
-/** The actions on a selection, floating over the editor's top right corner. */
-export function SelectionActions(props: { onAction: (kind: Kind) => void }) {
+/** The actions on a selection, floating over the editor's top right corner; only a comment with `commentOnly`. */
+export function SelectionActions(props: { onAction: (kind: Kind) => void; commentOnly?: boolean }) {
   const action = (kind: Kind, label: string) => (
     <Button
       testID={`annotate-${kind}`}
@@ -52,8 +52,10 @@ export function SelectionActions(props: { onAction: (kind: Kind) => void }) {
       class="absolute right-5 top-2 flex-row gap-0.5 rounded-md border border-border bg-background p-0.5 shadow-md"
     >
       {action("comment", "Comment")}
-      {action("deletion", "Suggest deletion")}
-      {action("insertion", "Suggest insertion")}
+      <If when={!props.commentOnly}>
+        {action("deletion", "Suggest deletion")}
+        {action("insertion", "Suggest insertion")}
+      </If>
     </View>
   );
 }
@@ -125,19 +127,22 @@ function Reply(props: { testID: string; reply: string; class?: string }) {
 }
 
 /**
- * An annotation's block in the editor: what it says, with Edit and Delete.
- * A handled one is muted, with the agent's reply under it, and is reopened
- * rather than edited.
+ * An annotation's block in the editor or the diff: what it says, with Edit and
+ * Delete. A comment on removed code shows the removed lines, unless
+ * `hideRemoved` (the diff shows them right above). A handled one is muted,
+ * with the agent's reply under it, and is reopened rather than edited.
  */
 export function AnnotationCard(props: {
   annotation: Annotation;
   onEdit: () => void;
   onDelete: () => void;
-  onReopen: () => void;
+  onReopen?: () => void;
+  hideRemoved?: boolean;
 }) {
   const a = () => props.annotation;
   // 1-based, for the test ids: the annotation's, which follows the text as it reloads.
   const line = () => annotationLine(a()) + 1;
+  const removed = () => (isRemoved(a()) && !props.hideRemoved ? a().quote.replace(/\n$/, "") : "");
   const lines = () => a().kind === "insertion" && !insertionAsChip(a() as never);
   const handled = () => isHandled(a());
   const body = () => {
@@ -165,10 +170,21 @@ export function AnnotationCard(props: {
               <SmallButton testID={`edit:${line()}`} label="Edit" accessibilityLabel={`Edit ${kindName(a()).toLowerCase()}`} onPress={props.onEdit} />
             }
           >
-            <SmallButton testID={`reopen:${line()}`} label="Reopen" accessibilityLabel={`Reopen ${kindName(a()).toLowerCase()}`} onPress={props.onReopen} />
+            <If when={props.onReopen}>
+              {(reopen) => (
+                <SmallButton testID={`reopen:${line()}`} label="Reopen" accessibilityLabel={`Reopen ${kindName(a()).toLowerCase()}`} onPress={reopen()} />
+              )}
+            </If>
           </If>
           <SmallButton testID={`delete:${line()}`} label="Delete" accessibilityLabel={`Delete ${kindName(a()).toLowerCase()}`} onPress={props.onDelete} />
         </View>
+        <If when={removed()}>
+          <View selectable>
+            <Text testID={`removed:${line()}`} class="font-mono text-[13px] text-red-700 line-through dark:text-red-300">
+              {removed()}
+            </Text>
+          </View>
+        </If>
         <If when={body()}>
           <View selectable>
             <Text

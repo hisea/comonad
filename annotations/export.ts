@@ -32,6 +32,9 @@ export function exportMarkdown(annotations: readonly Annotation[], options: Expo
     `${count(annotations.length, "note")} on ${count(fileCount, "file")}. ` +
       "Line numbers are 1-based and refer to the files as they were when the notes were made.",
   ];
+  // What the notes made in the diff view reviewed.
+  const bases = [...new Set(annotations.flatMap((a) => (a.base === undefined ? [] : [a.base])))].sort();
+  if (bases.length > 0) parts.push(`Base: the changes against ${bases.map(inlineCode).join(" and against ")}.`);
   let n = 0;
   for (const p of [...byPath.keys()].sort()) {
     parts.push(`## \`${p}\``);
@@ -72,7 +75,8 @@ function section(n: number, a: Annotation): string {
   const quoted = () => codeBlock(a.quote, lang);
   switch (a.kind) {
     case "comment":
-      out.push(`### ${n}. Comment on ${lines.label}`, quoted(), a.text.trim());
+      if (a.removed) out.push(`### ${n}. Comment on removed code, ${removedPlace(a.range)}`, `${removedBy(a)}:`, quoted(), a.text.trim());
+      else out.push(`### ${n}. Comment on ${lines.label}`, quoted(), a.text.trim());
       break;
     case "deletion": {
       const what = wholeLines(a) ? (lines.count === 1 ? "this line" : "these lines") : "this text";
@@ -102,7 +106,8 @@ function staleSection(n: number, a: Annotation): string {
   const what = wholeLines(a) ? "these lines" : "this text";
   switch (a.kind) {
     case "comment":
-      out.push(`### ${n}. Comment in ${file}`, codeBlock(a.quote, lang), a.text.trim());
+      if (a.removed) out.push(`### ${n}. Comment on removed code in ${file}`, `${removedBy(a)}:`, codeBlock(a.quote, lang), a.text.trim());
+      else out.push(`### ${n}. Comment in ${file}`, codeBlock(a.quote, lang), a.text.trim());
       break;
     case "deletion":
       out.push(`### ${n}. Suggested deletion in ${file}`, codeBlock(a.quote, lang), `Delete ${what}.`);
@@ -143,6 +148,18 @@ function stalePlace(a: Insertion): { place: string; text: string } {
   const tail = a.after.replace(/^\n/, "").split("\n", 1)[0];
   if (tail.trim()) return { place: `Insert right before ${inlineCode(tail.trimEnd())}`, text };
   return { place: "Insert where the file had a blank line", text };
+}
+
+/** Where removed code was, in words, from the empty range of the place in the file. */
+function removedPlace(range: Range): string {
+  const { line, column } = range.start;
+  if (column > 0) return `in line ${line + 1}`;
+  return line === 0 ? "at the start of the file" : `after line ${line}`;
+}
+
+/** What removed the code a comment is on: the change against its base. */
+function removedBy(a: Annotation): string {
+  return a.base === undefined ? "Removed by the change" : `Removed by the change against ${inlineCode(a.base)}`;
 }
 
 /** The lines a range covers, 1-based; a range ending at the start of a line does not cover that line. */

@@ -274,6 +274,7 @@ function FolderView(props: { path: string }) {
                       git={git}
                       change={diffChange()!}
                       base={changes.base()}
+                      notes={notes}
                       file={{ index: diffIndex(), count: changeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}
                       onFile={stepFile}

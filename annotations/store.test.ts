@@ -182,6 +182,14 @@ test("a reply is text when there is one", () => {
   expect(() => parseStoreFile(file({ ...sample()[2], reply: 3 }))).toThrow("annotation 0: a reply that is not text");
 });
 
+test("a comment on removed code, and the base of the diff it was made on, are kept", () => {
+  const file = (a: object) => JSON.stringify({ version: 1, folder: "/f", annotations: [a] });
+  const removed = { ...sample()[0], removed: true, base: "main" };
+  expect(parseStoreFile(file(removed)).annotations[0]).toEqual(removed);
+  expect(() => parseStoreFile(file({ ...removed, removed: false }))).toThrow("annotation 0: a removed mark that is not true");
+  expect(() => parseStoreFile(file({ ...removed, base: 1 }))).toThrow("annotation 0: a base that is not text");
+});
+
 test("updateAnnotations changes what the store has under its lock, one change after the other", async () => {
   const files = new MemoryFs();
   await saveAnnotations(DIR, FOLDER, [], files);
