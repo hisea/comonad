@@ -300,12 +300,18 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
       const line = source.slice(lineStart, lineEnd);
       const container = CONTAINER.exec(line)!;
       const content = line.slice(container[0].length);
-      // A fence, as the splitter reads one (indented by 3 spaces at most): its code starts on the next
-      // line, its info string (```js) is not code.
-      if (fenceOpen(content)) {
+      // Inside a list item or a quote (a container marker, or not the block's first line): indent
+      // counts from the item's content, which is not known here.
+      const nested = container[0] !== "" || lineStart > 0;
+      // A fence, as the splitter reads one (indented by 3 spaces at most); nested, at any indent when
+      // its info string is the code block's own. Its code starts on the next line: the info string
+      // (```js) is not code.
+      const loose = nested ? fenceOpen(content.trimStart()) : null;
+      const info = [b.language, b.meta].filter(Boolean).join(" ").replace(/\s+/g, " ");
+      if (fenceOpen(content) || (loose && loose.info.replace(/\s+/g, " ") === info)) {
         cursor = lineEnd + 1;
         piece(b.code);
-      } else if (container[0] || !indentedCode(lineStart, b.code)) piece(b.code);
+      } else if (nested || !indentedCode(lineStart, b.code)) piece(b.code);
       return b;
     },
   });

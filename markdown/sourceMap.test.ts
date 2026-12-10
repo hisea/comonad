@@ -145,6 +145,16 @@ test("a fence indented by 1 to 3 spaces is a fence; in a list item too", () => {
   expect(p?.ok && p.range.start).toEqual({ line: 2, column: 2 });
 });
 
+test("a fence in a list item indented 4 spaces from the margin is still a fence", () => {
+  const text = md("- item", "    ```js", "    js", "    ```");
+  const p = placeSelection(selectIn(text, "js"), splitMarkdown(text), mapOf);
+  expect(p?.ok && p.range).toEqual({ start: { line: 2, column: 4 }, end: { line: 2, column: 6 } });
+  // With an info string of several words, in a numbered item.
+  const numbered = md("1. item", "", "    ```ts title=a", "    ts", "    ```");
+  const q = placeSelection(selectIn(numbered, "ts"), splitMarkdown(numbered), mapOf);
+  expect(q?.ok && q.range.start).toEqual({ line: 3, column: 4 });
+});
+
 test("a selection across blocks runs from the first block's text to the last's", () => {
   const text = md("First paragraph here.", "", "- one", "- two", "", "Last words.");
   const blocks = splitMarkdown(text);
