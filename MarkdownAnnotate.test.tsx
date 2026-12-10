@@ -137,6 +137,21 @@ test("a comment on rendered text: highlighted, its card under the block, stored 
   await removeCopy(dir);
 });
 
+test("a selection sent while the rendered view is away reaches it when it comes back", async () => {
+  const dir = await copyFixture("md-selection-away", MARKDOWN_FIXTURE);
+  const source = await fs.readFile(`${dir}/guide.md`, "utf8");
+  const app = await openGuide(dir);
+  const selection = selectionOf(source, "emphasis");
+
+  await app.press("id:view-source");
+  await app.waitFor("id:code-editor");
+  await select(app, selection);
+  await app.press("id:view-rendered");
+  await app.waitFor("id:markdown-view");
+  await app.waitFor("id:selection-actions");
+  await removeCopy(dir);
+});
+
 test("a suggested deletion is struck in red; a suggested insertion is a card under its block", async () => {
   const dir = await copyFixture("md-annotate-suggest", MARKDOWN_FIXTURE);
   const source = await fs.readFile(`${dir}/guide.md`, "utf8");

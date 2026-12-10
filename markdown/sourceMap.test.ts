@@ -2,13 +2,14 @@ import { expect, test } from "nsh/test";
 import { TextView, type TextViewDocument } from "nsh/base";
 import { lineStarts, offsetAt, type Range } from "../annotations/model";
 import { type MdBlock, splitMarkdown } from "./blocks";
-import { mermaidSource } from "./diagrams";
+import { MERMAID_EXTENSION, mermaidSource } from "./diagrams";
 import { offsetInBlock, placeSelection, type RenderedSelection } from "./selection";
 import { blockMap, type BlockMap, markDocument, type MarkStyle, placeEnd, placeInBlock, placeStart } from "./sourceMap";
 
 const md = (...lines: string[]) => lines.join("\n");
 
-const mapOf = (b: MdBlock): BlockMap | null => (mermaidSource(b) !== null ? null : blockMap(TextView.parse(b.source), b.source));
+const mapOf = (b: MdBlock): BlockMap | null =>
+  mermaidSource(b) !== null ? null : blockMap(TextView.parse(b.source, null, [MERMAID_EXTENSION]), b.source);
 
 /** The source text `range` covers in `text`. */
 function quote(text: string, range: Range): string {
@@ -201,6 +202,27 @@ test("front matter maps to its lines; code that is not read here is refused, not
   expect(placed(quoted, selectIn(quoted, "code"))).toMatch(/no exact place/);
   // Its text before the code still is.
   expect(placed(quoted, selectIn(quoted, "item"))).toBe("item");
+});
+
+test("a Mermaid fence nested in a list or a quote maps its code, and the text after it", () => {
+  const text = md("- item", "", "  ```mermaid", "  graph TD", "  ```", "", "  after");
+  const [b] = splitMarkdown(text);
+  const map = mapOf(b)!;
+  expect(map.text).toBe("item\ngraph TD\nafter");
+  const p = placeSelection(selectIn(text, "graph TD"), [b], mapOf);
+  expect(p?.ok && p.range).toEqual({ start: { line: 3, column: 2 }, end: { line: 3, column: 10 } });
+  expect(placed(text, selectIn(text, "after"))).toBe("after");
+});
+
+test("a mark after a nested Mermaid fence lands on its text", () => {
+  const text = md("- item", "", "  ```mermaid", "  graph TD", "  ```", "", "  after");
+  const doc = TextView.parse(text, null, [MERMAID_EXTENSION]);
+  const map = blockMap(doc, text);
+  const start = text.indexOf("after");
+  const markedDoc = markDocument(doc, map, [{ start, end: start + "after".length, style: HL }]);
+  expect(TextView.plainText(markedDoc)).toBe("item\ngraph TD\nafter");
+  expect(JSON.stringify(markedDoc)).toContain('"type":"custom"');
+  expect(JSON.stringify(markedDoc)).toContain('"content":[{"type":"text","text":"after"}]');
 });
 
 test("a selection across blocks runs from the first block's text to the last's", () => {

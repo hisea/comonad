@@ -509,9 +509,10 @@ function FileView(props: {
   });
 
   const onEdit = (next: string) => {
-    const disk = diskText();
-    if (next === editorText(disk)) return buffer.set(null);
-    if (buffer() === null) base = disk;
+    const disk = open.text();
+    // A file that is not text (binary, too large) is not what the retained text would return to.
+    if (disk !== null && next === editorText(disk)) return buffer.set(null);
+    if (buffer() === null) base = disk ?? "";
     buffer.set(next);
   };
 

@@ -187,6 +187,24 @@ test("the rendered view follows the disk: changed blocks are drawn again and mar
   await removeCopy(dir);
 });
 
+test("a block keeps its marker when the lines deleted lie in the gap before it", async () => {
+  const dir = await copyFixture("md-delete-gap", MARKDOWN_FIXTURE);
+  const app = await openFolder(dir);
+  await app.press("text:docs");
+  await app.press("text:other.md");
+  await app.waitFor("text:Back to the guide.");
+  expect(app.count("id:md-changed:7")).toBe(0);
+
+  // The paragraph's line goes, leaving its blank line: the deletion is in the gap before the next block.
+  const file = `${dir}/docs/other.md`;
+  const text = await fs.readFile(file, "utf8");
+  await fs.writeFile(file, text.replace("Line 1 of filler.\n", ""));
+  await app.waitFor("id:md-changed:7", { timeout: 1000 });
+  expect(app.count("id:md-changed:7")).toBe(1);
+  expect(app.texts()).toContain("Line 2 of filler.");
+  await removeCopy(dir);
+});
+
 test("the block at the top stays in view when it changes itself and blocks are added above it", async () => {
   const dir = await copyFixture("md-sync-top", MARKDOWN_FIXTURE);
   const app = await openFolder(dir);
