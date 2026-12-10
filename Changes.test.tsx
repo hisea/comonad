@@ -23,7 +23,11 @@ const FIXTURE_STATUS =
 /** Stands in for git in `folder`: answers by the arguments after `git --no-optional-locks -C <folder>`. */
 function fakeGit(folder: string, answers: Record<string, Answer>) {
   const calls: { args: string; at: number }[] = [];
-  const run = (command: string, args: string[]) => {
+  const run = (command: string, args: string[], options?: { cwd?: string }) => {
+    // git starts in a directory the sandbox allows (headless runs have no data directory); -C points it at the folder.
+    if (options?.cwd !== "/tmp/comonad-tests") {
+      throw Object.assign(new Error(`git started in ${options?.cwd}`), { code: "ERR_ACCESS_DENIED" });
+    }
     if (command !== "git" || args[0] !== "--no-optional-locks" || args[1] !== "-C" || args[2] !== folder) {
       throw Object.assign(new Error(`unexpected ${command} ${args.join(" ")}`), { code: "ERR_ACCESS_DENIED" });
     }

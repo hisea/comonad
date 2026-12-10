@@ -76,7 +76,8 @@ function fields(record: string, n: number): string[] | null {
  * unstaged and untracked together. `prefix` is the open folder's path in the
  * repository (`git rev-parse --show-prefix`). A file added to the index and
  * deleted from the working tree is in neither HEAD nor the folder, so it is
- * left out; an unmerged file counts as modified.
+ * left out; an unmerged file counts as modified, and so does a file whose
+ * deletion is staged while it is back in the working tree.
  */
 export function parseStatus(out: string, prefix = ""): Change[] {
   const records = out.split("\0");
@@ -95,7 +96,8 @@ export function parseStatus(out: string, prefix = ""): Change[] {
       const p = inFolder(prefix, f[8]);
       if (x === "A") {
         if (y !== "D") changes.push({ path: p, kind: "added" });
-      } else if (x === "D" || y === "D") changes.push({ path: p, kind: "deleted" });
+      } else if (y === "D" || (x === "D" && y === ".")) changes.push({ path: p, kind: "deleted" });
+      // Includes a staged deletion with the file back in the working tree (`DA`, `DM`): it was in HEAD and is there now.
       else changes.push({ path: p, kind: "modified" });
     } else if (type === "2") {
       // 2 XY sub mH mI mW hH hI Xscore path NUL origPath
@@ -117,7 +119,7 @@ export function parseStatus(out: string, prefix = ""): Change[] {
     }
     // "#" headers and "!" ignored files are not changes.
   }
-  return sortChanges(changes);
+  return sortChanges(recreated(changes));
 }
 
 /**
@@ -154,6 +156,20 @@ export function parseUntracked(out: string, prefix = ""): Change[] {
     .split("\0")
     .filter((p) => p !== "")
     .map((p) => ({ path: inFolder(prefix, p), kind: "added" as const }));
+}
+
+/**
+ * A staged deletion of a file that is back in the working tree shows twice in
+ * `git status`: deleted (`1 D.`) and untracked (`? path`). It was in HEAD and
+ * is there now: one modified file.
+ */
+function recreated(changes: Change[]): Change[] {
+  const deleted = new Set(changes.filter((c) => c.kind === "deleted").map((c) => c.path));
+  const back = new Set(changes.filter((c) => c.kind === "added" && deleted.has(c.path)).map((c) => c.path));
+  if (back.size === 0) return changes;
+  return changes
+    .filter((c) => !(back.has(c.path) && c.kind === "added"))
+    .map((c) => (back.has(c.path) && c.kind === "deleted" ? { path: c.path, kind: "modified" as const } : c));
 }
 
 function sortChanges(changes: Change[]): Change[] {
@@ -215,7 +231,7 @@ export async function readChanges(git: Git, base: Base): Promise<ChangesResult> 
     if (diff.code !== 0) return { state: "error", message: firstError(diff.stderr, "git diff failed") };
     const tracked = parseNameStatus(diff.stdout, prefix);
     const added = untracked.code === 0 ? parseUntracked(untracked.stdout, prefix) : [];
-    return { state: "ok", changes: sortChanges([...tracked, ...added]) };
+    return { state: "ok", changes: sortChanges(recreated([...tracked, ...added])) };
   } catch (e) {
     return failure(e);
   }

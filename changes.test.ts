@@ -9,7 +9,7 @@ import {
   readBaseChoices,
   readChanges,
 } from "./changes";
-import type { Git, GitOutput } from "./git";
+import { type Git, type GitOutput, gitCwd } from "./git";
 
 // Output recorded from git 2.53 on a repository whose `app` folder has every
 // kind of change: a staged rename to a non-ASCII name with a space, a staged
@@ -82,6 +82,24 @@ test("parseStatus: unstaged deletion, both-modified, unmerged, rename then delet
     { path: "new name.rs", kind: "renamed", from: "old name.rs" },
     { path: "was here.rs", kind: "deleted" },
   ]);
+});
+
+// Recorded from git 2.53: `git rm f.txt`, then f.txt written again; and the
+// same after `git add -N f.txt`, which gives `DA`.
+const STATUS_RECREATED =
+  "1 D. N... 100644 000000 000000 78981922613b2afb6025042ff6bd878ac1994e85 0000000000000000000000000000000000000000 f.txt\0" +
+  "1 D. N... 100644 000000 000000 61780798228d17af2d34fce4cfbdf35556832472 0000000000000000000000000000000000000000 g.txt\0" +
+  "? f.txt\0";
+const STATUS_RECREATED_DA =
+  "1 DA N... 100644 000000 100644 78981922613b2afb6025042ff6bd878ac1994e85 0000000000000000000000000000000000000000 f.txt\0";
+
+test("parseStatus: a staged deletion with the file back on disk is modified, not deleted", () => {
+  expect(parseStatus(STATUS_RECREATED)).toEqual([
+    { path: "f.txt", kind: "modified" },
+    { path: "g.txt", kind: "deleted" },
+  ]);
+  expect(parseStatus(STATUS_RECREATED_DA)).toEqual([{ path: "f.txt", kind: "modified" }]);
+  expect(parseStatus("1 DM N... 100644 000000 100644 a b f.txt\0")).toEqual([{ path: "f.txt", kind: "modified" }]);
 });
 
 test("parseStatus: nothing changed", () => {
@@ -251,4 +269,25 @@ test("readBaseChoices lists branches and commits, and nothing when git fails", a
     commits: [{ hash: "abc", short: "ab", subject: "base" }],
   });
   expect(await readBaseChoices(fakeGit({}))).toEqual({ branches: [], commits: [] });
+});
+
+test("readChanges against a commit: a file deleted from the index and written again is modified", async () => {
+  const git = fakeGit({
+    "rev-parse --show-prefix": { stdout: "\n" },
+    "rev-parse --verify --quiet HEAD^{commit}": { stdout: "c0ffee\n" },
+    "diff --name-status -z -M c0ffee -- .": { stdout: "D\0f.txt\0D\0g.txt\0" },
+    "ls-files --others --exclude-standard --full-name -z -- .": { stdout: "f.txt\0" },
+  });
+  expect(await readChanges(git, { kind: "commit", rev: "HEAD" })).toEqual({
+    state: "ok",
+    changes: [
+      { path: "f.txt", kind: "modified" },
+      { path: "g.txt", kind: "deleted" },
+    ],
+  });
+});
+
+test("gitCwd is the data directory, else the tests' write root", () => {
+  expect(gitCwd("/data/app.comonad")).toBe("/data/app.comonad");
+  expect(gitCwd(null)).toBe("/tmp/comonad-tests");
 });

@@ -2,6 +2,7 @@
 // `Git`, so tests can answer with recorded output: the headless test engine
 // cannot start processes (nsh 0.9.0).
 
+import fs from "fs/promises";
 import process from "process";
 
 /** What a git command gave. */
@@ -16,15 +17,28 @@ export interface GitOutput {
 export type Git = (args: readonly string[]) => Promise<GitOutput>;
 
 /**
- * The `Git` of `folder`: `git -C <folder> …`. The child's working directory
- * must be inside an `fs.write` root, so it is the app's data directory (the
- * default), and `-C` points git at the folder, which needs no write grant.
- * `--no-optional-locks` keeps `git status` from writing the index while an
- * agent works in the repository.
+ * Where git is started. nsh refuses a child whose working directory is not in
+ * an `fs.write` root; the app's data directory is one (`${dataDir}` in
+ * `nsh.json`). A host without a data directory (a headless run) has only the
+ * tests' root, `/tmp/comonad-tests`. git writes nothing there: `-C` sends it
+ * to the open folder.
  */
-export function gitIn(folder: string): Git {
+export function gitCwd(dataDir: string | null = process.dataDir): string {
+  return dataDir ?? "/tmp/comonad-tests";
+}
+
+/**
+ * The `Git` of `folder`: `git -C <folder> …`, started in `cwd`, which is made
+ * if it is missing (nsh makes the data directory only when it picks the
+ * directory itself). `--no-optional-locks` keeps `git status` from writing
+ * the index while an agent works in the repository.
+ */
+export function gitIn(folder: string, cwd: string = gitCwd()): Git {
+  let ready: Promise<unknown> | null = null;
   return async (args) => {
-    const out = await process.run("git", ["--no-optional-locks", "-C", folder, ...args], { timeoutMs: 20_000 });
+    ready ??= fs.mkdir(cwd, { recursive: true }).catch(() => undefined);
+    await ready;
+    const out = await process.run("git", ["--no-optional-locks", "-C", folder, ...args], { cwd, timeoutMs: 20_000 });
     return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
   };
 }
