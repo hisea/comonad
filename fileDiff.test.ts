@@ -35,6 +35,11 @@ test("utf8Length counts bytes, and textSide's limit is in bytes", () => {
   expect(wide.length).toBeLessThan(MAX_DIFF_BYTES);
   expect(textSide(wide).kind).toBe("huge");
   expect(textSide("語".repeat(1000)).kind).toBe("text");
+  // A byte order mark left out of the text still counts: exactly the limit without it is over the limit with it.
+  const full = "x".repeat(MAX_DIFF_BYTES);
+  expect(textSide(full).kind).toBe("text");
+  expect(textSide(full, true).kind).toBe("huge");
+  expect(textSide("x".repeat(MAX_DIFF_BYTES - 3), true).kind).toBe("text");
 });
 
 test("diffContent: an absent side is empty; binary, huge and errors win over text", () => {
@@ -98,8 +103,10 @@ test("readBlob leaves out a byte order mark and says it had one; diffContent not
   expect(diffContent(withBom, textSide("abc\n", true))).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n" });
   expect(diffContent(withBom, plain)).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n", bom: "removed" });
   expect(diffContent(plain, withBom)).toEqual({ kind: "texts", oldText: "abc\n", newText: "abc\n", bom: "added" });
-  // A whole file added or deleted is not noted.
-  expect(diffContent({ kind: "absent" }, withBom)).toEqual({ kind: "texts", oldText: "", newText: "abc\n" });
+  // A file added or deleted with a mark adds or removes it.
+  expect(diffContent({ kind: "absent" }, withBom)).toEqual({ kind: "texts", oldText: "", newText: "abc\n", bom: "added" });
+  expect(diffContent(withBom, { kind: "absent" })).toEqual({ kind: "texts", oldText: "abc\n", newText: "", bom: "removed" });
+  expect(diffContent({ kind: "absent" }, plain)).toEqual({ kind: "texts", oldText: "", newText: "abc\n" });
 });
 
 const hunk = (index: number, oldStart: number, newStart: number): DiffHunk => ({

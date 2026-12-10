@@ -194,8 +194,9 @@ test("a byte order mark is not a change of the first line; one added or removed 
   const BOM = "\uFEFF";
   const base = "first\nsecond\nthird\n";
   const { app, dir } = await openChanged("diff-bom", {
-    status: modified("kept.txt") + modified("added.txt") + modified("removed.txt"),
+    status: modified("kept.txt") + modified("added.txt") + modified("removed.txt") + untracked("new.txt") + deleted("old.txt"),
     answers: {
+      ...blob("old.txt", "fff4", BOM + base),
       ...blob("kept.txt", "fff1", BOM + base),
       ...blob("added.txt", "fff2", base),
       ...blob("removed.txt", "fff3", BOM + base),
@@ -204,6 +205,7 @@ test("a byte order mark is not a change of the first line; one added or removed 
   await fs.writeFile(path.join(dir, "kept.txt"), BOM + base.replace("third", "THIRD"));
   await fs.writeFile(path.join(dir, "added.txt"), BOM + base);
   await fs.writeFile(path.join(dir, "removed.txt"), base);
+  await fs.writeFile(path.join(dir, "new.txt"), BOM + base);
 
   // Both have one: only the third line changed.
   await app.press("id:change:kept.txt");
@@ -219,6 +221,14 @@ test("a byte order mark is not a change of the first line; one added or removed 
   await app.press("id:change:removed.txt");
   await app.waitFor("text:Byte order mark removed");
   await app.waitUntil(() => position(app) === "No changes");
+
+  // A file added or deleted with one: the note too.
+  await app.press("id:change:new.txt");
+  await app.waitFor("text:Byte order mark added");
+  await app.waitUntil(() => app.texts().includes("+3 −0"));
+  await app.press("id:change:old.txt");
+  await app.waitFor("text:Byte order mark removed");
+  await app.waitUntil(() => app.texts().includes("+0 −3"));
 });
 
 test("a binary file and a file too large show a note; a 10,000-line change shows", async () => {

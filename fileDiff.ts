@@ -28,7 +28,7 @@ export type Side =
 
 /** What a diff shows: both texts, or why it cannot. */
 export type DiffContent =
-  /** `bom`: a byte order mark was added or removed, both sides being files. */
+  /** `bom`: a byte order mark was added or removed (with the file, too). */
   | { kind: "texts"; oldText: string; newText: string; bom?: "added" | "removed" }
   | { kind: "binary" }
   | { kind: "huge" }
@@ -55,10 +55,15 @@ export function utf8Length(text: string): number {
   return n;
 }
 
-/** `text` as a side, or `huge` when it is too large to diff: over `MAX_DIFF_BYTES` in UTF-8, or `MAX_DIFF_LINES`. */
+/**
+ * `text` as a side, or `huge` when it is too large to diff: over
+ * `MAX_DIFF_BYTES` in UTF-8, the byte order mark `text` left out counted (3
+ * bytes), or over `MAX_DIFF_LINES`.
+ */
 export function textSide(text: string, bom = false): Side {
+  const limit = MAX_DIFF_BYTES - (bom ? 3 : 0);
   // Each UTF-16 unit is at most 3 bytes: a text short enough is not counted byte by byte.
-  const tooLarge = text.length > MAX_DIFF_BYTES || (text.length * 3 > MAX_DIFF_BYTES && utf8Length(text) > MAX_DIFF_BYTES);
+  const tooLarge = text.length > limit || (text.length * 3 > limit && utf8Length(text) > limit);
   if (tooLarge || lineCount(text) > MAX_DIFF_LINES) return { kind: "huge" };
   return bom ? { kind: "text", text, bom: true } : { kind: "text", text };
 }
@@ -71,8 +76,10 @@ export function diffContent(oldSide: Side | null, newSide: Side | null): DiffCon
   if (oldSide.kind === "huge" || newSide.kind === "huge") return { kind: "huge" };
   const text = (s: Side) => (s.kind === "text" ? s.text : "");
   const texts = { kind: "texts" as const, oldText: text(oldSide), newText: text(newSide) };
-  if (oldSide.kind !== "text" || newSide.kind !== "text" || !oldSide.bom === !newSide.bom) return texts;
-  return { ...texts, bom: newSide.bom ? "added" : "removed" };
+  // An absent side has no mark: a file added with one adds it, a file deleted with one removes it.
+  const hasBom = (s: Side) => s.kind === "text" && s.bom === true;
+  if (hasBom(oldSide) === hasBom(newSide)) return texts;
+  return { ...texts, bom: hasBom(newSide) ? "added" : "removed" };
 }
 
 /** git's `<rev>:<path>` for a path relative to the open folder (git runs with `-C` there). */
