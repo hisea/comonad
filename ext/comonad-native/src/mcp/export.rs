@@ -2,7 +2,7 @@
 //! agent. A port of `annotations/export.ts`, kept to the same output by the
 //! shared cases in `annotations/export-cases.json`, which both test.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::anchor::{Annotation, CONTEXT_LENGTH, Kind, Range};
 
@@ -30,16 +30,17 @@ pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (
         ),
     ];
     // What the notes made in the diff view reviewed.
-    let bases: BTreeSet<&str> = annotations.iter().filter_map(|a| a.base.as_deref()).collect();
+    let mut bases: Vec<&str> = annotations.iter().filter_map(|a| a.base.as_deref()).collect();
+    bases.sort_by(|a, b| compare_text(a, b));
+    bases.dedup();
     if !bases.is_empty() {
         let list: Vec<String> = bases.iter().map(|b| inline_code(b)).collect();
         parts.push(format!("Base: the changes against {}.", list.join(" and against ")));
     }
     let mut n = 0;
-    // BTreeMap's order is byte order: for UTF-8 the order of code points, which
-    // matches JavaScript's UTF-16 order except between U+E000–U+FFFF and the
-    // characters past U+FFFF, which no file name here is expected to mix.
-    for (p, list) in &by_path {
+    let mut paths: Vec<(&str, Vec<usize>)> = by_path.into_iter().collect();
+    paths.sort_by(|(a, _), (b, _)| compare_text(a, b));
+    for (p, list) in &paths {
         parts.push(format!("## {}", inline_code(p)));
         let mut list = list.clone();
         list.sort_by_key(|&i| annotations[i].range.start);
@@ -52,7 +53,7 @@ pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (
     let mut stale_list: Vec<usize> = (0..annotations.len()).filter(|&i| is_stale(&annotations[i])).collect();
     stale_list.sort_by(|&x, &y| {
         let (a, b) = (&annotations[x], &annotations[y]);
-        a.path.cmp(&b.path).then(a.range.start.cmp(&b.range.start))
+        compare_text(&a.path, &b.path).then(a.range.start.cmp(&b.range.start))
     });
     if !stale_list.is_empty() {
         parts.push("## Notes on code that has changed".into());
@@ -72,6 +73,12 @@ pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (
 
 fn count(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Compares strings as the app's `sort` does: by UTF-16 code unit, not by code
+/// point (which UTF-8 byte order gives), so files are in the same order.
+fn compare_text(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }
 
 fn s(units: &[u16]) -> String {
