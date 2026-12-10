@@ -40,6 +40,8 @@ export function FileTree(props: {
   conflict?: ReadonlySet<string>;
   changed?: ReadonlyMap<string, ChangeKind>;
   current?: string | null;
+  /** A directory was read (again), for the Quick Open file list. */
+  onListing?: (dir: string, listing: Listing) => void;
 }) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
   const failed = signal<ReadonlyMap<string, string>>(new Map());
@@ -59,7 +61,10 @@ export function FileTree(props: {
       const listing = await listDirectory(dir);
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
       const known = listings().get(dir);
-      if (!known || !sameListing(known, listing)) listings.update((m) => new Map(m).set(dir, listing));
+      if (!known || !sameListing(known, listing)) {
+        listings.update((m) => new Map(m).set(dir, listing));
+        props.onListing?.(dir, listing);
+      }
       if (failed().has(dir)) failed.update((m) => without(m, dir));
     } catch (e) {
       const err = e as { code?: string; message?: string };
