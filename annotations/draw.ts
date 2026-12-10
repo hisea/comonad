@@ -1,0 +1,184 @@
+// How annotations are drawn in the code view: the editor's decorations (a
+// highlight, a gutter mark, a label) and its blocks (room under a line for a
+// comment, an insertion of several lines or a form). Pure functions of the
+// annotations and the text, so they can be tested without the editor.
+
+import type { EditorBlock, EditorDecoration } from "nsh/base";
+import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions } from "./model";
+
+// Colors that read on a light background and on a dark one: a tint behind the
+// text and a text color for each scheme.
+export const COLORS = {
+  comment: {
+    range: "bg-yellow-300/40 dark:bg-yellow-400/25",
+    mark: "bg-yellow-500",
+  },
+  deletion: {
+    range: "line-through text-red-700 bg-red-500/15 dark:text-red-300 dark:bg-red-500/25",
+    mark: "bg-red-500",
+  },
+  insertion: {
+    chip: "rounded-sm bg-green-600/15 px-0.5 text-green-800 dark:bg-green-400/20 dark:text-green-200",
+    mark: "bg-green-500",
+  },
+  draft: {
+    range: "bg-sky-400/30 dark:bg-sky-400/25",
+    mark: "bg-sky-500",
+  },
+} as const;
+
+/** The id of the draft form's block. */
+export const DRAFT = "\u0000draft";
+
+/** The rows `text` takes in a block, about `perRow` characters to a row. */
+export function textRows(text: string, perRow = 100): number {
+  return text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / perRow)), 0);
+}
+
+const ROW = 18;
+/** The block heights, in points. */
+export const HEIGHTS = {
+  /** A comment, a deletion or a chip insertion: a header row and the text. */
+  card: (text: string) => 44 + (text ? ROW * textRows(text) : 0),
+  /** An insertion drawn as lines: a header row and the lines. */
+  lines: (text: string) => 44 + ROW * text.split("\n").length,
+  form: 152,
+} as const;
+
+/** Where a selection goes: from `start` to `end`, in order. */
+export function ordered(range: Range): Range {
+  return comparePositions(range.start, range.end) <= 0 ? range : { start: range.end, end: range.start };
+}
+
+/**
+ * Where a suggested insertion goes for `selection` (from the anchor to the
+ * caret), in `lines`, the text's lines:
+ * - with text selected, right after it; when the selection ends at the start of
+ *   a line, after the line before it, as new lines;
+ * - with none, after the caret's line, as new lines.
+ * `prefix` is what goes before the inserted text: a line break for new lines.
+ */
+export function insertionPoint(lines: readonly string[], selection: Range): { at: Position; prefix: string } {
+  const { start, end } = ordered(selection);
+  const lineEnd = (line: number) => ({ line, column: lines[line]?.length ?? 0 });
+  if (comparePositions(start, end) === 0) return { at: lineEnd(end.line), prefix: "\n" };
+  if (end.column === 0 && end.line > start.line) return { at: lineEnd(end.line - 1), prefix: "\n" };
+  return { at: end, prefix: "" };
+}
+
+/** The line a block of the annotation stands under: its last line (not one it only ends at the start of). */
+export function blockLine(range: Range): number {
+  const { start, end } = ordered(range);
+  return end.column === 0 && end.line > start.line ? end.line - 1 : end.line;
+}
+
+/** The line an annotation's block stands under: an insertion at a position's line, else its range's last line. */
+export function annotationLine(a: Annotation): number {
+  return a.kind === "insertion" && a.quote.length === 0 ? a.range.start.line : blockLine(a.range);
+}
+
+/** An insertion is drawn as a chip in its line when it is one line inside a line of text; else as lines in a block. */
+export function insertionAsChip(a: Insertion): boolean {
+  return a.quote.length === 0 && a.range.start.column > 0 && !a.text.includes("\n");
+}
+
+/** The text an insertion's block shows: the new lines, without the line break that joins them to the file. */
+export function insertedLines(a: Insertion): string {
+  return a.text.startsWith("\n") ? a.text.slice(1) : a.text;
+}
+
+/** The decorations of `live`, the annotations found in the text, and of the draft's range. */
+export function annotationDecorations(
+  live: readonly Annotation[],
+  lines: readonly string[],
+  draft: Range | null,
+): EditorDecoration[] {
+  const out: EditorDecoration[] = [];
+  const marks = (mark: string) => ({ gutter: { class: mark }, overviewRuler: { class: mark } });
+  for (const a of live) {
+    switch (a.kind) {
+      case "comment":
+        out.push({ range: a.range, class: COLORS.comment.range, ...marks(COLORS.comment.mark) });
+        break;
+      case "deletion":
+        out.push({ range: a.range, class: COLORS.deletion.range, ...marks(COLORS.deletion.mark) });
+        break;
+      case "insertion": {
+        out.push({ range: a.range, ...marks(COLORS.insertion.mark) });
+        if (insertionAsChip(a)) {
+          // A label needs a range on one line that is not empty: the character before the place,
+          // shown as itself followed by the inserted text.
+          const { line, column } = a.range.start;
+          const before = (lines[line] ?? "").slice(column - 1, column);
+          out.push({
+            range: { start: { line, column: column - 1 }, end: { line, column } },
+            label: before + a.text,
+            labelClass: COLORS.insertion.chip,
+          });
+        }
+        break;
+      }
+    }
+  }
+  if (draft) out.push({ range: ordered(draft), class: COLORS.draft.range, ...marks(COLORS.draft.mark) });
+  return out;
+}
+
+/** Whether `a` has a block of its own, whether it is open or not. */
+export function hasOwnBlock(a: Annotation): boolean {
+  switch (a.kind) {
+    case "comment":
+      return true;
+    case "deletion":
+      return Boolean(a.note?.trim());
+    case "insertion":
+      return !insertionAsChip(a);
+  }
+}
+
+/**
+ * The blocks: one under each annotation that has one, or that is `open` (to
+ * edit or delete it), a form for the one being `editing`, and a form for the
+ * draft under its last line.
+ */
+export function annotationBlocks(
+  live: readonly Annotation[],
+  open: ReadonlySet<string>,
+  editing: string | null,
+  draft: { range: Range; kind: Kind } | null,
+): EditorBlock[] {
+  const out: EditorBlock[] = [];
+  for (const a of live) {
+    if (!hasOwnBlock(a) && !open.has(a.id) && editing !== a.id) continue;
+    const height =
+      editing === a.id
+        ? HEIGHTS.form
+        : a.kind === "insertion" && !insertionAsChip(a)
+          ? HEIGHTS.lines(insertedLines(a))
+          : HEIGHTS.card(a.kind === "deletion" ? (a.note ?? "") : a.text);
+    out.push({ id: a.id, line: annotationLine(a), height });
+  }
+  if (draft) {
+    const line = draft.kind === "insertion" ? draft.range.start.line : blockLine(draft.range);
+    out.push({ id: DRAFT, line, height: HEIGHTS.form });
+  }
+  return out;
+}
+
+/** The annotations among `live` that the caret at `at` touches (inside their range or at either end). */
+export function annotationsAt(live: readonly Annotation[], at: Position): Annotation[] {
+  return live.filter((a) => comparePositions(a.range.start, at) <= 0 && comparePositions(at, a.range.end) <= 0);
+}
+
+/** A short name of an annotation's kind, for the UI. */
+export function kindName(a: Annotation | Kind): string {
+  const kind = typeof a === "string" ? a : a.kind;
+  return kind === "comment" ? "Comment" : kind === "deletion" ? "Suggested deletion" : "Suggested insertion";
+}
+
+/** The first line of `text`, cut to `max` characters. */
+export function firstLine(text: string, max = 60): string {
+  const line = text.split("\n").find((l) => l.trim()) ?? "";
+  const trimmed = line.trim();
+  return trimmed.length > max ? trimmed.slice(0, max - 1) + "…" : trimmed;
+}

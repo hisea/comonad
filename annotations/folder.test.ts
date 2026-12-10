@@ -1,0 +1,100 @@
+import { expect, test } from "nsh/test";
+import { folderAnnotations } from "./folder";
+import { type Comment, createAnnotation } from "./model";
+import { type StoreFs, saveAnnotations, storeFileName } from "./store";
+
+// The store runs on files in memory.
+class MemoryFs implements StoreFs {
+  files = new Map<string, string>();
+  async readFile(path: string): Promise<string> {
+    const content = this.files.get(path);
+    if (content === undefined) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+    return content;
+  }
+  async writeFile(path: string, data: string): Promise<void> {
+    this.files.set(path, data);
+  }
+  async rename(from: string, to: string): Promise<void> {
+    this.files.set(to, await this.readFile(from));
+    this.files.delete(from);
+  }
+  async mkdir(): Promise<void> {}
+}
+
+const DIR = "/data/annotations";
+const FOLDER = "/Users/me/project";
+const STORE = `${DIR}/${storeFileName(FOLDER)}`;
+const TEXT = "a\nb\nc\n";
+
+const comment = (id: string, line: number, text = "note"): Comment =>
+  createAnnotation({
+    path: "x.txt",
+    text: TEXT,
+    range: { start: { line, column: 0 }, end: { line, column: 1 } },
+    content: { kind: "comment", text },
+    id,
+  }) as Comment;
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !condition(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(condition()).toBe(true);
+}
+
+test("reads the folder's store, and saves every change to it", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("one", 0)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files });
+  await until(() => notes.loaded());
+  expect(notes.all().map((a) => a.id)).toEqual(["one"]);
+
+  notes.add(comment("two", 1));
+  notes.replace({ ...comment("one", 0), text: "changed" });
+  notes.remove("two");
+  await notes.saved();
+  const stored = JSON.parse(files.files.get(STORE)!);
+  expect(stored.folder).toBe(FOLDER);
+  expect(stored.annotations.map((a: { id: string; text: string }) => [a.id, a.text])).toEqual([["one", "changed"]]);
+});
+
+test("an annotation made before the store is read is kept with the stored ones", async () => {
+  const files = new MemoryFs();
+  await saveAnnotations(DIR, FOLDER, [comment("old", 0)], files);
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files });
+  notes.add(comment("new", 1));
+  await until(() => notes.loaded());
+  await notes.saved();
+  expect(notes.all().map((a) => a.id)).toEqual(["old", "new"]);
+  expect(JSON.parse(files.files.get(STORE)!).annotations).toHaveLength(2);
+});
+
+test("a store of another folder is reported and never written", async () => {
+  const files = new MemoryFs();
+  files.files.set(STORE, JSON.stringify({ version: 1, folder: "/elsewhere", annotations: [] }));
+  const notes = folderAnnotations(FOLDER, { dir: DIR, files });
+  await until(() => notes.loaded());
+  expect(notes.error()).toContain("/elsewhere");
+  notes.add(comment("x", 0));
+  await notes.saved();
+  expect(JSON.parse(files.files.get(STORE)!).folder).toBe("/elsewhere");
+});
+
+test("anchorFile moves annotations with their text, and marks the ones gone as stale", async () => {
+  const notes = folderAnnotations(FOLDER, { dir: null });
+  expect(notes.loaded()).toBe(true);
+  notes.add(comment("b", 1));
+  notes.add(comment("c", 2));
+  notes.add({ ...comment("other", 0), path: "y.txt" });
+
+  notes.anchorFile("x.txt", "new\na\nb\n");
+  const b = notes.all().find((a) => a.id === "b")!;
+  expect(b.range.start.line).toBe(2);
+  expect([...notes.stale()]).toEqual(["c"]);
+
+  // Back again: no longer stale.
+  notes.anchorFile("x.txt", TEXT);
+  expect([...notes.stale()]).toEqual([]);
+
+  notes.anchorFile("x.txt", "z\n");
+  notes.remove("b");
+  expect([...notes.stale()]).toEqual(["c"]);
+});
