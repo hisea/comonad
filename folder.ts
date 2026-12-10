@@ -5,6 +5,7 @@ import { signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { Folders, Launch } from "comonad-native";
+import { defaultStoreDir } from "./annotations/store";
 import { confirmUnsaved } from "./edit";
 
 const current = signal<string | null>(null);
@@ -54,8 +55,22 @@ export function folderArgument(args: readonly string[], cwd: string): string | n
   return cwd ? path.resolve(cwd, arg) : path.resolve(arg);
 }
 
+let testStoreDir: string | null = null;
+
+/**
+ * Where the annotation store files are: in the app's own data directory, the
+ * only place for them (null when the host has none, as in headless runs). A
+ * headless test gives a directory of its own through
+ * `Launch.storeDirForTests`, a native function it stands in for; the app has
+ * no option for it.
+ */
+export function storeDir(): string | null {
+  return testStoreDir ?? defaultStoreDir();
+}
+
 /** Opens the folder given on the command line, if any and if it is a directory. */
 export async function openLaunchFolder(): Promise<void> {
+  testStoreDir = (await Launch.storeDirForTests()) ?? null;
   const dir = folderArgument(await Launch.args(), await Launch.cwd());
   if (dir) await setOpenFolder(dir);
 }

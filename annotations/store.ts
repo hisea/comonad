@@ -25,9 +25,9 @@ export interface StoreFs {
   stat(path: string): Promise<{ mtimeMs: number; size: number }>;
 }
 
-/** Where the store files are: `annotations` in the app's data directory, or null when the host has none. */
-export function defaultStoreDir(): string | null {
-  return process.dataDir ? path.join(process.dataDir, "annotations") : null;
+/** Where the store files are: `annotations` in the data directory (the app's by default), or null when there is none. */
+export function defaultStoreDir(dataDir: string | null | undefined = process.dataDir): string | null {
+  return dataDir ? path.join(dataDir, "annotations") : null;
 }
 
 /**
@@ -226,9 +226,11 @@ function annotationProblem(a: unknown): string | null {
   if (!isRange(a.range)) return "no range";
   if (!STATUSES.includes(a.status as never)) return `unknown status ${JSON.stringify(a.status)}`;
   if (a.reply !== undefined && typeof a.reply !== "string") return "a reply that is not text";
+  if (a.base !== undefined && typeof a.base !== "string") return "a base that is not text";
   const optionalNote = a.note === undefined || typeof a.note === "string";
   switch (a.kind) {
     case "comment":
+      if (a.removed !== undefined && a.removed !== true) return "a removed mark that is not true";
       return typeof a.text === "string" ? null : "a comment without text";
     case "deletion":
       return optionalNote ? null : "a note that is not text";

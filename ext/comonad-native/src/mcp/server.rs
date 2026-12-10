@@ -32,7 +32,7 @@ const TOOLS: &str = r#"[
   },
   {
     "name": "list_annotations",
-    "description": "List the review annotations of a folder: what the person reviewing the code wants changed. Each has an id, a kind (comment, deletion or insertion), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
+    "description": "List the review annotations of a folder: what the person reviewing the code wants changed. Each has an id, a kind (comment, deletion or insertion), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). A comment with 'removed' true is on code a change removed: its quote is that code, no longer in the file, and its lines are the place where it was; 'base' is what the change was measured against (HEAD, a branch or a commit). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -359,6 +359,13 @@ fn describe(a: &Annotation, number: usize, stale: bool) -> Json {
     }
     if let Some(note) = a.note.as_ref().filter(|n| !n.is_empty()) {
         pairs.push(("body", s(note)));
+    }
+    if a.removed {
+        // The quote is code the change removed; `lines` is the place where it was.
+        pairs.push(("removed", Json::Bool(true)));
+    }
+    if let Some(base) = &a.base {
+        pairs.push(("base", Json::str(base)));
     }
     if let Some(reply) = &a.reply {
         pairs.push(("reply", Json::str(reply)));

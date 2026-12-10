@@ -1,10 +1,36 @@
-// The diff of one changed file against the base, following the disk. Text
-// colors are set on every Text (see App.tsx).
+// The diff of one changed file against the base, following the disk, with the
+// file's annotations: they can be made here too, on lines selected on either
+// side (see diffAnnotations.ts). Text colors are set on every Text (see App.tsx).
 
-import { effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, DiffView, type DiffHunk, type DiffLineRange, type DiffStats, type DiffViewRef, TextView as RichText } from "nsh/base";
+import { batch, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import {
+  Button,
+  type DiffAnnotation,
+  DiffView,
+  type DiffHunk,
+  type DiffLineRange,
+  type DiffStats,
+  type DiffViewRef,
+  TextView as RichText,
+} from "nsh/base";
+import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions } from "./Annotate";
+import { anchor, anchorAll } from "./annotations/anchor";
+import { blockLine, DRAFT, kindName } from "./annotations/draw";
+import type { FolderAnnotations } from "./annotations/folder";
+import {
+  type Annotation,
+  type Comment,
+  type Kind,
+  createAnnotation,
+  createRemovedComment,
+  draftContent,
+  editableText,
+  isRemoved,
+  withEditedText,
+} from "./annotations/model";
 import { KIND_MARK } from "./ChangesPanel";
-import type { Base, Change } from "./changes";
+import { type Base, type Change, baseName } from "./changes";
+import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
 import { markdownBlocks } from "./mdBlocks";
@@ -72,16 +98,30 @@ function MarkdownChanges(props: { texts: Texts }) {
 }
 
 /**
+ * An annotation being written in the diff: its kind, its place (an annotation
+ * without content, found again in the file as it changes), what goes before an
+ * insertion's text, and where its form shows.
+ */
+interface DiffDraft {
+  kind: Kind;
+  base: Annotation;
+  prefix: string;
+  place: DiffPlace;
+}
+
+/**
  * The diff of `change` in `folder` against `base`: unified or side by side,
- * following the file and the base. `onOpenAt` opens the file in the code view
- * at a line (from 0); `onFile` moves to the next (1) or previous (-1) changed
- * file; `file` says where this one is in the list.
+ * following the file and the base, with the file's annotations from `notes`.
+ * `onOpenAt` opens the file in the code view at a line (from 0); `onFile`
+ * moves to the next (1) or previous (-1) changed file; `file` says where this
+ * one is in the list.
  */
 export function DiffPane(props: {
   folder: string;
   git: Git;
   change: Change;
   base: Base;
+  notes: FolderAnnotations;
   file: { index: number; count: number };
   onOpenAt: (line: number) => void;
   onFile: (step: 1 | -1) => void;
@@ -96,6 +136,12 @@ export function DiffPane(props: {
   const current = signal<number | null>(null);
   const selected = signal<DiffLineRange | null>(null);
   let hunks: DiffHunk[] = [];
+  // The same, to follow: the annotations' places depend on them.
+  const hunkList = signal<DiffHunk[]>([]);
+  const setHunks = (h: DiffHunk[]) => {
+    hunks = h;
+    hunkList.set(h);
+  };
 
   // The texts the view shows. A new read replaces them, and the view goes back to the change it was at.
   const shown = signal<Texts | null>(null);
@@ -116,7 +162,7 @@ export function DiffPane(props: {
     if (!anchor) return;
     // The view diffs the new texts when they are set; its changes are read after.
     await new Promise((r) => setTimeout(r, 0));
-    hunks = await diff.hunks();
+    setHunks(await diff.hunks());
     if (n !== refresh) return;
     const i = nearestHunk(hunks, anchor, before.oldText === next.oldText);
     if (i === null) return;
@@ -156,6 +202,185 @@ export function DiffPane(props: {
   keymap.bind(DIFF_KEYS.previousChange, () => void step(-1));
   keymap.bind(DIFF_KEYS.nextFile, () => props.onFile(1));
   keymap.bind(DIFF_KEYS.previousFile, () => props.onFile(-1));
+
+  // The file's annotations, found in the file as the diff shows it; resolved ones are not shown.
+  const path = props.change.path;
+  const mine = computed(() => props.notes.all().filter((a) => a.path === path && a.status !== "resolved"));
+  const live = computed(() => {
+    const t = shown();
+    return t ? anchorAll(mine(), t.newText).filter((r) => !r.stale).map((r) => r.annotation) : [];
+  });
+  // As the code view does when it reads the file: the store follows the file.
+  effect(() => {
+    const t = shown();
+    if (t && props.change.kind !== "deleted" && props.notes.loaded()) props.notes.anchorFile(path, t.newText);
+  });
+  // The view diffs other texts as they are set, the same counts or not: its changes are read again after.
+  effect(() => {
+    if (!shown()) return;
+    setTimeout(() => void diff?.hunks().then(setHunks), 0);
+  });
+
+  const draft = signal<DiffDraft | null>(null);
+  const editing = signal<string | null>(null);
+  const body = signal("");
+
+  const places = computed(() => {
+    const t = shown();
+    if (!t) return [];
+    return live().map((a) => ({ id: a.id, ...diffPlace(a, hunkList(), t.oldText) }));
+  });
+  const annotations = computed((): DiffAnnotation[] => {
+    const d = draft();
+    return d ? [...places(), { id: DRAFT, ...d.place }] : places();
+  });
+
+  // Annotations on unchanged lines far from a change are collapsed with them: their gaps are expanded,
+  // once for each diff (a new one collapses them again).
+  let expandedFor: DiffHunk[] | null = null;
+  let expanded = new Set<number>();
+  effect(() => {
+    const h = hunkList();
+    const gaps = hiddenGaps(h, annotations());
+    if (h !== expandedFor) {
+      expandedFor = h;
+      expanded = new Set();
+    }
+    if (!diff) return;
+    for (const g of gaps) {
+      if (expanded.has(g)) continue;
+      expanded.add(g);
+      diff.expand(g, "all");
+    }
+  });
+
+  // What the selected lines are about, and so which actions they offer.
+  const target = computed(() => {
+    const t = shown();
+    const s = selected();
+    return t && s ? diffTarget(hunkList(), t.oldText, t.newText, s) : null;
+  });
+
+  const startDraft = (kind: Kind, lines: DiffLineRange | null = selected()) => {
+    const t = shown();
+    const to = t && lines ? diffTarget(hunkList(), t.oldText, t.newText, lines) : null;
+    if (!t || !lines || !to) return;
+    // Removed code can only be commented on.
+    if (to.kind === "removed" && kind !== "comment") return;
+    const reviewed = { base: baseName(props.base) };
+    let base: Annotation;
+    let prefix = "";
+    if (to.kind === "removed") {
+      base = { ...createRemovedComment({ path, text: t.newText, at: to.at, removed: to.removed, comment: "" }), ...reviewed };
+    } else {
+      let range = to.range;
+      if (kind === "insertion") {
+        // After the last line, as new lines.
+        const line = blockLine(range);
+        const at = { line, column: t.newText.split("\n")[line]?.length ?? 0 };
+        range = { start: at, end: at };
+        prefix = "\n";
+      }
+      base = { ...createAnnotation({ path, text: t.newText, range, content: { kind: "comment", text: "" } }), ...reviewed };
+    }
+    const place: DiffPlace = { side: lines.side, line: Math.max(lines.start, lines.end) };
+    batch(() => {
+      editing.set(null);
+      body.set("");
+      draft.set({ kind, base, prefix, place });
+    });
+  };
+
+  const endForm = () => {
+    batch(() => {
+      draft.set(null);
+      editing.set(null);
+      body.set("");
+      selected.set(null);
+    });
+    diff?.setSelectedLines(null);
+  };
+
+  const saveDraft = () => {
+    const d = draft();
+    const t = shown();
+    if (!d || !t) return;
+    const found = anchor(d.base, t.newText);
+    const now = new Date().toISOString();
+    let made: Annotation;
+    if (isRemoved(d.base)) {
+      made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now };
+    } else {
+      const content = draftContent(d.kind, body(), d.prefix);
+      // Gone from the file while it was written: it is kept, and listed as stale.
+      made = found.stale
+        ? ({ ...d.base, ...content } as Annotation)
+        : { ...createAnnotation({ path, text: t.newText, range: found.annotation.range, content, id: d.base.id }), base: d.base.base };
+    }
+    props.notes.add(made);
+    endForm();
+  };
+
+  const startEdit = (a: Annotation) => {
+    batch(() => {
+      draft.set(null);
+      body.set(editableText(a));
+      editing.set(a.id);
+    });
+  };
+
+  const saveEdit = () => {
+    const a = live().find((x) => x.id === editing());
+    if (!a) return endForm();
+    const next = withEditedText(a, body());
+    // Changed after it was sent: the agent has not seen it as it is now.
+    if (JSON.stringify(next) !== JSON.stringify(a)) props.notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
+    endForm();
+  };
+
+  const remove = (id: string) => {
+    if (editing() === id) endForm();
+    props.notes.remove(id);
+  };
+
+  keymap.bind(ACTION_KEYS.comment, () => startDraft("comment"));
+  keymap.bind(ACTION_KEYS.deletion, () => startDraft("deletion"));
+  keymap.bind(ACTION_KEYS.insertion, () => startDraft("insertion"));
+
+  const form = (kind: Kind, title: string, onSave: () => void) => (
+    <AnnotationForm
+      title={title}
+      value={body()}
+      placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
+      code={kind === "insertion"}
+      canSave={kind === "deletion" || body().trim().length > 0}
+      onChange={(v) => body.set(v)}
+      onSave={onSave}
+      onCancel={endForm}
+    />
+  );
+
+  const renderAnnotation = (value: DiffAnnotation) => {
+    if (value.id === DRAFT) {
+      return (
+        <If when={draft()}>
+          {(d) => form(d().kind, isRemoved(d().base) ? "Comment on removed code" : kindName(d().kind), saveDraft)}
+        </If>
+      );
+    }
+    return (
+      <If when={live().find((a) => a.id === value.id)}>
+        {(a) => (
+          <If
+            when={editing() === a().id}
+            else={<AnnotationCard annotation={a()} hideRemoved={value.side === "old"} onEdit={() => startEdit(a())} onDelete={() => remove(a().id)} />}
+          >
+            {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
+          </If>
+        )}
+      </If>
+    );
+  };
 
   const changeLabel = () => {
     const s = stats();
@@ -249,11 +474,27 @@ export function DiffPane(props: {
                       layout={layout()}
                       onStatsChange={(e) => {
                         stats.set(e.stats);
-                        void diff?.hunks().then((h) => (hunks = h));
+                        void diff?.hunks().then(setHunks);
                       }}
                       onLineSelectionChange={(e) => selected.set(e.range)}
+                      selectLineOnPress
+                      annotations={annotations()}
+                      renderAnnotation={renderAnnotation}
+                      renderAddAnnotation={(lines) => (
+                        <Button
+                          testID="diff-add"
+                          accessibilityLabel="Comment"
+                          onPress={() => startDraft("comment", lines)}
+                          class="rounded-sm bg-sky-500 px-1 hover:bg-sky-600"
+                        >
+                          <Text class="text-xs text-white">+</Text>
+                        </Button>
+                      )}
                       class="flex-1"
                     />
+                    <If when={target() !== null && draft() === null && editing() === null}>
+                      <SelectionActions onAction={(kind) => startDraft(kind)} commentOnly={target()?.kind === "removed"} />
+                    </If>
                   </View>
                   <If when={rendered()}>
                     <MarkdownChanges texts={texts()} />

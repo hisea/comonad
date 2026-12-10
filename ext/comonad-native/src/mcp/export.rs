@@ -2,7 +2,7 @@
 //! agent. A port of `annotations/export.ts`, kept to the same output by the
 //! shared cases in `annotations/export-cases.json`, which both test.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::anchor::{Annotation, CONTEXT_LENGTH, Kind, Range};
 
@@ -29,6 +29,12 @@ pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (
             count(file_count, "file")
         ),
     ];
+    // What the notes made in the diff view reviewed.
+    let bases: BTreeSet<&str> = annotations.iter().filter_map(|a| a.base.as_deref()).collect();
+    if !bases.is_empty() {
+        let list: Vec<String> = bases.iter().map(|b| inline_code(b)).collect();
+        parts.push(format!("Base: the changes against {}.", list.join(" and against ")));
+    }
     let mut n = 0;
     // BTreeMap's order is byte order: for UTF-8 the order of code points, which
     // matches JavaScript's UTF-16 order except between U+E000–U+FFFF and the
@@ -78,6 +84,12 @@ fn section(n: usize, a: &Annotation) -> String {
     let quote = s(&a.quote);
     let mut out: Vec<String> = Vec::new();
     match a.kind {
+        Kind::Comment if a.removed => {
+            out.push(format!("### {n}. Comment on removed code, {}", removed_place(&a.range)));
+            out.push(format!("{}:", removed_by(a)));
+            out.push(code_block(&quote, lang));
+            out.push(js_trim(&s(&a.text)).to_string());
+        }
         Kind::Comment => {
             out.push(format!("### {n}. Comment on {}", lines.0));
             out.push(code_block(&quote, lang));
@@ -135,6 +147,12 @@ fn stale_section(n: usize, a: &Annotation) -> String {
     let what = if whole_lines(a) { "these lines" } else { "this text" };
     let mut out: Vec<String> = Vec::new();
     match a.kind {
+        Kind::Comment if a.removed => {
+            out.push(format!("### {n}. Comment on removed code in {file}"));
+            out.push(format!("{}:", removed_by(a)));
+            out.push(code_block(&quote, lang));
+            out.push(js_trim(&s(&a.text)).to_string());
+        }
         Kind::Comment => {
             out.push(format!("### {n}. Comment in {file}"));
             out.push(code_block(&quote, lang));
@@ -197,6 +215,26 @@ fn stale_place(a: &Annotation) -> (String, String) {
         return (format!("Insert right before {}", inline_code(js_trim_end(&tail))), text);
     }
     ("Insert where the file had a blank line".into(), text)
+}
+
+/// Where removed code was, in words, from the empty range of the place in the file.
+fn removed_place(range: &Range) -> String {
+    let start = range.start;
+    if start.column > 0 {
+        format!("in line {}", start.line + 1)
+    } else if start.line == 0 {
+        "at the start of the file".into()
+    } else {
+        format!("after line {}", start.line)
+    }
+}
+
+/// What removed the code a comment is on: the change against its base.
+fn removed_by(a: &Annotation) -> String {
+    match &a.base {
+        None => "Removed by the change".into(),
+        Some(base) => format!("Removed by the change against {}", inline_code(base)),
+    }
 }
 
 /// The lines a range covers, 1-based, in words, and how many.
