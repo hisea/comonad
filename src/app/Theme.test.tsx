@@ -167,6 +167,31 @@ test("the Color theme palette previews as the selection moves, and Escape restor
   await removeCopy(folder);
 });
 
+test("a valid settings file keeps keys a later task adds", async () => {
+  const folder = await copyFixture("theme-extra-keys");
+  const data = await tempData("theme-extra-keys-data");
+  await fs.writeFile(
+    `${data}/settings.json`,
+    JSON.stringify({ theme: "comonad", appearance: "light", font: { size: 15 } }, null, 2) + "\n",
+  );
+  const app = await start(folder, data);
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-view");
+  await app.press("id:settings-appearance:dark");
+  await app.waitUntil(async () => {
+    try {
+      const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+      return saved.appearance === "dark";
+    } catch {
+      return false;
+    }
+  });
+  const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+  expect(saved.font).toEqual({ size: 15 });
+  app.dispose();
+  await removeCopy(folder);
+});
+
 test("System follows the system appearance live", async () => {
   const folder = await copyFixture("theme-system");
   const data = await tempData("theme-system-data");
