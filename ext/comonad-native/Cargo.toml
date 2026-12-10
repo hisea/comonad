@@ -8,3 +8,9 @@ publish = false
 
 [dependencies]
 nsh-core = "0.9.0"
+sha2 = "0.11"
+
+# The MCP server for coding agents (README: "Annotations over MCP").
+[[bin]]
+name = "comonad-mcp"
+path = "src/bin/comonad-mcp.rs"
