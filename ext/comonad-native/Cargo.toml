@@ -34,6 +34,9 @@ base64 = "0.22"
 # An image's pixel size from its header only: no decoder, so a huge image is
 # guarded before it is shown (images.rs).
 imagesize = { version = "0.15", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+# A fallback for formats a platform's own decoder may not read (BMP, ICO):
+# turned into PNG in Rust, off the UI thread.
+image = { version = "0.25", default-features = false, features = ["bmp", "ico", "png"] }
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]

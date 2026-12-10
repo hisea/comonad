@@ -87,6 +87,14 @@ export function imageSource(file: string, version: number): string {
   return `${pathToFileURL(file).href}?v=${version}`;
 }
 
+/**
+ * `file` as a PNG data URI, for BMP and ICO images on a platform whose own
+ * decoder does not read them. Decoded in Rust, off the UI thread.
+ */
+export async function imageFallback(file: string): Promise<string> {
+  return Images.pngData(file);
+}
+
 /** Over this many bytes an image is shown only after "Open anyway". */
 export const IMAGE_MAX_BYTES = 50 * 1024 * 1024;
 

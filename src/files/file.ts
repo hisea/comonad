@@ -10,7 +10,7 @@ export const READ_LIMIT = 64 * 1024 * 1024;
 /** What the code view shows for a file. */
 export type FileContent =
   /** `bom`: the file starts with a UTF-8 byte order mark, which `text` leaves out. */
-  | { kind: "text"; text: string; bom?: true }
+  | { kind: "text"; text: string; bom?: true; size?: number; mtimeMs?: number }
   /** A bitmap image, which the image viewer shows; its header is read there. */
   | { kind: "image"; size: number; mtimeMs: number; format: string }
   | { kind: "binary" }
@@ -46,7 +46,7 @@ export async function readFileContent(file: string): Promise<FileContent> {
     const bytes = await fs.readFile(file);
     const text = decodeText(bytes);
     if (text === null) return { kind: "binary" };
-    return hasBom(bytes) ? { kind: "text", text, bom: true } : { kind: "text", text };
+    return hasBom(bytes) ? { kind: "text", text, bom: true, size: stats.size, mtimeMs: stats.mtimeMs } : { kind: "text", text, size: stats.size, mtimeMs: stats.mtimeMs };
   } catch (e) {
     const err = e as { code?: string; message?: string };
     return { kind: "error", message: err.code ?? err.message ?? String(e) };

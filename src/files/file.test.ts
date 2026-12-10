@@ -14,7 +14,7 @@ test("decodeText refuses a NUL byte or invalid UTF-8", () => {
 });
 
 test("readFileContent tells text from binary", async () => {
-  expect(await readFileContent(`${FIXTURE}/docs/notes.txt`)).toEqual({
+  expect(await readFileContent(`${FIXTURE}/docs/notes.txt`)).toMatchObject({
     kind: "text",
     text: "Notes kept beside the code.\n",
   });

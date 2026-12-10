@@ -67,6 +67,29 @@ impl Images {
             result.map_err(|e| e.to_string())
         })
     }
+
+    /// `path` as a PNG data URI: for BMP and ICO files, which some platforms'
+    /// own image decoders do not read. Decoding and encoding are Rust's, off
+    /// the UI thread; the caller has already applied its size guard.
+    pub fn png_data(path: String) -> Later<String> {
+        Later::new(async move {
+            let result = blocking(move || {
+                let bytes = std::fs::read(&path)?;
+                let picture = image::load_from_memory(&bytes).map_err(std::io::Error::other)?;
+                let mut png = std::io::Cursor::new(Vec::new());
+                picture
+                    .write_to(&mut png, image::ImageFormat::Png)
+                    .map_err(std::io::Error::other)?;
+                Ok::<_, std::io::Error>(format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+                ))
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            result.map_err(|e| e.to_string())
+        })
+    }
 }
 
 fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
@@ -91,7 +114,15 @@ pub fn info(path: &Path) -> std::io::Result<ImageInfo> {
         svg_size(&head)
     } else {
         match imagesize::size(path) {
-            Ok(size) => (size.width as f64, size.height as f64),
+            Ok(size) => {
+                let (mut width, mut height) = (size.width as f64, size.height as f64);
+                // imagesize gives a top-down BMP's negative height as u32.
+                if format == "bmp" {
+                    width = bmp_extent(size.width);
+                    height = bmp_extent(size.height);
+                }
+                (width, height)
+            }
             Err(_) => (0.0, 0.0),
         }
     };
@@ -102,6 +133,12 @@ pub fn info(path: &Path) -> std::io::Result<ImageInfo> {
         size: meta.len() as f64,
         mtime_ms: mtime_ms(&meta),
     })
+}
+
+/// A BMP extent as its signed 32-bit header field: a negative height is a
+/// top-down bitmap, and its size is the absolute value.
+fn bmp_extent(n: usize) -> f64 {
+    (n as u32 as i32).unsigned_abs() as f64
 }
 
 /// The format a file's name and first bytes name.
@@ -256,7 +293,13 @@ pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
         svg_size(&bytes)
     } else {
         match imagesize::blob_size(&bytes) {
-            Ok(size) => (size.width as f64, size.height as f64),
+            Ok(size) => {
+                if format == "bmp" {
+                    (bmp_extent(size.width), bmp_extent(size.height))
+                } else {
+                    (size.width as f64, size.height as f64)
+                }
+            }
             Err(_) => (0.0, 0.0),
         }
     };
