@@ -106,14 +106,21 @@ export async function baseBlob(git: Git, base: Base, change: Change): Promise<{ 
   return { id: out.code === 0 ? out.stdout.trim() || null : null };
 }
 
+/** The id git gives a blob of `text`, in a repository hashing with `algorithm`. */
+function blobId(text: string, algorithm: "sha1" | "sha256"): string {
+  return crypto.createHash(algorithm).update(`blob ${utf8Length(text)}\0`).update(text).digest("hex");
+}
+
 /**
  * Reads blob `id` as a side: its size first, so a huge one is never read.
  *
  * git's output comes decoded as UTF-8, invalid bytes replaced with U+FFFD,
- * so bytes that are not UTF-8 show as a replacement character, or as text
- * of another length than the blob's. Either makes the blob binary, as the
- * working file is when it does not decode (`readFileContent`); a text that
- * holds U+FFFD itself is taken for binary too.
+ * so bytes that are not UTF-8 show as text of another length than the blob's,
+ * or, when the replacement is as long as the bytes it replaced, as a U+FFFD
+ * that is itself valid text. The first makes the blob binary. For the second,
+ * a text holding U+FFFD is binary unless its blob id is the blob's, as it is
+ * for a text that really holds U+FFFD. A NUL byte is binary too, as the
+ * working file is when it does not decode (`readFileContent`).
  */
 export async function readBlob(git: Git, id: string): Promise<Side> {
   const size = await git(["cat-file", "-s", id]);
@@ -123,7 +130,8 @@ export async function readBlob(git: Git, id: string): Promise<Side> {
   const blob = await git(["cat-file", "blob", id]);
   if (blob.code !== 0) return { kind: "error", message: blob.stderr.trim() || `Cannot read ${id}` };
   const text = blob.stdout;
-  if (text.includes("\0") || text.includes("\uFFFD") || utf8Length(text) !== bytes) return { kind: "binary" };
+  if (text.includes("\0") || utf8Length(text) !== bytes) return { kind: "binary" };
+  if (text.includes("\uFFFD") && blobId(text, id.length === 64 ? "sha256" : "sha1") !== id) return { kind: "binary" };
   // A byte order mark is left out, as the working file's reader leaves it out.
   return text.startsWith("\uFEFF") ? textSide(text.slice(1), true) : textSide(text);
 }

@@ -113,6 +113,13 @@ interface DiffDraft {
   place: DiffPlace;
 }
 
+/** The diff's changes, with the texts they were read for: a read can lag behind the texts shown. */
+interface HunkMap {
+  oldText: string;
+  newText: string;
+  hunks: DiffHunk[];
+}
+
 /**
  * The diff of `change` in `folder` against `base`: unified or side by side,
  * following the file and the base, with the file's annotations from `notes`.
@@ -140,15 +147,25 @@ export function DiffPane(props: {
   const current = signal<number | null>(null);
   const selected = signal<DiffLineRange | null>(null);
   let hunks: DiffHunk[] = [];
-  // The same, to follow: the annotations' places depend on them.
-  const hunkList = signal<DiffHunk[]>([]);
-  const setHunks = (h: DiffHunk[]) => {
-    hunks = h;
-    hunkList.set(h);
-  };
 
   // The texts the view shows. A new read replaces them, and the view goes back to the change it was at.
   const shown = signal<Texts | null>(null);
+  // The same, to follow: annotations, selection and actions use its changes, but only for the texts they were read for.
+  const hunkMap = signal<HunkMap | null>(null);
+  const setHunks = (h: DiffHunk[], texts: Texts) => {
+    hunks = h;
+    hunkMap.set({ oldText: texts.oldText, newText: texts.newText, hunks: h });
+  };
+  /** The changes read for the texts `t`, or `null` when the map is for other texts. */
+  const hunksOf = (t: Texts): DiffHunk[] | null => {
+    const m = hunkMap();
+    return m && m.oldText === t.oldText && m.newText === t.newText ? m.hunks : null;
+  };
+  const readHunks = (t: Texts) => {
+    void diff?.hunks().then((h) => {
+      if (shown() === t) setHunks(h, t);
+    });
+  };
   let refresh = 0;
   const show = async (next: Texts) => {
     const before = shown();
@@ -166,9 +183,10 @@ export function DiffPane(props: {
     if (!anchor) return;
     // The view diffs the new texts when they are set; its changes are read after.
     await new Promise((r) => setTimeout(r, 0));
-    setHunks(await diff.hunks());
+    const h = await diff.hunks();
     if (n !== refresh) return;
-    const i = nearestHunk(hunks, anchor, before.oldText === next.oldText);
+    setHunks(h, next);
+    const i = nearestHunk(h, anchor, before.oldText === next.oldText);
     if (i === null) return;
     diff.goToHunk(i);
     current.set(i);
@@ -221,8 +239,9 @@ export function DiffPane(props: {
   });
   // The view diffs other texts as they are set, the same counts or not: its changes are read again after.
   effect(() => {
-    if (!shown()) return;
-    setTimeout(() => void diff?.hunks().then(setHunks), 0);
+    const t = shown();
+    if (!t) return;
+    setTimeout(() => readHunks(t), 0);
   });
 
   const draft = signal<DiffDraft | null>(null);
@@ -231,8 +250,9 @@ export function DiffPane(props: {
 
   const places = computed(() => {
     const t = shown();
-    if (!t) return [];
-    return live().map((a) => ({ id: a.id, ...diffPlace(a, hunkList(), t.oldText) }));
+    const h = t ? hunksOf(t) : null;
+    if (!t || !h) return [];
+    return live().map((a) => ({ id: a.id, ...diffPlace(a, h, t.oldText) }));
   });
   const annotations = computed((): DiffAnnotation[] => {
     const d = draft();
@@ -241,13 +261,13 @@ export function DiffPane(props: {
 
   // Annotations on unchanged lines far from a change are collapsed with them: their gaps are expanded,
   // once for each diff (a new one collapses them again).
-  let expandedFor: DiffHunk[] | null = null;
+  let expandedFor: HunkMap | null = null;
   let expanded = new Set<number>();
   effect(() => {
-    const h = hunkList();
-    const gaps = hiddenGaps(h, annotations());
-    if (h !== expandedFor) {
-      expandedFor = h;
+    const m = hunkMap();
+    const gaps = m ? hiddenGaps(m.hunks, annotations()) : [];
+    if (m !== expandedFor) {
+      expandedFor = m;
       expanded = new Set();
     }
     if (!diff) return;
@@ -262,12 +282,14 @@ export function DiffPane(props: {
   const target = computed(() => {
     const t = shown();
     const s = selected();
-    return t && s ? diffTarget(hunkList(), t.oldText, t.newText, s) : null;
+    const h = t ? hunksOf(t) : null;
+    return t && s && h ? diffTarget(h, t.oldText, t.newText, s) : null;
   });
 
   const startDraft = (kind: Kind, lines: DiffLineRange | null = selected()) => {
     const t = shown();
-    const to = t && lines ? diffTarget(hunkList(), t.oldText, t.newText, lines) : null;
+    const h = t ? hunksOf(t) : null;
+    const to = t && h && lines ? diffTarget(h, t.oldText, t.newText, lines) : null;
     if (!t || !lines || !to) return;
     // Removed code can only be commented on.
     if (to.kind === "removed" && kind !== "comment") return;
@@ -659,7 +681,8 @@ export function DiffPane(props: {
                       layout={layout()}
                       onStatsChange={(e) => {
                         stats.set(e.stats);
-                        void diff?.hunks().then(setHunks);
+                        const t = shown();
+                        if (t) readHunks(t);
                       }}
                       onLineSelectionChange={(e) => selected.set(e.range)}
                       onScroll={(e) => (viewport = e.size.height)}

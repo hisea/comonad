@@ -186,7 +186,7 @@ impl Server {
         let folder = self.folder(args)?;
         let id = string_arg(args, "id")?;
         let a = self.find(&folder, &id)?;
-        let (mut items, text) = self.present(&folder, vec![a], true)?;
+        let (mut items, text) = self.present(&folder, vec![a], false)?;
         let mut item = items.remove(0);
         item.set("text", Json::str(&text));
         Ok(item)
@@ -662,6 +662,9 @@ mod tests {
         assert_eq!(v.get("lines").unwrap().compact(), r#"{"start":3,"end":3}"#);
         let text = v.get("text").unwrap().as_string().unwrap();
         assert!(text.contains("### 1. Suggested deletion, line 3"), "{text}");
+        // Getting one does not mark it sent: only a listing does.
+        call(&f, "get_annotation", r#"{"folder":$F,"id":"c1"}"#).unwrap();
+        assert_eq!(stored_status(&f, "c1").0, "pending");
         assert!(call(&f, "get_annotation", r#"{"folder":$F,"id":"nope"}"#).unwrap_err().contains("has no annotation nope"));
     }
 

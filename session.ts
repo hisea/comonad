@@ -114,9 +114,14 @@ export function fileSession(file: string): FileSession {
     if (undoValues.length > UNDO_STEPS) undoValues.splice(0, undoValues.length - UNDO_STEPS);
     undoIndex = undoValues.length - 1;
   };
+  /** The disk's text as the editor holds it, or `null` when the disk is not text. */
+  const diskValue = () => {
+    const disk = open.text();
+    return disk === null ? null : editorText(disk);
+  };
   const showHistory = (next: string) => {
-    const disk = editorText(diskText());
-    if (next === disk) {
+    const disk = diskValue();
+    if (disk !== null && next === disk) {
       base = diskText();
       batch(() => {
         diskMoved.set(false);
@@ -129,15 +134,16 @@ export function fileSession(file: string): FileSession {
   };
 
   const edit = (next: string) => {
-    const disk = diskText();
-    const current = buffer() ?? editorText(disk);
-    if (next === editorText(disk)) {
+    const disk = diskValue();
+    const current = buffer() ?? (disk ?? "");
+    // A file that is not text (binary, too large) is not what the retained text would return to.
+    if (disk !== null && next === disk) {
       if (undoIndex < 0) resetHistory(next);
       return buffer.set(null);
     }
     if (undoIndex < 0) resetHistory(current);
     remember(next);
-    if (buffer() === null) base = disk;
+    if (buffer() === null) base = open.text() ?? "";
     buffer.set(next);
   };
 

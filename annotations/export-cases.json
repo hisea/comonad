@@ -1462,5 +1462,54 @@
     ],
     "stale": [],
     "expected": "# Review notes\n\n1 note on 1 file. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `notes.txt`\n\n### 1. Comment on removed code, at the start of the file\n\nRemoved by the change:\n\n```\nold first line\n```\n\nBring it back.\n"
+  },
+  {
+    "name": "file paths in JavaScript's UTF-16 order",
+    "annotations": [
+      {
+        "kind": "comment",
+        "text": "Second.",
+        "id": "f1",
+        "path": "a～.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 1
+          }
+        },
+        "quote": "y",
+        "before": "",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      },
+      {
+        "kind": "comment",
+        "text": "First.",
+        "id": "f2",
+        "path": "a😀.rs",
+        "range": {
+          "start": {
+            "line": 0,
+            "column": 0
+          },
+          "end": {
+            "line": 0,
+            "column": 1
+          }
+        },
+        "quote": "x",
+        "before": "",
+        "after": "\n",
+        "createdAt": "1970-01-01T00:00:00.000Z",
+        "status": "pending"
+      }
+    ],
+    "stale": [],
+    "expected": "# Review notes\n\n2 notes on 2 files. Line numbers are 1-based and refer to the files as they were when the notes were made.\n\n## `a😀.rs`\n\n### 1. Comment on line 1\n\n```rust\nx\n```\n\nFirst.\n\n## `a～.rs`\n\n### 2. Comment on line 1\n\n```rust\ny\n```\n\nSecond.\n"
   }
 ]

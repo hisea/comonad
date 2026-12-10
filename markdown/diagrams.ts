@@ -3,14 +3,28 @@
 // hidden web view running the bundled mermaid); this part is plain logic, so
 // tests run it with an engine of their own.
 
+import type { MarkdownExtension } from "nsh/base";
 import { closesFence, fenceOpen, type MdBlock } from "./blocks";
+
+/**
+ * The Markdown syntax of a ```mermaid fence wherever it is: at the top level
+ * (`mermaidSource`), or nested in a list or a quote, where `TextView` makes
+ * it a custom node of this name (their text is the code, the rest of the info
+ * string the `meta` attribute).
+ */
+export const MERMAID_EXTENSION: MarkdownExtension = { name: "mermaid", language: "mermaid" };
+
+/** Whether a code block's info string names Mermaid (its first word, any case). */
+export function isMermaidLanguage(info: string | undefined): boolean {
+  return (info?.split(/\s+/)[0] ?? "").toLowerCase() === "mermaid";
+}
 
 /** The source of a ```mermaid fenced block, without its fences; `null` for any other block. */
 export function mermaidSource(block: MdBlock): string | null {
   if (block.kind !== "code") return null;
   const lines = block.source.split("\n");
   const fence = fenceOpen(lines[0]);
-  if (!fence || fence.info.split(/\s+/)[0].toLowerCase() !== "mermaid") return null;
+  if (!fence || !isMermaidLanguage(fence.info)) return null;
   let body = lines.slice(1);
   // An unclosed fence runs to the end of the file: it has no closing line.
   if (body.length && closesFence(body[body.length - 1], fence)) body = body.slice(0, -1);

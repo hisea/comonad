@@ -78,6 +78,42 @@ test("a diagram block edited on disk shows its new source", async () => {
   }
 });
 
+test("a Mermaid fence nested in a list or a quote is a diagram too", async () => {
+  const dir = await copyFixture("mermaid-nested", FIXTURE);
+  try {
+    await fs.writeFile(
+      `${dir}/diagrams.md`,
+      [
+        "# Nested",
+        "",
+        "- A diagram in a list item:",
+        "",
+        "  ```mermaid",
+        "  flowchart LR",
+        "    X --> Y",
+        "  ```",
+        "",
+        "> A diagram in a quote:",
+        ">",
+        "> ```mermaid",
+        "> flowchart LR",
+        ">   Z --> W",
+        "> ```",
+        "",
+      ].join("\n"),
+    );
+    const app = await openDiagrams(dir);
+    if (!app) return;
+    await app.waitUntil(() => app.count("label:Mermaid diagram") === 2, { timeout: 3000 });
+    expect(app.texts()).toContain("A diagram in a list item:");
+    expect(app.texts()).toContain("A diagram in a quote:");
+    expect(app.texts().some((t) => t.includes("X --> Y"))).toBe(true);
+    expect(app.texts().some((t) => t.includes("Z --> W"))).toBe(true);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
 // On a real platform.
 
 /** The fixture's sections ("## Flowchart" and what follows), by their title. */

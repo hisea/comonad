@@ -5,7 +5,7 @@
 // what is selected are known (the annotations of a Markdown file build on
 // this). A block is parsed once per source: after a reload, only the blocks
 // whose source changed are drawn again. A ```mermaid block is a diagram
-// (`Diagram.tsx`).
+// (`Diagram.tsx`), at the top level and nested in a list or a quote.
 //
 // Annotations are those of the source, as in the code view: a selection is
 // placed in the source (`markdown/selection.ts`), and an annotation's range
@@ -29,7 +29,7 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { TextView, type TextViewClasses, type TextViewDocument } from "nsh/base";
+import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewDocument } from "nsh/base";
 import fs from "fs/promises";
 import { ACTION_KEYS, annotationForms, fileAnnotations, SelectionActions, StaleBar } from "./Annotate";
 import { insertionPoint } from "./annotations/draw";
@@ -39,7 +39,7 @@ import { relativeTo } from "./annotations/paths";
 import { Diagram } from "./Diagram";
 import type { LineChange } from "./diff";
 import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdown/blocks";
-import { mermaidSource } from "./markdown/diagrams";
+import { MERMAID_EXTENSION, mermaidSource } from "./markdown/diagrams";
 import { blockDocuments } from "./markdown/documents";
 import { linkTarget } from "./markdown/links";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "./find";
@@ -99,9 +99,16 @@ function rowClass(b: MdBlock, first: boolean): string {
   return level <= 2 ? "pt-6 pb-4" : "pt-3 pb-3";
 }
 
-/** Whether a block holds a line a reload changed (a deletion marks the block it was in). */
-function touches(b: MdBlock, changes: readonly LineChange[]): boolean {
-  return changes.some(({ from, to }) => b.startLine <= Math.max(from, to - 1) && b.endLine >= from);
+/** Whether block `i` holds a line a reload changed (a deletion marks the block it was in, or the gap it left). */
+function touches(blocks: readonly MdBlock[], i: number, changes: readonly LineChange[]): boolean {
+  const b = blocks[i];
+  return changes.some(({ from, to }) => {
+    if (from < to) return b.startLine <= to - 1 && b.endLine >= from;
+    // Lines deleted before `from`: the block they were in, the one after the gap they were in, or the last one.
+    if (from >= b.startLine && from <= b.endLine) return true;
+    if (from < b.startLine) return i === 0 || from > blocks[i - 1].endLine;
+    return i === blocks.length - 1;
+  });
 }
 
 /** A match of find, in the rendered text of block `block` (a diagram's source). */
@@ -219,6 +226,13 @@ export function MarkdownView(props: {
     const rendered = (hits ?? []).map((h) => ({ start: h.start, end: h.end, style: h.index === c ? colors.current : colors.match }));
     return markDocument(doc, mapOf(b)!, marks, rendered);
   };
+  /** A custom block of a document: a ```mermaid fence nested in a list or a quote. */
+  const customBlock = (node: TextViewCustomNode) =>
+    node.name === MERMAID_EXTENSION.name ? (
+      <Diagram source={node.text ?? ""} testID="diagram-nested" />
+    ) : (
+      <Text>{node.text ?? ""}</Text>
+    );
   /** Whether a diagram's source holds a match, or the current one. */
   const diagramFound = (b: MdBlock): "match" | "current" | null => {
     const hits = foundIn().get(b.key);
@@ -269,7 +283,8 @@ export function MarkdownView(props: {
     }
   };
   try {
-    host.on<RenderedSelection | null>(SELECT_EVENT, (s) => select(s));
+    const stop = host.on<RenderedSelection | null>(SELECT_EVENT, (s) => select(s));
+    cleanup(stop);
   } catch {
     // No embedding app to listen to here: selections come from the user only.
   }
@@ -302,7 +317,8 @@ export function MarkdownView(props: {
   }
   const changed = computed(() => {
     const changes = props.changedLines;
-    return new Set(changes.length ? blocks().filter((b) => touches(b, changes)).map((b) => b.key) : []);
+    const all = blocks();
+    return new Set(changes.length ? all.filter((b, i) => touches(all, i, changes)).map((b) => b.key) : []);
   });
 
   let list: ListRef | undefined;
@@ -503,6 +519,7 @@ export function MarkdownView(props: {
                     <TextView
                       testID={`md-block:${b().startLine}`}
                       document={documentOf(b())}
+                      renderCustom={customBlock}
                       classes={CLASSES}
                       onLinkPress={(e) => void openLink(e.url)}
                     />
