@@ -1,4 +1,4 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { type Listing, listDirectory, READDIR_LIMIT, recentlyChanged, sameListing } from "./tree";
 
@@ -22,15 +22,26 @@ const REFRESH_MS = 1500;
  * The open folder's tree in the sidebar. A folder's children are read when it
  * is expanded, and the open folders are read again every `REFRESH_MS`, so the
  * tree follows the disk; files changed in the last minute are marked.
- * Selecting a file reports it with `onOpen`.
+ * Selecting a file reports it with `onOpen`. The files in `annotated`
+ * (absolute paths) are marked, and `current`, the open file, is selected.
  */
-export function FileTree(props: { root: string; onOpen: (file: string) => void }) {
+export function FileTree(props: {
+  root: string;
+  onOpen: (file: string) => void;
+  annotated?: ReadonlySet<string>;
+  current?: string | null;
+}) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
   const failed = signal<ReadonlyMap<string, string>>(new Map());
   const expanded = signal<string[]>([]);
   const selected = signal<string | null>(null);
   const recent = signal<ReadonlySet<string>>(new Set());
   const folders = new Set<string>();
+  // A file opened from elsewhere (the annotations panel) is selected here too.
+  effect(() => {
+    const current = props.current;
+    if (current) untracked(() => selected() !== current && selected.set(current));
+  });
 
   /** Reads `dir` (again), keeping its listing when nothing in it changed. */
   const load = async (dir: string) => {
@@ -109,6 +120,15 @@ export function FileTree(props: { root: string; onOpen: (file: string) => void }
       >
         {item.label}
       </Text>
+      <If when={!item.folder && (props.annotated?.has(item.id) ?? false)}>
+        <Text
+          testID={`annotated:${item.label}`}
+          accessibilityLabel="Has annotations"
+          class="text-xs text-sky-600 dark:text-sky-400"
+        >
+          ✎
+        </Text>
+      </If>
       <If when={!item.folder && recent().has(item.id)}>
         <Text
           testID={`recent:${item.label}`}

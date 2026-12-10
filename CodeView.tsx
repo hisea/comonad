@@ -1,7 +1,30 @@
-import { cleanup, computed, keymap, signal, Text, View } from "nsh";
-import { Button, Editor, type EditorDecoration, type EditorRef, type EditorSearchResult, Input } from "nsh/base";
+import { batch, cleanup, computed, effect, keymap, signal, Text, View } from "nsh";
+import {
+  Button,
+  Editor,
+  type EditorBlock,
+  type EditorDecoration,
+  type EditorRef,
+  type EditorSearchResult,
+  Input,
+} from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
+import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions, StaleBar } from "./Annotate";
+import { anchor, anchorAll } from "./annotations/anchor";
+import {
+  annotationBlocks,
+  annotationDecorations,
+  annotationsAt,
+  DRAFT,
+  insertedLines,
+  insertionPoint,
+  kindName,
+  ordered,
+} from "./annotations/draw";
+import type { FolderAnnotations } from "./annotations/folder";
+import { type Annotation, type Content, type Kind, type Range, comparePositions, createAnnotation } from "./annotations/model";
+import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type DiskState, openFile } from "./openFile";
@@ -108,8 +131,34 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
   });
 }
 
-/** One file, read-only, with find (cmd+f). */
-function TextView(props: { file: string; text: string; decorations: EditorDecoration[] }) {
+/**
+ * What an annotation being written starts from: its kind, its place (an
+ * annotation without content, to find it again after a reload) and, for an
+ * insertion, what goes before its text.
+ */
+interface Draft {
+  kind: Kind;
+  base: Annotation;
+  prefix: string;
+}
+
+/** Asks the code view to scroll to an annotation (`n` tells two asks for the same one apart). */
+export interface Reveal {
+  id: string;
+  n: number;
+}
+
+const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
+
+/** One file, read-only, with find (cmd+f) and annotations. */
+function TextView(props: {
+  file: string;
+  path: string;
+  text: string;
+  decorations: EditorDecoration[];
+  notes: FolderAnnotations | null;
+  reveal: Reveal | null;
+}) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
   const query = signal("");
@@ -119,6 +168,174 @@ function TextView(props: { file: string; text: string; decorations: EditorDecora
   const close = () => {
     finding.set(false);
     editor?.focus();
+  };
+
+  // This file's annotations, found in its text as it is now.
+  const lines = computed(() => props.text.split("\n"));
+  const mine = computed(() => (props.notes ? props.notes.all().filter((a) => a.path === props.path) : []));
+  const anchored = computed(() => anchorAll(mine(), props.text));
+  const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
+  const stale = computed(() => anchored().filter((r) => r.stale).map((r) => r.annotation));
+
+  const selection = signal<Range>(NO_SELECTION);
+  const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
+  const draft = signal<Draft | null>(null);
+  const editing = signal<string | null>(null);
+  const body = signal("");
+  const revealed = signal<string | null>(null);
+
+  // Where the draft is in the text as it is now.
+  const draftRange = computed(() => {
+    const d = draft();
+    return d ? anchor(d.base, props.text).annotation.range : null;
+  });
+  // An annotation without a block of its own gets one while the caret touches it, or when it is revealed.
+  const open = computed(() => {
+    const ids = new Set<string>();
+    const s = selection();
+    if (comparePositions(s.start, s.end) === 0) for (const a of annotationsAt(live(), s.end)) ids.add(a.id);
+    const r = revealed();
+    if (r) ids.add(r);
+    return ids;
+  });
+  const decorations = computed(() => [...props.decorations, ...annotationDecorations(live(), lines(), draftRange())]);
+  const blocks = computed(() => {
+    const d = draft();
+    const r = draftRange();
+    return annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
+  });
+
+  const startDraft = (kind: Kind) => {
+    if (!props.notes) return;
+    const s = ordered(selection());
+    const empty = comparePositions(s.start, s.end) === 0;
+    if (kind !== "insertion" && empty) return;
+    let range = s;
+    let prefix = "";
+    if (kind === "insertion") {
+      const point = insertionPoint(lines(), s);
+      range = { start: point.at, end: point.at };
+      prefix = point.prefix;
+    }
+    const base = createAnnotation({ path: props.path, text: props.text, range, content: { kind: "comment", text: "" } });
+    batch(() => {
+      editing.set(null);
+      body.set("");
+      draft.set({ kind, base, prefix });
+    });
+  };
+
+  const endForm = () => {
+    batch(() => {
+      draft.set(null);
+      editing.set(null);
+      body.set("");
+    });
+    editor?.focus();
+  };
+
+  const saveDraft = () => {
+    const d = draft();
+    const notes = props.notes;
+    if (!d || !notes) return;
+    const text = body();
+    const content: Content =
+      d.kind === "comment"
+        ? { kind: "comment", text }
+        : d.kind === "deletion"
+          ? text.trim()
+            ? { kind: "deletion", note: text }
+            : { kind: "deletion" }
+          : { kind: "insertion", text: d.prefix + text };
+    const found = anchor(d.base, props.text);
+    // Gone from the text while it was written: it is kept, and listed as stale.
+    const made = found.stale
+      ? ({ ...d.base, ...content } as Annotation)
+      : createAnnotation({ path: props.path, text: props.text, range: found.annotation.range, content, id: d.base.id });
+    notes.add(made);
+    endForm();
+  };
+
+  const startEdit = (a: Annotation) => {
+    batch(() => {
+      draft.set(null);
+      body.set(a.kind === "comment" ? a.text : a.kind === "deletion" ? (a.note ?? "") : insertedLines(a));
+      editing.set(a.id);
+    });
+  };
+
+  const saveEdit = () => {
+    const notes = props.notes;
+    const a = live().find((x) => x.id === editing());
+    if (!notes || !a) return endForm();
+    const text = body();
+    if (a.kind === "comment") notes.replace({ ...a, text });
+    else if (a.kind === "deletion") {
+      const { note: _, ...rest } = a;
+      notes.replace(text.trim() ? { ...rest, note: text } : rest);
+    } else notes.replace({ ...a, text: (a.text.startsWith("\n") ? "\n" : "") + text });
+    endForm();
+  };
+
+  const remove = (id: string) => {
+    if (editing() === id) endForm();
+    if (revealed() === id) revealed.set(null);
+    props.notes?.remove(id);
+  };
+
+  if (props.notes) {
+    keymap.bind(ACTION_KEYS.comment, () => startDraft("comment"));
+    keymap.bind(ACTION_KEYS.deletion, () => startDraft("deletion"));
+    keymap.bind(ACTION_KEYS.insertion, () => startDraft("insertion"));
+  }
+
+  // Scrolls to an annotation chosen in the panel, once it is found in the text.
+  let revealedN = -1;
+  effect(() => {
+    const r = props.reveal;
+    if (!r || r.n === revealedN) return;
+    const a = live().find((x) => x.id === r.id);
+    if (!a) return;
+    revealedN = r.n;
+    revealed.set(a.id);
+    setTimeout(() => editor?.revealPosition(a.range.start, true), 0);
+  });
+
+  const form = (kind: Kind, title: string, onSave: () => void) => (
+    <AnnotationForm
+      title={title}
+      value={body()}
+      placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
+      code={kind === "insertion"}
+      canSave={kind === "deletion" || body().trim().length > 0}
+      onChange={(v) => body.set(v)}
+      onSave={onSave}
+      onCancel={endForm}
+    />
+  );
+
+  const renderBlock = (block: EditorBlock) => {
+    if (block.id === DRAFT) {
+      return <If when={draft()}>{(d) => form(d().kind, kindName(d().kind), saveDraft)}</If>;
+    }
+    return (
+      <If when={live().find((a) => a.id === block.id)}>
+        {(a) => (
+          <If
+            when={editing() === a().id}
+            else={
+              <AnnotationCard
+                annotation={a()}
+                onEdit={() => startEdit(a())}
+                onDelete={() => remove(a().id)}
+              />
+            }
+          >
+            {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
+          </If>
+        )}
+      </If>
+    );
   };
 
   return (
@@ -133,28 +350,48 @@ function TextView(props: { file: string; text: string; decorations: EditorDecora
           onClose={close}
         />
       </If>
-      <Editor
-        testID="code-editor"
-        accessibilityLabel={path.basename(props.file)}
-        ref={(r) => (editor = r)}
-        class="flex-1"
-        value={props.text}
-        language={path.basename(props.file)}
-        readOnly
-        decorations={props.decorations}
-        search={finding() && query() ? { query: query() } : null}
-        onSearchChange={(e) => result.set(e.result)}
-      />
+      <If when={stale().length > 0}>
+        <StaleBar stale={stale()} onDelete={remove} />
+      </If>
+      <View class="flex-1">
+        <Editor
+          testID="code-editor"
+          accessibilityLabel={path.basename(props.file)}
+          ref={(r) => (editor = r)}
+          class="flex-1"
+          value={props.text}
+          language={path.basename(props.file)}
+          readOnly
+          decorations={decorations()}
+          blocks={blocks()}
+          renderBlock={renderBlock}
+          search={finding() && query() ? { query: query() } : null}
+          onSearchChange={(e) => result.set(e.result)}
+          onSelectionChange={(e) => {
+            const s = e.selections[e.selections.length - 1];
+            if (!s) return;
+            batch(() => {
+              selection.set({ start: s.anchor, end: s.head });
+              if (revealed() !== null) revealed.set(null);
+            });
+          }}
+        />
+        <If when={props.notes !== null && selected() && draft() === null}>
+          <SelectionActions onAction={startDraft} />
+        </If>
+      </View>
     </View>
   );
 }
 
+/** `file`'s path relative to `root`, with "/" separators; `file` itself when it is not in `root`. */
+export function relativePath(root: string | null, file: string): string {
+  return (root ? relativeTo(root, file) : null) ?? file;
+}
+
 /** The file's header: its path, and how it stands with the disk. */
 function FileHeader(props: { file: string; root: string | null; state: DiskState }) {
-  const shown = () => {
-    const prefix = props.root ? props.root.replace(/\/*$/, "/") : null;
-    return prefix && props.file.startsWith(prefix) ? props.file.slice(prefix.length) : props.file;
-  };
+  const shown = () => relativePath(props.root, props.file);
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
       <View class="flex-1" selectable>
@@ -177,7 +414,7 @@ function FileHeader(props: { file: string; root: string | null; state: DiskState
 }
 
 /** One open file, following the disk until it is closed (another file opened). */
-function FileView(props: { file: string; root: string | null }) {
+function FileView(props: { file: string; root: string | null; notes: FolderAnnotations | null; reveal: Reveal | null }) {
   const open = openFile(props.file);
   cleanup(() => open.close());
   // Changes made while the app was in the background show as it comes back.
@@ -190,6 +427,14 @@ function FileView(props: { file: string; root: string | null }) {
   }
 
   const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
+  const relative = relativePath(props.root, props.file);
+
+  // As the file is read (again), its annotations are found in it again and the stale ones noted.
+  effect(() => {
+    const text = open.text();
+    const notes = props.notes;
+    if (text !== null && notes?.loaded()) notes.anchorFile(relative, text);
+  });
 
   return (
     <View class="flex-1 bg-background">
@@ -198,7 +443,14 @@ function FileView(props: { file: string; root: string | null }) {
         {(content) => (
           // The editor stays while the text changes, so a reload keeps the scroll position.
           <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
-            <TextView file={props.file} text={open.text() ?? ""} decorations={decorations()} />
+            <TextView
+              file={props.file}
+              path={relative}
+              text={open.text() ?? ""}
+              decorations={decorations()}
+              notes={props.notes}
+              reveal={props.reveal}
+            />
           </If>
         )}
       </If>
@@ -207,13 +459,22 @@ function FileView(props: { file: string; root: string | null }) {
 }
 
 /** The open file: the editor for text, a plain message for anything else. */
-export function CodeView(props: { file: string | null; root?: string | null }) {
+export function CodeView(props: {
+  file: string | null;
+  root?: string | null;
+  notes?: FolderAnnotations | null;
+  reveal?: Reveal | null;
+}) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
     <View class="flex-1">
       <If when={props.file} else={<Message text="No file open" />}>
         {(file) => (
-          <Each of={[file()]}>{(f) => <FileView file={f()} root={props.root ?? null} />}</Each>
+          <Each of={[file()]}>
+            {(f) => (
+              <FileView file={f()} root={props.root ?? null} notes={props.notes ?? null} reveal={props.reveal ?? null} />
+            )}
+          </Each>
         )}
       </If>
     </View>
