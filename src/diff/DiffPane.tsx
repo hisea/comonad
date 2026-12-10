@@ -40,6 +40,8 @@ import { compileQuery, findMatches, firstFrom, lineOf, lineStarts, type Match } 
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
 import { markdownBlocks } from "../markdown/mdBlocks";
+import { ImageDiff } from "../images/ImageDiff";
+import { isImage } from "../images/image";
 
 /** The keys that go through the changes of the diff, and through the changed files. */
 export const DIFF_KEYS = {
@@ -139,6 +141,10 @@ export function DiffPane(props: {
   onOpenAt: (line: number) => void;
   onFile: (step: 1 | -1) => void;
 }) {
+  // An image is not a text diff: its two versions are shown as pictures.
+  if (isImage(props.change.path)) {
+    return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} />;
+  }
   const source = followFileDiff(props.git, props.folder, props.change, props.base);
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";

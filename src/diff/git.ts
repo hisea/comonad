@@ -4,6 +4,16 @@
 
 import fs from "fs/promises";
 import process from "process";
+import { Images } from "comonad-native";
+
+/** An image blob from git: a data URI and its details (the Rust module reads the header). */
+export interface GitBlob {
+  data: string;
+  format: string;
+  width: number;
+  height: number;
+  size: number;
+}
 
 /** What a git command gave. */
 export interface GitOutput {
@@ -14,7 +24,11 @@ export interface GitOutput {
 }
 
 /** Runs git with `args` in one folder. Rejects only when git could not be run at all. */
-export type Git = (args: readonly string[]) => Promise<GitOutput>;
+export interface Git {
+  (args: readonly string[]): Promise<GitOutput>;
+  /** The bytes of blob `id`, for formats text cannot carry; `null` when it cannot be read. */
+  blob?(id: string): Promise<GitBlob | null>;
+}
 
 /**
  * Where git is started. nsh refuses a child whose working directory is not in
@@ -35,10 +49,12 @@ export function gitCwd(dataDir: string | null = process.dataDir): string {
  */
 export function gitIn(folder: string, cwd: string = gitCwd()): Git {
   let ready: Promise<unknown> | null = null;
-  return async (args) => {
+  const run = async (args: readonly string[]): Promise<GitOutput> => {
     ready ??= fs.mkdir(cwd, { recursive: true }).catch(() => undefined);
     await ready;
     const out = await process.run("git", ["--no-optional-locks", "-C", folder, ...args], { cwd, timeoutMs: 20_000 });
     return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
   };
+  run.blob = async (id: string) => Images.gitBlob(folder, id);
+  return run;
 }
