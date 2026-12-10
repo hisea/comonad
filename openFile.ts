@@ -16,7 +16,8 @@ import { type FileContent, readFileContent } from "./file";
  * How the open file stands with the disk:
  * - `inStep`: what is shown is what is on disk;
  * - `changed`: it was just reloaded because it changed on disk (for
- *   `noticeMs`, then `inStep` again; its changed lines stay marked);
+ *   `noticeMs`, then `inStep` again; its changed lines stay marked until
+ *   the next reload);
  * - `gone`: it was deleted or renamed; the last text read stays.
  */
 export type DiskState = "inStep" | "changed" | "gone";
@@ -135,8 +136,12 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     const oldText = textOf(before);
     const newText = textOf(next);
     if (oldText !== null && oldText === newText) {
-      // Same text (touched, or back as it was): in step, marks kept.
-      if (wasGone) state.set("inStep");
+      // Same text (touched, or back as it was): in step, nothing changed to mark.
+      clearNotice();
+      batch(() => {
+        changes.set([]);
+        state.set("inStep");
+      });
       return;
     }
     if (before.kind !== "text" && before.kind === next.kind && newText === null) {

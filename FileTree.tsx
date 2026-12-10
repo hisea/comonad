@@ -1,5 +1,7 @@
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
+import type { ChangeKind } from "./changes";
+import { KIND_MARK } from "./ChangesPanel";
 import { type Listing, listDirectory, READDIR_LIMIT, recentlyChanged, sameListing } from "./tree";
 
 /** The id of the note under a directory whose list `readdir` cut. */
@@ -24,14 +26,16 @@ const REFRESH_MS = 1500;
  * tree follows the disk; files changed in the last minute are marked.
  * Selecting a file reports it with `onOpen`; when that resolves `false` (the
  * file was not opened), the open file is selected again. The files in
- * `annotated` (absolute paths) are marked, so is `unsaved`, the file with
- * unsaved changes, and `current`, the open file, is selected.
+ * `annotated` (absolute paths) are marked, so are those in `changed` with how
+ * git sees them, and `unsaved`, the file with unsaved changes; `current`, the
+ * open file, is selected.
  */
 export function FileTree(props: {
   root: string;
   onOpen: (file: string) => void | Promise<boolean>;
   annotated?: ReadonlySet<string>;
   unsaved?: string | null;
+  changed?: ReadonlyMap<string, ChangeKind>;
   current?: string | null;
 }) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
@@ -123,6 +127,17 @@ export function FileTree(props: {
       >
         {item.label}
       </Text>
+      <If when={item.folder ? undefined : props.changed?.get(item.id.normalize("NFC"))}>
+        {(kind) => (
+          <Text
+            testID={`changed:${item.label}`}
+            accessibilityLabel={KIND_MARK[kind()].label}
+            class={`text-xs font-medium ${KIND_MARK[kind()].class}`}
+          >
+            {KIND_MARK[kind()].letter}
+          </Text>
+        )}
+      </If>
       <If when={!item.folder && (props.annotated?.has(item.id) ?? false)}>
         <Text
           testID={`annotated:${item.label}`}
