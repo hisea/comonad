@@ -20,13 +20,21 @@ import {
   annotationDecorations,
   annotationsAt,
   DRAFT,
-  insertedLines,
   insertionPoint,
   kindName,
   ordered,
 } from "./annotations/draw";
 import type { FolderAnnotations } from "./annotations/folder";
-import { type Annotation, type Content, type Kind, type Range, comparePositions, createAnnotation } from "./annotations/model";
+import {
+  type Annotation,
+  type Kind,
+  type Range,
+  comparePositions,
+  createAnnotation,
+  draftContent,
+  editableText,
+  withEditedText,
+} from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
@@ -268,15 +276,7 @@ function TextView(props: {
     const d = draft();
     const notes = props.notes;
     if (!d || !notes) return;
-    const text = body();
-    const content: Content =
-      d.kind === "comment"
-        ? { kind: "comment", text }
-        : d.kind === "deletion"
-          ? text.trim()
-            ? { kind: "deletion", note: text }
-            : { kind: "deletion" }
-          : { kind: "insertion", text: d.prefix + text };
+    const content = draftContent(d.kind, body(), d.prefix);
     const found = anchor(d.base, props.text);
     // Gone from the text while it was written: it is kept, and listed as stale.
     const made = found.stale
@@ -289,7 +289,7 @@ function TextView(props: {
   const startEdit = (a: Annotation) => {
     batch(() => {
       draft.set(null);
-      body.set(a.kind === "comment" ? a.text : a.kind === "deletion" ? (a.note ?? "") : insertedLines(a));
+      body.set(editableText(a));
       editing.set(a.id);
     });
   };
@@ -298,13 +298,7 @@ function TextView(props: {
     const notes = props.notes;
     const a = live().find((x) => x.id === editing());
     if (!notes || !a) return endForm();
-    const text = body();
-    let next: Annotation;
-    if (a.kind === "comment") next = { ...a, text };
-    else if (a.kind === "deletion") {
-      const { note: _, ...rest } = a;
-      next = text.trim() ? { ...rest, note: text } : rest;
-    } else next = { ...a, text: (a.text.startsWith("\n") ? "\n" : "") + text };
+    const next = withEditedText(a, body());
     // Changed after it was sent: the agent has not seen it as it is now.
     const changed = JSON.stringify(next) !== JSON.stringify(a);
     if (changed) notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
