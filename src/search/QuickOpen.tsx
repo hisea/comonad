@@ -7,6 +7,8 @@ import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "n
 import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
+import { activeThemeId, setThemeId } from "../app/settings";
+import { COLOR_THEMES } from "../app/theme";
 import { rankPaths, RESULT_LIMIT, type RankedPath, searchPaths } from "./fuzzy";
 import { type FileIndex, parseQuickQuery } from "./fileIndex";
 import type { PaletteRequest } from "../app/palette";
@@ -128,10 +130,19 @@ export function QuickOpen(props: {
   onClose: () => void;
 }) {
   const query = signal(props.request.mode === "commands" ? ">" : "");
-  const selected = signal(0);
+  const selected = signal(
+    props.request.mode === "themes"
+      ? Math.max(0, COLOR_THEMES.findIndex((theme) => theme.id === activeThemeId()))
+      : 0,
+  );
   const results = signal<readonly RankedPath[]>([]);
   const loaded = signal(false);
-  const commandMode = computed(() => query().startsWith(">"));
+  const themeMode = signal(props.request.mode === "themes");
+  // The theme to put back on Escape, and whether Enter or a press kept one.
+  let previewFrom: string | null = props.request.mode === "themes" ? activeThemeId() : null;
+  let themeKept = false;
+  let previewed: string | null = null;
+  const commandMode = computed(() => !themeMode() && query().startsWith(">"));
   const commandQuery = computed(() => (commandMode() ? query().slice(1).trimStart() : ""));
   const parsed = computed(() => parseQuickQuery(commandMode() ? "" : query()));
   const recent = computed<RankedPath[]>(() =>
@@ -141,7 +152,9 @@ export function QuickOpen(props: {
   const shownCommands = computed<readonly CommandMatch[]>(() =>
     commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
   );
-  const count = computed(() => (commandMode() ? shownCommands().length : recentFiles().length));
+  const count = computed(() =>
+    themeMode() ? COLOR_THEMES.length : commandMode() ? shownCommands().length : recentFiles().length,
+  );
   const at = computed(() => (count() === 0 ? 0 : Math.min(selected(), count() - 1)));
   const showFileSearch = computed(() => !commandMode() && parsed().text.length > 0);
 
@@ -152,10 +165,19 @@ export function QuickOpen(props: {
   let timer: ReturnType<typeof setInterval> | undefined;
   let refreshing = false;
   let started = false;
+  const restorePreview = () => {
+    if (previewFrom !== null) {
+      setThemeId(previewFrom, { persist: false });
+      previewFrom = null;
+      previewed = null;
+    }
+  };
   cleanup(() => {
     disposed = true;
     cancel();
     if (timer !== undefined) clearInterval(timer);
+    // Closing the palette without choosing restores the theme it previewed from.
+    if (themeMode() && !themeKept) restorePreview();
   });
 
   const startSearch = (value: string) => {
@@ -224,7 +246,7 @@ export function QuickOpen(props: {
     );
   };
   effect(() => {
-    if (!commandMode()) startFiles();
+    if (!themeMode() && !commandMode()) startFiles();
   });
 
   // Command+Shift+P or Command+P while the palette is open resets it to that mode.
@@ -233,9 +255,35 @@ export function QuickOpen(props: {
     const request = props.request;
     if (request.n === requested) return;
     requested = request.n;
+    if (request.mode === "themes") {
+      if (!themeMode()) {
+        themeKept = false;
+        previewFrom = activeThemeId();
+        themeMode.set(true);
+        query.set("");
+        selected.set(COLOR_THEMES.findIndex((theme) => theme.id === activeThemeId()));
+        if (selected() < 0) selected.set(0);
+        previewed = null;
+      }
+      return;
+    }
+    if (themeMode()) {
+      restorePreview();
+      themeMode.set(false);
+    }
+    themeKept = false;
     query.set(request.mode === "commands" ? ">" : "");
     selected.set(0);
     startSearch(query());
+  });
+
+  // Preview the selected theme as the list moves; Enter or a press keeps it.
+  effect(() => {
+    if (!themeMode()) return;
+    const theme = COLOR_THEMES[at()];
+    if (!theme || theme.id === previewed) return;
+    previewed = theme.id;
+    setThemeId(theme.id, { persist: false });
   });
 
   const move = (step: 1 | -1) => {
@@ -244,7 +292,20 @@ export function QuickOpen(props: {
     selected.update((i) => (i + step + total) % total);
   };
 
+  const chooseTheme = (index: number) => {
+    const theme = COLOR_THEMES[index];
+    if (!theme) return;
+    themeKept = true;
+    previewFrom = null;
+    setThemeId(theme.id);
+    props.onClose();
+  };
+
   const choose = (index: number) => {
+    if (themeMode()) {
+      chooseTheme(index);
+      return;
+    }
     if (commandMode()) {
       const command = shownCommands()[index];
       if (!command) return;
@@ -264,16 +325,51 @@ export function QuickOpen(props: {
       "ctrl+n": () => move(1),
       "ctrl+p": () => move(-1),
       enter: () => choose(at()),
-      escape: () => props.onClose(),
+      escape: () => {
+        if (themeMode()) {
+          restorePreview();
+          themeKept = true;
+        }
+        props.onClose();
+      },
     },
     { when: "always", overFocused: true },
   );
 
   return (
-    <View testID={commandMode() ? "command-palette" : "quick-open"} class="absolute inset-0 items-center bg-black/20 pt-14">
+    <View
+      testID={themeMode() ? "theme-palette" : commandMode() ? "command-palette" : "quick-open"}
+      class="absolute inset-0 items-center bg-black/20 pt-14"
+    >
       <View class="w-[560px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
-        <View class="border-b border-border px-3 py-2">
-          <Input
+        <If when={themeMode()}>
+          <View testID="theme-results" class="py-1">
+            <View class="border-b border-border px-3 py-2">
+              <Text class="text-sm font-medium text-foreground">Color theme</Text>
+            </View>
+            <Each of={COLOR_THEMES}>
+              {(theme, i) => (
+                <Button
+                  testID={`theme:${theme().id}`}
+                  accessibilityLabel={theme().name}
+                  accessibilityState={{ selected: i() === at() }}
+                  onPress={() => chooseTheme(i())}
+                  class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+                    i() === at() ? "bg-accent" : ""
+                  }`}
+                >
+                  <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().light.background }} />
+                  <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }} />
+                  <Text class="flex-1 text-sm text-foreground">{theme().name}</Text>
+                  <Text class="text-xs text-muted-foreground">{theme().id === activeThemeId() ? "current" : ""}</Text>
+                </Button>
+              )}
+            </Each>
+          </View>
+        </If>
+        <If when={!themeMode()}>
+          <View class="border-b border-border px-3 py-2">
+            <Input
             testID="quick-input"
             accessibilityLabel={commandMode() ? "Commands" : "Go to file"}
             class="w-full rounded-sm border border-input px-2 py-1 text-sm text-foreground"
@@ -292,7 +388,8 @@ export function QuickOpen(props: {
             }}
             onSubmit={() => choose(at())}
           />
-        </View>
+          </View>
+        </If>
         <If when={commandMode()}>
           <If when={shownCommands().length > 0}>
             <Scroll class="max-h-80">
@@ -313,7 +410,7 @@ export function QuickOpen(props: {
             </View>
           </If>
         </If>
-        <If when={!commandMode()}>
+        <If when={!themeMode() && !commandMode()}>
           <If when={recentFiles().length > 0}>
             <Scroll class="max-h-80">
               <View testID="quick-results" class="py-1">
@@ -335,7 +432,11 @@ export function QuickOpen(props: {
         </If>
         <View class="border-t border-border px-3 py-1.5">
           <Text class="text-xs text-muted-foreground">
-            {commandMode() ? "↑↓ move · Enter run · Esc close" : "↑↓ move · Enter open · Esc close"}
+            {themeMode()
+              ? "↑↓ preview · Enter keep · Esc restore"
+              : commandMode()
+                ? "↑↓ move · Enter run · Esc close"
+                : "↑↓ move · Enter open · Esc close"}
           </Text>
         </View>
       </View>

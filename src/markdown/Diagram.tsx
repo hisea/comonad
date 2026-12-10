@@ -20,6 +20,7 @@ import {
   postedHeight,
 } from "./diagrams";
 import mermaidUrl from "../../vendor/mermaid/mermaid.min.js?url";
+import { activeThemeId } from "../app/settings";
 import { scaledSize, zoomLevel } from "../app/zoom";
 
 // The engine: a hidden web view, made the first time a diagram is drawn.
@@ -169,6 +170,7 @@ export function Diagram(props: {
   effect(() => {
     const source = props.source;
     const dark = colorScheme() === "dark";
+    const theme = activeThemeId();
     // A new source: the old diagram or message must not stay. A theme switch
     // keeps the diagram until the other theme's is drawn.
     if (source !== shownSource) {
@@ -177,7 +179,7 @@ export function Diagram(props: {
       showSource.set(false);
     }
     let live = true;
-    void queue.draw(source, dark).then((r) => {
+    void queue.draw(source, dark, theme).then((r) => {
       if (!live) return;
       drawn.set("svg" in r ? { state: "drawn", svg: r.svg } : { state: "failed", message: r.error });
     });

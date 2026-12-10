@@ -3,7 +3,7 @@
 
 import { signal } from "nsh";
 
-export type PaletteMode = "files" | "commands";
+export type PaletteMode = "files" | "commands" | "themes";
 
 /** What the palette was last asked to show; `n` counts the asks, so asking again resets it. */
 export interface PaletteRequest {
