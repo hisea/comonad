@@ -20,6 +20,7 @@
       "kinds": ["normal"]
     },
     "clipboard": true,
+    "notifications": true,
     "application": true
   }
 }

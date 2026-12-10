@@ -71,30 +71,30 @@ test("an edit is marked unsaved in the header and the tree; cmd+S saves it, and 
   const file = `${dir}/notes.txt`;
   await fs.writeFile(file, NOTES);
   const app = await openIn(dir, "notes.txt");
-  expect(app.shows("id:unsaved-mark")).toBe(false);
+  expect(app.shows("id:status:unsaved")).toBe(false);
 
   await edit(app, "Added.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await app.waitFor("id:unsaved:notes.txt");
   // Nothing saves by itself.
   await app.wait(600);
   expect(await fs.readFile(file, "utf8")).toBe(NOTES);
 
   await app.keyboard.press("mod+s");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(app.shows("id:unsaved:notes.txt")).toBe(false);
   expect(await fs.readFile(file, "utf8")).toBe(NOTES + "Added.");
   // Its own save is not taken for a change on disk.
   await app.wait(600);
-  expect(app.shows("id:disk-notice")).toBe(false);
+  expect(app.shows("id:status:changed")).toBe(false);
 
   // The save kept the history: undo takes the edit back, redo does it again.
   await app.keyboard.press("mod+z");
   await app.waitUntil(() => !editor(app).includes("Added."));
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await app.keyboard.press("mod+shift+z");
   await app.waitUntil(() => editor(app) === NOTES + "Added.");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   await removeCopy(dir);
 });
 
@@ -105,9 +105,9 @@ test("a CRLF file keeps its line endings, and a missing final newline stays miss
   const app = await openIn(dir, "crlf.txt");
 
   await edit(app, "\nfour");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await app.press("id:save");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(await fs.readFile(file, "utf8")).toBe("one\r\ntwo\r\nthree\r\nfour");
   await removeCopy(dir);
 });
@@ -120,24 +120,24 @@ test("an LF file without a final newline gets none", async () => {
 
   await edit(app, " gamma");
   await app.keyboard.press("mod+s");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(await fs.readFile(file, "utf8")).toBe("alpha\nbeta gamma");
   await removeCopy(dir);
 });
 
-test("a save over a change on disk is refused, and the edit stays unsaved", async () => {
+test("a save over a change on disk is refused, and the edit stays, in conflict", async () => {
   const dir = await copyFixture("edit-conflict");
   const file = `${dir}/notes.txt`;
   await fs.writeFile(file, NOTES);
   const app = await openIn(dir, "notes.txt");
 
   await edit(app, "Mine.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await fs.writeFile(file, "Theirs, written outside.\n");
   await app.keyboard.press("mod+s");
   await app.waitFor("id:save-notice");
   expect(await fs.readFile(file, "utf8")).toBe("Theirs, written outside.\n");
-  expect(app.shows("id:unsaved-mark")).toBe(true);
+  await app.waitFor("id:status:conflict");
   // The edit is still on screen.
   expect(editor(app)).toBe(NOTES + "Mine.");
   await removeCopy(dir);
@@ -153,7 +153,7 @@ test("opening another file with unsaved changes asks: Cancel stays, Discard drop
 
   // Cancel: the file and its edit stay.
   await edit(app, "One.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await app.press("text:Zeta.toml");
   await app.waitUntil(() => app.dialogs().length === 1);
   expect(app.dialogs()[0]).toMatchObject({ title: "Save the changes to notes.txt?", buttons: ["Save", "Discard", "Cancel"] });
@@ -166,17 +166,17 @@ test("opening another file with unsaved changes asks: Cancel stays, Discard drop
   answer = PROMPT_ACTIONS.discard;
   await app.press("text:Zeta.toml");
   await app.waitUntil(() => app.texts().includes("Zeta.toml") && !editor(app).includes("One."));
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(await fs.readFile(file, "utf8")).toBe(NOTES);
 
   // Save: written, then the other file opens.
   await app.press("text:notes.txt");
   await app.waitUntil(() => editor(app) === NOTES);
   await edit(app, "Two.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   answer = PROMPT_ACTIONS.save;
   await app.press("text:Zeta.toml");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   await app.waitUntil(() => !editor(app).includes("Two."));
   expect(await fs.readFile(file, "utf8")).toBe(NOTES + "Two.");
   expect(app.dialogs().length).toBe(3);
@@ -201,7 +201,7 @@ test("closing the window with unsaved changes asks first", async () => {
   let answer: string | null = PROMPT_ACTIONS.cancel;
   app.onDialog(() => answer);
   await edit(app, "Unsaved.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
 
   await app.window("main").pressClose();
   await app.waitUntil(() => app.dialogs().length === 1);
@@ -226,7 +226,7 @@ test("quitting with unsaved changes asks first; Save saves, then quits", async (
   app.onDialog(() => answer);
 
   await edit(app, "Quit.");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
   await app.quitRequest();
   await app.waitUntil(() => app.dialogs().length === 1);
   await app.wait(200);
@@ -308,7 +308,7 @@ test("Markdown source is edited like code, and the rendered view shows the edite
   expect(app.shows("id:markdown-rendered")).toBe(false);
 
   await edit(app, "\nAn edited line.\n");
-  await app.waitFor("id:unsaved-mark");
+  await app.waitFor("id:status:unsaved");
 
   // Rendered: the edit shows, not yet saved.
   await app.press("id:toggle-markdown");
@@ -328,12 +328,12 @@ test("Markdown source is edited like code, and the rendered view shows the edite
     undone++;
   }
   expect(editor(app)).toBe(text);
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
 
   for (let i = 0; i < undone; i++) await app.keyboard.press("mod+shift+z");
   await app.waitUntil(() => editor(app) === text + "\nAn edited line.\n");
   await app.keyboard.press("mod+s");
-  await app.waitFor("id:unsaved-mark", { state: "gone" });
+  await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(await fs.readFile(file, "utf8")).toBe(text + "\nAn edited line.\n");
   await removeCopy(dir);
 });

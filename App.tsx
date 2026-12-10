@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, keymap, mount, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
 import path from "path";
@@ -8,10 +8,11 @@ import { changesByPath } from "./changes";
 import { folderAnnotations } from "./annotations/folder";
 import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
-import { CodeView, type Reveal } from "./CodeView";
+import { CodeView, relativePath, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedFile } from "./edit";
+import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
@@ -29,6 +30,24 @@ function EmptyState() {
         class="rounded-(--radius) bg-primary px-4 py-2 active:bg-primary/90"
       >
         <Text class="text-primary-foreground">Open Folder</Text>
+      </Button>
+    </View>
+  );
+}
+
+/** Above the tree, the file with unsaved changes, in conflict with the disk or not: a press opens it. */
+function PendingFile(props: { root: string; file: string; conflict: boolean; onOpen: () => void }) {
+  const state = () => (props.conflict ? "conflict" : "unsaved");
+  return (
+    <View testID="pending-files" class="border-b border-border py-1">
+      <Button
+        testID={`pending:${relativePath(props.root, props.file)}`}
+        accessibilityLabel={`${props.conflict ? "Conflict" : "Unsaved"}: ${relativePath(props.root, props.file)}`}
+        onPress={props.onOpen}
+        class="mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+      >
+        <Text class={`text-xs font-medium ${STATE_CLASS[state()]}`}>{props.conflict ? "Conflict" : "Unsaved"}</Text>
+        <Text class="line-clamp-1 flex-1 text-xs text-foreground">{relativePath(props.root, props.file)}</Text>
       </Button>
     </View>
   );
@@ -140,11 +159,15 @@ function FolderView(props: { path: string }) {
       </View>
       <View class="flex-1 flex-row">
         <View class="w-64 border-r border-border">
+          <If when={unsavedFile()}>
+            {(u) => <PendingFile root={props.path} file={u().file} conflict={u().conflict} onOpen={() => void open(u().file)} />}
+          </If>
           <FileTree
             root={props.path}
             onOpen={open}
             annotated={annotated()}
             unsaved={unsavedFile()?.file ?? null}
+            conflict={unsavedFile()?.conflict ? unsavedFile()!.file : null}
             changed={changed()}
             current={openFile()}
           />
@@ -188,6 +211,21 @@ const closeWindow = async () => {
 Application.on("quitRequest", async () => {
   if (await confirmUnsaved()) Application.quit();
   else Application.cancelQuitRequest();
+});
+
+// A conflict that appears while the app is not in front is told with a
+// system notification, once per file while it lasts.
+const notifyConflict = conflictNotifier(
+  () => untracked(lifecycle) === "active",
+  (file, gone) => {
+    Notifications.show(conflictNotification(file, path.basename(file), gone)).catch((e) =>
+      console.warn("notification", e),
+    );
+  },
+);
+effect(() => {
+  const u = unsavedFile();
+  notifyConflict(u?.conflict ? { file: u.file, gone: u.gone } : null);
 });
 
 /** The window's title: the unsaved file's name, marked, before the app's. */
