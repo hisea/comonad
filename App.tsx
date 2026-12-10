@@ -8,7 +8,6 @@ import { type Change, changesByPath } from "./changes";
 import { folderAnnotations } from "./annotations/folder";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
-import { defaultStoreDir } from "./annotations/store";
 import { agentConfig } from "./connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
 import { DiffPane } from "./DiffPane";
@@ -17,7 +16,7 @@ import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { confirmUnsaved, unsavedFile } from "./edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS } from "./fileState";
-import { chooseFolder, dataDir, openFolder, openLaunchFolder } from "./folder";
+import { chooseFolder, openFolder, openLaunchFolder, storeDir } from "./folder";
 import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
 
@@ -61,14 +60,9 @@ function FolderView(props: { path: string }) {
   // One file is open at a time; there are no tabs.
   const openFile = signal<string | null>(null);
   // The store is polled: what an agent changes over MCP shows without a restart.
-  // A --data-dir that cannot be used: no store at all, and the panel says why.
-  const data = dataDir();
-  const notes = folderAnnotations(
-    props.path,
-    "unusable" in data ? { dir: null, error: data.unusable } : { dir: defaultStoreDir(data.dir) },
-  );
+  const notes = folderAnnotations(props.path, { dir: storeDir() });
   cleanup(() => notes.dispose());
-  const agent = "unusable" in data ? data.unusable : agentConfig(props.path, data.given ? data.dir : null);
+  const agent = agentConfig(props.path);
   // Which annotations the panel, the code view and the tree show.
   const filter = signal<Filter>("all");
   const reveal = signal<Reveal | null>(null);
@@ -76,8 +70,7 @@ function FolderView(props: { path: string }) {
   const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
   const goTo = signal<GoTo | null>(null);
   // The panel appears on demand.
-  // Open from the start when there is no store to use, so that it is not missed.
-  const showPanel = signal("unusable" in data);
+  const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
 
   // What git says changed, followed while the folder is open: the tree marks it, the panel lists it.

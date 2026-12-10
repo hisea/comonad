@@ -338,8 +338,8 @@ export function AnnotationsPanel(props: {
   notes: FolderAnnotations;
   filter: Filter;
   onFilter: (f: Filter) => void;
-  /** The MCP configuration for the folder, or why there is none. */
-  agent: AgentConfig | string;
+  /** The MCP configuration for the folder. */
+  agent: AgentConfig;
   onSelect: (a: Annotation) => void;
   onCopy: () => void;
 }) {
@@ -381,16 +381,7 @@ export function AnnotationsPanel(props: {
         <Text class="text-xs text-foreground">Connect an agent</Text>
       </Button>
       <If when={showConnect()}>
-        <If
-          when={typeof props.agent === "string" ? null : props.agent}
-          else={
-            <Text testID="agent-config-unavailable" class="border-b border-border px-3 py-2 text-xs text-red-700 dark:text-red-300">
-              {`No agent can be connected: there is no annotation store to share. ${props.agent as string}`}
-            </Text>
-          }
-        >
-          {(config) => <ConnectAgent config={config()} />}
-        </If>
+        <ConnectAgent config={props.agent} />
       </If>
       <View class="flex-row border-b border-border px-3 py-1.5">
         <FilterBar filter={props.filter} handled={handled()} onFilter={props.onFilter} />

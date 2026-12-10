@@ -5,9 +5,10 @@ import { loadAnnotations } from "./annotations/store";
 import { copyFixture, removeCopy } from "./testing";
 
 // Agent replies: an agent marks annotations handled over MCP while the app is
-// open, and the app shows it. Headless runs have no data directory, so the app
-// is started with `--data-dir`, under the tests' write root, and the store is
-// a real file there. The agent's side is comonad-mcp's own message handler
+// open, and the app shows it. Headless runs have no data directory, so each
+// test stands in for `Launch.storeDirForTests` to give the app's store a
+// directory of its own, under the tests' write root, and the store is a real
+// file there. The agent's side is comonad-mcp's own message handler
 // (`Mcp.handle`), on the same data directory. Selections are made with the
 // keyboard, as in Annotate.test.tsx.
 
@@ -21,8 +22,10 @@ async function openMain(folder: string, data: string): Promise<App> {
     modules: {
       "comonad-native": {
         "Folders.pick": () => null,
-        "Launch.args": () => ["--data-dir", data, folder],
+        "Launch.args": () => [folder],
         "Launch.cwd": () => "/",
+        // The app's own data directory, which headless runs do not have.
+        "Launch.storeDirForTests": () => `${data}/annotations`,
       },
     },
   });
@@ -171,11 +174,8 @@ test("Connect an agent shows the MCP configuration for the open folder and copie
   await app.press("id:connect-agent");
   await app.waitFor("id:agent-config");
   expect(app.texts()).toContain(`${folder}/.mcp.json`);
-  const snippet = JSON.stringify(
-    { mcpServers: { comonad: { command: "comonad-mcp", args: ["--data-dir", data] } } },
-    null,
-    2,
-  );
+  // The server's default data directory is the app's: no directory is named.
+  const snippet = JSON.stringify({ mcpServers: { comonad: { command: "comonad-mcp" } } }, null, 2);
   expect(app.texts()).toContain(snippet);
 
   await app.press("id:copy-agent-config");
@@ -187,27 +187,4 @@ test("Connect an agent shows the MCP configuration for the open folder and copie
   await app.press("id:connect-agent");
   await app.waitFor("id:agent-config", { state: "gone" });
   await tearDown(folder, data);
-});
-
-test("a --data-dir the app may not write in is reported, and no other store is used instead", async () => {
-  const folder = await copyFixture("replies-ungranted");
-  const given = "/Users/nobody/comonad-data";
-  const app = await openMain(folder, given);
-  // The panel opens by itself to say so.
-  await app.waitFor("id:annotations-panel");
-  const said = app.texts().join("\n");
-  expect(said).toContain(`The data directory ${given}, given with --data-dir, cannot be used`);
-  expect(said).toContain("Annotations are kept only until the app quits.");
-
-  // No configuration that would point an agent at a store the app does not use.
-  await app.press("id:connect-agent");
-  await app.waitFor("id:agent-config-unavailable");
-  expect(app.shows("id:agent-config")).toBe(false);
-  expect(app.shows("id:copy-agent-config")).toBe(false);
-
-  // Annotations still work, in memory.
-  await annotate(app, 2, "m", "Why a String?");
-  await app.waitFor("id:annotation:3");
-  expect(app.texts()).not.toContain("Cannot save annotations");
-  await removeCopy(folder);
 });

@@ -4,8 +4,8 @@
 import { signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
-import process from "process";
 import { Folders, Launch } from "comonad-native";
+import { defaultStoreDir } from "./annotations/store";
 import { confirmUnsaved } from "./edit";
 
 const current = signal<string | null>(null);
@@ -55,56 +55,22 @@ export function folderArgument(args: readonly string[], cwd: string): string | n
   return cwd ? path.resolve(cwd, arg) : path.resolve(arg);
 }
 
-/**
- * The data directory given on the command line with `--data-dir DIR`, as
- * `comonad-mcp` takes it, resolved against `cwd`; null when none is given.
- */
-export function dataDirArgument(args: readonly string[], cwd: string): string | null {
-  const i = args.lastIndexOf("--data-dir");
-  const dir = i === -1 ? undefined : args[i + 1];
-  if (!dir || dir.startsWith("-")) return null;
-  return cwd ? path.resolve(cwd, dir) : path.resolve(dir);
-}
+let testStoreDir: string | null = null;
 
 /**
- * Where a `--data-dir` may be: the tests' write root, the one folder besides
- * the app's own data directory that `nsh.json` lets the app write in. The app
- * could not keep a store anywhere else.
+ * Where the annotation store files are: in the app's own data directory, the
+ * only place for them (null when the host has none, as in headless runs). A
+ * headless test gives a directory of its own through
+ * `Launch.storeDirForTests`, a native function it stands in for; the app has
+ * no option for it.
  */
-export const DATA_DIR_ROOT = "/tmp/comonad-tests";
-
-/**
- * The data directory the annotation store is in: `dir` (null: there is none,
- * as in headless runs), and whether it was given with `--data-dir`. Or, when
- * the one given cannot be used, why: the app then uses no store at all, rather
- * than another one than the user asked for.
- */
-export type DataDirChoice = { dir: string | null; given: boolean } | { unusable: string };
-
-/** The data directory to use when `--data-dir` gave `given` (null: none given) and the app's own is `own`. */
-export function chooseDataDir(given: string | null, own: string | null): DataDirChoice {
-  if (given === null) return { dir: own, given: false };
-  if (given.startsWith(DATA_DIR_ROOT + "/")) return { dir: given, given: true };
-  return {
-    unusable:
-      `The data directory ${given}, given with --data-dir, cannot be used: the app may only write in its own ` +
-      `data directory or in ${DATA_DIR_ROOT}. Annotations are kept only until the app quits.`,
-  };
-}
-
-let launchDataDir: DataDirChoice | null = null;
-
-/** The data directory to use, as the command line chose it (the app's own until it was read). */
-export function dataDir(): DataDirChoice {
-  return launchDataDir ?? { dir: process.dataDir ?? null, given: false };
+export function storeDir(): string | null {
+  return testStoreDir ?? defaultStoreDir();
 }
 
 /** Opens the folder given on the command line, if any and if it is a directory. */
 export async function openLaunchFolder(): Promise<void> {
-  const args = await Launch.args();
-  const cwd = await Launch.cwd();
-  launchDataDir = chooseDataDir(dataDirArgument(args, cwd), process.dataDir ?? null);
-  if ("unusable" in launchDataDir) console.error(launchDataDir.unusable);
-  const dir = folderArgument(args, cwd);
+  testStoreDir = (await Launch.storeDirForTests()) ?? null;
+  const dir = folderArgument(await Launch.args(), await Launch.cwd());
   if (dir) await setOpenFolder(dir);
 }

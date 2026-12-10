@@ -10,8 +10,13 @@ use comonad_native::mcp::store::default_data_dir;
 const USAGE: &str = "Usage: comonad-mcp [--data-dir DIR]
 
 Serves Comonad's annotations over MCP on standard input and output, for a
-coding agent to start. DIR is Comonad's data directory (default: the one the
-app uses, e.g. ~/Library/Application Support/app.comonad on macOS).";
+coding agent to start. They are in the app's data directory (e.g.
+~/Library/Application Support/app.comonad on macOS), the only place the app
+keeps them, and the server reads them there.
+
+--data-dir DIR is for tests: DIR stands for the app's data directory. The app
+never uses another one, so a server given another DIR does not share the
+app's annotations. Agents are configured without it.";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);

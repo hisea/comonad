@@ -63,9 +63,9 @@ Tools (paths are relative to the folder; `folder` is the absolute path of the fo
 - `mark_handled(folder, id, reply)`: the annotation shows as handled in the app, muted, with the reply under it; it can be reopened or deleted there. The Annotations panel filters pending, handled or all annotations.
 - `reopen(folder, id)`.
 
-The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows); pass `--data-dir DIR` to use another one. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
+The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows), and only there: the app has no option for another place. `comonad-mcp` reads it there by default; its `--data-dir DIR` option is for tests, and must otherwise point at that same directory, or the server does not see the app's annotations. Configure agents without it. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
 
-"Connect an agent", in the app's Annotations panel, shows a `.mcp.json` for the open folder, with a button that copies it; the app never writes it.
+"Connect an agent", in the app's Annotations panel, shows a `.mcp.json` for the open folder, with a button that copies it; the app never writes it. It starts `comonad-mcp` with no `--data-dir`.
 
 ## Name
 

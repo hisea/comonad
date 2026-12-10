@@ -123,6 +123,13 @@ impl Launch {
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default()
     }
+
+    /// Always none: the app keeps its annotation store in its own data
+    /// directory, and nowhere else. Headless tests, which run without a data
+    /// directory, stand in for this to give the store a directory of theirs.
+    pub fn store_dir_for_tests() -> Option<String> {
+        None
+    }
 }
 
 /// Saving a file the user edited. nsh's `fs` cannot set a file's
