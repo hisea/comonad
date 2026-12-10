@@ -3,7 +3,7 @@
 // gives the lines they are on now and lists those whose quote is gone as stale.
 // Once copied, they are "sent". The files are only read.
 
-import { Clipboard } from "nsh";
+import { Clipboard, type ClipboardWrite } from "nsh";
 import { exportPending } from "./annotations/export";
 import type { FolderAnnotations } from "./annotations/folder";
 import { absoluteIn } from "./annotations/paths";
@@ -15,9 +15,18 @@ export const COPY_HINT = "⌘⇧C";
 
 export type CopyResult = { copied: number } | { error: string };
 
+/** Puts text on the clipboard (default `Clipboard.writeText`). */
+export type ClipboardWriter = (text: string) => Promise<ClipboardWrite>;
+
 /** Copies the pending annotations of `notes` for an agent and marks them sent; `copied: 0` when none is pending. */
-export async function copyForAgent(notes: FolderAnnotations): Promise<CopyResult> {
-  const paths = new Set(notes.all().filter((a) => a.status === "pending").map((a) => a.path));
+export async function copyForAgent(
+  notes: FolderAnnotations,
+  writeText: ClipboardWriter = (text) => Clipboard.writeText(text),
+): Promise<CopyResult> {
+  // Those pending when the copy began: one made while files are read stays pending.
+  const pending = notes.all().filter((a) => a.status === "pending");
+  const ids = new Set(pending.map((a) => a.id));
+  const paths = new Set(pending.map((a) => a.path));
   if (paths.size === 0) return { copied: 0 };
 
   // A file that cannot be read as text (gone, binary, too large) no longer holds the quotes.
@@ -27,7 +36,7 @@ export async function copyForAgent(notes: FolderAnnotations): Promise<CopyResult
     if (content.kind === "text") notes.anchorFile(p, content.text);
     else unreadable.add(p);
   }
-  const all = notes.all();
+  const all = notes.all().filter((a) => ids.has(a.id));
   const stale = new Set(notes.stale());
   for (const a of all) if (unreadable.has(a.path)) stale.add(a.id);
 
@@ -35,12 +44,11 @@ export async function copyForAgent(notes: FolderAnnotations): Promise<CopyResult
   if (!out) return { copied: 0 };
   let written: string;
   try {
-    written = await Clipboard.writeText(out.text);
+    written = await writeText(out.text);
   } catch (e) {
     return { error: `Cannot copy to the clipboard: ${e instanceof Error ? e.message : String(e)}` };
   }
   if (written === "failed") return { error: "Cannot copy to the clipboard." };
-  // Only those copied: one made meanwhile stays pending.
   notes.setStatus(out.ids, "sent");
   return { copied: out.ids.length };
 }
