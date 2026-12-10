@@ -7,6 +7,7 @@ import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
 import { CodeView, type Reveal } from "./CodeView";
 import { FileTree } from "./FileTree";
+import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
 
@@ -33,6 +34,20 @@ function FolderView(props: { path: string }) {
   const openFile = signal<string | null>(null);
   const notes = folderAnnotations(props.path);
   const reveal = signal<Reveal | null>(null);
+  // A heading a link in a Markdown file asked for, in the file it opened.
+  const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
+  const open = (file: string) => {
+    batch(() => {
+      openFile.set(file);
+      anchor.set(null);
+    });
+  };
+  const openLinked = (file: string, heading: string | null) => {
+    batch(() => {
+      openFile.set(file);
+      anchor.update((a) => (heading ? { file, anchor: heading, n: (a?.n ?? 0) + 1 } : null));
+    });
+  };
   // The panel appears on demand.
   const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
@@ -67,7 +82,7 @@ function FolderView(props: { path: string }) {
 
   const select = (a: Annotation) => {
     batch(() => {
-      openFile.set(absoluteIn(props.path, a.path));
+      open(absoluteIn(props.path, a.path));
       reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
     });
   };
@@ -102,12 +117,19 @@ function FolderView(props: { path: string }) {
         <View class="w-64 border-r border-border">
           <FileTree
             root={props.path}
-            onOpen={(file) => openFile.set(file)}
+            onOpen={open}
             annotated={annotated()}
             current={openFile()}
           />
         </View>
-        <CodeView file={openFile()} root={props.path} notes={notes} reveal={reveal()} />
+        <CodeView
+          file={openFile()}
+          root={props.path}
+          notes={notes}
+          reveal={reveal()}
+          anchor={anchor()}
+          onOpenFile={openLinked}
+        />
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
             <AnnotationsPanel notes={notes} onSelect={select} onCopy={() => void copy()} />

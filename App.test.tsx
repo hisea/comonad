@@ -100,8 +100,12 @@ test("selecting a file shows its text in a read-only editor", async () => {
   await app.waitFor("id:code-editor");
   expect(app.value("id:code-editor")).toBe("Notes kept beside the code.\n");
   // One file at a time: selecting another replaces it.
+  await app.press("text:Zeta.toml");
+  await app.waitUntil(() => app.value("id:code-editor") === 'name = "zeta"\n');
+  // Markdown shows rendered.
   await app.press("text:README.md");
-  await app.waitUntil(() => app.value("id:code-editor") === "# Sample\n\nA fixture folder for the tests.\n");
+  await app.waitFor("text:A fixture folder for the tests.");
+  expect(app.shows("id:code-editor")).toBe(false);
 });
 
 test("a file that is not text shows a message instead of the editor", async () => {

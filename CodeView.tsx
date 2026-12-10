@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, keymap, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import {
   Button,
   Editor,
@@ -27,6 +27,7 @@ import { type Annotation, type Content, type Kind, type Range, comparePositions,
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { type FileContent, READ_LIMIT } from "./file";
+import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import { type DiskState, openFile } from "./openFile";
 
 /** A plain message in place of the editor. */
@@ -158,6 +159,10 @@ function TextView(props: {
   decorations: EditorDecoration[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
+  /** The line to open at (from 0). */
+  startLine?: number;
+  /** The editor, once there is one. */
+  onEditor?: (editor: EditorRef) => void;
 }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
@@ -363,7 +368,15 @@ function TextView(props: {
         <Editor
           testID="code-editor"
           accessibilityLabel={path.basename(props.file)}
-          ref={(r) => (editor = r)}
+          ref={(r) => {
+            editor = r;
+            props.onEditor?.(r);
+            if (props.startLine) {
+              // Into view from below: the line lands at the top.
+              r.scrollToLine(lines().length - 1);
+              r.scrollToLine(props.startLine);
+            }
+          }}
           class="flex-1"
           value={props.text}
           language={path.basename(props.file)}
@@ -395,8 +408,39 @@ export function relativePath(root: string | null, file: string): string {
   return (root ? relativeTo(root, file) : null) ?? file;
 }
 
-/** The file's header: its path, and how it stands with the disk. */
-function FileHeader(props: { file: string; root: string | null; state: DiskState }) {
+/** Whether `file` is Markdown, shown rendered by default. */
+export function isMarkdown(file: string): boolean {
+  return /\.(md|markdown)$/i.test(file);
+}
+
+/** How a Markdown file is shown. */
+export type MarkdownMode = "rendered" | "source";
+
+/** Switches a Markdown file between rendered and source. */
+export const MARKDOWN_TOGGLE_KEY = "mod+shift+v";
+
+function ModeButton(props: { mode: MarkdownMode; current: MarkdownMode; label: string; onPress: () => void }) {
+  const on = () => props.mode === props.current;
+  return (
+    <Button
+      testID={`view-${props.mode}`}
+      accessibilityLabel={`${props.label} (⌘⇧V)`}
+      onPress={props.onPress}
+      class={`rounded-sm px-2 py-0.5 ${on() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
+    >
+      <Text class={`text-xs ${on() ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
+    </Button>
+  );
+}
+
+/** The file's header: its path, how it stands with the disk, and for Markdown, how it is shown. */
+function FileHeader(props: {
+  file: string;
+  root: string | null;
+  state: DiskState;
+  mode: MarkdownMode | null;
+  onMode: (mode: MarkdownMode) => void;
+}) {
   const shown = () => relativePath(props.root, props.file);
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
@@ -415,12 +459,27 @@ function FileHeader(props: { file: string; root: string | null; state: DiskState
           Deleted or moved on disk: showing the last text read
         </Text>
       </If>
+      <If when={props.mode}>
+        {(mode) => (
+          <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
+            <ModeButton mode="rendered" current={mode()} label="Rendered" onPress={() => props.onMode("rendered")} />
+            <ModeButton mode="source" current={mode()} label="Source" onPress={() => props.onMode("source")} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }
 
 /** One open file, following the disk until it is closed (another file opened). */
-function FileView(props: { file: string; root: string | null; notes: FolderAnnotations | null; reveal: Reveal | null }) {
+function FileView(props: {
+  file: string;
+  root: string | null;
+  notes: FolderAnnotations | null;
+  reveal: Reveal | null;
+  anchor: AnchorRequest | null;
+  onOpenFile?: (file: string, anchor: string | null) => void;
+}) {
   const open = openFile(props.file);
   cleanup(() => open.close());
   // Changes made while the app was in the background show as it comes back.
@@ -442,21 +501,83 @@ function FileView(props: { file: string; root: string | null; notes: FolderAnnot
     if (text !== null && notes?.loaded()) notes.anchorFile(relative, text);
   });
 
+  // Markdown opens rendered; the source is the code view. Switching keeps the
+  // source line at the top of the view.
+  const markdown = isMarkdown(props.file);
+  const mode = signal<MarkdownMode>("rendered");
+  const startLine = signal(0);
+  let topLine = 0;
+  let editor: EditorRef | undefined;
+  const setMode = async (next: MarkdownMode) => {
+    if (next === mode()) return;
+    let line = topLine;
+    if (next === "rendered" && editor) {
+      try {
+        line = (await editor.visibleRange()).start.line;
+      } catch {
+        // The editor is gone: the last line known is close enough.
+      }
+    }
+    editor = undefined;
+    batch(() => {
+      startLine.set(line);
+      mode.set(next);
+    });
+  };
+  if (markdown) {
+    keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(mode() === "rendered" ? "source" : "rendered"), {
+      when: "always",
+    });
+    // An annotation chosen in the panel shows in the source.
+    effect(() => {
+      const r = props.reveal;
+      const notes = props.notes;
+      if (r && notes && untracked(() => notes.all().some((a) => a.id === r.id && a.path === relative))) {
+        void setMode("source");
+      }
+    });
+  }
+  const isText = () => open.content()?.kind === "text";
+
   return (
     <View class="flex-1 bg-background">
-      <FileHeader file={props.file} root={props.root} state={open.state()} />
+      <FileHeader
+        file={props.file}
+        root={props.root}
+        state={open.state()}
+        mode={markdown && isText() ? mode() : null}
+        onMode={(m) => void setMode(m)}
+      />
       <If when={open.content()}>
         {(content) => (
-          // The editor stays while the text changes, so a reload keeps the scroll position.
+          // The view stays while the text changes, so a reload keeps the scroll position.
           <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
-            <TextView
-              file={props.file}
-              path={relative}
-              text={open.text() ?? ""}
-              decorations={decorations()}
-              notes={props.notes}
-              reveal={props.reveal}
-            />
+            <If
+              when={markdown && mode() === "rendered"}
+              else={
+                <TextView
+                  file={props.file}
+                  path={relative}
+                  text={open.text() ?? ""}
+                  decorations={decorations()}
+                  notes={props.notes}
+                  reveal={props.reveal}
+                  startLine={untracked(startLine)}
+                  onEditor={(e) => (editor = e)}
+                />
+              }
+            >
+              <MarkdownView
+                file={props.file}
+                root={props.root}
+                text={open.text() ?? ""}
+                changedLines={open.changedLines()}
+                startLine={untracked(startLine)}
+                anchor={props.anchor}
+                onOpenFile={props.onOpenFile}
+                onTopLine={(line) => (topLine = line)}
+              />
+            </If>
           </If>
         )}
       </If>
@@ -470,6 +591,10 @@ export function CodeView(props: {
   root?: string | null;
   notes?: FolderAnnotations | null;
   reveal?: Reveal | null;
+  /** A heading to go to in the open Markdown file (asked for by a link). */
+  anchor?: (AnchorRequest & { file: string }) | null;
+  /** A link in a Markdown file asks to open another file of the folder. */
+  onOpenFile?: (file: string, anchor: string | null) => void;
 }) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
@@ -478,7 +603,14 @@ export function CodeView(props: {
         {(file) => (
           <Each of={[file()]}>
             {(f) => (
-              <FileView file={f()} root={props.root ?? null} notes={props.notes ?? null} reveal={props.reveal ?? null} />
+              <FileView
+                file={f()}
+                root={props.root ?? null}
+                notes={props.notes ?? null}
+                reveal={props.reveal ?? null}
+                anchor={props.anchor?.file === f() ? props.anchor : null}
+                onOpenFile={props.onOpenFile}
+              />
             )}
           </Each>
         )}

@@ -19,6 +19,7 @@
     "windows": {
       "kinds": ["normal"]
     },
-    "clipboard": true
+    "clipboard": true,
+    "openUrl": { "schemes": ["http", "https", "mailto"] }
   }
 }

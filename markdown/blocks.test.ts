@@ -1,0 +1,271 @@
+import { expect, test } from "nsh/test";
+import { blockAtLine, splitMarkdown, sourceLines } from "./blocks";
+
+/** Each block as `kind start-end` (source lines from 0, inclusive). */
+function spans(md: string): string[] {
+  return splitMarkdown(md).map((b) => `${b.kind} ${b.startLine}-${b.endLine}`);
+}
+
+const md = (...lines: string[]) => lines.join("\n");
+
+test("headings, paragraphs and rules, with the blank lines between them in no block", () => {
+  const text = md("# Title", "", "First line", "second line.", "", "---", "", "## Next", "Right after.");
+  expect(spans(text)).toEqual(["heading 0-0", "paragraph 2-3", "rule 5-5", "heading 7-7", "paragraph 8-8"]);
+  const blocks = splitMarkdown(text);
+  expect(blocks[1].source).toBe("First line\nsecond line.");
+});
+
+test("setext headings take their underline; a rule after a blank line stays a rule", () => {
+  expect(spans(md("Title", "=====", "", "Sub", "title", "---", "", "---"))).toEqual([
+    "heading 0-1",
+    "heading 3-5",
+    "rule 7-7",
+  ]);
+  // `- - -` is a rule, not an underline: it ends the paragraph.
+  expect(spans(md("Text", "- - -"))).toEqual(["paragraph 0-0", "rule 1-1"]);
+  // `***` and `___` are rules.
+  expect(spans(md("***", "___"))).toEqual(["rule 0-0", "rule 1-1"]);
+});
+
+test("ATX headings need a space after the hashes", () => {
+  expect(spans(md("#hashtag", "#", "####### seven"))).toEqual(["paragraph 0-0", "heading 1-1", "paragraph 2-2"]);
+});
+
+test("a heading or a fence ends a paragraph without a blank line", () => {
+  expect(spans(md("Text", "# Heading", "More", "```", "code", "```"))).toEqual([
+    "paragraph 0-0",
+    "heading 1-1",
+    "paragraph 2-2",
+    "code 3-5",
+  ]);
+});
+
+test("fenced code keeps blank lines and Markdown-looking lines; longer or other fences do not close it", () => {
+  const text = md("```md", "# not a heading", "", "- not a list", "``", "~~~", "``` not a close", "```", "after");
+  expect(spans(text)).toEqual(["code 0-7", "paragraph 8-8"]);
+  expect(spans(md("````", "```", "````"))).toEqual(["code 0-2"]);
+  // A longer closing fence closes.
+  expect(spans(md("```", "a", "`````", "b"))).toEqual(["code 0-2", "paragraph 3-3"]);
+  expect(spans(md("~~~", "```", "~~~", "x"))).toEqual(["code 0-2", "paragraph 3-3"]);
+});
+
+test("an unclosed fence runs to the end", () => {
+  expect(spans(md("Text", "", "```js", "let a;", "", "# b"))).toEqual(["paragraph 0-0", "code 2-5"]);
+});
+
+test("a backtick fence's info string has no backticks", () => {
+  expect(spans(md("``` a`b", "text"))).toEqual(["paragraph 0-1"]);
+});
+
+test("mermaid fences are code blocks like any other", () => {
+  const blocks = splitMarkdown(md("```mermaid", "graph TD", "  A --> B", "```"));
+  expect(blocks.map((b) => b.kind)).toEqual(["code"]);
+});
+
+test("indented code, not after a paragraph", () => {
+  expect(spans(md("    code", "", "    more", "", "Text", "    lazy"))).toEqual(["code 0-2", "paragraph 4-5"]);
+});
+
+test("a list runs across blank lines and indented content", () => {
+  const text = md(
+    "- one",
+    "- two",
+    "",
+    "  still two",
+    "",
+    "- three",
+    "  - nested",
+    "    - deeper",
+    "",
+    "      deeper text",
+    "- four",
+    "",
+    "After the list.",
+  );
+  expect(spans(text)).toEqual(["list 0-10", "paragraph 12-12"]);
+});
+
+test("nested ordered and bullet lists", () => {
+  const text = md("1. one", "   - a", "   - b", "2. two", "   1) x", "", "10. ten", "    text", "", "x");
+  expect(spans(text)).toEqual(["list 0-7", "paragraph 9-9"]);
+});
+
+test("a fence inside a list item keeps its blank lines and list-looking lines", () => {
+  const text = md(
+    "- item:",
+    "",
+    "  ```sh",
+    "  echo one",
+    "",
+    "- not an item",
+    "  echo two",
+    "  ```",
+    "- next item",
+    "",
+    "Paragraph.",
+  );
+  // `- not an item` is less indented than the item, so CommonMark ends the fence there.
+  expect(spans(text)).toEqual(["list 0-8", "paragraph 10-10"]);
+
+  const inside = md("- item:", "", "  ```", "  # code", "", "  - code", "  ```", "", "Paragraph.");
+  expect(spans(inside)).toEqual(["list 0-6", "paragraph 8-8"]);
+});
+
+test("a fence opened on the item's own line", () => {
+  expect(spans(md("- ```", "  code", "", "  more code", "  ```", "", "x"))).toEqual(["list 0-4", "paragraph 6-6"]);
+});
+
+test("a list ends at an unindented line after a blank line, and at another bullet kind", () => {
+  expect(spans(md("- a", "", "text"))).toEqual(["list 0-0", "paragraph 2-2"]);
+  expect(spans(md("- a", "* b", "+ c"))).toEqual(["list 0-0", "list 1-1", "list 2-2"]);
+  expect(spans(md("1. a", "2) b"))).toEqual(["list 0-0", "list 1-1"]);
+});
+
+test("lazy continuation lines stay in their item", () => {
+  expect(spans(md("- a long", "line, lazily", "- b", "# Heading"))).toEqual(["list 0-2", "heading 3-3"]);
+  expect(spans(md("> quoted", "lazy", "", "text"))).toEqual(["blockquote 0-1", "paragraph 3-3"]);
+});
+
+test("an empty item takes no content after a blank line", () => {
+  expect(spans(md("-", "", "  text"))).toEqual(["list 0-0", "paragraph 2-2"]);
+  expect(spans(md("-", "  text"))).toEqual(["list 0-1"]);
+});
+
+test("only a list starting at 1 ends a paragraph", () => {
+  expect(spans(md("The year", "2024. was long"))).toEqual(["paragraph 0-1"]);
+  expect(spans(md("Steps:", "1. first"))).toEqual(["paragraph 0-0", "list 1-1"]);
+  expect(spans(md("Items:", "- first"))).toEqual(["paragraph 0-0", "list 1-1"]);
+});
+
+test("a rule made of list markers is a rule", () => {
+  expect(spans(md("- a", "* * *", "- b"))).toEqual(["list 0-0", "rule 1-1", "list 2-2"]);
+});
+
+test("tables: a header, a delimiter row of as many cells, and rows until a blank line", () => {
+  const text = md("| a | b |", "|---|:-:|", "| 1 | 2 |", "| 3 | 4 |", "", "a | b", "--|--", "1 | 2", "# After");
+  expect(spans(text)).toEqual(["table 0-3", "table 5-7", "heading 8-8"]);
+  // A cell count that does not match: a paragraph.
+  expect(spans(md("| a | b |", "|---|", "| 1 | 2 |"))).toEqual(["paragraph 0-2"]);
+  // An escaped pipe is not a cell boundary.
+  expect(spans(md("| a \\| b |", "|---|"))).toEqual(["table 0-1"]);
+});
+
+test("a table interrupts a paragraph; a dashed line without pipes is a setext underline", () => {
+  expect(spans(md("Intro", "| a | b |", "|---|---|", "| 1 | 2 |"))).toEqual(["paragraph 0-0", "table 1-3"]);
+  expect(spans(md("a | b", "---"))).toEqual(["heading 0-1"]);
+});
+
+test("block quotes, with fences and blank `>` lines inside", () => {
+  const text = md("> # Quote", ">", "> ```", "> code", ">", "> ```", "> end", "", "> second");
+  expect(spans(text)).toEqual(["blockquote 0-6", "blockquote 8-8"]);
+  expect(spans(md("> a", "- b"))).toEqual(["blockquote 0-0", "list 1-1"]);
+  expect(spans(md("> [!NOTE]", "> An alert."))).toEqual(["blockquote 0-1"]);
+});
+
+test("HTML blocks end at a blank line, or at their end marker", () => {
+  const text = md(
+    "<div>",
+    "*not emphasis*",
+    "</div>",
+    "",
+    "<!-- a comment",
+    "",
+    "still the comment -->",
+    "Text",
+    "<pre>",
+    "",
+    "keep",
+    "</pre>",
+  );
+  expect(spans(text)).toEqual(["html 0-2", "html 4-6", "paragraph 7-7", "html 8-11"]);
+  // The line with the end marker ends it.
+  expect(spans(md("<!-- one line -->", "text"))).toEqual(["html 0-0", "paragraph 1-1"]);
+  expect(spans(md("<details>", "<summary>More</summary>", "", "Hidden text", "", "</details>"))).toEqual([
+    "html 0-1",
+    "paragraph 3-3",
+    "html 5-5",
+  ]);
+});
+
+test("inline HTML at the start of a line is a paragraph; a lone tag starts a block but does not end a paragraph", () => {
+  expect(spans(md("<span>inline</span> text", "more"))).toEqual(["paragraph 0-1"]);
+  expect(spans(md("<custom-tag>", "body"))).toEqual(["html 0-1"]);
+  expect(spans(md("Text", "<custom-tag>"))).toEqual(["paragraph 0-1"]);
+  expect(spans(md("Text", "<div>"))).toEqual(["paragraph 0-0", "html 1-1"]);
+});
+
+test("front matter: YAML or TOML, at the very top only", () => {
+  expect(spans(md("---", "title: A", "tags: [x]", "---", "", "# A"))).toEqual(["frontMatter 0-3", "heading 5-5"]);
+  expect(spans(md("+++", "title = 'A'", "+++", "Text"))).toEqual(["frontMatter 0-2", "paragraph 3-3"]);
+  expect(spans(md("---", "a: 1", "...", "Text"))).toEqual(["frontMatter 0-2", "paragraph 3-3"]);
+  // Not closed: a rule and text.
+  expect(spans(md("---", "title: A"))).toEqual(["rule 0-0", "paragraph 1-1"]);
+  // Not at the top: a rule, then a setext heading.
+  expect(spans(md("", "---", "a: 1", "---"))).toEqual(["rule 1-1", "heading 2-3"]);
+});
+
+test("CRLF and CR line ends count as one line end, and are dropped from the sources", () => {
+  const lf = md("---", "a: 1", "---", "# T", "", "- x", "  ```", "  y", "  ```", "", "| a |", "|---|");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  expect(splitMarkdown(crlf)).toEqual(splitMarkdown(lf));
+  expect(splitMarkdown(lf.replace(/\n/g, "\r"))).toEqual(splitMarkdown(lf));
+  expect(splitMarkdown(crlf).every((b) => !b.source.includes("\r"))).toBe(true);
+  expect(sourceLines("a\r\nb\rc\n")).toEqual(["a", "b", "c", ""]);
+});
+
+test("tabs count to the next multiple of 4", () => {
+  expect(spans(md("\tcode", "", "-\titem", "\tmore"))).toEqual(["code 0-0", "list 2-3"]);
+});
+
+test("empty and blank documents have no blocks", () => {
+  expect(splitMarkdown("")).toEqual([]);
+  expect(splitMarkdown("\n\n  \n")).toEqual([]);
+});
+
+test("keys follow the source, not the place; repeated blocks get a count", () => {
+  const a = splitMarkdown(md("# A", "", "Text", "", "Text"));
+  const b = splitMarkdown(md("New first", "", "# A", "", "Text", "", "Text"));
+  expect(a.map((x) => x.key)).toEqual(b.slice(1).map((x) => x.key));
+  expect(new Set(b.map((x) => x.key)).size).toBe(b.length);
+  expect(a[1].key).not.toBe(a[2].key);
+  // The same text as a different kind is another key.
+  const c = splitMarkdown(md("Text", "", "    Text"));
+  expect(c[0].key).not.toBe(splitMarkdown("    Text")[0].key);
+});
+
+test("every non-blank line is in exactly one block, and blocks are in order", () => {
+  const text = md(
+    "---",
+    "t: 1",
+    "---",
+    "# H",
+    "p",
+    "> q",
+    "- l",
+    "  ```",
+    "  c",
+    "",
+    "  ```",
+    "| a |",
+    "|---|",
+    "<div>",
+    "</div>",
+    "***",
+    "    ind",
+  );
+  const blocks = splitMarkdown(text);
+  const lines = sourceLines(text);
+  const covered = new Array(lines.length).fill(0);
+  for (const b of blocks) for (let l = b.startLine; l <= b.endLine; l++) covered[l]++;
+  lines.forEach((l, k) => expect(covered[k]).toBe(l.trim() === "" && covered[k] === 0 ? 0 : 1));
+  for (let k = 1; k < blocks.length; k++) expect(blocks[k].startLine).toBeGreaterThan(blocks[k - 1].endLine);
+});
+
+test("blockAtLine finds the block holding a line, or the next one", () => {
+  const blocks = splitMarkdown(md("# A", "", "p", "p", "", "", "# B"));
+  expect(blockAtLine(blocks, 0)).toBe(0);
+  expect(blockAtLine(blocks, 3)).toBe(1);
+  expect(blockAtLine(blocks, 4)).toBe(2);
+  expect(blockAtLine(blocks, 99)).toBe(2);
+  expect(blockAtLine([], 0)).toBe(-1);
+});
