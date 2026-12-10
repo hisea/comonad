@@ -1,0 +1,92 @@
+import { computed, signal, Text, View } from "nsh";
+import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
+import { type Listing, listDirectory, READDIR_LIMIT } from "./tree";
+
+/** The id of the note under a directory whose list `readdir` cut. */
+const CUT = "\u0000cut";
+
+/**
+ * The open folder's tree in the sidebar. A folder's children are read when it
+ * is first expanded; selecting a file reports it with `onOpen`.
+ */
+export function FileTree(props: { root: string; onOpen: (file: string) => void }) {
+  const listings = signal<ReadonlyMap<string, Listing>>(new Map());
+  const failed = signal<ReadonlyMap<string, string>>(new Map());
+  const expanded = signal<string[]>([]);
+  const selected = signal<string | null>(null);
+  const folders = new Set<string>();
+
+  const load = async (dir: string) => {
+    if (listings().has(dir)) return;
+    try {
+      const listing = await listDirectory(dir);
+      for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
+      listings.update((m) => new Map(m).set(dir, listing));
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      failed.update((m) => new Map(m).set(dir, err.code ?? err.message ?? String(e)));
+    }
+  };
+  void load(props.root);
+
+  const childrenOf = (dir: string): TreeItem[] | undefined => {
+    const error = failed().get(dir);
+    if (error) return [{ id: dir + CUT, label: `Cannot read this folder: ${error}`, disabled: true }];
+    const listing = listings().get(dir);
+    if (!listing) return undefined;
+    const items: TreeItem[] = listing.entries.map((e) =>
+      e.isDirectory
+        ? { id: e.path, label: e.name, children: childrenOf(e.path), expandable: true }
+        : { id: e.path, label: e.name },
+    );
+    if (listing.truncated) {
+      items.push({
+        id: dir + CUT,
+        label: `List cut: only the first ${READDIR_LIMIT.toLocaleString("en-US")} entries are shown`,
+        disabled: true,
+      });
+    }
+    return items;
+  };
+
+  const items = computed(() => childrenOf(props.root) ?? []);
+
+  const renderItem = (item: TreeEntry) => (
+    <View class="flex-row items-center gap-1 py-0.5" style={{ paddingLeft: 8 + item.depth * 12 }}>
+      <Text class="w-3 text-xs text-muted-foreground group-aria-expanded:rotate-90">
+        {item.folder ? "›" : ""}
+      </Text>
+      <Text
+        class={
+          item.disabled
+            ? "line-clamp-1 text-sm italic text-muted-foreground"
+            : "line-clamp-1 text-sm text-foreground"
+        }
+      >
+        {item.label}
+      </Text>
+    </View>
+  );
+
+  return (
+    <View class="flex-1">
+      <Tree
+        testID="file-tree"
+        accessibilityLabel="Files"
+        class="flex-1"
+        listClass="py-1"
+        itemClass="group mx-1 rounded-sm selected:bg-accent hover:bg-accent/50"
+        items={items()}
+        expanded={expanded()}
+        selected={selected()}
+        renderItem={renderItem}
+        onExpandedChange={(e) => expanded.set(e.expanded)}
+        onExpand={(e) => void load(e.id)}
+        onSelectedChange={(e) => {
+          selected.set(e.selected);
+          if (!folders.has(e.selected) && !e.selected.endsWith(CUT)) props.onOpen(e.selected);
+        }}
+      />
+    </View>
+  );
+}

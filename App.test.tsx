@@ -52,3 +52,83 @@ test("ignores a command-line argument that is not a folder", async () => {
   expect(app.texts()).toContain("No folder open");
   expect(app.texts()).not.toContain(`${FIXTURE}/README.md`);
 });
+
+async function openFixture() {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: native(null, [FIXTURE]),
+  });
+  await app.waitFor("id:file-tree");
+  await app.waitFor("text:README.md");
+  return app;
+}
+
+type App = Awaited<ReturnType<typeof open>>;
+
+/** Which of `names` are on screen, in screen order. */
+function shown(app: App, names: string[]): string[] {
+  return app.texts().filter((t) => names.includes(t));
+}
+
+/** The find bar's match count. */
+function findCount(app: App): string | undefined {
+  return app.texts().find((t) => /^(No matches|\d+ matches|\d+ of \d+)$/.test(t));
+}
+
+test("the tree lists the folder: folders first, then files, by name", async () => {
+  const app = await openFixture();
+  const names = ["docs", "src", "image.png", "README.md", "Zeta.toml", "main.rs", "notes.txt"];
+  expect(shown(app, names)).toEqual(["docs", "src", "image.png", "README.md", "Zeta.toml"]);
+});
+
+test("expanding a folder shows its children", async () => {
+  const app = await openFixture();
+  expect(app.shows("text:main.rs")).toBe(false);
+  await app.press("text:src");
+  await app.waitFor("text:main.rs");
+  expect(shown(app, ["src", "util", "main.rs", "image.png"])).toEqual(["src", "util", "main.rs", "image.png"]);
+  await app.press("text:util");
+  await app.waitFor("text:strings.rs");
+});
+
+test("selecting a file shows its text in a read-only editor", async () => {
+  const app = await openFixture();
+  await app.press("text:docs");
+  await app.press("text:notes.txt");
+  await app.waitFor("id:code-editor");
+  expect(app.value("id:code-editor")).toBe("Notes kept beside the code.\n");
+  // One file at a time: selecting another replaces it.
+  await app.press("text:README.md");
+  await app.waitUntil(() => app.value("id:code-editor") === "# Sample\n\nA fixture folder for the tests.\n");
+});
+
+test("a file that is not text shows a message instead of the editor", async () => {
+  const app = await openFixture();
+  await app.press("text:image.png");
+  await app.waitFor("text:This file is not text.");
+  expect(app.shows("id:code-editor")).toBe(false);
+});
+
+test("find reports the match count, and escape closes it", async () => {
+  const app = await openFixture();
+  await app.press("text:src");
+  await app.press("text:main.rs");
+  await app.waitFor("id:code-editor");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-bar");
+  await app.type("id:find-input", "greet");
+  await app.waitUntil(() => /^(3 matches|\d of 3)$/.test(findCount(app) ?? ""));
+  await app.press("id:find-next");
+  await app.waitUntil(() => /^\d of 3$/.test(findCount(app) ?? ""));
+  const first = findCount(app);
+  await app.press("id:find-next");
+  await app.waitUntil(() => findCount(app) !== first);
+  await app.press("id:find-previous");
+  await app.waitUntil(() => findCount(app) === first);
+  await app.type("id:find-input", "zzz");
+  await app.waitFor("text:No matches");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:find-bar", { state: "gone" });
+});

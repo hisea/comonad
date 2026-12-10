@@ -1,6 +1,8 @@
-import { mount, Text, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { CodeView } from "./CodeView";
+import { FileTree } from "./FileTree";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
@@ -22,12 +24,20 @@ function EmptyState() {
 }
 
 function FolderView(props: { path: string }) {
+  // One file is open at a time; there are no tabs.
+  const openFile = signal<string | null>(null);
   return (
     <View class="flex-1 bg-background">
       <View class="flex-row items-center border-b border-border px-3 py-2" selectable>
         <Text testID="folder-path" class="text-sm text-foreground">
           {props.path}
         </Text>
+      </View>
+      <View class="flex-1 flex-row">
+        <View class="w-64 border-r border-border">
+          <FileTree root={props.path} onOpen={(file) => openFile.set(file)} />
+        </View>
+        <CodeView file={openFile()} />
       </View>
     </View>
   );
