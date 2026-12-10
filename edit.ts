@@ -37,6 +37,10 @@ export function withLineEnding(text: string, ending: LineEnding): string {
 export interface Unsaved {
   /** Its absolute path. */
   file: string;
+  /** Whether it also changed on disk since the edits began, or was deleted or renamed. */
+  conflict: boolean;
+  /** Whether it was deleted or renamed on disk. */
+  gone: boolean;
   /** Saves it; says whether it did (it does not over a change on disk). */
   save(): Promise<boolean>;
 }
