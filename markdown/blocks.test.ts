@@ -280,6 +280,24 @@ test("followBlock finds a changed block after the unchanged one before it, not b
   expect(removed[followBlock(before, removed, before[2].key)].source).toBe("two, changed");
 });
 
+test("followBlock is not misled by repeated blocks whose counts shift", () => {
+  const dup = "| a | b |\n|---|---|";
+  // Two copies above the top block, which changes while a third copy is added at the top.
+  const before = splitMarkdown(md("Intro", "", dup, "", dup, "", "Top block.", "", "End"));
+  const after = splitMarkdown(md(dup, "", "Intro", "", dup, "", dup, "", "Top block, edited.", "", "End"));
+  expect(after[followBlock(before, after, before[3].key)].source).toBe("Top block, edited.");
+
+  // A copy added right above the changed block, after the copies.
+  const after2 = splitMarkdown(md("Intro", "", dup, "", dup, "", dup, "", "Top block, edited.", "", "End"));
+  expect(after2[followBlock(before, after2, before[3].key)].source).toBe("Top block, edited.");
+
+  // The top block is itself one of the copies, unchanged, and a copy is added above all of them.
+  const copies = splitMarkdown(md("Intro", "", dup, "", dup, "", "Text"));
+  const more = splitMarkdown(md(dup, "", "Intro", "", dup, "", dup, "", "Text"));
+  expect(followBlock(copies, more, copies[2].key)).toBe(3);
+  expect(followBlock(copies, more, copies[1].key)).toBe(2);
+});
+
 test("followBlock uses the unchanged block after it when none before it is left", () => {
   const before = splitMarkdown(md("a", "", "b", "", "c"));
   const after = splitMarkdown(md("a2", "", "b2", "", "c"));

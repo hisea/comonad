@@ -427,30 +427,100 @@ export function splitMarkdown(text: string): MdBlock[] {
   return blocks;
 }
 
+/** Past this many cells, the middle of two block lists is not aligned block by block. */
+const MAX_ALIGN = 2_000_000;
+
 /**
  * Where the block `key` of `before` is in `after`, the blocks of the file as
- * changed: its index if its source is unchanged; if it changed, the place
- * after the nearest unchanged block before it (or, with none, before the
- * nearest unchanged block after it). -1 if `key` is not in `before` or
+ * changed. The two lists are aligned by their blocks' sources (the longest
+ * common subsequence), not by keys: a key counts repeats of the same source,
+ * so it moves to another copy when copies are added or removed above it. A
+ * block kept in the alignment is found where it went; a changed one, right
+ * after the nearest kept block before it. -1 if `key` is not in `before` or
  * `after` has no blocks.
  */
 export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
   if (after.length === 0) return -1;
-  const now = new Map(after.map((b, i) => [b.key, i]));
-  const same = now.get(key);
-  if (same !== undefined) return same;
   const at = before.findIndex((b) => b.key === key);
   if (at < 0) return -1;
-  for (let i = at - 1; i >= 0; i--) {
-    const j = now.get(before[i].key);
-    if (j !== undefined) return Math.min(j + 1, after.length - 1);
+  const last = after.length - 1;
+  const same = (a: MdBlock, b: MdBlock) => a.kind === b.kind && a.source === b.source;
+
+  // The common start and end are kept as they are.
+  let start = 0;
+  while (start < before.length && start < after.length && same(before[start], after[start])) start++;
+  if (at < start) return at;
+  let endA = before.length;
+  let endB = after.length;
+  while (endA > start && endB > start && same(before[endA - 1], after[endB - 1])) {
+    endA--;
+    endB--;
   }
-  for (let i = at + 1; i < before.length; i++) {
-    const j = now.get(before[i].key);
-    if (j !== undefined) return Math.max(j - 1, 0);
+  if (at >= endA) return Math.min(at - endA + endB, last);
+
+  // The changed middle: before[start, endA) against after[start, endB).
+  const n = endA - start;
+  const m = endB - start;
+  if ((n + 1) * (m + 1) > MAX_ALIGN) return Math.min(start + (at - start), last);
+  // lcs[i][j]: the longest common subsequence of before[start + i ..] and after[start + j ..].
+  const w = m + 1;
+  const lcs = new Int32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * w + j] = same(before[start + i], after[start + j])
+        ? lcs[(i + 1) * w + j + 1] + 1
+        : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    }
   }
-  // Nothing around it is left: about as far down the file as it was.
-  return Math.min(at, after.length - 1);
+  // Walk the alignment from the top, to the kept blocks around `at`.
+  let i = 0;
+  let j = 0;
+  let from = start; // after the last kept block before `at`
+  let fromOld = start; // the same place in `before`
+  let to = endB; // the first kept block after `at`
+  while (i < n && j < m) {
+    if (same(before[start + i], after[start + j])) {
+      if (start + i === at) return start + j;
+      if (start + i > at) {
+        to = start + j;
+        break;
+      }
+      from = start + j + 1;
+      fromOld = start + i + 1;
+      i++;
+      j++;
+    } else if (lcs[(i + 1) * w + j] >= lcs[i * w + j + 1]) i++;
+    else j++;
+  }
+  // Changed: in the new blocks between those two, the one most like it (an
+  // edit keeps most of a block; a copy of another block added there does
+  // not), else the one as far into them as it was.
+  const old = before[at];
+  const offset = at - fromOld;
+  let best = -1;
+  let bestScore = -1;
+  let bestDistance = 0;
+  for (let k = from; k < to; k++) {
+    const score = likeness(old, after[k]);
+    const distance = Math.abs(k - from - offset);
+    if (score > bestScore || (score === bestScore && distance < bestDistance)) {
+      best = k;
+      bestScore = score;
+      bestDistance = distance;
+    }
+  }
+  return best >= 0 ? best : Math.min(from, last);
+}
+
+/** How much of `a` is still in `b`: their common start and end, in characters; a block of another kind counts for little. */
+function likeness(a: MdBlock, b: MdBlock): number {
+  const x = a.source;
+  const y = b.source;
+  let p = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  let s = 0;
+  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+  return (p + s) * (a.kind === b.kind ? 2 : 1);
 }
 
 /** The index of the block holding source line `line`, or of the nearest one after it (the last block past the end); -1 without blocks. */
