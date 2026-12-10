@@ -1,0 +1,58 @@
+# Decisions
+
+Product and technical decisions made by the project owner, newest first. They are binding for
+contributors and coding agents: follow them, and propose a change here before working against one.
+
+## 2026-12-10
+
+- **No tab bar.** Moving between files uses recent files (ctrl+tab), back / forward, and Quick Open.
+  Each file keeps its own state while the folder is open: scroll position, selection, Markdown mode,
+  find query, and unsaved edits.
+- **No plugin system.** Extension points are data only: themes and, later, external commands
+  configured in settings. If code extensions are ever needed, follow Zed's model: WebAssembly in a
+  sandbox behind a small fixed interface, with no UI extension.
+- **Syntax highlighting uses [giallo](https://crates.io/crates/giallo)**, which uses the same TextMate
+  grammars and VS Code themes as VS Code. It is used unmodified: never patch or fork it. giallo is
+  EUPL-1.2. Ship its license notice, its version and a link to its source with the app. If the app
+  later becomes closed-source or paid, reconsider arborium (MIT / Apache-2.0) or another license from
+  giallo's author. The comparison is in `docs/highlight-spike.md`.
+- **Themes.** VS Code and Zed theme files are supported. Code colors come through giallo; Zed's syntax
+  colors are mapped to TextMate scopes.
+- **Performance.** The UI code runs in QuickJS, an interpreter without a JIT. Work that loops over
+  files, lines or matches at a scale that can reach tens of thousands goes in the Rust module
+  `ext/comonad-native`, off the UI thread. TSX handles the UI and orchestration. Each such feature has
+  a timing test at realistic scale.
+- **Layout.** Sources live under `src/<feature>/`. The repository root holds configuration only.
+
+## 2026-12-09
+
+- **Purpose.** A reading-first code browser for the age of coding agents, for four uses: reviewing an
+  agent's changes, following an agent live, understanding unfamiliar code, and reading the Markdown
+  agents write. Light means a simple UI, few features, no plugins, and fast startup and running.
+- **Form.** A standalone native app, cross-platform. There is no workspace concept: open a folder or
+  a file.
+- **Stack.** nsh (Native Shell) 0.9.0, validated by the spike in `docs/nsh-spike-report.md`.
+  Tauri was the fallback.
+- **The disk is the source of truth.** Editing is kept for small changes. There is no auto-save; the
+  user saves by hand. The app checks the disk often, and the file's state is always shown clearly and
+  promptly as one of four states:
+  1. in step with the disk;
+  2. unsaved changes;
+  3. changed on disk and reloaded (with the changed lines marked);
+  4. conflict: unsaved changes while the disk changed, or the file was deleted or renamed. A bar
+     stays until the conflict is resolved, the tree marks the file, and a system notification is
+     sent when the app is in the background.
+- **Annotations never modify the file.** There are three kinds: comment, suggested deletion and
+  suggested insertion. They are stored outside the working tree, re-anchored by their quoted text
+  and its context, and marked stale when the text is gone. Code and Markdown share one mechanism.
+- **Delivering annotations to agents:** both a clipboard export and an MCP server. They share one
+  data store and one text format.
+- **Mermaid** diagrams in Markdown look like operad-desktop's: mermaid bundled with the app with no
+  network, a theme that follows light and dark mode, a rounded card, the diagram scaled to fit,
+  "show source" and "copy", and the source shown with the error when a diagram cannot be drawn.
+- **Name:** Comonad, at comonad.app.
+
+## Open
+
+- A terminal (TUI) version through nsh's terminal target: not decided.
+- Open-source license and when to make the repository public: not decided.

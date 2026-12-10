@@ -25,6 +25,8 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 
 ## Principles
 
+The decisions behind these principles are recorded in [docs/decisions.md](docs/decisions.md).
+
 - No plugin system.
 - The UI shows code by default; everything else appears on demand.
 - Opens instantly; no workspace concept.
