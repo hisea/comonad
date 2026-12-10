@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import fs from "fs/promises";
+import { Files } from "comonad-native";
 import { openFile } from "./openFile";
 import { copyFixture, removeCopy } from "./testing";
 
@@ -228,6 +229,26 @@ test("openFile keeps a UTF-8 byte order mark through a save", async () => {
 
   expect(await file.save("b\n", "a\n")).toEqual({ kind: "saved" });
   expect([...(await fs.readFile(path))]).toEqual([0xef, 0xbb, 0xbf, 0x62, 0x0a]);
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses a save when the file changes between its check and the write", async () => {
+  const dir = await copyFixture("open-save-gap");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    // Another program writes the file right after the check, then the real writer runs.
+    write: async (p, text, expected) => {
+      await fs.writeFile(p, "Theirs, in the gap.\n");
+      return Files.save(p, text, expected.size, expected.mtimeMs);
+    },
+  });
+  await until(() => file.content() !== null);
+
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect(await fs.readFile(path, "utf8")).toBe("Theirs, in the gap.\n");
+  expect(await fs.readdir(`${dir}/docs`)).toEqual(["notes.txt"]);
   file.close();
   await removeCopy(dir);
 });

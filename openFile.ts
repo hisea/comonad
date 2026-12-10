@@ -50,8 +50,16 @@ export interface OpenFile {
 /** How a save went: `conflict`, the file changed on disk since it was read (or is gone), and was not written. */
 export type SaveResult = { kind: "saved" } | { kind: "conflict" } | { kind: "error"; message: string };
 
-/** Writes `text` over the existing file at `path`, keeping its permissions (`Files.save`). */
-export type FileWriter = (path: string, text: string) => Promise<void>;
+/**
+ * Writes `text` over the existing file at `path`, keeping its permissions
+ * (`Files.save`), unless its size or mtime is no longer `expected`'s, checked
+ * just before the file is replaced: resolves whether it wrote.
+ */
+export type FileWriter = (
+  path: string,
+  text: string,
+  expected: { size: number; mtimeMs: number },
+) => Promise<boolean>;
 
 export interface OpenFileOptions {
   /** How often the file is polled, in milliseconds. */
@@ -82,7 +90,7 @@ function messageOf(e: unknown): string {
 export function openFile(path: string, options: OpenFileOptions = {}): OpenFile {
   const pollMs = options.pollMs ?? 250;
   const noticeMs = options.noticeMs ?? 3000;
-  const write = options.write ?? ((p: string, t: string) => Files.save(p, t));
+  const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
 
   const state = signal<DiskState>("inStep");
   const content = signal<FileContent | null>(null);
@@ -208,16 +216,20 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       if (closed || shown?.kind !== "text") return { kind: "error", message: "The file is not open as text." };
       // Changed on disk since the edits began, or since it was read (or gone): not written over.
       if (shown.text !== base || state() === "gone") return { kind: "conflict" };
+      let stats: { size: number; mtimeMs: number };
       try {
-        const stats = await fs.stat(path);
+        stats = await fs.stat(path);
         if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
+      // The writer checks the size and mtime again right before it replaces the file.
       try {
-        await write(path, shown.bom ? "\uFEFF" + text : text);
+        const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
+        if (!(await write(path, shown.bom ? "\uFEFF" + text : text, expected))) return { kind: "conflict" };
       } catch (e) {
+        if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
       // The file as saved is what was read last: the polls do not take the save for a change.

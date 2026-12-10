@@ -107,23 +107,48 @@ impl Files {
     /// temporary file in the same directory, gives it the file's
     /// permissions, and renames it over the file, so a failure leaves the
     /// old file whole. A symlink stays a symlink: its target is replaced.
-    /// Whether the file changed since it was read is the caller's check.
-    pub fn save(path: String, text: String) -> Later<()> {
+    /// Resolves `false`, writing nothing, when the file's size is not `size`
+    /// or its mtime not `mtime_ms` (as `fs.stat` gives them), checked first
+    /// and again just before the rename: it changed since the caller read it.
+    pub fn save(path: String, text: String, size: f64, mtime_ms: f64) -> Later<bool> {
         Later::new(async move {
-            blocking(move || save(&path, &text))
+            blocking(move || save(&path, &text, Expected { size, mtime_ms }))
                 .await
                 .map_err(|e| e.to_string())?
         })
     }
 }
 
-fn save(path: &str, text: &str) -> Result<(), String> {
+/// The size and mtime the caller read the file with.
+#[derive(Clone, Copy)]
+struct Expected {
+    size: f64,
+    mtime_ms: f64,
+}
+
+impl Expected {
+    /// Whether `meta` still has them; the mtime to within a millisecond, as
+    /// `fs.stat`'s `mtimeMs` may round it.
+    fn matches(&self, meta: &std::fs::Metadata) -> bool {
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs_f64() * 1000.0);
+        meta.len() as f64 == self.size && mtime_ms.is_some_and(|m| (m - self.mtime_ms).abs() < 1.0)
+    }
+}
+
+fn save(path: &str, text: &str, expected: Expected) -> Result<bool, String> {
     use std::io::Write;
 
     let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
     let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err(format!("{path} is not a file"));
+    }
+    if !expected.matches(&meta) {
+        return Ok(false);
     }
     let dir = target.parent().ok_or_else(|| format!("{path} has no directory"))?;
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -133,25 +158,43 @@ fn save(path: &str, text: &str) -> Result<(), String> {
         .unwrap_or_default();
     let temp = dir.join(format!(".{name}.comonad-{}-{stamp}.tmp", std::process::id()));
 
-    let written = (|| -> std::io::Result<()> {
+    let written = (|| -> std::io::Result<bool> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
         std::fs::set_permissions(&temp, meta.permissions())?;
-        std::fs::rename(&temp, &target)
+        // Changed while the temporary file was written: left as it is.
+        if !expected.matches(&std::fs::metadata(&target)?) {
+            return Ok(false);
+        }
+        std::fs::rename(&temp, &target)?;
+        Ok(true)
     })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&temp);
-        return Err(e.to_string());
+    match written {
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            let _ = std::fs::remove_file(&temp);
+            Ok(false)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(e.to_string())
+        }
     }
-    Ok(())
 }
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::save;
+    use super::{Expected, save};
     use std::os::unix::fs::PermissionsExt;
+
+    /// The file's size and mtime now, as a caller that just read it has them.
+    fn expected(file: &std::path::Path) -> Expected {
+        let meta = std::fs::metadata(file).unwrap();
+        let mtime = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+        Expected { size: meta.len() as f64, mtime_ms: mtime.as_secs_f64() * 1000.0 }
+    }
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("comonad-save-{name}-{}", std::process::id()));
@@ -167,7 +210,7 @@ mod tests {
         std::fs::write(&file, "old\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o750)).unwrap();
 
-        save(file.to_str().unwrap(), "new\n").unwrap();
+        assert!(save(file.to_str().unwrap(), "new\n", expected(&file)).unwrap());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777, 0o750);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
@@ -182,7 +225,7 @@ mod tests {
         std::fs::write(&target, "old\n").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        save(link.to_str().unwrap(), "new\n").unwrap();
+        assert!(save(link.to_str().unwrap(), "new\n", expected(&target)).unwrap());
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -191,8 +234,23 @@ mod tests {
     #[test]
     fn save_refuses_a_missing_file() {
         let dir = temp_dir("missing");
-        assert!(save(dir.join("missing.txt").to_str().unwrap(), "new\n").is_err());
+        let none = Expected { size: 0.0, mtime_ms: 0.0 };
+        assert!(save(dir.join("missing.txt").to_str().unwrap(), "new\n", none).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_refuses_a_file_that_changed_since_it_was_read() {
+        let dir = temp_dir("changed");
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "old\n").unwrap();
+        let read = expected(&file);
+        std::fs::write(&file, "theirs, longer\n").unwrap();
+
+        assert!(!save(file.to_str().unwrap(), "mine\n", read).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs, longer\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
