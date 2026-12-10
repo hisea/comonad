@@ -207,28 +207,6 @@ test("a Markdown fence over the line limit renders plain", async () => {
   await removeCopy(dir);
 });
 
-test("65 fenced blocks in one list keep their own highlight sessions", async () => {
-  const dir = `/tmp/comonad-tests/highlight-blocks-${Date.now()}`;
-  await fs.mkdir(dir, { recursive: true });
-  // One list block, so all 65 fences are in one TextView at once.
-  const body = Array.from(
-    { length: 65 },
-    (_, i) => `- item ${i}\n\n  \`\`\`rust\n  fn item${i}() -> u32 { ${i} }\n  \`\`\`\n`,
-  ).join("\n");
-  await fs.writeFile(path.join(dir, "blocks.md"), body);
-  const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
-    platform: "macos",
-    width: 900,
-    height: 1100,
-    host: { params: { file: path.join(dir, "blocks.md"), root: dir, engine: "giallo" } },
-  });
-  await app.waitFor("text:fn");
-  await app.waitUntil(() => app.count("text:fn") === 65, { timeout: 5000 });
-  expect(app.count("text:fn")).toBe(65);
-  app.dispose();
-  await removeCopy(dir);
-});
-
 test("text over the highlighter budget is left to nsh", async () => {
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES))).toBe(false);
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES + 1))).toBe(true);

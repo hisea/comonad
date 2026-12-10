@@ -113,10 +113,6 @@ impl Highlight {
 /// A session's parsed text: its styles and all its runs.
 struct Session {
     runs: Vec<HighlightRun>,
-    /// It has handed out a slice. An unsliced session is still being awaited
-    /// by its caller (a Markdown fence between `begin` and `slice`), so it is
-    /// never evicted.
-    sliced: bool,
 }
 
 /// The most UTF-8 bytes `begin` parses. The TSX side only has UTF-16 code
@@ -165,25 +161,21 @@ fn begin(session: &str, engine: &str, path: &str, text: &str) -> Result<BeginRes
     };
     let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(id, _)| id != session);
-    all.push_front((session.to_owned(), Session { runs, sliced: false }));
-    // The oldest session that has already given its caller its runs. A newer
-    // unsliced session may briefly take the store over the cap while its
-    // caller awaits `slice`; Markdown fences finish right after that call.
+    all.push_front((session.to_owned(), Session { runs }));
+    // A hard bound: the oldest goes first, sliced or not. A caller whose
+    // session was evicted before its slice renders plain and can begin again
+    // when it is next mounted.
     while all.len() > SESSIONS {
-        let Some(oldest) = all.iter().rposition(|(_, session)| session.sliced) else {
-            break;
-        };
-        all.remove(oldest);
+        all.pop_back();
     }
     Ok(info)
 }
 
 fn slice(session: &str, start_line: u32, end_line: u32) -> SliceResult {
-    let mut all = sessions().lock().unwrap_or_else(|e| e.into_inner());
-    let Some((_, session)) = all.iter_mut().find(|(id, _)| id == session) else {
+    let all = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    let Some((_, session)) = all.iter().find(|(id, _)| id == session) else {
         return SliceResult { runs: Vec::new() };
     };
-    session.sliced = true;
     let from = session.runs.partition_point(|r| r.line < start_line);
     let to = session.runs.partition_point(|r| r.line <= end_line);
     SliceResult {
@@ -744,20 +736,16 @@ mod tests {
     }
 
     #[test]
-    fn sessions_are_bounded_and_keep_the_newest() {
+    fn sessions_are_hard_capped_without_slicing() {
         let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
         sessions().lock().unwrap().clear();
-        for i in 0..(SESSIONS + 5) {
+        for i in 0..200 {
             begin(&format!("many-{i}"), "arborium", "x.rs", "fn main() {}\n").unwrap();
+            assert!(sessions().lock().unwrap().len() <= SESSIONS);
         }
-        // A session waiting for its first slice is not evicted.
-        assert!(!slice("many-0", 0, 1).runs.is_empty());
-        for i in 1..(SESSIONS + 5) {
-            let _ = slice(&format!("many-{i}"), 0, 1);
-        }
-        begin("newer", "arborium", "x.rs", "fn main() {}\n").unwrap();
+        assert_eq!(sessions().lock().unwrap().len(), SESSIONS);
         assert!(slice("many-0", 0, 1).runs.is_empty());
-        assert!(!slice("newer", 0, 1).runs.is_empty());
+        assert!(!slice("many-199", 0, 1).runs.is_empty());
         sessions().lock().unwrap().clear();
     }
 
