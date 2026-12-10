@@ -710,9 +710,9 @@ export function DiffPane(props: {
                     <Text
                       class={`font-mono text-(length:--text-xs) leading-[1.3333] ${
                         part().current
-                          ? "rounded-sm bg-amber-400/60 text-foreground"
+                          ? "rounded-sm bg-find-current text-foreground"
                           : part().match
-                            ? "rounded-sm bg-amber-400/25 text-foreground"
+                            ? "rounded-sm bg-find text-foreground"
                             : "text-muted-foreground"
                       }`}
                     >

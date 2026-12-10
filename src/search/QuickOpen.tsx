@@ -52,7 +52,7 @@ function MatchedText(props: { text: string; positions: readonly number[]; testID
           segment().match ? (
             <Text
               testID={props.testIDPrefix ? `${props.testIDPrefix}:${segment().index}` : undefined}
-              class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-400/30"
+              class="rounded-sm bg-find text-foreground"
             >
               {segment().text}
             </Text>

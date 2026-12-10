@@ -28,6 +28,9 @@ export interface ThemeColors {
   border: string;
   input: string;
   ring: string;
+  /** A find match, and the current one (background tints over the theme's background). */
+  find: string;
+  "find-current": string;
   "chart-1": string;
   "chart-2": string;
   "chart-3": string;
@@ -66,13 +69,15 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   secondary: "#f6f6f6",
   "secondary-foreground": "#343434",
   muted: "#f6f6f6",
-  "muted-foreground": "#8e8e8e",
+  "muted-foreground": "#707070",
   accent: "#f6f6f6",
   "accent-foreground": "#343434",
   destructive: "#e7000b",
   border: "#e5e5e5",
   input: "#e5e5e5",
   ring: "#b5b5b5",
+  find: "#fcd34d99",
+  "find-current": "#fbbf2499",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",
@@ -107,6 +112,8 @@ export const NEUTRAL_DARK: ThemeColors = {
   border: "#ffffff1a",
   input: "#ffffff26",
   ring: "#8e8e8e",
+  find: "#fbbf244d",
+  "find-current": "#fbbf2480",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",
@@ -292,6 +299,8 @@ const ONE_DARK: ThemeColors = {
   border: "#3a404b",
   input: "#3a404b",
   ring: "#61afef",
+  find: "#fbbf241a",
+  "find-current": "#f59e0b26",
   sidebar: "#21252b",
   "sidebar-foreground": "#abb2bf",
   "sidebar-primary": "#61afef",

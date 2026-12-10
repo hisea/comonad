@@ -2,8 +2,8 @@ import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, 
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
-import { Settings, toggleSettings } from "./app/Settings";
-import { activeThemeId, appearance, loadSettings, settingsNotice, toggleLightDark } from "./app/settings";
+import { Settings, toggleSettings } from "./app/SettingsView";
+import { activeThemeId, appearance, loadSettings, settingsNotice, settingsOpen, toggleLightDark } from "./app/settings";
 import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
@@ -747,7 +747,7 @@ function App() {
           </View>
         )}
       </If>
-      <If when={settingsNotice() && !paletteRequest()}>
+      <If when={settingsNotice() && !paletteRequest() && !settingsOpen()}>
         {(notice) => (
           <View class="absolute left-0 right-0 top-2 items-center">
             <Text
@@ -759,7 +759,9 @@ function App() {
           </View>
         )}
       </If>
-      <Settings />
+      <If when={settingsOpen()}>
+        <Settings />
+      </If>
     </View>
   );
 }

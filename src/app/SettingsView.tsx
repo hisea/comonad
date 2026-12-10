@@ -2,7 +2,7 @@
 // more chrome than the palette. Escape closes it; every choice is kept in
 // settings.json at once.
 
-import { keymap, signal, Text, View } from "nsh";
+import { keymap, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import {
   activeThemeId,
@@ -38,9 +38,8 @@ function Choice(props: { testID: string; label: string; detail?: string; selecte
   );
 }
 
-/** The Settings view, or nothing while it is closed. */
+/** The Settings view, mounted while it is open. */
 export function Settings() {
-  if (!settingsOpen()) return null;
   keymap.bind("escape", closeSettings, { when: "always", overFocused: true });
   return (
     <View testID="settings-view" class="absolute inset-0 items-center justify-center bg-black/20">
