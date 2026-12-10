@@ -40,6 +40,8 @@ interface Common {
   /** When it was made, as an ISO 8601 string. */
   createdAt: string;
   status: Status;
+  /** What the agent said it did, when it marked the annotation handled over MCP. */
+  reply?: string;
 }
 
 /** A comment on a range. */

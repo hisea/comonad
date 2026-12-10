@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { exportMarkdown, exportPending } from "./export";
-import { type Content, type Range, createAnnotation } from "./model";
+import { type Annotation, type Content, type Range, createAnnotation } from "./model";
 
 const MAIN = [
   "fn main() {", // 1
@@ -217,4 +217,13 @@ Math.min(Math.max(n, lo), hi);
 Gone now.
 `);
   expect(exportPending(set.filter((a) => a.status !== "pending"), new Set())).toBe(null);
+});
+
+// comonad-mcp gives the same text from its port of this module; both check these cases
+// (ext/comonad-native/src/mcp/export.rs). A change to the text here needs the same change there.
+test("exportMarkdown gives the text of the cases shared with comonad-mcp", async () => {
+  const { default: cases } = await import("./export-cases.json");
+  const list = cases as unknown as { name: string; annotations: Annotation[]; stale: string[]; expected: string }[];
+  expect(list.length > 0).toBe(true);
+  for (const c of list) expect([c.name, exportMarkdown(c.annotations, { stale: new Set(c.stale) })]).toEqual([c.name, c.expected]);
 });

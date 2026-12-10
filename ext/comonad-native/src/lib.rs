@@ -4,6 +4,13 @@
 //! a very large directory, and saving a file in place or creating it again.
 //! The TypeScript declarations are generated into
 //! `.nsh/types/comonad-native.d.ts`.
+//!
+//! The crate also builds `comonad-mcp`, the MCP server coding agents start
+//! (`mcp`, `src/bin/comonad-mcp.rs`): TSX cannot read standard input in nsh
+//! 0.9.0, and the app's host is a GUI, so the server is a small program of its
+//! own. The app reaches it only through `Mcp`, for its tests.
+
+pub mod mcp;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -15,7 +22,29 @@ fn native(registry: &mut Registry) {
         .module::<Folders>()
         .module::<Launch>()
         .module::<Dirs>()
-        .module::<Files>();
+        .module::<Files>()
+        .module::<Mcp>();
+}
+
+/// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests
+/// but not this crate's `cargo test`, and its engine cannot start processes.
+#[module]
+pub struct Mcp;
+
+#[module]
+impl Mcp {
+    /// The answer `comonad-mcp --data-dir <data_dir>` gives to `message`, one
+    /// JSON-RPC message; empty for a notification.
+    pub fn handle(data_dir: String, message: String) -> Later<String> {
+        Later::new(async move {
+            blocking(move || {
+                let server = mcp::server::Server::new(std::path::Path::new(&data_dir));
+                mcp::server::handle(&server, &message).map(|answer| answer.compact()).unwrap_or_default()
+            })
+            .await
+            .map_err(|e| e.to_string())
+        })
+    }
 }
 
 /// Listing a directory too large for nsh's `fs.readdir`, which rejects one
