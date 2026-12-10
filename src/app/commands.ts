@@ -26,6 +26,9 @@ export const QUICK_OPEN_KEY = "mod+p";
 /** Open a folder. */
 export const OPEN_FOLDER_KEY = "mod+o";
 
+/** Open the Settings view. */
+export const SETTINGS_KEY = "mod+,";
+
 /** The most commands remembered as recently run. */
 export const RECENT_COMMANDS_LIMIT = 20;
 

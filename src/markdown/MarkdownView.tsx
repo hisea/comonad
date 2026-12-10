@@ -229,7 +229,7 @@ export function MarkdownView(props: {
     const marks = blockMarks(b, live(), draftRange(), dark);
     const hits = foundIn().get(b.key);
     if (!marks.length && !hits) return doc;
-    const colors = foundColors(dark);
+    const colors = foundColors();
     const c = hits ? current() : null;
     const rendered = (hits ?? []).map((h) => ({ start: h.start, end: h.end, style: h.index === c ? colors.current : colors.match }));
     return markDocument(doc, mapOf(b)!, marks, rendered);

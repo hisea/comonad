@@ -1,7 +1,10 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setTheme, signal, Text, untracked, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
+import { Settings, toggleSettings } from "./app/SettingsView";
+import { activeThemeId, appearance, loadSettings, settingsNotice, settingsOpen, toggleLightDark } from "./app/settings";
+import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Change, changesByPath } from "./diff/changes";
@@ -22,6 +25,7 @@ import {
   PALETTE_ALIAS_KEY,
   PALETTE_KEY,
   QUICK_OPEN_KEY,
+  SETTINGS_KEY,
   ZOOM_COMMANDS,
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
@@ -39,7 +43,7 @@ import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { FolderMemory, folderNavigation } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
-import { loadZoom, themeForZoom, zoomLevel, zoomNotice } from "./app/zoom";
+import { loadZoom, zoomLevel, zoomNotice } from "./app/zoom";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
@@ -72,6 +76,26 @@ const APP_COMMANDS: readonly AppCommand[] = [
     keyOptions: { when: "always" },
     when: () => openFolder() !== null,
     run: () => openPalette("files"),
+  },
+  {
+    id: "theme.color",
+    title: "Color theme",
+    category: "View",
+    run: () => openPalette("themes"),
+  },
+  {
+    id: "theme.toggle",
+    title: "Toggle light/dark",
+    category: "View",
+    run: toggleLightDark,
+  },
+  {
+    id: "settings.open",
+    title: "Settings",
+    category: "View",
+    key: SETTINGS_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    run: toggleSettings,
   },
   ...ZOOM_COMMANDS,
 ];
@@ -519,7 +543,7 @@ function FolderView(props: { path: string }) {
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
         <View class="flex-1" selectable>
           <Text testID="folder-path" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
-            {props.path}
+            <Text testID="folder-path-foreground">{props.path}</Text>
           </Text>
         </View>
         <If when={notice()}>
@@ -704,7 +728,7 @@ function App() {
     ),
   );
   return (
-    <View class="flex-1 bg-background text-(length:--text-base)">
+    <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => <FolderView path={path()} />}
       </If>
@@ -723,14 +747,33 @@ function App() {
           </View>
         )}
       </If>
+      <If when={settingsNotice() && !paletteRequest() && !settingsOpen()}>
+        {(notice) => (
+          <View class="absolute left-0 right-0 top-2 items-center">
+            <Text
+              testID="settings-invalid-notice"
+              class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground shadow-sm"
+            >
+              {notice()}
+            </Text>
+          </View>
+        )}
+      </If>
+      <If when={settingsOpen()}>
+        <Settings />
+      </If>
     </View>
   );
 }
 
-void openLaunchFolder();
+void (async () => {
+  await openLaunchFolder();
+  await loadSettings();
+})();
 void loadZoom();
-// The whole UI's text follows the zoom level through the theme's text tokens.
-effect(() => setTheme(themeForZoom(zoomLevel())));
+// The whole UI follows the zoom level (its text tokens) and the chosen color theme.
+effect(() => setColorScheme(appearance()));
+effect(() => setTheme(themeFor(zoomLevel(), activeThemeId())));
 
 // The View menu: the same commands as the keys and the palette.
 if (isAvailable) {
