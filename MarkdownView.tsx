@@ -4,14 +4,17 @@
 // across blocks, and each end of it names its block, so the source lines of
 // what is selected are known (the annotations of a Markdown file build on
 // this). A block is parsed once per source: after a reload, only the blocks
-// whose source changed are drawn again.
+// whose source changed are drawn again. A ```mermaid block is a diagram
+// (`Diagram.tsx`).
 
 import { cleanup, computed, effect, List, type ListRef, openUrl, signal, Text, untracked, View } from "nsh";
 import { TextView, type TextViewClasses } from "nsh/base";
 import fs from "fs/promises";
 import { relativeTo } from "./annotations/paths";
+import { Diagram } from "./Diagram";
 import type { LineChange } from "./diff";
 import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdown/blocks";
+import { mermaidSource } from "./markdown/diagrams";
 import { blockDocuments } from "./markdown/documents";
 import { linkTarget } from "./markdown/links";
 
@@ -198,11 +201,18 @@ export function MarkdownView(props: {
           {(b, i) => (
             <View class="w-full items-center px-10">
               <View class={`w-full max-w-[760px] ${rowClass(b(), i() === 0)}`}>
-                <TextView
-                  document={docs.document(b())}
-                  classes={CLASSES}
-                  onLinkPress={(e) => void openLink(e.url)}
-                />
+                <If
+                  when={mermaidSource(b())}
+                  else={
+                    <TextView
+                      document={docs.document(b())}
+                      classes={CLASSES}
+                      onLinkPress={(e) => void openLink(e.url)}
+                    />
+                  }
+                >
+                  {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} />}
+                </If>
                 <If when={changed().has(b().key)}>
                   <View
                     testID={`md-changed:${b().startLine}`}

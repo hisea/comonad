@@ -64,17 +64,17 @@ const HTML_TAG_LINE = /^ {0,3}(?:<[a-zA-Z][\w-]*(?:\s+[^<>]*)?\/?>|<\/[a-zA-Z][\
 const HTML_RAW = /^ {0,3}<(script|pre|style|textarea)(?:[\s>]|$)/i;
 const DELIMITER_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
-/** An opening fence: its character, length and indent; `null` if `line` opens none. */
-function fenceOpen(line: string): { char: string; length: number; indent: number } | null {
+/** An opening fence: its character, length, indent and info string; `null` if `line` opens none. */
+export function fenceOpen(line: string): { char: string; length: number; indent: number; info: string } | null {
   const m = FENCE_OPEN.exec(line);
   if (!m) return null;
   // A backtick fence's info string has no backticks.
   if (m[2][0] === "`" && m[3].includes("`")) return null;
-  return { char: m[2][0], length: m[2].length, indent: m[1].length };
+  return { char: m[2][0], length: m[2].length, indent: m[1].length, info: m[3].trim() };
 }
 
 /** Whether `line` closes a fence opened with `fence` (its indent already taken off). */
-function closesFence(line: string, fence: { char: string; length: number }): boolean {
+export function closesFence(line: string, fence: { char: string; length: number }): boolean {
   const t = line.replace(/^ {0,3}/, "");
   if (!t.startsWith(fence.char.repeat(fence.length))) return false;
   const rest = t.replace(fence.char === "`" ? /^`+/ : /^~+/, "");

@@ -45,7 +45,7 @@ test("a Markdown file opens rendered, not as code", async () => {
   expect(texts).toContain("Markdown");
   expect(texts).toContain("5000");
   expect(texts).toContain("export function greet(name: string): string {\n  return `Hello, ${name}`;\n}");
-  // Mermaid is plain code for now.
+  // A Mermaid block shows its source until it is drawn (never, headless: no web view).
   expect(texts).toContain("graph TD\n  A --> B");
   // A reference link defined in another block resolves.
   expect(texts).toContain("A quote, with a reference link.");

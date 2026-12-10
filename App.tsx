@@ -9,6 +9,7 @@ import { folderAnnotations } from "./annotations/folder";
 import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
+import { DiagramEngineView } from "./Diagram";
 import { DiffPane } from "./DiffPane";
 import { FileTree } from "./FileTree";
 import type { AnchorRequest } from "./MarkdownView";
@@ -332,8 +333,13 @@ function title(): string {
   return unsaved ? `● ${path.basename(unsaved.file)} — Comonad` : "Comonad";
 }
 
+// The diagram engine sits behind the app: it draws the Markdown files'
+// diagrams, once one is shown.
 mount(() => (
   <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
-    <App />
+    <View class="flex-1">
+      <DiagramEngineView />
+      <App />
+    </View>
   </Window>
 ));
