@@ -2,8 +2,18 @@ import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, 
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
-import { Settings, toggleSettings } from "./app/SettingsView";
-import { activeThemeId, appearance, loadSettings, settingsNotice, settingsOpen, toggleLightDark } from "./app/settings";
+import { openSettings, Settings, toggleSettings } from "./app/SettingsView";
+import {
+  activeThemeId,
+  appearance,
+  fontSettings,
+  loadSettings,
+  setCodeFont,
+  settingsNotice,
+  settingsOpen,
+  toggleLightDark,
+} from "./app/settings";
+import { loadInstalledFonts } from "./app/fonts";
 import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
@@ -97,6 +107,20 @@ const APP_COMMANDS: readonly AppCommand[] = [
     keyOptions: { when: "always", overFocused: true },
     run: toggleSettings,
   },
+  { id: "font.code", title: "Code font", category: "Fonts", run: openSettings },
+  { id: "font.codeSize", title: "Code font size", category: "Fonts", run: openSettings },
+  { id: "font.codeLineHeight", title: "Code line height", category: "Fonts", run: openSettings },
+  {
+    id: "font.codeLigatures",
+    title: "Toggle code ligatures",
+    category: "Fonts",
+    run: () => setCodeFont({ ligatures: !fontSettings().code.ligatures }),
+  },
+  { id: "font.reading", title: "Reading font", category: "Fonts", run: openSettings },
+  { id: "font.readingSize", title: "Reading font size", category: "Fonts", run: openSettings },
+  { id: "font.readingLineHeight", title: "Reading line height", category: "Fonts", run: openSettings },
+  { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: openSettings },
+  { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: openSettings },
   ...ZOOM_COMMANDS,
 ];
 
@@ -769,11 +793,12 @@ function App() {
 void (async () => {
   await openLaunchFolder();
   await loadSettings();
+  void loadInstalledFonts();
 })();
 void loadZoom();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
-effect(() => setTheme(themeFor(zoomLevel(), activeThemeId())));
+effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));
 
 // The View menu: the same commands as the keys and the palette.
 if (isAvailable) {

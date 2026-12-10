@@ -4,6 +4,7 @@
 // nsh's own (`setColorScheme`), so `dark:` classes and the widgets follow it.
 
 import type { Theme } from "nsh";
+import { DEFAULT_FONTS, round1 } from "./fontModel";
 import { themeForZoom } from "./zoom";
 
 export type ThemeId = "comonad" | "github" | "solarized" | "one" | "nord";
@@ -401,10 +402,18 @@ export function themeById(id: string): ColorTheme {
   return COLOR_THEMES.find((theme) => theme.id === id) ?? COLOR_THEMES[0];
 }
 
-/** The app's theme for the zoom level `level`: its scaled text tokens and both appearances' colors. */
-export function themeFor(level: number, id: string): Theme {
+/** The app's theme for the zoom level `level` and UI font size `uiSize`: its scaled text tokens and both appearances' colors. */
+export function themeFor(level: number, id: string, uiSize: number = DEFAULT_FONTS.uiSize): Theme {
   const theme = themeById(id);
-  const text = themeForZoom(level).cssVars.theme ?? {};
+  const base = themeForZoom(level).cssVars.theme ?? {};
+  const ratio = uiSize / DEFAULT_FONTS.uiSize;
+  // The UI's own text tokens follow its size; the reading and code views set
+  // their sizes from the font settings instead.
+  const text: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(base)) {
+    const px = typeof value === "string" && name.startsWith("text-") ? /^(-?\d+(?:\.\d+)?)px$/.exec(value) : null;
+    text[name] = px ? `${round1(Number(px[1]) * ratio)}px` : value;
+  }
   return {
     cssVars: {
       theme: { radius: "0.625rem", ...text },

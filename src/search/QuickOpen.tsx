@@ -81,7 +81,7 @@ function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void 
         text={props.entry.path}
         positions={props.entry.positions}
         testIDPrefix={`quick-match:${props.entry.path}`}
-        class="line-clamp-1 flex-1 text-sm text-foreground"
+        class="line-clamp-1 flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
       />
     </Button>
   );
@@ -103,12 +103,12 @@ function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: ()
         text={props.entry.title}
         positions={props.entry.positions}
         testIDPrefix={`command-match:${props.entry.id}`}
-        class="line-clamp-1 flex-1 text-sm text-foreground"
+        class="line-clamp-1 flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
       />
-      <Text testID={`command-category:${props.entry.id}`} class="text-xs text-muted-foreground">
+      <Text testID={`command-category:${props.entry.id}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.entry.category}
       </Text>
-      <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-xs text-muted-foreground">
+      <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.entry.key ? keymap.label(props.entry.key) : ""}
       </Text>
     </Button>
@@ -345,7 +345,7 @@ export function QuickOpen(props: {
         <If when={themeMode()}>
           <View testID="theme-results" class="py-1">
             <View class="border-b border-border px-3 py-2">
-              <Text class="text-sm font-medium text-foreground">Color theme</Text>
+              <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Color theme</Text>
             </View>
             <Each of={COLOR_THEMES}>
               {(theme, i) => (
@@ -360,8 +360,8 @@ export function QuickOpen(props: {
                 >
                   <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().light.background }} />
                   <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }} />
-                  <Text class="flex-1 text-sm text-foreground">{theme().name}</Text>
-                  <Text class="text-xs text-muted-foreground">{theme().id === activeThemeId() ? "current" : ""}</Text>
+                  <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{theme().id === activeThemeId() ? "current" : ""}</Text>
                 </Button>
               )}
             </Each>
@@ -372,7 +372,7 @@ export function QuickOpen(props: {
             <Input
             testID="quick-input"
             accessibilityLabel={commandMode() ? "Commands" : "Go to file"}
-            class="w-full rounded-sm border border-input px-2 py-1 text-sm text-foreground"
+            class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
             placeholder={commandMode() ? "Type a command…" : "Go to file (path:line) · > commands"}
             value={query()}
             autoFocus
@@ -404,7 +404,7 @@ export function QuickOpen(props: {
           </If>
           <If when={shownCommands().length === 0}>
             <View class="px-3 py-4">
-              <Text testID="command-empty" class="text-sm text-muted-foreground">
+              <Text testID="command-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 {commandQuery().length > 0 ? "No matching commands" : "No commands available"}
               </Text>
             </View>
@@ -424,14 +424,14 @@ export function QuickOpen(props: {
           </If>
           <If when={loaded() && showFileSearch() && recentFiles().length === 0}>
             <View class="px-3 py-4">
-              <Text testID="quick-empty" class="text-sm text-muted-foreground">
+              <Text testID="quick-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 No matching files
               </Text>
             </View>
           </If>
         </If>
         <View class="border-t border-border px-3 py-1.5">
-          <Text class="text-xs text-muted-foreground">
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             {themeMode()
               ? "↑↓ preview · Enter keep · Esc restore"
               : commandMode()
