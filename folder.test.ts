@@ -1,5 +1,7 @@
 import { expect, test } from "nsh/test";
-import { folderArgument } from "./folder";
+import { folderArgument, openFolder, setOpenFolder } from "./folder";
+
+const FIXTURE = decodeURIComponent(new URL("./fixtures/sample", import.meta.url).pathname);
 
 test("folderArgument takes the last argument", () => {
   expect(folderArgument(["/tmp/repo"], "/home")).toBe("/tmp/repo");
@@ -24,4 +26,24 @@ test("folderArgument skips flags and their values", () => {
 test("folderArgument gives null without an argument", () => {
   expect(folderArgument([], "/home")).toBe(null);
   expect(folderArgument([""], "/home")).toBe(null);
+});
+
+test("setOpenFolder changes the folder only once unsaved changes are saved or discarded", async () => {
+  const docs = `${FIXTURE}/docs`;
+  let asked = 0;
+  const cancel = async () => (asked++, false);
+  const proceed = async () => (asked++, true);
+
+  expect(await setOpenFolder(FIXTURE, proceed)).toBe(true);
+  expect(openFolder()).toBe(FIXTURE);
+  // Cancel: the folder stays.
+  expect(await setOpenFolder(docs, cancel)).toBe(false);
+  expect(openFolder()).toBe(FIXTURE);
+  // Save or Discard: it changes.
+  expect(await setOpenFolder(docs, proceed)).toBe(true);
+  expect(openFolder()).toBe(docs);
+  // The same folder again: nothing to ask.
+  asked = 0;
+  expect(await setOpenFolder(docs, cancel)).toBe(true);
+  expect(asked).toBe(0);
 });

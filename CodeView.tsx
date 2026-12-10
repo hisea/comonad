@@ -26,6 +26,7 @@ import type { FolderAnnotations } from "./annotations/folder";
 import { type Annotation, type Content, type Kind, type Range, comparePositions, createAnnotation } from "./annotations/model";
 import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
+import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import { type DiskState, openFile } from "./openFile";
@@ -151,16 +152,26 @@ export interface Reveal {
 
 const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
 
-/** One file, read-only, with find (cmd+f) and annotations. */
+/** The keys that make the open file editable, or read-only again. */
+export const EDIT_KEY = "mod+shift+e";
+/** The keys that save the open file. */
+export const SAVE_KEY = "mod+s";
+
+/**
+ * One file, with find (cmd+f) and annotations; read-only unless `editable`.
+ * `value` is the editor's text, `text` the same in the file's line endings:
+ * annotations are found in it.
+ */
 function TextView(props: {
   file: string;
   path: string;
+  value: string;
   text: string;
+  editable: boolean;
+  onEdit: (value: string) => void;
   decorations: EditorDecoration[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
-  /** The line to open at (from 0). */
-  startLine?: number;
   /** The editor, once there is one. */
   onEditor?: (editor: EditorRef) => void;
 }) {
@@ -174,6 +185,10 @@ function TextView(props: {
     finding.set(false);
     editor?.focus();
   };
+  // Made editable: typing goes to the editor.
+  effect(() => {
+    if (props.editable) setTimeout(() => editor?.focus(), 0);
+  });
 
   // This file's annotations, found in its text as it is now; resolved ones are not shown.
   const lines = computed(() => props.text.split("\n"));
@@ -371,16 +386,12 @@ function TextView(props: {
           ref={(r) => {
             editor = r;
             props.onEditor?.(r);
-            if (props.startLine) {
-              // Into view from below: the line lands at the top.
-              r.scrollToLine(lines().length - 1);
-              r.scrollToLine(props.startLine);
-            }
           }}
           class="flex-1"
-          value={props.text}
+          value={props.value}
           language={path.basename(props.file)}
-          readOnly
+          readOnly={!props.editable}
+          onChange={(e) => props.onEdit(e.value)}
           decorations={decorations()}
           blocks={blocks()}
           renderBlock={renderBlock}
@@ -433,22 +444,76 @@ function ModeButton(props: { mode: MarkdownMode; current: MarkdownMode; label: s
   );
 }
 
-/** The file's header: its path, how it stands with the disk, and for Markdown, how it is shown. */
+/** How editing the open file stands, for its header. */
+interface EditState {
+  /** It is text, so it can be edited. */
+  canEdit: boolean;
+  editable: boolean;
+  unsaved: boolean;
+  /** Why the last save did not happen, if it did not. */
+  notice: string | null;
+  onToggle: () => void;
+  onSave: () => void;
+}
+
+/** The file's header: its path, how it stands with the disk, editing it, and for Markdown, how it is shown. */
 function FileHeader(props: {
   file: string;
   root: string | null;
   state: DiskState;
+  edit: EditState;
+  /** A Markdown file: how it is shown; `null` for other files. */
   mode: MarkdownMode | null;
   onMode: (mode: MarkdownMode) => void;
 }) {
   const shown = () => relativePath(props.root, props.file);
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
-      <View class="flex-1" selectable>
+      <View class="flex-1 flex-row items-center gap-2" selectable>
         <Text testID="file-path" class="line-clamp-1 text-sm text-foreground">
           {shown()}
         </Text>
+        <If when={props.edit.unsaved}>
+          <Text testID="unsaved-mark" accessibilityLabel="Unsaved changes" class="text-xs text-foreground">
+            ● Unsaved
+          </Text>
+        </If>
       </View>
+      <If when={props.edit.notice}>
+        {(text) => (
+          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">
+            {text()}
+          </Text>
+        )}
+      </If>
+      <If when={props.edit.unsaved}>
+        <Button
+          testID="save"
+          accessibilityLabel="Save"
+          onPress={props.edit.onSave}
+          class="rounded-sm px-2 py-0.5 hover:bg-accent"
+        >
+          <Text class="text-xs text-foreground">Save</Text>
+        </Button>
+      </If>
+      <If when={props.mode}>
+        {(mode) => (
+          <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
+            <ModeButton mode="rendered" current={mode()} label="Rendered" onPress={() => props.onMode("rendered")} />
+            <ModeButton mode="source" current={mode()} label="Source" onPress={() => props.onMode("source")} />
+          </View>
+        )}
+      </If>
+      <If when={props.edit.canEdit}>
+        <Button
+          testID="toggle-edit"
+          accessibilityLabel={props.edit.editable ? "Stop editing" : "Edit"}
+          onPress={props.edit.onToggle}
+          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${props.edit.editable ? "bg-accent" : ""}`}
+        >
+          <Text class="text-xs text-foreground">{props.edit.editable ? "Editing" : "Edit"}</Text>
+        </Button>
+      </If>
       <If when={props.state === "changed"}>
         <Text testID="disk-notice" class="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
           Changed on disk
@@ -458,14 +523,6 @@ function FileHeader(props: {
         <Text testID="disk-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">
           Deleted or moved on disk: showing the last text read
         </Text>
-      </If>
-      <If when={props.mode}>
-        {(mode) => (
-          <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
-            <ModeButton mode="rendered" current={mode()} label="Rendered" onPress={() => props.onMode("rendered")} />
-            <ModeButton mode="source" current={mode()} label="Source" onPress={() => props.onMode("source")} />
-          </View>
-        )}
       </If>
     </View>
   );
@@ -494,36 +551,96 @@ function FileView(props: {
   const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
   const relative = relativePath(props.root, props.file);
 
-  // As the file is read (again), its annotations are found in it again and the stale ones noted.
-  effect(() => {
-    const text = open.text();
-    const notes = props.notes;
-    if (text !== null && notes?.loaded()) notes.anchorFile(relative, text);
+  // Editing: read-only until the user asks. `buffer` is the editor's text
+  // while it differs from the file's, `base` the file's text it was edited
+  // from. Nothing is written until the user saves.
+  const isText = computed(() => open.content()?.kind === "text");
+  const editable = signal(false);
+  const buffer = signal<string | null>(null);
+  const notice = signal<string | null>(null);
+  let base = "";
+  const unsaved = computed(() => buffer() !== null);
+  const diskText = () => open.text() ?? "";
+  const value = computed(() => buffer() ?? editorText(diskText()));
+  // The text as it would be saved: annotations follow it, the user's edits included.
+  const text = computed(() => {
+    const b = buffer();
+    return b === null ? diskText() : withLineEnding(b, lineEnding(diskText()));
   });
 
-  // Markdown opens rendered; the source is the code view. Switching keeps the
+  const onEdit = (next: string) => {
+    const disk = diskText();
+    if (next === editorText(disk)) return buffer.set(null);
+    if (buffer() === null) base = disk;
+    buffer.set(next);
+  };
+
+  let saving: Promise<boolean> | null = null;
+  const save = (): Promise<boolean> => {
+    saving ??= (async () => {
+      const b = buffer();
+      if (b === null) return true;
+      const written = withLineEnding(b, lineEnding(base));
+      const result = await open.save(written, base);
+      if (result.kind !== "saved") {
+        notice.set(
+          result.kind === "conflict" && !result.message
+            ? "Not saved: the file changed on disk since it was opened"
+            : `Not saved: ${result.message}`,
+        );
+        return false;
+      }
+      notice.set(null);
+      base = written;
+      // Typed on while it saved: still unsaved.
+      if (buffer() === b) buffer.set(null);
+      return true;
+    })().finally(() => (saving = null));
+    return saving;
+  };
+
+  // A Markdown file opens rendered, the edits included; its source is the
+  // code view, which can be edited. The editor stays mounted (hidden) while
+  // the file is rendered, so the edit history stays. Switching keeps the
   // source line at the top of the view.
   const markdown = isMarkdown(props.file);
   const mode = signal<MarkdownMode>("rendered");
+  const rendered = computed(() => markdown && isText() && mode() === "rendered");
   const startLine = signal(0);
   let topLine = 0;
   let editor: EditorRef | undefined;
   const setMode = async (next: MarkdownMode) => {
     if (next === mode()) return;
-    let line = topLine;
-    if (next === "rendered" && editor) {
+    if (next === "rendered") {
+      let line = topLine;
       try {
-        line = (await editor.visibleRange()).start.line;
+        if (editor) line = (await editor.visibleRange()).start.line;
       } catch {
-        // The editor is gone: the last line known is close enough.
+        // Not laid out: the last line known is close enough.
       }
+      batch(() => {
+        startLine.set(line);
+        mode.set("rendered");
+      });
+      return;
     }
-    editor = undefined;
-    batch(() => {
-      startLine.set(line);
-      mode.set(next);
-    });
+    mode.set("source");
+    if (editor && topLine > 0) {
+      // Into view from below: the line lands at the top.
+      editor.scrollToLine(Math.max(0, value().split("\n").length - 1));
+      editor.scrollToLine(topLine);
+    }
   };
+
+  const toggle = () => {
+    if (!isText()) return;
+    // Editing is in the source.
+    if (!editable()) void setMode("source");
+    editable.update((v) => !v);
+  };
+  // "always": the editor has the focus, and counts as editing.
+  keymap.bind(EDIT_KEY, toggle, { when: "always" });
+  keymap.bind(SAVE_KEY, () => void save(), { when: "always" });
   if (markdown) {
     keymap.bind(MARKDOWN_TOGGLE_KEY, () => void setMode(mode() === "rendered" ? "source" : "rendered"), {
       when: "always",
@@ -537,7 +654,17 @@ function FileView(props: {
       }
     });
   }
-  const isText = () => open.content()?.kind === "text";
+
+  // The app knows of the unsaved changes, to ask before they would be lost.
+  effect(() => setUnsaved(props.file, unsaved() ? { file: props.file, save } : null));
+  cleanup(() => setUnsaved(props.file, null));
+
+  // As the file is read (again) or edited, its annotations are found in it again and the stale ones noted.
+  effect(() => {
+    const t = open.text() === null ? null : text();
+    const notes = props.notes;
+    if (t !== null && notes?.loaded()) notes.anchorFile(relative, t);
+  });
 
   return (
     <View class="flex-1 bg-background">
@@ -545,32 +672,40 @@ function FileView(props: {
         file={props.file}
         root={props.root}
         state={open.state()}
+        edit={{
+          canEdit: isText(),
+          editable: editable(),
+          unsaved: unsaved(),
+          notice: notice(),
+          onToggle: toggle,
+          onSave: () => void save(),
+        }}
         mode={markdown && isText() ? mode() : null}
         onMode={(m) => void setMode(m)}
       />
       <If when={open.content()}>
         {(content) => (
-          // The view stays while the text changes, so a reload keeps the scroll position.
+          // The views stay while the text changes, so a reload keeps the scroll position.
           <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
-            <If
-              when={markdown && mode() === "rendered"}
-              else={
-                <TextView
-                  file={props.file}
-                  path={relative}
-                  text={open.text() ?? ""}
-                  decorations={decorations()}
-                  notes={props.notes}
-                  reveal={props.reveal}
-                  startLine={untracked(startLine)}
-                  onEditor={(e) => (editor = e)}
-                />
-              }
-            >
+            <View class={rendered() ? "hidden" : "flex-1"}>
+              <TextView
+                file={props.file}
+                path={relative}
+                value={value()}
+                text={text()}
+                editable={editable()}
+                onEdit={onEdit}
+                decorations={decorations()}
+                notes={props.notes}
+                reveal={props.reveal}
+                onEditor={(e) => (editor = e)}
+              />
+            </View>
+            <If when={rendered()}>
               <MarkdownView
                 file={props.file}
                 root={props.root}
-                text={open.text() ?? ""}
+                text={text()}
                 changedLines={open.changedLines()}
                 startLine={untracked(startLine)}
                 anchor={props.anchor}
