@@ -142,13 +142,14 @@ test("the file list follows the tree's disk sync without a rescan on each keystr
   await removeCopy(dir);
 });
 
-test("a .gitignore-only change refreshes the git-backed file list", async () => {
+test("a nested .gitignore change shows on the next Quick Open", async () => {
   const dir = await copyFixture("quick-ignore");
-  await fs.writeFile(`${dir}/.gitignore`, "ignored.txt\n");
-  await fs.writeFile(`${dir}/ignored.txt`, "ignored\n");
-  await fs.writeFile(`${dir}/shown.txt`, "shown\n");
+  await fs.mkdir(`${dir}/src`, { recursive: true });
+  await fs.writeFile(`${dir}/src/.gitignore`, "ignored.txt\n");
+  await fs.writeFile(`${dir}/src/ignored.txt`, "ignored\n");
+  await fs.writeFile(`${dir}/src/shown.txt`, "shown\n");
 
-  let files = "shown.txt\0";
+  let files = "src/shown.txt\0";
   let listed = 0;
   const run = (command: string, args: string[]) => {
     if (command === "git" && args.slice(3).join(" ") === "ls-files -co --exclude-standard -z") {
@@ -164,24 +165,29 @@ test("a .gitignore-only change refreshes the git-backed file list", async () => 
     modules: { ...native([dir]), process: { run } },
   });
   await app.waitFor("id:file-tree");
-  await app.waitFor("text:.gitignore");
+  await app.waitFor("text:src");
 
+  // The first open reads the list; src stays collapsed, so the tree never
+  // sees the nested ignore file.
   await openQuick(app);
   await app.type("id:quick-input", "shown");
-  await app.waitFor("id:quick:shown.txt");
-  expect(app.shows("id:quick:ignored.txt")).toBe(false);
-  expect(listed).toBe(1);
+  await app.waitFor("id:quick:src/shown.txt");
+  expect(app.shows("id:quick:src/ignored.txt")).toBe(false);
+  const firstCalls = listed;
+  expect(firstCalls).toBeGreaterThanOrEqual(1);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:quick-open", { state: "gone" });
 
-  // The directory listing stays the same; only the ignore rules change.
-  files = "ignored.txt\0";
-  await fs.writeFile(`${dir}/.gitignore`, "shown.txt\n");
-  await app.waitUntil(() => listed >= 2, { timeout: 4000 });
-
-  await app.clear("id:quick-input");
+  // Only src/.gitignore changes: the next open keeps the cached list at first,
+  // then its background git read replaces the results.
+  files = "src/ignored.txt\0";
+  await fs.writeFile(`${dir}/src/.gitignore`, "shown.txt\n");
+  await openQuick(app);
   await app.type("id:quick-input", "ignored");
-  await app.waitFor("id:quick:ignored.txt");
+  await app.waitFor("id:quick:src/ignored.txt");
+  expect(listed).toBeGreaterThan(firstCalls);
   await app.clear("id:quick-input");
   await app.type("id:quick-input", "shown");
-  await app.waitFor("id:quick:shown.txt", { state: "gone" });
+  await app.waitFor("id:quick:src/shown.txt", { state: "gone" });
   await removeCopy(dir);
 });

@@ -118,10 +118,11 @@ export class FileIndex {
   private readonly git: Git | null;
   private paths: string[] = [];
   private lower: string[] = [];
+  private revision = 0;
   private loaded = false;
   private loading: Promise<void> | null = null;
   private gitBacked = false;
-  private gitRefresh: Promise<void> | null = null;
+  private gitRefresh: Promise<boolean> | null = null;
   private gitDirty = false;
 
   constructor(root: string, git: Git | null) {
@@ -139,11 +140,31 @@ export class FileIndex {
     return this.lower;
   }
 
-  /** Reads the file list once; later calls wait for the first or a pending git refresh. */
+  /** Changes whenever the list changes: a search can tell it is out of date. */
+  version(): number {
+    return this.revision;
+  }
+
+  /** Whether the list has been read (a later `ensureLoaded` is then a no-op). */
+  loadedNow(): boolean {
+    return this.loaded;
+  }
+
+  /** Reads the file list once; with a list already read, resolves at once with it. */
   ensureLoaded(): Promise<void> {
-    if (this.loaded) return this.gitRefresh ?? Promise.resolve();
+    if (this.loaded) return Promise.resolve();
     this.loading ??= this.load().finally(() => (this.loading = null));
     return this.loading;
+  }
+
+  /**
+   * In a git folder, reads `git ls-files` again and resolves whether the list
+   * changed. Outside git, or before the first load, there is nothing to do.
+   */
+  refresh(): Promise<boolean> {
+    if (!this.loaded || !this.gitBacked) return Promise.resolve(false);
+    this.gitDirty = true;
+    return this.runGitRefresh();
   }
 
   private async load(): Promise<void> {
@@ -176,26 +197,29 @@ export class FileIndex {
   syncListing(dir: string, listing: Listing): void {
     if (!this.loaded) return;
     if (this.gitBacked) {
-      this.gitDirty = true;
-      this.refreshGit();
+      void this.refresh();
       return;
     }
     this.applyListing(dir, listing);
   }
 
-  private refreshGit(): void {
-    if (this.gitRefresh) return;
-    this.gitRefresh = (async () => {
+  private runGitRefresh(): Promise<boolean> {
+    if (this.gitRefresh) return this.gitRefresh;
+    const loop = (async () => {
+      let changed = false;
       while (this.gitDirty) {
         this.gitDirty = false;
         const files = await this.readGit();
-        if (files === null) return;
-        this.setPaths(files);
+        if (files === null) return changed;
+        changed = this.setPaths(files) || changed;
       }
-    })().finally(() => {
+      return changed;
+    })();
+    this.gitRefresh = loop.finally(() => {
       this.gitRefresh = null;
-      if (this.gitDirty) this.refreshGit();
+      if (this.gitDirty) void this.runGitRefresh();
     });
+    return this.gitRefresh;
   }
 
   private applyListing(dir: string, listing: Listing): void {
@@ -241,7 +265,7 @@ export class FileIndex {
     this.setPaths(next);
   }
 
-  private setPaths(paths: readonly string[]): void {
+  private setPaths(paths: readonly string[]): boolean {
     const seen = new Set<string>();
     const files: string[] = [];
     for (const file of paths) {
@@ -249,8 +273,20 @@ export class FileIndex {
       seen.add(file);
       files.push(file);
     }
+    let changed = files.length !== this.paths.length;
+    if (!changed) {
+      for (let i = 0; i < files.length; i++) {
+        if (files[i] !== this.paths[i]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return false;
     this.paths = files;
     this.lower = files.map((file) => file.toLowerCase());
+    this.revision++;
+    return true;
   }
 }
 

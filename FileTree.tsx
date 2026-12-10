@@ -1,6 +1,5 @@
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
-import fs from "fs/promises";
 import type { ChangeKind } from "./changes";
 import { KIND_MARK } from "./ChangesPanel";
 import { STATE_CLASS } from "./fileState";
@@ -50,8 +49,6 @@ export function FileTree(props: {
   const selected = signal<string | null>(null);
   const recent = signal<ReadonlySet<string>>(new Set());
   const folders = new Set<string>();
-  // A .gitignore's own times: an ignore-rule change leaves the listing the same.
-  const ignoreSignatures = new Map<string, string>();
   // A file opened from elsewhere (the annotations panel) is selected here too.
   effect(() => {
     const current = props.current;
@@ -64,23 +61,8 @@ export function FileTree(props: {
       const listing = await listDirectory(dir);
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
       const known = listings().get(dir);
-      const changed = !known || !sameListing(known, listing);
-      let ignoreChanged = false;
-      const ignore = listing.entries.find((e) => !e.isDirectory && e.name === ".gitignore");
-      if (ignore) {
-        try {
-          const stats = await fs.stat(ignore.path);
-          const signature = `${stats.mtimeMs}:${stats.size}`;
-          ignoreChanged = ignoreSignatures.get(dir) !== signature;
-          ignoreSignatures.set(dir, signature);
-        } catch {
-          ignoreSignatures.delete(dir);
-        }
-      } else {
-        ignoreSignatures.delete(dir);
-      }
-      if (changed || ignoreChanged) {
-        if (changed) listings.update((m) => new Map(m).set(dir, listing));
+      if (!known || !sameListing(known, listing)) {
+        listings.update((m) => new Map(m).set(dir, listing));
         props.onListing?.(dir, listing);
       }
       if (failed().has(dir)) failed.update((m) => without(m, dir));

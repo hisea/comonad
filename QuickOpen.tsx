@@ -8,6 +8,9 @@ import { relativePath } from "./CodeView";
 import { rankPaths, RESULT_LIMIT, type RankedPath, searchPaths } from "./fuzzy";
 import { type FileIndex, parseQuickQuery } from "./fileIndex";
 
+/** How often an open palette reads the git file list again. */
+const REFRESH_MS = 5_000;
+
 interface Segment {
   text: string;
   match: boolean;
@@ -93,10 +96,14 @@ export function QuickOpen(props: {
 
   let disposed = false;
   let generation = 0;
+  let searchedVersion = -1;
   let cancel: () => void = () => {};
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let refreshing = false;
   cleanup(() => {
     disposed = true;
     cancel();
+    if (timer !== undefined) clearInterval(timer);
   });
 
   const startSearch = (value: string) => {
@@ -108,6 +115,7 @@ export function QuickOpen(props: {
       results.set([]);
       return;
     }
+    searchedVersion = props.files.version();
     const paths = props.files.files();
     if (paths.length <= 5_000) {
       results.set(rankPaths(text, paths, RESULT_LIMIT, props.files.lowerFiles()));
@@ -125,11 +133,32 @@ export function QuickOpen(props: {
     );
   };
 
+  // A list read before is shown at once; in a git folder git reads it again
+  // in the background, and at most every REFRESH_MS while the palette stays open.
+  const refresh = async () => {
+    if (disposed || refreshing) return;
+    refreshing = true;
+    try {
+      await props.files.refresh();
+      // The query may have changed while git ran: search the current one, never
+      // the one the refresh started with.
+      const current = query();
+      if (!disposed && props.files.version() !== searchedVersion && parseQuickQuery(current).text.length > 0) {
+        startSearch(current);
+      }
+    } finally {
+      refreshing = false;
+    }
+  };
+
+  const hadCache = props.files.loadedNow();
   void props.files.ensureLoaded().then(
     () => {
       if (disposed) return;
       loaded.set(true);
       startSearch(query());
+      if (hadCache) void refresh();
+      timer = setInterval(() => void refresh(), REFRESH_MS);
     },
     () => {
       if (!disposed) loaded.set(true);
