@@ -3,6 +3,7 @@
   "id": "app.comonad",
   "version": "0.1.0",
   "build": 1,
+  "theme": "theme.json",
   "dependencies": {
     "comonad-native": {
       "path": "ext/comonad-native"

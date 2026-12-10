@@ -118,14 +118,14 @@ export function FileTree(props: {
 
   const renderItem = (item: TreeEntry) => (
     <View class="flex-row items-center gap-1 py-0.5" style={{ paddingLeft: 8 + item.depth * 12 }}>
-      <Text class="w-3 text-xs text-muted-foreground group-aria-expanded:rotate-90">
+      <Text class="w-3 text-(length:--text-xs) leading-[1.3333] text-muted-foreground group-aria-expanded:rotate-90">
         {item.folder ? "›" : ""}
       </Text>
       <Text
         class={
           item.disabled
-            ? "line-clamp-1 text-sm italic text-muted-foreground"
-            : "line-clamp-1 text-sm text-foreground"
+            ? "line-clamp-1 text-(length:--text-sm) leading-[1.4286] italic text-muted-foreground"
+            : "line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
         }
       >
         {item.label}
@@ -135,7 +135,7 @@ export function FileTree(props: {
           <Text
             testID={`changed:${item.label}`}
             accessibilityLabel={KIND_MARK[kind()].label}
-            class={`text-xs font-medium ${KIND_MARK[kind()].class}`}
+            class={`text-(length:--text-xs) leading-[1.3333] font-medium ${KIND_MARK[kind()].class}`}
           >
             {KIND_MARK[kind()].letter}
           </Text>
@@ -145,7 +145,7 @@ export function FileTree(props: {
         <Text
           testID={`annotated:${item.label}`}
           accessibilityLabel="Has annotations"
-          class="text-xs text-sky-600 dark:text-sky-400"
+          class="text-(length:--text-xs) leading-[1.3333] text-sky-600 dark:text-sky-400"
         >
           ✎
         </Text>
@@ -154,7 +154,7 @@ export function FileTree(props: {
         <Text
           testID={`unsaved:${item.label}`}
           accessibilityLabel="Unsaved changes"
-          class={`text-xs font-bold ${STATE_CLASS.unsaved}`}
+          class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.unsaved}`}
         >
           ●
         </Text>
@@ -163,7 +163,7 @@ export function FileTree(props: {
         <Text
           testID={`conflict:${item.label}`}
           accessibilityLabel="Conflict with the disk"
-          class={`text-xs font-bold ${STATE_CLASS.conflict}`}
+          class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.conflict}`}
         >
           !
         </Text>
@@ -172,7 +172,7 @@ export function FileTree(props: {
         <Text
           testID={`recent:${item.label}`}
           accessibilityLabel="Changed in the last minute"
-          class="text-xs text-amber-600 dark:text-amber-400"
+          class="text-(length:--text-xs) leading-[1.3333] text-amber-600 dark:text-amber-400"
         >
           ●
         </Text>

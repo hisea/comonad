@@ -139,6 +139,9 @@ test("the picture page centers the SVG, scales it down to fit and reports its he
   expect(page).toContain("justify-content: center");
   expect(page).toContain("background: transparent");
   expect(page).toContain("ResizeObserver");
+  expect(page).toContain("zoom: 1");
+  expect(picturePage('<svg id="x"></svg>', 1.25)).toContain("zoom: 1.25");
+  expect(picturePage('<svg id="x"></svg>', 0.8)).toContain("zoom: 0.8");
   expect(postedHeight("312")).toBe(312);
   for (const bad of ["", "0", "-3", "12.5", "abc", "999999"]) expect(postedHeight(bad)).toBe(null);
 });

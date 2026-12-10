@@ -47,6 +47,7 @@ import type { FindSession } from "./FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./markdown/marks";
 import { placeSelection, type RenderedSelection } from "./markdown/selection";
 import { type BlockMap, blockMap, markDocument } from "./markdown/sourceMap";
+import { zoomLevel } from "./zoom";
 
 /**
  * The event a test sends (`app.send`) to select text in the rendered view, as
@@ -70,18 +71,18 @@ export interface AnchorRequest {
  * dark mode.
  */
 const CLASSES: TextViewClasses = {
-  root: "text-[16px] leading-[27px] text-foreground",
+  root: "text-(length:--text-base) leading-[1.6875] text-foreground",
   heading: "font-semibold text-foreground",
-  heading1: "text-[30px] leading-[38px] pb-2 border-b border-border",
-  heading2: "text-[24px] leading-[32px] pb-1.5 border-b border-border",
-  heading3: "text-[20px] leading-[28px]",
-  heading4: "text-[17px] leading-[26px]",
-  heading5: "text-[15px] leading-[24px]",
-  heading6: "text-[14px] leading-[22px] text-muted-foreground",
+  heading1: "text-(length:--text-h1) leading-[1.2667] pb-2 border-b border-border",
+  heading2: "text-(length:--text-h2) leading-[1.3333] pb-1.5 border-b border-border",
+  heading3: "text-(length:--text-h3) leading-[1.4]",
+  heading4: "text-(length:--text-h4) leading-[1.5294]",
+  heading5: "text-(length:--text-h5) leading-[1.6]",
+  heading6: "text-(length:--text-sm) leading-[1.5714] text-muted-foreground",
   blockquote: "text-muted-foreground",
-  code: "font-mono text-[14px] rounded-sm bg-muted px-1",
+  code: "font-mono text-(length:--text-sm) leading-[1.4286] rounded-sm bg-muted px-1",
   codeBlock: "rounded-md border border-border bg-muted/50",
-  codeBlockCode: "font-mono text-[13.5px] leading-[21px]",
+  codeBlockCode: "font-mono text-(length:--text-code) leading-[1.5556]",
   tableCell: "px-3 py-1.5",
   tableHeaderCell: "font-semibold",
   tableHead: "bg-muted/60",
@@ -369,8 +370,8 @@ export function MarkdownView(props: {
     // Typed on, the match stays on the line in view: the view stays.
     if (!force && revealed?.block === m.block && revealed.line === line) return;
     revealed = { block: m.block, line };
-    const lineHeight = b.kind === "code" ? 21 : 27;
-    list?.scrollToIndex({ index: m.block, viewOffset: FOUND_MARGIN - line * lineHeight, animated: false });
+    const lineHeight = Math.round((b.kind === "code" ? 21 : 27) * zoomLevel());
+    list?.scrollToIndex({ index: m.block, viewOffset: FOUND_MARGIN * zoomLevel() - line * lineHeight, animated: false });
   };
   const step = (dir: 1 | -1) => {
     const n = untracked(found)?.matches.length ?? 0;
@@ -556,7 +557,7 @@ export function MarkdownView(props: {
             when={p().ok}
             else={
               <View class="absolute right-5 top-2 max-w-96 rounded-md border border-orange-500/40 bg-background px-3 py-1.5 shadow-md">
-                <Text testID="selection-unplaced" class="text-xs text-orange-800 dark:text-orange-300">
+                <Text testID="selection-unplaced" class="text-(length:--text-xs) leading-[1.3333] text-orange-800 dark:text-orange-300">
                   {(p() as { reason: string }).reason}
                 </Text>
               </View>
@@ -569,7 +570,7 @@ export function MarkdownView(props: {
       <If when={notice()}>
         {(text) => (
           <View class="absolute bottom-3 left-0 right-0 items-center">
-            <Text testID="link-notice" class="rounded-sm bg-muted px-3 py-1 text-xs text-foreground">
+            <Text testID="link-notice" class="rounded-sm bg-muted px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
               {text()}
             </Text>
           </View>

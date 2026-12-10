@@ -31,9 +31,9 @@ function ChoiceButton(props: { testID: string; label: string; detail?: string; c
       onPress={props.onPress}
       class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
     >
-      <Text class="line-clamp-1 text-xs text-foreground">{props.label}</Text>
+      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
       <If when={props.detail}>
-        {(d) => <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{d()}</Text>}
+        {(d) => <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{d()}</Text>}
       </If>
     </Button>
   );
@@ -62,7 +62,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
           onPress={() => props.onChoose(HEAD_BASE)}
         />
         <If when={branches().length > 0}>
-          <Text class="px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Branch (since the merge base)</Text>
+          <Text class="px-3 pt-1.5 pb-0.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">Branch (since the merge base)</Text>
           <Each of={branches()}>
             {(b) => (
               <ChoiceButton
@@ -76,7 +76,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
           </Each>
         </If>
         <If when={commits().length > 0}>
-          <Text class="px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Commit</Text>
+          <Text class="px-3 pt-1.5 pb-0.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">Commit</Text>
           <Each of={commits()}>
             {(c) => (
               <ChoiceButton
@@ -94,7 +94,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
         <Input
           testID="base-rev"
           accessibilityLabel="Commit or ref"
-          class="flex-1 rounded-sm border border-input px-2 py-0.5 text-xs text-foreground"
+          class="flex-1 rounded-sm border border-input px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground"
           placeholder="Any commit or ref"
           value={rev()}
           autoCapitalize="none"
@@ -104,7 +104,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
           onSubmit={useRev}
         />
         <Button testID="base-rev-use" onPress={useRev} class="rounded-sm px-2 py-0.5 hover:bg-accent">
-          <Text class="text-xs text-foreground">Use</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Use</Text>
         </Button>
       </View>
     </View>
@@ -122,9 +122,9 @@ function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: str
       onPress={() => props.onOpen(props.change.path)}
       class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.current ? "bg-accent" : ""}`}
     >
-      <Text class={`w-3 text-xs font-medium ${mark().class}`}>{mark().letter}</Text>
-      <Text class={`line-clamp-1 text-xs text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
-      <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+      <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium ${mark().class}`}>{mark().letter}</Text>
+      <Text class={`line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
+      <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.change.from !== undefined ? `← ${props.change.from}` : dirName(props.change.path)}
       </Text>
     </Button>
@@ -155,9 +155,9 @@ export function ChangesPanel(props: {
   return (
     <View testID="changes-panel" class="flex-1">
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-        <Text class="flex-1 text-sm font-medium text-foreground">Changes</Text>
+        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Changes</Text>
         <If when={result()?.state === "ok"}>
-          <Text testID="changes-count" class="text-xs text-muted-foreground">
+          <Text testID="changes-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             {list().length === 1 ? "1 file" : `${list().length} files`}
           </Text>
         </If>
@@ -169,22 +169,22 @@ export function ChangesPanel(props: {
           onPress={() => choosing.update((v) => !v)}
           class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
         >
-          <Text class="text-xs text-muted-foreground">Against</Text>
-          <Text testID="base-label" class="line-clamp-1 flex-1 text-xs text-foreground">
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Against</Text>
+          <Text testID="base-label" class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
             {baseLabel(props.changes.base())}
           </Text>
-          <Text class="text-xs text-muted-foreground">{choosing() ? "▴" : "▾"}</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{choosing() ? "▴" : "▾"}</Text>
         </Button>
         <If when={choosing()}>
           <BaseChooser git={props.git} base={props.changes.base()} onChoose={choose} />
         </If>
       </If>
-      <If when={result()} else={<Text class="px-3 py-2 text-sm text-muted-foreground">Reading changes…</Text>}>
+      <If when={result()} else={<Text class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">Reading changes…</Text>}>
         {(r) => (
           <If when={r().state === "ok"} else={<Problem result={r()} />}>
             <If
               when={list().length > 0}
-              else={<Text testID="no-changes" class="px-3 py-2 text-sm text-muted-foreground">No changes</Text>}
+              else={<Text testID="no-changes" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">No changes</Text>}
             >
               <Scroll class="flex-1 py-1">
                 <Each of={list()}>
@@ -204,12 +204,12 @@ function Problem(props: { result: Exclude<ReturnType<FolderChanges["result"]>, n
     <If
       when={props.result.state === "not-repo"}
       else={
-        <Text testID="changes-error" class="px-3 py-2 text-sm text-red-700 dark:text-red-300">
+        <Text testID="changes-error" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-red-700 dark:text-red-300">
           {props.result.state === "error" ? props.result.message : ""}
         </Text>
       }
     >
-      <Text testID="not-repo" class="px-3 py-2 text-sm text-muted-foreground">
+      <Text testID="not-repo" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
         This folder is not in a git repository.
       </Text>
     </If>
