@@ -28,16 +28,16 @@ const REFRESH_MS = 1500;
  * Selecting a file reports it with `onOpen`; when that resolves `false` (the
  * file was not opened), the open file is selected again. The files in
  * `annotated` (absolute paths) are marked, so are those in `changed` with how
- * git sees them, `unsaved`, the file with unsaved changes, and `conflict`,
- * the one whose unsaved changes conflict with the disk; `current`, the open
+ * git sees them, `unsaved`, the files with unsaved changes, and `conflict`,
+ * those whose unsaved changes conflict with the disk; `current`, the open
  * file, is selected.
  */
 export function FileTree(props: {
   root: string;
   onOpen: (file: string) => void | Promise<boolean>;
   annotated?: ReadonlySet<string>;
-  unsaved?: string | null;
-  conflict?: string | null;
+  unsaved?: ReadonlySet<string>;
+  conflict?: ReadonlySet<string>;
   changed?: ReadonlyMap<string, ChangeKind>;
   current?: string | null;
 }) {
@@ -150,7 +150,7 @@ export function FileTree(props: {
           ✎
         </Text>
       </If>
-      <If when={!item.folder && props.unsaved === item.id && props.conflict !== item.id}>
+      <If when={!item.folder && (props.unsaved?.has(item.id) ?? false) && !(props.conflict?.has(item.id) ?? false)}>
         <Text
           testID={`unsaved:${item.label}`}
           accessibilityLabel="Unsaved changes"
@@ -159,7 +159,7 @@ export function FileTree(props: {
           ●
         </Text>
       </If>
-      <If when={!item.folder && props.conflict === item.id}>
+      <If when={!item.folder && (props.conflict?.has(item.id) ?? false)}>
         <Text
           testID={`conflict:${item.label}`}
           accessibilityLabel="Conflict with the disk"
@@ -198,7 +198,7 @@ export function FileTree(props: {
           selected.set(e.selected);
           if (folders.has(e.selected) || e.selected.endsWith(CUT)) return;
           const opened = props.onOpen(e.selected);
-          // Not opened (the user kept the unsaved changes): the open file stays selected.
+          // Not opened (the file cannot be opened): the open file stays selected.
           if (opened instanceof Promise) {
             void opened.then((ok) => {
               if (!ok && selected() === e.selected) selected.set(props.current ?? null);

@@ -164,11 +164,11 @@ test("the query stays with the file while it is open, and the last one is offere
   await app.type("id:find-input", "zeta");
   await countIs(app, "1 of 1");
 
-  // Back in main.rs: "zeta" was looked for last.
+  // Back in main.rs: its own query is still there.
   await app.press("text:main.rs");
   await app.waitFor("text:fn main() {");
   await app.keyboard.press("mod+f");
-  await app.waitUntil(() => app.value("id:find-input") === "zeta");
+  await app.waitUntil(() => app.value("id:find-input") === "greet");
 });
 
 test("rendered Markdown: matches counted block by block, highlighted in their block, the current one stronger", async () => {

@@ -7,6 +7,7 @@ import path from "path";
 import { Folders, Launch } from "comonad-native";
 import { defaultStoreDir } from "./annotations/store";
 import { confirmUnsaved } from "./edit";
+import { prepareFolderNavigation } from "./recent";
 
 const current = signal<string | null>(null);
 
@@ -31,6 +32,11 @@ export async function setOpenFolder(
     return false;
   }
   if (resolved !== current() && !(await confirm())) return false;
+  if (resolved !== current()) {
+    // Recent files and history are read before the folder shows, so a quick
+    // switch after it opens already has them.
+    await prepareFolderNavigation(resolved, storeDir()).catch((e) => console.warn("recent files", e));
+  }
   current.set(resolved);
   return true;
 }

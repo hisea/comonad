@@ -129,8 +129,12 @@ export function MarkdownView(props: {
   changedLines: readonly LineChange[];
   /** The source line to open at (from 0). */
   startLine?: number;
+  /** A line asked for while the view is shown (`n` tells two asks apart). */
+  goToLine?: { line: number; n: number } | null;
   /** A heading to scroll to. */
   anchor?: AnchorRequest | null;
+  /** A heading was gone to, at the source line it starts on, or `null` when there is no such heading. */
+  onAnchorLine?: (line: number | null) => void;
   /** A link to another file of the folder was pressed: open it, then go to `anchor`. */
   onOpenFile?: (file: string, anchor: string | null) => void;
   /** The source line at the top of the view, as it scrolls. */
@@ -323,6 +327,8 @@ export function MarkdownView(props: {
 
   // The reading position: the block at the top of the view and how far into it.
   let top: { key: string; startLine: number; offset: number } | null = null;
+  // While a heading is gone to, the scroll is its own: it is not a reading position.
+  let headingUntil = 0;
   const measure = () => {
     const at = untracked(blocks);
     void list?.measureScrollPosition().then((p) => {
@@ -330,7 +336,7 @@ export function MarkdownView(props: {
       const b = at[p.index];
       if (!b) return;
       top = { key: b.key, startLine: b.startLine, offset: p.offset };
-      props.onTopLine?.(b.startLine);
+      if (Date.now() >= headingUntil) props.onTopLine?.(b.startLine);
     });
   };
 
@@ -421,12 +427,16 @@ export function MarkdownView(props: {
   };
 
   const goTo = (anchor: string) => {
-    untracked(blocks); // the documents follow the blocks as they are now
+    const all = untracked(blocks); // the documents follow the blocks as they are now
     const index = docs.headingIndex(anchor);
     if (index < 0) {
+      props.onAnchorLine?.(null);
       showNotice(`No heading #${anchor} in this file`);
       return;
     }
+    // The history records the heading, not the top of the file it was opened at.
+    headingUntil = Date.now() + 400;
+    props.onAnchorLine?.(all[index]?.startLine ?? null);
     list?.scrollToIndex({ index, animated: false });
   };
 
@@ -436,6 +446,18 @@ export function MarkdownView(props: {
     if (!a || a.n === anchorN) return;
     anchorN = a.n;
     setTimeout(() => goTo(a.anchor), 0);
+  });
+
+  // A source line asked for (going back or forward in the history).
+  let lineN = -1;
+  effect(() => {
+    const g = props.goToLine;
+    if (!g || g.n === lineN) return;
+    lineN = g.n;
+    setTimeout(() => {
+      const index = blockAtLine(blocks(), Math.max(0, g.line));
+      list?.scrollToIndex({ index, animated: false });
+    }, 0);
   });
 
   const openLink = async (url: string) => {

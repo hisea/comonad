@@ -143,43 +143,31 @@ test("a save over a change on disk is refused, and the edit stays, in conflict",
   await removeCopy(dir);
 });
 
-test("opening another file with unsaved changes asks: Cancel stays, Discard drops them, Save saves them", async () => {
-  const dir = await copyFixture("edit-prompt");
+test("switching files keeps unsaved edits without asking, and the header counts them", async () => {
+  const dir = await copyFixture("edit-switch");
   const file = `${dir}/notes.txt`;
   await fs.writeFile(file, NOTES);
   const app = await openIn(dir, "notes.txt");
-  let answer: string | null = PROMPT_ACTIONS.cancel;
-  app.onDialog(() => answer);
 
-  // Cancel: the file and its edit stay.
   await edit(app, "One.");
   await app.waitFor("id:status:unsaved");
   await app.press("text:Zeta.toml");
-  await app.waitUntil(() => app.dialogs().length === 1);
-  expect(app.dialogs()[0]).toMatchObject({ title: "Save the changes to notes.txt?", buttons: ["Save", "Discard", "Cancel"] });
-  await app.wait(200);
-  expect(app.texts()).toContain("notes.txt");
-  expect(editor(app)).toBe(NOTES + "One.");
-  expect(app.accessibility("role:treeitem[notes.txt]")?.selected).toBe(true);
-
-  // Discard: the other file opens; the file on disk is as it was.
-  answer = PROMPT_ACTIONS.discard;
-  await app.press("text:Zeta.toml");
-  await app.waitUntil(() => app.texts().includes("Zeta.toml") && !editor(app).includes("One."));
-  await app.waitFor("id:status:unsaved", { state: "gone" });
+  await app.waitUntil(() => !editor(app).includes("One."));
+  expect(app.dialogs()).toEqual([]);
+  await app.waitFor("text:1 unsaved");
   expect(await fs.readFile(file, "utf8")).toBe(NOTES);
 
-  // Save: written, then the other file opens.
-  await app.press("text:notes.txt");
-  await app.waitUntil(() => editor(app) === NOTES);
-  await edit(app, "Two.");
+  // Back: the edit is still there, and undo works after the editor came back.
+  await app.press("role:treeitem[notes.txt]");
+  await app.waitUntil(() => editor(app) === NOTES + "One.");
   await app.waitFor("id:status:unsaved");
-  answer = PROMPT_ACTIONS.save;
-  await app.press("text:Zeta.toml");
-  await app.waitFor("id:status:unsaved", { state: "gone" });
-  await app.waitUntil(() => !editor(app).includes("Two."));
-  expect(await fs.readFile(file, "utf8")).toBe(NOTES + "Two.");
-  expect(app.dialogs().length).toBe(3);
+  let undone = 0;
+  while (editor(app) !== NOTES && undone < 20) {
+    await app.keyboard.press("mod+z");
+    undone++;
+  }
+  expect(editor(app)).toBe(NOTES);
+  expect(app.dialogs()).toEqual([]);
   await removeCopy(dir);
 });
 
@@ -206,9 +194,13 @@ test("closing the window with unsaved changes asks first", async () => {
   await app.window("main").pressClose();
   await app.waitUntil(() => app.dialogs().length === 1);
   await app.wait(200);
+  expect(app.dialogs()[0]).toMatchObject({
+    title: "Save the changes to notes.txt?",
+    buttons: ["Save all", "Discard all", "Cancel"],
+  });
   expect(app.window("main").state()).not.toBe(null);
 
-  answer = PROMPT_ACTIONS.discard;
+  answer = PROMPT_ACTIONS.discardAll;
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state() === null);
   expect(await fs.readFile(`${dir}/notes.txt`, "utf8")).toBe(NOTES);
@@ -231,8 +223,9 @@ test("quitting with unsaved changes asks first; Save saves, then quits", async (
   await app.waitUntil(() => app.dialogs().length === 1);
   await app.wait(200);
   expect(app.quit()).toBe(false);
+  expect(app.dialogs()[0]).toMatchObject({ buttons: ["Save all", "Discard all", "Cancel"] });
 
-  answer = PROMPT_ACTIONS.save;
+  answer = PROMPT_ACTIONS.saveAll;
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
   expect(await fs.readFile(`${dir}/notes.txt`, "utf8")).toBe(NOTES + "Quit.");
