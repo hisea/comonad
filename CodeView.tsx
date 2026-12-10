@@ -24,12 +24,13 @@ import { type FileState, STATE_CLASS, stateText } from "./fileState";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
 import type { FileSession } from "./session";
+import { scaledLine, scaledSize, zoomLevel } from "./zoom";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
   return (
     <View class="flex-1 items-center justify-center bg-background p-6">
-      <Text testID="code-message" class="text-sm text-muted-foreground">
+      <Text testID="code-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
         {props.text}
       </Text>
     </View>
@@ -129,6 +130,24 @@ function TextView(props: {
   let ignoreScrollUntil = 0;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(scrollTimer));
+  // The editor's text follows the zoom; the line at the top stays there as its rows grow or shrink.
+  const editorFont = computed(() => scaledSize(13, zoomLevel()));
+  const editorLine = computed(() => scaledLine(20, zoomLevel()));
+  let lastLineHeight = untracked(editorLine);
+  effect(() => {
+    const lineHeight = editorLine();
+    if (lineHeight === lastLineHeight) return;
+    lastLineHeight = lineHeight;
+    const line = untracked(() => props.topLine);
+    setTimeout(() => {
+      const ed = editor;
+      if (!ed) return;
+      void ed
+        .scrollOffset()
+        .then((offset) => ed.setScrollOffset({ x: offset.x, y: Math.max(0, line * lineHeight) }))
+        .catch(() => {});
+    }, 0);
+  });
   // Made editable: typing goes to the editor.
   effect(() => {
     if (props.editable) setTimeout(() => editor?.focus(), 0);
@@ -281,6 +300,8 @@ function TextView(props: {
             }, 0);
           }}
           class="flex-1"
+          fontSize={editorFont()}
+          lineHeight={editorLine()}
           value={props.value}
           language={path.basename(props.file)}
           readOnly={!props.editable}
@@ -350,7 +371,7 @@ function ModeButton(props: { mode: MarkdownMode; current: MarkdownMode; label: s
       onPress={props.onPress}
       class={`rounded-sm px-2 py-0.5 ${on() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
     >
-      <Text class={`text-xs ${on() ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
+      <Text class={`text-(length:--text-xs) leading-[1.3333] ${on() ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
     </Button>
   );
 }
@@ -380,13 +401,13 @@ function FileHeader(props: {
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
       <View class="flex-1 flex-row items-center gap-2" selectable>
-        <Text testID="file-path" class="line-clamp-1 text-sm text-foreground">
+        <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
           {shown()}
         </Text>
       </View>
       <If when={props.edit.notice}>
         {(text) => (
-          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">
+          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
             {text()}
           </Text>
         )}
@@ -398,7 +419,7 @@ function FileHeader(props: {
           onPress={props.edit.onSave}
           class="rounded-sm px-2 py-0.5 hover:bg-accent"
         >
-          <Text class="text-xs text-foreground">Save</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Save</Text>
         </Button>
       </If>
       <If when={props.mode}>
@@ -416,7 +437,7 @@ function FileHeader(props: {
           onPress={props.edit.onToggle}
           class={`rounded-sm px-2 py-0.5 hover:bg-accent ${props.edit.editable ? "bg-accent" : ""}`}
         >
-          <Text class="text-xs text-foreground">{props.edit.editable ? "Editing" : "Edit"}</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.edit.editable ? "Editing" : "Edit"}</Text>
         </Button>
       </If>
     </View>
@@ -427,8 +448,8 @@ function FileHeader(props: {
 function StatusLine(props: { state: FileState; gone: boolean }) {
   return (
     <View class="flex-row items-center gap-1.5 border-t border-border px-3 py-1">
-      <Text class={`text-xs ${STATE_CLASS[props.state]}`}>●</Text>
-      <Text testID={`status:${props.state}`} class={`text-xs ${STATE_CLASS[props.state]}`}>
+      <Text class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>●</Text>
+      <Text testID={`status:${props.state}`} class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>
         {stateText(props.state, props.gone)}
       </Text>
     </View>
@@ -450,12 +471,12 @@ function ConflictBar(props: {
       onPress={onPress}
       class={`rounded-sm border border-red-500/40 px-2 py-0.5 hover:bg-red-500/15 ${active ? "bg-red-500/15" : ""}`}
     >
-      <Text class="text-xs text-foreground">{label}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{label}</Text>
     </Button>
   );
   return (
     <View testID="conflict-bar" class="flex-row items-center gap-2 border-b border-red-500/40 bg-red-500/10 px-3 py-1.5">
-      <Text class="flex-1 text-xs text-red-700 dark:text-red-300">
+      <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
         {props.gone
           ? "This file was deleted or renamed on disk while you edited it."
           : "This file changed on disk while you edited it."}
@@ -720,6 +741,8 @@ function FileView(props: {
                 oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
                 newValue={s.value()}
                 language={name}
+                fontSize={scaledSize(13, zoomLevel())}
+                lineHeight={scaledLine(20, zoomLevel())}
               />
             </If>
             <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>

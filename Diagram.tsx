@@ -8,7 +8,7 @@
 // Each card shows its SVG in a small web view of its own, which has no mermaid
 // in it and tells the card how tall the picture is.
 
-import { Clipboard, cleanup, colorScheme, effect, signal, Text, View, WebView, type WebViewRef } from "nsh";
+import { Clipboard, cleanup, colorScheme, computed, effect, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import {
   type DiagramEngine,
@@ -20,6 +20,7 @@ import {
   postedHeight,
 } from "./markdown/diagrams";
 import mermaidUrl from "./vendor/mermaid/mermaid.min.js?url";
+import { scaledSize, zoomLevel } from "./zoom";
 
 // The engine: a hidden web view, made the first time a diagram is drawn.
 
@@ -115,13 +116,17 @@ type Drawn =
 
 /** A drawn diagram: a web view as tall as the picture, which it reports as it lays out. */
 function Picture(props: { svg: string; testID: string }) {
-  // Until the page reports, the picture's own height: right unless it is scaled down.
-  // It is kept across a theme switch, so the card does not jump.
-  const height = signal(naturalHeight(props.svg) ?? 160);
+  // Until the page reports, the picture's own height at this zoom: right
+  // unless it is scaled down. It is kept across a theme switch, so the card
+  // does not jump.
+  const natural = naturalHeight(props.svg) ?? 160;
+  const height = signal(scaledSize(natural, untracked(zoomLevel)));
+  effect(() => height.set(scaledSize(natural, zoomLevel())));
+  const html = computed(() => picturePage(props.svg, zoomLevel()));
   return (
     <WebView
       testID={props.testID}
-      html={picturePage(props.svg)}
+      html={html()}
       scrollable={false}
       allowNavigation={[]}
       onMessage={(e) => {
@@ -140,7 +145,7 @@ function CardButton(props: { testID: string; label: string; onPress: () => void 
       onPress={props.onPress}
       class="rounded-md border border-border bg-background px-2 py-0.5 hover:bg-accent"
     >
-      <Text class="text-xs text-foreground">{props.label}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
     </Button>
   );
 }
@@ -214,13 +219,13 @@ export function Diagram(props: {
       }`}
     >
       <If when={props.found}>
-        <Text testID={`${props.testID}-found`} class="mb-1.5 pr-20 text-xs text-amber-700 dark:text-amber-300">
+        <Text testID={`${props.testID}-found`} class="mb-1.5 pr-20 text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300">
           Found in the diagram's source
         </Text>
       </If>
       <If when={failure()}>
         {(message) => (
-          <Text testID={`${props.testID}-error`} class="mb-2 pr-20 text-[13px] leading-[19px] text-red-600 dark:text-red-400">
+          <Text testID={`${props.testID}-error`} class="mb-2 pr-20 text-(length:--text-code-small) leading-[1.4615] text-red-600 dark:text-red-400">
             {`Could not draw the diagram: ${message()}`}
           </Text>
         )}
@@ -228,7 +233,7 @@ export function Diagram(props: {
       <If
         when={svg()}
         else={
-          <Text testID={`${props.testID}-source`} class="pr-20 font-mono text-[13.5px] leading-[21px] text-foreground">
+          <Text testID={`${props.testID}-source`} class="pr-20 font-mono text-(length:--text-code) leading-[1.5556] text-foreground">
             {props.source}
           </Text>
         }

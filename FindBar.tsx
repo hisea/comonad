@@ -108,7 +108,7 @@ export function FindToggle(props: { testID: string; label: string; text: string;
       onPress={props.onPress}
       class={`rounded-sm px-1.5 py-0.5 hover:bg-accent ${props.on ? "bg-accent ring-1 ring-border" : ""}`}
     >
-      <Text class={`font-mono text-xs ${props.on ? "text-foreground" : "text-muted-foreground"}`}>{props.text}</Text>
+      <Text class={`font-mono text-(length:--text-xs) leading-[1.3333] ${props.on ? "text-foreground" : "text-muted-foreground"}`}>{props.text}</Text>
     </Button>
   );
 }
@@ -173,7 +173,7 @@ export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
         testID="find-input"
         ref={(r) => (input = r)}
         accessibilityLabel="Find"
-        class={`w-64 rounded-sm border px-2 py-1 text-sm text-foreground ${error() ? "border-red-500/60" : "border-input"}`}
+        class={`w-64 rounded-sm border px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground ${error() ? "border-red-500/60" : "border-input"}`}
         placeholder="Find"
         value={q().text}
         autoFocus
@@ -193,19 +193,19 @@ export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
       <Text
         testID="find-count"
         accessibilityLabel={error() ?? undefined}
-        class={`ml-1 min-w-20 text-xs ${error() ? "text-red-600/80 dark:text-red-400/80" : "text-muted-foreground"}`}
+        class={`ml-1 min-w-20 text-(length:--text-xs) leading-[1.3333] ${error() ? "text-red-600/80 dark:text-red-400/80" : "text-muted-foreground"}`}
       >
         {matchCount(result(), q().text)}
       </Text>
       <Button focusable={false} testID="find-previous" accessibilityLabel={`Previous match (${hint(FIND_KEYS.previous)})`} onPress={previous} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">↑</Text>
+        <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">↑</Text>
       </Button>
       <Button focusable={false} testID="find-next" accessibilityLabel={`Next match (${hint(FIND_KEYS.next)})`} onPress={next} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">↓</Text>
+        <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">↓</Text>
       </Button>
       <View class="flex-1" />
       <Button testID="find-close" accessibilityLabel="Close find" onPress={() => find.close()} class="rounded-sm px-2 py-1 hover:bg-accent">
-        <Text class="text-sm text-foreground">×</Text>
+        <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">×</Text>
       </Button>
     </View>
   );

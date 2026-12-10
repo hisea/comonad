@@ -1,6 +1,6 @@
-import { batch, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setTheme, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { Application, Window } from "nsh/desktop";
+import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
 import { AnnotationsPanel } from "./Annotate";
 import { ChangesPanel } from "./ChangesPanel";
@@ -12,6 +12,8 @@ import { agentConfig } from "./connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
 import { DiagramEngineView } from "./Diagram";
 import { DiffPane } from "./DiffPane";
+import { CommandPalette } from "./CommandPalette";
+import { APP_COMMANDS, BACK_KEY, FORWARD_KEY } from "./commands";
 import { FileTree } from "./FileTree";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
@@ -22,6 +24,7 @@ import { folderChanges } from "./folderChanges";
 import { gitIn } from "./git";
 import { FolderMemory, folderNavigation } from "./recent";
 import { fileSessions, type FileSession } from "./session";
+import { loadZoom, themeForZoom, zoomLevel, zoomNotice } from "./zoom";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
@@ -29,7 +32,7 @@ import { fileSessions, type FileSession } from "./session";
 function EmptyState() {
   return (
     <View class="flex-1 items-center justify-center gap-4 bg-background">
-      <Text class="text-lg text-muted-foreground">No folder open</Text>
+      <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
       <Button
         testID="open-folder"
         onPress={() => void chooseFolder()}
@@ -56,10 +59,10 @@ function UnsavedPanel(props: { root: string; files: readonly { file: string; con
               onPress={() => props.onOpen(file())}
               class="flex-row items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
             >
-              <Text class={`text-xs font-medium ${STATE_CLASS[entry().conflict ? "conflict" : "unsaved"]}`}>
+              <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${STATE_CLASS[entry().conflict ? "conflict" : "unsaved"]}`}>
                 {entry().conflict ? "!" : "●"}
               </Text>
-              <Text class="line-clamp-1 text-xs text-foreground">{rel()}</Text>
+              <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{rel()}</Text>
             </Button>
           );
         }}
@@ -79,7 +82,7 @@ function RecentSwitcher(props: {
     <View testID="recent-switcher" class="absolute left-0 right-0 top-14 items-center">
       <View class="w-[430px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
         <View class="border-b border-border px-3 py-1.5">
-          <Text class="text-xs text-muted-foreground">Recent files</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Recent files</Text>
         </View>
         <Each of={props.files}>
           {(file, i) => {
@@ -95,11 +98,11 @@ function RecentSwitcher(props: {
                   i() === props.selected ? "bg-accent" : ""
                 }`}
               >
-                <Text class={`w-3 text-xs ${note()?.conflict ? STATE_CLASS.conflict : STATE_CLASS.unsaved}`}>
+                <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] ${note()?.conflict ? STATE_CLASS.conflict : STATE_CLASS.unsaved}`}>
                   {note() ? (note()!.conflict ? "!" : "●") : ""}
                 </Text>
-                <Text class="line-clamp-1 text-sm text-foreground">{path.basename(rel())}</Text>
-                <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+                <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{path.basename(rel())}</Text>
+                <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                   {dir() === "." ? "" : dir()}
                 </Text>
               </Button>
@@ -285,9 +288,10 @@ function FolderView(props: { path: string }) {
     if (!location) return;
     showFile(location.file, { line: location.line, history: false });
   };
-  // ctrl+- and ctrl+shift+- (the minus key): back and forward.
-  keymap.bind("ctrl+minus", () => stepHistory(-1), { when: "always" });
-  keymap.bind("ctrl+shift+minus", () => stepHistory(1), { when: "always" });
+  // ctrl+- and ctrl+shift+- on macOS; alt+left and alt+right elsewhere,
+  // where ctrl+- is zoom out.
+  keymap.bind(BACK_KEY, () => stepHistory(-1), { when: "always", overFocused: true });
+  keymap.bind(FORWARD_KEY, () => stepHistory(1), { when: "always", overFocused: true });
 
   // Recent files: ctrl+tab opens the switcher; while ctrl is held, tab moves
   // the selection; letting ctrl go opens it. A quick tap opens the previous file.
@@ -365,13 +369,13 @@ function FolderView(props: { path: string }) {
     >
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
         <View class="flex-1" selectable>
-          <Text testID="folder-path" class="text-sm text-foreground">
+          <Text testID="folder-path" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
             {props.path}
           </Text>
         </View>
         <If when={notice()}>
           {(text) => (
-            <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-xs text-foreground">
+            <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
               {text()}
             </Text>
           )}
@@ -383,7 +387,7 @@ function FolderView(props: { path: string }) {
             onPress={() => showUnsaved.update((v) => !v)}
             class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showUnsaved() ? "bg-accent" : ""}`}
           >
-            <Text testID="unsaved-count-text" class="text-xs text-foreground">
+            <Text testID="unsaved-count-text" class="text-(length:--text-xs) leading-[1.3333] text-foreground">
               {`${unsaved().length} unsaved`}
             </Text>
           </Button>
@@ -394,7 +398,7 @@ function FolderView(props: { path: string }) {
           onPress={() => showChanges.update((v) => !v)}
           class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showChanges() ? "bg-accent" : ""}`}
         >
-          <Text class="text-xs text-foreground">
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
             {changeList().length > 0 ? `Changes · ${changeList().length}` : "Changes"}
           </Text>
         </Button>
@@ -404,7 +408,7 @@ function FolderView(props: { path: string }) {
           onPress={() => showPanel.update((v) => !v)}
           class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showPanel() ? "bg-accent" : ""}`}
         >
-          <Text class="text-xs text-foreground">
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
             {pending() > 0 ? `Annotations · ${pending()}` : "Annotations"}
           </Text>
         </Button>
@@ -449,7 +453,7 @@ function FolderView(props: { path: string }) {
               when={diffKey()}
               else={
                 <View class="flex-1 items-center justify-center bg-background p-6">
-                  <Text testID="diff-message" class="text-sm text-muted-foreground">
+                  <Text testID="diff-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                     {`${p()} has no changes against the base now.`}
                   </Text>
                 </View>
@@ -511,15 +515,44 @@ function FolderView(props: { path: string }) {
 
 function App() {
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => <FolderView path={path()} />}
+      </If>
+      <If when={zoomNotice()}>
+        {(level) => (
+          <View class="absolute left-0 right-0 top-2 items-center">
+            <Text
+              testID="zoom-notice"
+              class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-sm) leading-[1.4286] text-foreground shadow-sm"
+            >
+              {level()}
+            </Text>
+          </View>
+        )}
       </If>
     </View>
   );
 }
 
 void openLaunchFolder();
+void loadZoom();
+// The whole UI's text follows the zoom level through the theme's text tokens.
+effect(() => setTheme(themeForZoom(zoomLevel())));
+
+// The View menu: the same commands as the keys and the palette.
+if (isAvailable) {
+  Menu.setApplicationMenu([
+    {
+      label: "View",
+      submenu: APP_COMMANDS.map((command) => ({
+        label: command.label,
+        shortcut: command.shortcut,
+        onSelect: command.run,
+      })),
+    },
+  ]);
+}
 
 // Closing the window or quitting asks once about every file with unsaved changes.
 const closeWindow = async () => {
@@ -557,9 +590,10 @@ function title(): string {
 // diagrams, once one is shown.
 mount(() => (
   <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
-    <View class="flex-1">
+    <View class="flex-1 text-(length:--text-base)">
       <DiagramEngineView />
       <App />
+      <CommandPalette />
     </View>
   </Window>
 ));

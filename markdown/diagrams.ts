@@ -135,10 +135,11 @@ window.comonadDraw = async (source, dark) => {
  * up, on a transparent background. It posts its height whenever it changes
  * (the first layout, a narrower window), so the web view can follow it.
  */
-export function picturePage(svg: string): string {
+export function picturePage(svg: string, zoom = 1): string {
+  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
-#diagram { display: flex; justify-content: center; }
+#diagram { display: flex; justify-content: center; zoom: ${scale}; }
 #diagram svg { display: block; max-width: 100%; height: auto; }
 </style></head><body><div id="diagram">${svg}</div>
 <script>

@@ -1,0 +1,18 @@
+{
+  "cssVars": {
+    "theme": {
+      "text-xs": "12px",
+      "text-sm": "14px",
+      "text-base": "16px",
+      "text-lg": "18px",
+      "text-h1": "30px",
+      "text-h2": "24px",
+      "text-h3": "20px",
+      "text-h4": "17px",
+      "text-h5": "15px",
+      "text-h6": "14px",
+      "text-code": "13.5px",
+      "text-code-small": "13px"
+    }
+  }
+}

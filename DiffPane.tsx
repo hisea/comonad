@@ -34,6 +34,7 @@ import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
 import { diffLineY } from "./diffFind";
 import { FIND_KEYS, FindBar, findSession, FindToggle } from "./FindBar";
+import { scaledLine, scaledSize, zoomLevel } from "./zoom";
 import { compileQuery, findMatches, firstFrom, lineOf, lineStarts, type Match } from "./find";
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
@@ -58,7 +59,7 @@ function ToolButton(props: { testID: string; label: string; text: string; onPres
       onPress={props.onPress}
       class={`rounded-sm px-2 py-0.5 hover:bg-accent ${props.on ? "bg-accent" : ""} ${props.disabled ? "opacity-50" : ""}`}
     >
-      <Text class="text-xs text-foreground">{props.text}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.text}</Text>
     </Button>
   );
 }
@@ -66,7 +67,7 @@ function ToolButton(props: { testID: string; label: string; text: string; onPres
 function Note(props: { text: string }) {
   return (
     <View class="flex-1 items-center justify-center bg-background p-6">
-      <Text testID="diff-message" class="text-sm text-muted-foreground">
+      <Text testID="diff-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
         {props.text}
       </Text>
     </View>
@@ -561,21 +562,21 @@ export function DiffPane(props: {
   return (
     <View testID="diff-pane" class="flex-1 bg-background">
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-        <Text class={`text-xs font-medium ${mark().class}`}>{mark().letter}</Text>
+        <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${mark().class}`}>{mark().letter}</Text>
         <View class="flex-1 flex-row items-center gap-2" selectable>
-          <Text testID="diff-path" class="line-clamp-1 text-sm text-foreground">
+          <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
             {props.change.from !== undefined ? `${props.change.from} → ${props.change.path}` : props.change.path}
           </Text>
           <If when={stats()}>
             {(s) => (
-              <Text testID="diff-stats" class="text-xs text-muted-foreground">
+              <Text testID="diff-stats" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                 {`+${s().added} −${s().deleted}`}
               </Text>
             )}
           </If>
         </View>
         <ToolButton testID="file-previous" label="Previous file" text="◂ File" disabled={props.file.index <= 0} onPress={() => props.onFile(-1)} />
-        <Text testID="file-position" class="text-xs text-muted-foreground">
+        <Text testID="file-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {`${props.file.index + 1} / ${props.file.count}`}
         </Text>
         <ToolButton
@@ -590,7 +591,7 @@ export function DiffPane(props: {
         <If when={!rendered()}>
           <ToolButton testID="change-previous" label="Previous change" text="↑" onPress={() => void step(-1)} />
           <ToolButton testID="change-next" label="Next change" text="↓" onPress={() => void step(1)} />
-          <Text testID="change-position" class="text-xs text-muted-foreground">
+          <Text testID="change-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             {changeLabel()}
           </Text>
         </If>
@@ -636,11 +637,11 @@ export function DiffPane(props: {
                 accessibilityLabel={`Match ${p().occurrence} of ${p().count} on line ${p().line + 1}, column ${p().column + 1}`}
                 class="max-w-80 flex-row items-center overflow-hidden rounded-sm border border-border px-1.5 py-0.5"
               >
-                <Text class="mr-1 font-mono text-xs text-muted-foreground">{`${p().line + 1}:`}</Text>
+                <Text class="mr-1 font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${p().line + 1}:`}</Text>
                 <Each of={p().segments}>
                   {(part) => (
                     <Text
-                      class={`font-mono text-xs ${
+                      class={`font-mono text-(length:--text-xs) leading-[1.3333] ${
                         part().current
                           ? "rounded-sm bg-amber-400/60 text-foreground"
                           : part().match
@@ -665,7 +666,7 @@ export function DiffPane(props: {
                 <View class="flex-1">
                   <If when={texts().bom}>
                     {(bom) => (
-                      <Text testID="diff-bom" class="border-b border-border px-3 py-1 text-xs text-muted-foreground">
+                      <Text testID="diff-bom" class="border-b border-border px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                         {`Byte order mark ${bom()}`}
                       </Text>
                     )}
@@ -678,6 +679,8 @@ export function DiffPane(props: {
                       oldValue={texts().oldText}
                       newValue={texts().newText}
                       language={props.change.path}
+                      fontSize={scaledSize(13, zoomLevel())}
+                      lineHeight={scaledLine(20, zoomLevel())}
                       layout={layout()}
                       onStatsChange={(e) => {
                         stats.set(e.stats);
@@ -696,7 +699,7 @@ export function DiffPane(props: {
                           onPress={() => startDraft("comment", lines)}
                           class="rounded-sm bg-sky-500 px-1 hover:bg-sky-600"
                         >
-                          <Text class="text-xs text-white">+</Text>
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-white">+</Text>
                         </Button>
                       )}
                       class="flex-1"

@@ -43,7 +43,7 @@ function SmallButton(props: { testID?: string; label: string; accessibilityLabel
       onPress={props.onPress}
       class="rounded-sm px-2 py-0.5 hover:bg-accent disabled:opacity-50"
     >
-      <Text class="text-xs text-foreground">{props.label}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
     </Button>
   );
 }
@@ -65,8 +65,8 @@ export function SelectionActions(props: {
       onPress={() => props.onAction(kind)}
       class="flex-row items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-accent"
     >
-      <Text class="text-xs text-foreground">{label}</Text>
-      <Text class="text-xs text-muted-foreground">{ACTION_HINTS[kind]}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{label}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{ACTION_HINTS[kind]}</Text>
     </Button>
   );
   return (
@@ -101,11 +101,11 @@ export function AnnotationForm(props: {
   keymap.bind("mod+enter", () => props.canSave && props.onSave(), { when: "always", overFocused: true });
   return (
     <View testID="annotation-form" class="m-1 flex-1 gap-1.5 rounded-md border border-sky-500 bg-background p-2">
-      <Text class="text-xs font-medium text-sky-700 dark:text-sky-300">{props.title}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-sky-700 dark:text-sky-300">{props.title}</Text>
       <Input
         testID="annotation-input"
         accessibilityLabel={props.title}
-        class={`h-16 rounded-sm border border-input px-2 py-1 text-sm text-foreground ${props.code ? "font-mono" : ""}`}
+        class={`h-16 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground ${props.code ? "font-mono" : ""}`}
         multiline
         autoFocus
         autoCapitalize="none"
@@ -121,10 +121,10 @@ export function AnnotationForm(props: {
           onPress={props.onSave}
           class="rounded-sm bg-primary px-3 py-1 active:bg-primary/90 disabled:opacity-50"
         >
-          <Text class="text-xs text-primary-foreground">Save</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Save</Text>
         </Button>
         <SmallButton testID="annotation-cancel" label="Cancel" onPress={props.onCancel} />
-        <Text class="text-xs text-muted-foreground">⌘↩ to save, Esc to cancel</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌘↩ to save, Esc to cancel</Text>
       </View>
     </View>
   );
@@ -145,8 +145,8 @@ function statusName(a: Annotation): string {
 function Reply(props: { testID: string; reply: string; class?: string }) {
   return (
     <View testID={props.testID} class={`flex-row gap-1.5 ${props.class ?? ""}`} selectable>
-      <Text class="text-xs font-medium text-sky-700 dark:text-sky-300">Agent</Text>
-      <Text class="flex-1 text-xs text-foreground">{props.reply}</Text>
+      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-sky-700 dark:text-sky-300">Agent</Text>
+      <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.reply}</Text>
     </View>
   );
 }
@@ -185,7 +185,7 @@ export function AnnotationCard(props: {
         <View class="flex-row items-center gap-2">
           <Text
             testID={handled() ? `handled:${line()}` : undefined}
-            class={`flex-1 text-xs font-medium ${handled() ? "text-muted-foreground" : CARD[a().kind].title}`}
+            class={`flex-1 text-(length:--text-xs) leading-[1.3333] font-medium ${handled() ? "text-muted-foreground" : CARD[a().kind].title}`}
           >
             {statusName(a())}
           </Text>
@@ -205,7 +205,7 @@ export function AnnotationCard(props: {
         </View>
         <If when={removed()}>
           <View selectable>
-            <Text testID={`removed:${line()}`} class="font-mono text-[13px] text-red-700 line-through dark:text-red-300">
+            <Text testID={`removed:${line()}`} class="font-mono text-(length:--text-code-small) text-red-700 line-through dark:text-red-300">
               {removed()}
             </Text>
           </View>
@@ -215,8 +215,8 @@ export function AnnotationCard(props: {
             <Text
               class={
                 lines()
-                  ? `font-mono text-[13px] ${handled() ? "text-muted-foreground" : "text-green-800 dark:text-green-200"}`
-                  : `text-sm ${handled() ? "text-muted-foreground" : "text-foreground"}`
+                  ? `font-mono text-(length:--text-code-small) ${handled() ? "text-muted-foreground" : "text-green-800 dark:text-green-200"}`
+                  : `text-(length:--text-sm) leading-[1.4286] ${handled() ? "text-muted-foreground" : "text-foreground"}`
               }
             >
               {body()}
@@ -388,7 +388,7 @@ export function StaleBar(props: { stale: readonly Annotation[]; onDelete: (id: s
   const count = () => props.stale.length;
   return (
     <View testID="stale-bar" class="max-h-40 border-b border-border bg-orange-500/10">
-      <Text class="px-3 pt-1.5 text-xs font-medium text-orange-800 dark:text-orange-300">
+      <Text class="px-3 pt-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-orange-800 dark:text-orange-300">
         {count() === 1
           ? "1 annotation no longer matches the file"
           : `${count()} annotations no longer match the file`}
@@ -397,9 +397,9 @@ export function StaleBar(props: { stale: readonly Annotation[]; onDelete: (id: s
         <Each of={props.stale}>
           {(a, i) => (
             <View testID={`stale:${i()}`} class="flex-row items-center gap-2 py-0.5">
-              <Text class="text-xs text-muted-foreground">{kindName(a())}</Text>
-              <Text class="line-clamp-1 font-mono text-xs text-foreground">{`“${firstLine(a().quote) || "…"}”`}</Text>
-              <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{summary(a())}</Text>
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{kindName(a())}</Text>
+              <Text class="line-clamp-1 font-mono text-(length:--text-xs) leading-[1.3333] text-foreground">{`“${firstLine(a().quote) || "…"}”`}</Text>
+              <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{summary(a())}</Text>
               <SmallButton testID={`stale-delete:${i()}`} label="Delete" accessibilityLabel="Delete stale annotation" onPress={() => props.onDelete(a().id)} />
             </View>
           )}
@@ -453,7 +453,7 @@ function FilterBar(props: { filter: Filter; handled: number; onFilter: (f: Filte
             onPress={() => props.onFilter(f())}
             class={`rounded-sm px-2 py-0.5 ${props.filter === f() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
           >
-            <Text class={`text-xs ${props.filter === f() ? "text-foreground" : "text-muted-foreground"}`}>
+            <Text class={`text-(length:--text-xs) leading-[1.3333] ${props.filter === f() ? "text-foreground" : "text-muted-foreground"}`}>
               {f() === "handled" && props.handled > 0 ? `Handled · ${props.handled}` : FILTER_NAMES[f()]}
             </Text>
           </Button>
@@ -481,15 +481,15 @@ function ConnectAgent(props: { config: AgentConfig }) {
   };
   return (
     <View testID="agent-config" class="gap-1.5 border-b border-border bg-muted/40 px-3 py-2">
-      <Text class="text-xs text-muted-foreground">
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         Let a coding agent working in this folder fetch these annotations and reply to them over MCP: install
         comonad-mcp (see the README), then save this as
       </Text>
       <View selectable>
-        <Text testID="agent-config-file" class="font-mono text-xs text-foreground">{props.config.file}</Text>
+        <Text testID="agent-config-file" class="font-mono text-(length:--text-xs) leading-[1.3333] text-foreground">{props.config.file}</Text>
       </View>
       <View selectable class="rounded-sm border border-border bg-background px-2 py-1">
-        <Text testID="agent-config-snippet" class="font-mono text-xs text-foreground">{props.config.snippet.trimEnd()}</Text>
+        <Text testID="agent-config-snippet" class="font-mono text-(length:--text-xs) leading-[1.3333] text-foreground">{props.config.snippet.trimEnd()}</Text>
       </View>
       <View class="flex-row items-center gap-2">
         <Button
@@ -498,9 +498,9 @@ function ConnectAgent(props: { config: AgentConfig }) {
           onPress={() => void copy()}
           class="rounded-sm bg-primary px-2 py-1 active:bg-primary/90"
         >
-          <Text class="text-xs text-primary-foreground">Copy</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Copy</Text>
         </Button>
-        <If when={copied()}>{(text) => <Text testID="agent-config-copied" class="text-xs text-muted-foreground">{text()}</Text>}</If>
+        <If when={copied()}>{(text) => <Text testID="agent-config-copied" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{text()}</Text>}</If>
       </View>
     </View>
   );
@@ -529,8 +529,8 @@ export function AnnotationsPanel(props: {
   return (
     <View testID="annotations-panel" class="flex-1">
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-        <Text class="flex-1 text-sm font-medium text-foreground">Annotations</Text>
-        <Text testID="pending-count" class="text-xs text-muted-foreground">{`${pending()} pending`}</Text>
+        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Annotations</Text>
+        <Text testID="pending-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${pending()} pending`}</Text>
       </View>
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
         <Button
@@ -540,11 +540,11 @@ export function AnnotationsPanel(props: {
           onPress={props.onCopy}
           class="flex-row items-center gap-1.5 rounded-sm bg-primary px-2 py-1 active:bg-primary/90 disabled:opacity-50"
         >
-          <Text class="text-xs text-primary-foreground">Copy for agent</Text>
-          <Text class="text-xs text-primary-foreground/70">{COPY_HINT}</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Copy for agent</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground/70">{COPY_HINT}</Text>
         </Button>
         <If when={pending() === 0}>
-          <Text testID="copy-disabled-reason" class="flex-1 text-xs text-muted-foreground">
+          <Text testID="copy-disabled-reason" class="flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             No pending annotations to copy
           </Text>
         </If>
@@ -555,8 +555,8 @@ export function AnnotationsPanel(props: {
         onPress={() => showConnect.update((v) => !v)}
         class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
       >
-        <Text class="text-xs text-muted-foreground">{showConnect() ? "▾" : "▸"}</Text>
-        <Text class="text-xs text-foreground">Connect an agent</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{showConnect() ? "▾" : "▸"}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Connect an agent</Text>
       </Button>
       <If when={showConnect()}>
         <ConnectAgent config={props.agent} />
@@ -565,17 +565,17 @@ export function AnnotationsPanel(props: {
         <FilterBar filter={props.filter} handled={handled()} onFilter={props.onFilter} />
       </View>
       <If when={props.notes.error()}>
-        {(error) => <Text class="px-3 py-1.5 text-xs text-red-700 dark:text-red-300">{error()}</Text>}
+        {(error) => <Text class="px-3 py-1.5 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">{error()}</Text>}
       </If>
       <If
         when={groups().length > 0}
-        else={<Text testID="no-annotations" class="px-3 py-2 text-sm text-muted-foreground">{NONE_SHOWN[props.filter]}</Text>}
+        else={<Text testID="no-annotations" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{NONE_SHOWN[props.filter]}</Text>}
       >
         <Scroll class="flex-1">
           <Each of={groups()}>
             {(g) => (
               <View class="pb-1">
-                <Text class="px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground">{g().path}</Text>
+                <Text class="px-3 pt-2 pb-0.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{g().path}</Text>
                 <Each of={g().list}>
                   {(a) => (
                     <View class="mx-1">
@@ -586,19 +586,19 @@ export function AnnotationsPanel(props: {
                           class={`flex-1 gap-0.5 rounded-sm px-2 py-1 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
                         >
                           <View class="flex-row gap-1.5">
-                            <Text class="text-xs text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
-                            <Text class={`text-xs ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
+                            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
+                            <Text class={`text-(length:--text-xs) leading-[1.3333] ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
                             <If when={a().status === "sent"}>
-                              <Text testID={`sent:${rowId(a())}`} class="text-xs text-muted-foreground">sent</Text>
+                              <Text testID={`sent:${rowId(a())}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">sent</Text>
                             </If>
                             <If when={isHandled(a())}>
-                              <Text testID={`handled:${rowId(a())}`} class="text-xs text-muted-foreground">handled</Text>
+                              <Text testID={`handled:${rowId(a())}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">handled</Text>
                             </If>
                             <If when={props.notes.stale().has(a().id)}>
-                              <Text class="text-xs text-orange-700 dark:text-orange-300">no longer matches</Text>
+                              <Text class="text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
                             </If>
                           </View>
-                          <Text class="line-clamp-1 text-xs text-muted-foreground">
+                          <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                             {summary(a()) || `“${firstLine(a().quote)}”`}
                           </Text>
                         </Button>
