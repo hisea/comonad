@@ -98,7 +98,8 @@ const nshReader: DirectoryReader = {
 /**
  * Lists directory `dir` for the tree. nsh's `readdir` rejects a directory of
  * more than 10,000 entries (or 1 MiB of names) with `ERR_OUT_OF_RANGE` and
- * gives none of them; such a directory shows its first 10,000 entries, cut.
+ * gives none of them; such a directory shows its first 10,000 entries, cut
+ * only when it has more (one too many is asked for, to tell).
  */
 export async function listDirectory(dir: string, reader: DirectoryReader = nshReader): Promise<Listing> {
   try {
@@ -106,9 +107,10 @@ export async function listDirectory(dir: string, reader: DirectoryReader = nshRe
   } catch (e) {
     if ((e as { code?: string }).code !== "ERR_OUT_OF_RANGE") throw e;
   }
-  const raw = (await reader.listFirst(dir, READDIR_LIMIT)).map((n) => {
+  const names = await reader.listFirst(dir, READDIR_LIMIT + 1);
+  const raw = names.slice(0, READDIR_LIMIT).map((n) => {
     const isDir = n.endsWith("/");
     return { name: isDir ? n.slice(0, -1) : n, isDirectory: () => isDir };
   });
-  return arrange(dir, raw, true);
+  return arrange(dir, raw, names.length > READDIR_LIMIT);
 }
