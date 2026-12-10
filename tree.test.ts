@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { arrange, READDIR_LIMIT } from "./tree";
+import { arrange, listDirectory, READDIR_LIMIT } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });
 const dir = (name: string) => ({ name, isDirectory: () => true });
@@ -16,8 +16,46 @@ test("arrange leaves .git out", () => {
   expect(listing.entries.map((e) => e.name)).toEqual([".github", ".gitignore"]);
 });
 
-test("arrange says the list is cut when readdir returned its limit", () => {
-  const raw = Array.from({ length: READDIR_LIMIT }, (_, i) => file(`f${i}`));
-  expect(arrange("/r", raw).truncated).toBe(true);
-  expect(arrange("/r", raw.slice(1)).truncated).toBe(false);
+test("listDirectory lists what readdir gives, not cut", async () => {
+  const listing = await listDirectory("/r", {
+    readdir: async () => [file("b"), dir("a")],
+    listFirst: async () => {
+      throw new Error("not called");
+    },
+  });
+  expect(listing.entries.map((e) => e.name)).toEqual(["a", "b"]);
+  expect(listing.truncated).toBe(false);
+});
+
+test("listDirectory shows the first entries of a directory readdir refuses as too large", async () => {
+  let asked: [string, number] | null = null;
+  const listing = await listDirectory("/r", {
+    // nsh 0.9.0's readdir on a directory of more than 10,000 entries.
+    readdir: async () => {
+      throw Object.assign(new Error("directory exceeded the fs.readdir limit"), { code: "ERR_OUT_OF_RANGE" });
+    },
+    listFirst: async (d, limit) => {
+      asked = [d, limit];
+      return ["f2", "sub/", ".git/", "f1"];
+    },
+  });
+  expect(asked).toEqual(["/r", READDIR_LIMIT]);
+  expect(listing.entries).toEqual([
+    { path: "/r/sub", name: "sub", isDirectory: true },
+    { path: "/r/f1", name: "f1", isDirectory: false },
+    { path: "/r/f2", name: "f2", isDirectory: false },
+  ]);
+  expect(listing.truncated).toBe(true);
+});
+
+test("listDirectory passes on other errors", async () => {
+  const denied = Object.assign(new Error("denied"), { code: "EACCES" });
+  await expect(
+    listDirectory("/r", {
+      readdir: async () => {
+        throw denied;
+      },
+      listFirst: async () => [],
+    }),
+  ).rejects.toMatchObject({ code: "EACCES" });
 });

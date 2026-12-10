@@ -10,7 +10,44 @@ use nsh_core::prelude::*;
 /// What the nshm exports to TSX, imported from `comonad-native`.
 #[native_module("comonad-native")]
 fn native(registry: &mut Registry) {
-    registry.module::<Folders>().module::<Launch>();
+    registry.module::<Folders>().module::<Launch>().module::<Dirs>();
+}
+
+/// Listing a directory too large for nsh's `fs.readdir`, which rejects one
+/// of more than 10,000 entries (or 1 MiB of names) with `ERR_OUT_OF_RANGE`
+/// and gives none of them (nsh 0.9.0).
+#[module]
+pub struct Dirs;
+
+#[module]
+impl Dirs {
+    /// The first `limit` entries of directory `path`, in the order the
+    /// system lists them: names, a directory's (a symlink to one too)
+    /// ending with `/`. Rejects when the directory cannot be read.
+    pub fn list_first(path: String, limit: u32) -> Later<Vec<String>> {
+        Later::new(async move {
+            blocking(move || list_first(&path, limit as usize))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+}
+
+fn list_first(path: &str, limit: usize) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+    let mut names = Vec::new();
+    for entry in entries {
+        if names.len() >= limit {
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        let mut name = entry.file_name().to_string_lossy().into_owned();
+        if std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
+            name.push('/');
+        }
+        names.push(name);
+    }
+    Ok(names)
 }
 
 /// The system's folder dialog.
