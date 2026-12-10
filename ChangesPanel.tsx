@@ -111,16 +111,16 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
   );
 }
 
-function ChangeRow(props: { change: Change; onOpen: (path: string) => void }) {
+function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: string) => void }) {
   const mark = () => KIND_MARK[props.change.kind];
   const gone = () => props.change.kind === "deleted";
   return (
     <Button
       testID={`change:${props.change.path}`}
       accessibilityLabel={`${mark().label}: ${props.change.path}`}
-      disabled={gone()}
+      accessibilityState={{ selected: props.current }}
       onPress={() => props.onOpen(props.change.path)}
-      class="mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+      class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.current ? "bg-accent" : ""}`}
     >
       <Text class={`w-3 text-xs font-medium ${mark().class}`}>{mark().letter}</Text>
       <Text class={`line-clamp-1 text-xs text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
@@ -133,10 +133,15 @@ function ChangeRow(props: { change: Change; onOpen: (path: string) => void }) {
 
 /**
  * The files changed in the open folder against the base, which can be
- * switched. Pressing a file reports its path in the folder with `onOpen`; a
- * deleted file cannot be opened.
+ * switched. Pressing a file, a deleted one too, reports its path in the
+ * folder with `onOpen`; `current` is the path of the file shown, if any.
  */
-export function ChangesPanel(props: { changes: FolderChanges; git: Git; onOpen: (path: string) => void }) {
+export function ChangesPanel(props: {
+  changes: FolderChanges;
+  git: Git;
+  current?: string | null;
+  onOpen: (path: string) => void;
+}) {
   const choosing = signal(false);
   const result = computed(() => props.changes.result());
   const list = computed(() => {
@@ -182,7 +187,9 @@ export function ChangesPanel(props: { changes: FolderChanges; git: Git; onOpen: 
               else={<Text testID="no-changes" class="px-3 py-2 text-sm text-muted-foreground">No changes</Text>}
             >
               <Scroll class="flex-1 py-1">
-                <Each of={list()}>{(c) => <ChangeRow change={c()} onOpen={props.onOpen} />}</Each>
+                <Each of={list()}>
+                  {(c) => <ChangeRow change={c()} current={c().path === props.current} onOpen={props.onOpen} />}
+                </Each>
               </Scroll>
             </If>
           </If>

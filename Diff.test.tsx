@@ -1,0 +1,271 @@
+import { expect, open, test } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import { copyFixture } from "./testing";
+
+// The headless engine cannot start processes (nsh 0.9.0): git's answers are
+// stood in for, as in Changes.test.tsx, and the files are a copy of the
+// fixture folder, so a test can change them on disk.
+
+type Answer = { code?: number; stdout?: string; stderr?: string };
+
+const STATUS = "status --porcelain=v2 -z --untracked-files=all -- .";
+const H = "78981922613b2afb6025042ff6bd878ac1994e85";
+const ZERO = "0000000000000000000000000000000000000000";
+
+const modified = (p: string) => `1 .M N... 100644 100644 100644 ${H} ${H} ${p}\x00`;
+const deleted = (p: string) => `1 D. N... 100644 000000 000000 ${H} ${ZERO} ${p}\x00`;
+const untracked = (p: string) => `? ${p}\x00`;
+
+/** main.rs at HEAD: its first line and the reader's name differ from the fixture's. */
+const MAIN_BASE = `// A small Rust file.
+
+fn greet(name: &str) -> String {
+    format!("Hello, {name}!")
+}
+
+fn main() {
+    let name = "world";
+    println!("{}", greet(name));
+    println!("{}", greet("agent"));
+}
+`;
+const README_BASE = "# Sample\n\nA folder for the tests.\n";
+const GONE_BASE = "fn gone() {}\n";
+
+/** Answers for a blob at HEAD: its id, size and text. */
+function blob(file: string, id: string, text: string): Record<string, Answer> {
+  return {
+    [`rev-parse --verify --quiet HEAD:./${file}`]: { stdout: `${id}\n` },
+    [`cat-file -s ${id}`]: { stdout: `${new TextEncoder().encode(text).length}\n` },
+    [`cat-file blob ${id}`]: { stdout: text },
+  };
+}
+
+/** Stands in for git in `folder`: answers by the arguments after `git --no-optional-locks -C <folder>`. */
+function fakeGit(folder: string, answers: Record<string, Answer>) {
+  const run = (command: string, args: string[]) => {
+    if (command !== "git" || args[0] !== "--no-optional-locks" || args[1] !== "-C" || args[2] !== folder) {
+      throw Object.assign(new Error(`unexpected ${command} ${args.join(" ")}`), { code: "ERR_ACCESS_DENIED" });
+    }
+    const a = answers[args.slice(3).join(" ")] ?? { code: 1, stderr: "fatal: no answer" };
+    return { code: a.code ?? 0, stdout: a.stdout ?? "", stderr: a.stderr ?? "" };
+  };
+  return { answers, run };
+}
+
+/** The fixture copied, with main.rs, README.md and a deleted file changed against HEAD, opened with the Changes panel. */
+async function openChanged(name: string, more: { status?: string; answers?: Record<string, Answer> } = {}) {
+  const dir = await copyFixture(name);
+  const git = fakeGit(dir, {
+    "rev-parse --show-prefix": { stdout: "\n" },
+    [STATUS]: { stdout: modified("README.md") + deleted("src/gone.rs") + modified("src/main.rs") + (more.status ?? "") },
+    ...blob("src/main.rs", "aaa1", MAIN_BASE),
+    ...blob("README.md", "bbb1", README_BASE),
+    ...blob("src/gone.rs", "ccc1", GONE_BASE),
+    ...more.answers,
+  });
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1400,
+    height: 800,
+    modules: {
+      "comonad-native": { "Folders.pick": () => null, "Launch.args": () => [dir], "Launch.cwd": () => "/" },
+      process: { run: git.run },
+    },
+  });
+  await app.waitFor("id:file-tree");
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:src/main.rs");
+  return { app, dir, git };
+}
+
+type App = Awaited<ReturnType<typeof open>>;
+
+const position = (app: App) => app.texts().find((t) => /^(Change \d+ of \d+|\d+ changes?|No changes)$/.test(t));
+
+test("a file pressed in the Changes panel shows its diff, unified by default and side by side on demand", async () => {
+  const { app } = await openChanged("diff-show");
+  await app.press("id:change:src/main.rs");
+  await app.waitFor("id:diff-view");
+  expect(app.shows("id:code-editor")).toBe(false);
+  expect(app.texts()).toContain("src/main.rs");
+  expect(app.texts()).toContain('    let name = "world";');
+  expect(app.texts()).toContain('    let name = "reader";');
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+  expect(position(app)).toBe("2 changes");
+  expect(app.texts()).toContain("3 / 3");
+
+  expect(app.accessibility("id:diff-layout")?.label).toBe("Show side by side");
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  expect(app.texts()).toContain('    let name = "reader";');
+  // Not Markdown: no rendered view.
+  expect(app.shows("id:diff-rendered")).toBe(false);
+});
+
+test("the keyboard goes through the changes and the files", async () => {
+  const { app } = await openChanged("diff-keys");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => position(app) === "2 changes");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 1 of 2");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 2 of 2");
+  await app.keyboard.press("alt+up");
+  await app.waitUntil(() => position(app) === "Change 1 of 2");
+
+  // The previous file is a deleted one: all of it deleted, and nothing to open.
+  await app.keyboard.press("alt+shift+up");
+  await app.waitUntil(() => app.texts().includes("src/gone.rs"));
+  await app.waitUntil(() => app.texts().includes("fn gone() {}"));
+  expect(app.texts()).toContain("2 / 3");
+  expect(app.shows("id:diff-open")).toBe(false);
+  expect(app.accessibility("id:change:src/gone.rs")?.selected).toBe(true);
+  await app.keyboard.press("alt+shift+down");
+  await app.waitUntil(() => app.texts().includes("3 / 3"));
+  // The last file: no next one.
+  expect(app.accessibility("id:file-next")?.disabled).toBe(true);
+});
+
+test("Open in code opens the file in the code view at the change", async () => {
+  const { app } = await openChanged("diff-open");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => position(app) === "2 changes");
+  await app.keyboard.press("alt+down");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 2 of 2");
+  await app.press("id:diff-open");
+  await app.waitUntil(() => app.value("id:code-editor")?.includes('let name = "reader"') ?? false);
+  expect(app.shows("id:diff-pane")).toBe(false);
+  // The caret is on the change's line (7): the next match of "greet" after it is the second of three.
+  await app.keyboard.press("mod+f");
+  await app.type("id:find-input", "greet");
+  await app.press("id:find-next");
+  await app.waitUntil(() => app.texts().includes("2 of 3"));
+});
+
+test("the diff follows the file and the base, and stays at the change it was at", async () => {
+  const { app, dir, git } = await openChanged("diff-follow");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => position(app) === "2 changes");
+  await app.keyboard.press("alt+down");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 2 of 2");
+
+  // The file changes on disk: a line added between the two changes.
+  const file = path.join(dir, "src", "main.rs");
+  const text = (await fs.readFile(file, "utf8")) as string;
+  await fs.writeFile(file, text.replace("fn main() {", "// Added by the agent.\nfn main() {"));
+  await app.waitUntil(() => app.texts().includes("// Added by the agent."), { timeout: 3000 });
+  await app.waitUntil(() => position(app) === "Change 3 of 3");
+  expect(app.texts()).toContain("+3 −2");
+
+  // The base changes (a commit): its main.rs has the first line as the file has it now.
+  Object.assign(git.answers, blob("src/main.rs", "aaa2", MAIN_BASE.replace("// A small Rust file.", "// A small Rust file for Comonad's tests.")));
+  await app.waitUntil(() => app.texts().includes("+2 −1"), { timeout: 3000 });
+  await app.waitUntil(() => position(app) === "Change 2 of 2");
+});
+
+test("a refresh keeps the change scrolled to, not the one last gone to by keyboard", async () => {
+  // Three changes of 40 lines each, far apart: the diff is taller than the view.
+  const base = Array.from({ length: 400 }, (_, i) => `line ${i}`);
+  const changed = base.map((l, i) => ((i >= 20 && i < 60) || (i >= 180 && i < 220) || (i >= 340 && i < 380) ? `${l} changed` : l));
+  const { app, dir } = await openChanged("diff-scrolled", {
+    status: modified("long.txt"),
+    answers: blob("long.txt", "eee1", base.join("\n") + "\n"),
+  });
+  const file = path.join(dir, "long.txt");
+  await fs.writeFile(file, changed.join("\n") + "\n");
+  await app.press("id:change:long.txt");
+  await app.waitUntil(() => position(app) === "3 changes");
+  await app.keyboard.press("alt+down");
+  await app.waitUntil(() => position(app) === "Change 1 of 3");
+
+  // The reader scrolls down to the last change, then the file changes above the first one.
+  await app.scroll("id:diff-view", 4000);
+  await fs.writeFile(file, ["line 0 changed", ...changed.slice(1)].join("\n") + "\n");
+  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false, { timeout: 3000 });
+  // The change scrolled to (the third, or the second near it), not the first plus one.
+  expect(["Change 3 of 4", "Change 4 of 4"]).toContain(position(app));
+});
+
+test("a byte order mark is not a change of the first line; one added or removed is noted", async () => {
+  const BOM = "\uFEFF";
+  const base = "first\nsecond\nthird\n";
+  const { app, dir } = await openChanged("diff-bom", {
+    status: modified("kept.txt") + modified("added.txt") + modified("removed.txt") + untracked("new.txt") + deleted("old.txt"),
+    answers: {
+      ...blob("old.txt", "fff4", BOM + base),
+      ...blob("kept.txt", "fff1", BOM + base),
+      ...blob("added.txt", "fff2", base),
+      ...blob("removed.txt", "fff3", BOM + base),
+    },
+  });
+  await fs.writeFile(path.join(dir, "kept.txt"), BOM + base.replace("third", "THIRD"));
+  await fs.writeFile(path.join(dir, "added.txt"), BOM + base);
+  await fs.writeFile(path.join(dir, "removed.txt"), base);
+  await fs.writeFile(path.join(dir, "new.txt"), BOM + base);
+
+  // Both have one: only the third line changed.
+  await app.press("id:change:kept.txt");
+  await app.waitUntil(() => app.texts().includes("+1 −1"));
+  expect(app.texts()).toContain("first");
+  expect(app.shows("id:diff-bom")).toBe(false);
+
+  // One added: a note, not a change of the first line.
+  await app.press("id:change:added.txt");
+  await app.waitFor("text:Byte order mark added");
+  await app.waitUntil(() => position(app) === "No changes");
+
+  await app.press("id:change:removed.txt");
+  await app.waitFor("text:Byte order mark removed");
+  await app.waitUntil(() => position(app) === "No changes");
+
+  // A file added or deleted with one: the note too.
+  await app.press("id:change:new.txt");
+  await app.waitFor("text:Byte order mark added");
+  await app.waitUntil(() => app.texts().includes("+3 −0"));
+  await app.press("id:change:old.txt");
+  await app.waitFor("text:Byte order mark removed");
+  await app.waitUntil(() => app.texts().includes("+0 −3"));
+});
+
+test("a binary file and a file too large show a note; a 10,000-line change shows", async () => {
+  const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i}`).join("\n") + "\n";
+  const { app, dir } = await openChanged("diff-large", {
+    status: untracked("image.png") + untracked("huge.txt") + modified("big.txt"),
+    answers: blob("big.txt", "ddd1", lines(10_000, "old")),
+  });
+  await fs.writeFile(path.join(dir, "huge.txt"), lines(100_001, "x"));
+  await fs.writeFile(path.join(dir, "big.txt"), lines(10_000, "new"));
+
+  await app.press("id:change:image.png");
+  await app.waitFor("text:This file is not text: there is no diff to show.");
+  expect(app.shows("id:diff-view")).toBe(false);
+
+  await app.press("id:change:huge.txt");
+  await app.waitFor("text:This file is too large to show as a diff.", { timeout: 3000 });
+
+  const started = Date.now();
+  await app.press("id:change:big.txt");
+  await app.waitUntil(() => app.texts().includes("+10000 −10000"), { timeout: 5000 });
+  expect(Date.now() - started).toBeLessThan(5000);
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+});
+
+test("a Markdown file's rendered view marks the changed blocks", async () => {
+  const { app } = await openChanged("diff-markdown");
+  await app.press("id:change:README.md");
+  await app.waitFor("id:diff-view");
+  await app.press("id:diff-rendered");
+  await app.waitFor("id:diff-markdown");
+  expect(app.shows("id:change-position")).toBe(false);
+  expect(app.accessibility("id:md-block:2")?.label).toBe("Changed");
+  expect(app.accessibility("id:md-block:0")?.label).not.toBe("Changed");
+  expect(app.texts()).toContain("A fixture folder for the tests.");
+  await app.press("id:diff-rendered");
+  await app.waitFor("id:diff-markdown", { state: "gone" });
+  expect(app.shows("id:change-position")).toBe(true);
+});

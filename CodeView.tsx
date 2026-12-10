@@ -163,6 +163,12 @@ export interface Reveal {
   n: number;
 }
 
+/** Asks the code view to put the caret on a line, from 0, and scroll to it (`n` tells two asks apart). */
+export interface GoTo {
+  line: number;
+  n: number;
+}
+
 const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
 
 /** The keys that make the open file editable, or read-only again. */
@@ -187,6 +193,7 @@ function TextView(props: {
   reveal: Reveal | null;
   /** Which annotations are drawn. */
   filter: Filter;
+  goTo: GoTo | null;
 }) {
   let editor: EditorRef | undefined;
   const finding = signal(false);
@@ -339,6 +346,20 @@ function TextView(props: {
     revealedN = r.n;
     revealed.set(a.id);
     setTimeout(() => editor?.revealPosition(a.range.start, true), 0);
+  });
+
+  // Goes to a line asked for (from the diff), once.
+  let wentN = -1;
+  effect(() => {
+    const g = props.goTo;
+    if (!g || g.n === wentN) return;
+    wentN = g.n;
+    const at = { line: Math.max(0, Math.min(g.line, lines().length - 1)), column: 0 };
+    setTimeout(() => {
+      editor?.setSelections([{ anchor: at, head: at }]);
+      editor?.revealPosition(at, true);
+      editor?.focus();
+    }, 0);
   });
 
   const form = (kind: Kind, title: string, onSave: () => void) => (
@@ -589,6 +610,7 @@ function FileView(props: {
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
   filter: Filter;
+  goTo: GoTo | null;
 }) {
   const open = openFile(props.file);
   cleanup(() => open.close());
@@ -810,6 +832,7 @@ function FileView(props: {
                 notes={props.notes}
                 reveal={props.reveal}
                 filter={props.filter}
+                goTo={props.goTo}
               />
             </View>
             <If when={comparing()}>
@@ -847,6 +870,7 @@ export function CodeView(props: {
   reveal?: Reveal | null;
   /** Which annotations are drawn (default: all). */
   filter?: Filter;
+  goTo?: GoTo | null;
 }) {
   // Each file gets a view of its own: a fresh editor, scrolled to the top.
   return (
@@ -861,6 +885,7 @@ export function CodeView(props: {
                 notes={props.notes ?? null}
                 reveal={props.reveal ?? null}
                 filter={props.filter ?? "all"}
+                goTo={props.goTo ?? null}
               />
             )}
           </Each>
