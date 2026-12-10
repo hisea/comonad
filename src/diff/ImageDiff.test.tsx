@@ -23,6 +23,41 @@ function fakeGit(folder: string, answers: Record<string, Answer>) {
   return run;
 }
 
+test("a changed image over the guard asks before the new side is decoded", async () => {
+  const dir = await copyFixture("image-diff-large", IMAGES);
+  const git = fakeGit(dir, {
+    "rev-parse --show-prefix": { stdout: "\n" },
+    [STATUS]: { stdout: `1 .M N... 100644 100644 100644 ${H} ${H} sample.png\x00` },
+    "rev-parse --verify --quiet HEAD:./sample.png": { stdout: `${H}\n` },
+  });
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 700,
+    modules: {
+      "comonad-native": {
+        "Folders.pick": () => null,
+        "Launch.args": () => [dir],
+        "Launch.cwd": () => "/",
+        "Images.gitBlob": () => ({ data: OLD, format: "png", width: 32, height: 32, size: 100 }),
+        "Images.metadata": () => ({ format: "png", width: 20_000, height: 6_000, size: 1024, mtimeMs: 1 }),
+      },
+      process: { run: git },
+    },
+  });
+  await app.waitFor("id:file-tree");
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:sample.png");
+  await app.press("id:change:sample.png");
+  await app.waitFor("id:image-diff");
+  await app.waitFor("id:image-diff-new-open-anyway");
+  expect(app.texts()).toContain("This image is large: 1.0 KB.");
+  expect(app.shows("id:image-diff-new")).toBe(false);
+  await app.press("id:image-diff-new-open-anyway");
+  await app.waitFor("id:image-diff-new");
+  await removeCopy(dir);
+});
+
 test("a changed image shows the base's picture and the file's side by side with their sizes", async () => {
   const dir = await copyFixture("image-diff", IMAGES);
   const git = fakeGit(dir, {

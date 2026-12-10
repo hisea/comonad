@@ -75,15 +75,7 @@ impl Images {
         Later::new(async move {
             let result = blocking(move || {
                 let bytes = std::fs::read(&path)?;
-                let picture = image::load_from_memory(&bytes).map_err(std::io::Error::other)?;
-                let mut png = std::io::Cursor::new(Vec::new());
-                picture
-                    .write_to(&mut png, image::ImageFormat::Png)
-                    .map_err(std::io::Error::other)?;
-                Ok::<_, std::io::Error>(format!(
-                    "data:image/png;base64,{}",
-                    base64::engine::general_purpose::STANDARD.encode(png.into_inner())
-                ))
+                png_data_uri(&bytes).map_err(std::io::Error::other)
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -270,11 +262,26 @@ fn svg_length(tag: &str, name: &str) -> Option<f64> {
     Some(n)
 }
 
-/// The bytes of blob `id` in repository `folder`, with its details.
+/// The bytes of blob `id` in repository `folder`, with its details. A blob
+/// over [`BLOB_LIMIT`] is only sized and its header read: the bytes are never
+/// buffered.
 pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
     // Only an object id reaches git: never an option or a revision expression.
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Ok(None);
+    }
+    let size = match git_text(folder, &["cat-file", "-s", id]) {
+        Some(text) => match text.trim().parse::<u64>() {
+            Ok(n) => n,
+            Err(_) => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    if size > BLOB_LIMIT {
+        let head = blob_head(folder, id).unwrap_or_default();
+        let format = format_of(Path::new(""), &head);
+        let (width, height) = dimensions(&head, &format);
+        return Ok(Some(GitImage { data: String::new(), format, width, height, size: size as f64 }));
     }
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -289,37 +296,93 @@ pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
     };
     let bytes = out.stdout;
     let format = format_of(Path::new(""), &bytes);
-    let (width, height) = if format == "svg" {
-        svg_size(&bytes)
+    let (width, height) = dimensions(&bytes, &format);
+    let data = if format == "bmp" || format == "ico" {
+        // The app always gets a PNG for these: a platform decoder may not read them.
+        png_data_uri(&bytes).unwrap_or_else(|_| base64_uri(&format, &bytes))
     } else {
-        match imagesize::blob_size(&bytes) {
-            Ok(size) => {
-                if format == "bmp" {
-                    (bmp_extent(size.width), bmp_extent(size.height))
-                } else {
-                    (size.width as f64, size.height as f64)
-                }
+        base64_uri(&format, &bytes)
+    };
+    Ok(Some(GitImage { data, format, width, height, size: bytes.len() as f64 }))
+}
+
+/// The text `git -C folder <args>` gives, when it succeeds.
+fn git_text(folder: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+/// The first bytes of blob `id`, from a git process stopped once they are read:
+/// a huge object is never buffered.
+fn blob_head(folder: &str, id: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .arg("cat-file")
+        .arg("blob")
+        .arg(id)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut head = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let _ = stdout.take(HEADER_BYTES as u64).read_to_end(&mut head);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Some(head)
+}
+
+/// A data URI of `bytes` in `format`.
+fn base64_uri(format: &str, bytes: &[u8]) -> String {
+    let mime = match format {
+        "png" => "image/png",
+        "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// `bytes` encoded as PNG, in a data URI.
+fn png_data_uri(bytes: &[u8]) -> Result<String, String> {
+    let picture = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+    ))
+}
+
+/// A picture's size from its header bytes.
+fn dimensions(bytes: &[u8], format: &str) -> (f64, f64) {
+    if format == "svg" {
+        return svg_size(bytes);
+    }
+    match imagesize::blob_size(bytes) {
+        Ok(size) => {
+            if format == "bmp" {
+                (bmp_extent(size.width), bmp_extent(size.height))
+            } else {
+                (size.width as f64, size.height as f64)
             }
-            Err(_) => (0.0, 0.0),
         }
-    };
-    let size = bytes.len() as u64;
-    let data = if size <= BLOB_LIMIT {
-        let mime = match format.as_str() {
-            "png" => "image/png",
-            "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "bmp" => "image/bmp",
-            "ico" => "image/x-icon",
-            "svg" => "image/svg+xml",
-            _ => "application/octet-stream",
-        };
-        format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
-    } else {
-        String::new()
-    };
-    Ok(Some(GitImage { data, format, width, height, size: size as f64 }))
+        Err(_) => (0.0, 0.0),
+    }
 }
 
 #[cfg(test)]

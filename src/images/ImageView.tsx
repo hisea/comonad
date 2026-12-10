@@ -87,7 +87,8 @@ export function ImageView(props: {
   onZoom: (zoom: ImageZoom) => void;
 }) {
   let view: ViewRef | undefined;
-  let scroller: ScrollRef | undefined;
+  let scrollerX: ScrollRef | undefined;
+  let scrollerY: ScrollRef | undefined;
   const format = () => (props.content.format as ImageFormat) ?? "png";
   const focused = signal(false);
   const viewport = signal({ width: 0, height: 0 });
@@ -212,7 +213,8 @@ export function ImageView(props: {
         last = e.pagePosition;
         const next = { x: Math.max(0, offset().x - dx), y: Math.max(0, offset().y - dy) };
         offset.set(next);
-        scroller?.scrollTo(next);
+        scrollerX?.scrollTo({ x: next.x });
+        scrollerY?.scrollTo({ y: next.y });
       }}
     >
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
@@ -290,31 +292,45 @@ export function ImageView(props: {
             </View>
           </View>
         </If>
+        {/* Two scroll views, one per axis: the image is laid out at its scaled
+            size, so a wide picture can be panned sideways and a tall one up and
+            down. */}
         <Scroll
-          testID="image-scroll"
-          ref={(r) => (scroller = r)}
+          testID="image-scroll-x"
+          ref={(r) => (scrollerX = r)}
+          horizontal
           class="flex-1"
           centerContent
-          onScroll={(e) => offset.set(e.offset)}
+          onScroll={(e) => offset.update((o) => ({ ...o, x: e.offset.x }))}
         >
-          <View testID="image-box" style={{ width: content().width, height: content().height }}>
-            <If when={shows()}>
-              <Image
-                testID="image"
-                src={fallback() ?? imageSource(props.file, props.content.mtimeMs)}
-                accessibilityLabel={path.basename(props.file)}
-                style={{ width: content().width, height: content().height, objectFit: "contain" }}
-                onError={(e) => {
-                  if ((format() === "bmp" || format() === "ico") && fallback() === null) {
-                    void imageFallback(props.file)
-                      .then((uri) => fallback.set(uri))
-                      .catch((error) => failure.set(String((error as { message?: string })?.message ?? error)));
-                    return;
-                  }
-                  failure.set(e.message);
-                }}
-              />
-            </If>
+          <View style={{ width: content().width, height: "100%" }}>
+            <Scroll
+              testID="image-scroll"
+              ref={(r) => (scrollerY = r)}
+              class="flex-1"
+              centerContent
+              onScroll={(e) => offset.update((o) => ({ ...o, y: e.offset.y }))}
+            >
+              <View testID="image-box" style={{ width: content().width, height: content().height }}>
+                <If when={shows()}>
+                  <Image
+                    testID="image"
+                    src={fallback() ?? imageSource(props.file, props.content.mtimeMs)}
+                    accessibilityLabel={path.basename(props.file)}
+                    style={{ width: content().width, height: content().height, objectFit: "contain" }}
+                    onError={(e) => {
+                      if ((format() === "bmp" || format() === "ico") && fallback() === null) {
+                        void imageFallback(props.file)
+                          .then((uri) => fallback.set(uri))
+                          .catch((error) => failure.set(String((error as { message?: string })?.message ?? error)));
+                        return;
+                      }
+                      failure.set(e.message);
+                    }}
+                  />
+                </If>
+              </View>
+            </Scroll>
           </View>
         </Scroll>
       </View>

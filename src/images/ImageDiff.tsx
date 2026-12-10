@@ -4,11 +4,20 @@
 // new one is shown from its file.
 
 import { computed, effect, Image, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import path from "path";
 import type { Base, Change } from "../diff/changes";
 import { baseBlob } from "../diff/fileDiff";
 import type { Git, GitBlob } from "../diff/git";
-import { FORMAT_LABEL, formatBytes, imageInfo, type ImageFormat, imageSource } from "./image";
+import {
+  FORMAT_LABEL,
+  formatBytes,
+  imageFallback,
+  imageInfo,
+  imageNeedsConfirm,
+  type ImageFormat,
+  imageSource,
+} from "./image";
 
 /** An image side's details, as the header shows them. */
 interface Side {
@@ -17,15 +26,40 @@ interface Side {
   width: number;
   height: number;
   size: number;
+  /** The local file, for a format that needs the Rust PNG fallback. */
+  file?: string;
 }
 
 function labelOf(side: Side | null): string {
   if (!side) return "";
-  const format = FORMAT_LABEL[side.format as ImageFormat] ?? String(side.format).toUpperCase();
-  return `${side.width} × ${side.height} · ${formatBytes(side.size)} · ${format}`;
+  const format = FORMAT_LABEL[side.format as ImageFormat] ?? (side.format === "unknown" ? "" : String(side.format).toUpperCase());
+  const pixels = side.width > 0 && side.height > 0 ? `${side.width} × ${side.height} · ` : "";
+  return `${pixels}${formatBytes(side.size)}${format ? ` · ${format}` : ""}`;
 }
 
-function Pane(props: { testID: string; title: string; side: Side | null; note: string }) {
+function Pane(props: {
+  testID: string;
+  title: string;
+  side: Side | null;
+  note: string;
+  confirmed: boolean;
+  onConfirm: () => void;
+}) {
+  const converted = signal<string | null>(null);
+  const problem = signal<string | null>(null);
+  effect(() => {
+    props.side?.data;
+    converted.set(null);
+    problem.set(null);
+  });
+  const big = computed(() => (props.side ? imageNeedsConfirm(props.side.width, props.side.height, props.side.size) : false));
+  const show = computed(() => !!props.side?.data && (!big() || props.confirmed));
+  const fallbackNote = computed(() => {
+    if (!props.side) return props.note;
+    if (!props.side.data) return "Too large to show here";
+    if (big() && !props.confirmed) return `This image is large: ${formatBytes(props.side.size)}.`;
+    return props.note;
+  });
   return (
     <View class="flex-1 gap-2">
       <View class="flex-row items-baseline gap-2">
@@ -36,15 +70,40 @@ function Pane(props: { testID: string; title: string; side: Side | null; note: s
       </View>
       <View class="flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-muted/30 p-3">
         <If
-          when={props.side && props.side.data ? props.side : null}
-          else={<Text class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{props.side ? "Too large to show here" : props.note}</Text>}
+          when={show() ? props.side : null}
+          else={
+            <View class="items-center gap-2">
+              <Text testID={`${props.testID}-note`} class="text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                {problem() ?? fallbackNote()}
+              </Text>
+              <If when={props.side?.data && big() && !props.confirmed}>
+                <Button
+                  testID={`${props.testID}-open-anyway`}
+                  accessibilityLabel="Open anyway"
+                  onPress={props.onConfirm}
+                  class="rounded-sm bg-primary px-3 py-1 active:bg-primary/90"
+                >
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Open anyway</Text>
+                </Button>
+              </If>
+            </View>
+          }
         >
           {(side) => (
             <Image
               testID={props.testID}
-              src={side().data}
+              src={converted() ?? side().data}
               accessibilityLabel={`${props.title} image`}
               style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              onError={(e) => {
+                if ((side().format === "bmp" || side().format === "ico") && side().file && converted() === null) {
+                  void imageFallback(side().file!)
+                    .then((uri) => converted.set(uri))
+                    .catch((error) => problem.set(String((error as { message?: string })?.message ?? error)));
+                  return;
+                }
+                problem.set(e.message);
+              }}
             />
           )}
         </If>
@@ -59,6 +118,8 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
   const fresh = signal<Side | null>(null);
   const oldMissing = signal(false);
   const problem = signal<string | null>(null);
+  const oldConfirmed = signal(false);
+  const freshConfirmed = signal(false);
 
   let generation = 0;
   effect(() => {
@@ -69,6 +130,8 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     fresh.set(null);
     oldMissing.set(false);
     problem.set(null);
+    oldConfirmed.set(false);
+    freshConfirmed.set(false);
 
     void (async () => {
       if (change.kind !== "added") {
@@ -106,6 +169,7 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
           width: info.width,
           height: info.height,
           size: info.size,
+          file: path.join(props.folder, ...change.path.split("/")),
         });
       } catch {
         // The file may have gone since the changes were read.
@@ -124,8 +188,22 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     <View testID="image-diff" class="flex-1 gap-3 bg-background p-4">
       <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{props.change.path}</Text>
       <View class="flex-1 flex-row gap-4">
-        <Pane testID="image-diff-old" title="Before" side={old()} note={beforeNote()} />
-        <Pane testID="image-diff-new" title="After" side={fresh()} note={afterNote()} />
+        <Pane
+          testID="image-diff-old"
+          title="Before"
+          side={old()}
+          note={beforeNote()}
+          confirmed={oldConfirmed()}
+          onConfirm={() => oldConfirmed.set(true)}
+        />
+        <Pane
+          testID="image-diff-new"
+          title="After"
+          side={fresh()}
+          note={afterNote()}
+          confirmed={freshConfirmed()}
+          onConfirm={() => freshConfirmed.set(true)}
+        />
       </View>
       <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {`Measured against ${props.base.kind === "head" ? "HEAD" : props.base.kind === "branch" ? props.base.name : props.base.rev}.`}
