@@ -2,7 +2,7 @@
 // is the source of truth, written only when the user saves (`openFile.ts`).
 
 import fs from "fs/promises";
-import { imageFormatOf } from "../images/image";
+import { IMAGE_MAX_BYTES, imageFormatOf } from "../images/image";
 
 /** The most bytes nsh's `readFile` reads (nsh 0.9.0). */
 export const READ_LIMIT = 64 * 1024 * 1024;
@@ -38,8 +38,9 @@ export async function readFileContent(file: string): Promise<FileContent> {
     const stats = await fs.stat(file);
     const format = imageFormatOf(file);
     // A bitmap is measured from its header by the Rust module when it is shown:
-    // reading it here would copy whole images into the UI's memory.
-    if (format !== null && format !== "svg") {
+    // reading it here would copy whole images into the UI's memory. A huge SVG
+    // is treated the same way: its note comes before it is read as text.
+    if (format !== null && (format !== "svg" || stats.size > IMAGE_MAX_BYTES)) {
       return { kind: "image", size: stats.size, mtimeMs: stats.mtimeMs, format };
     }
     if (stats.size > READ_LIMIT) return { kind: "tooLarge", size: stats.size };
