@@ -23,21 +23,24 @@ export function defaultStoreDir(): string | null {
 }
 
 /**
- * The store file's name for the folder at absolute path `folder`: the path made
- * readable as a name, then a hash of the exact path, so that two folders never
- * share a file (as "/a/b-c" and "/a-b/c" would without it).
+ * The store file's name for the folder at absolute path `folder`: the end of
+ * the path made readable as a name, then the SHA-256 of the exact path, so that
+ * two folders do not share a file (as "/a/b-c" and "/a-b/c", or two long paths
+ * with the same end, would without it). The file also records its folder, and
+ * the store refuses a file that names another one.
  */
 export function storeFileName(folder: string): string {
   const readable = folder
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(-80);
-  return `${readable || "root"}-${fnv1a(folder)}.json`;
+  const hash = crypto.createHash("sha256").update(folder).digest("hex");
+  return `${readable || "root"}-${hash}.json`;
 }
 
 const VERSION = 1;
 
-interface StoreFile {
+export interface StoreFile {
   version: number;
   /** The folder the annotations belong to, to tell which file is which by reading it. */
   folder: string;
@@ -64,11 +67,19 @@ export async function loadAnnotations(dir: string, folder: string, files: StoreF
     if ((e as { code?: string }).code === "ENOENT") return { annotations: [] };
     throw e;
   }
-  let reason: string;
+  let stored: StoreFile | null = null;
+  let reason = "";
   try {
-    return { annotations: parseStoreFile(raw) };
+    stored = parseStoreFile(raw);
   } catch (e) {
     reason = e instanceof Error ? e.message : String(e);
+  }
+  if (stored) {
+    // Another folder's file under this name: neither read nor replace it.
+    if (stored.folder !== folder) {
+      throw new Error(`the store file ${file} belongs to ${stored.folder}, not ${folder}`);
+    }
+    return { annotations: stored.annotations };
   }
   const keptAs = `${file}.corrupt-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`;
   await files.rename(file, keptAs);
@@ -96,8 +107,8 @@ export async function saveAnnotations(
   return corrupt ? { corrupt } : {};
 }
 
-/** The annotations in a store file's text; throws, saying what is wrong, when it is not one. */
-export function parseStoreFile(raw: string): Annotation[] {
+/** The content of a store file's text; throws, saying what is wrong, when it is not one. */
+export function parseStoreFile(raw: string): StoreFile {
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -106,12 +117,14 @@ export function parseStoreFile(raw: string): Annotation[] {
   }
   if (!isObject(data)) throw new Error("not a JSON object");
   if (data.version !== VERSION) throw new Error(`unknown version ${JSON.stringify(data.version)}`);
+  if (typeof data.folder !== "string") throw new Error("no folder");
   if (!Array.isArray(data.annotations)) throw new Error("no list of annotations");
-  return data.annotations.map((a, i) => {
+  const annotations = data.annotations.map((a, i) => {
     const problem = annotationProblem(a);
     if (problem) throw new Error(`annotation ${i}: ${problem}`);
     return a as Annotation;
   });
+  return { version: VERSION, folder: data.folder, annotations };
 }
 
 /** What is wrong with `a` as an annotation, or null when nothing is. */
@@ -151,14 +164,4 @@ function isRange(v: unknown): v is Range {
 /** A timestamp that sorts and fits in a file name: 20261210T153000Z. */
 function timestamp(): string {
   return new Date().toISOString().replace(/[-:]|\.\d+/g, "");
-}
-
-/** The 32-bit FNV-1a hash of `s`'s UTF-16 units, as 8 hex digits. */
-function fnv1a(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
 }

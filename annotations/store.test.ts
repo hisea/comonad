@@ -49,9 +49,22 @@ function sample(): Annotation[] {
 }
 
 test("storeFileName is readable and tells folders apart", () => {
-  expect(storeFileName(FOLDER)).toMatch(/^Users-me-Code-project-[0-9a-f]{8}\.json$/);
+  expect(storeFileName(FOLDER)).toMatch(/^Users-me-Code-project-[0-9a-f]{64}\.json$/);
   expect(storeFileName("/a/b-c")).not.toBe(storeFileName("/a-b/c"));
-  expect(storeFileName("/")).toMatch(/^root-[0-9a-f]{8}\.json$/);
+  expect(storeFileName("/")).toMatch(/^root-[0-9a-f]{64}\.json$/);
+  // Long paths with the same end, whose 32-bit FNV-1a hashes are equal.
+  const end = "x".repeat(80);
+  expect(storeFileName(`/tmp/ay7lflvxgcs7/${end}`)).not.toBe(storeFileName(`/tmp/ybg19s663o2b/${end}`));
+});
+
+test("a store file that names another folder is neither loaded nor replaced", async () => {
+  const files = new MemoryFs();
+  const other = JSON.stringify({ version: 1, folder: "/somewhere/else", annotations: sample() });
+  files.files.set(STORE, other);
+  await expect(loadAnnotations(DIR, FOLDER, files)).rejects.toThrow("belongs to /somewhere/else");
+  await expect(saveAnnotations(DIR, FOLDER, [], files)).rejects.toThrow("belongs to /somewhere/else");
+  expect(files.files.get(STORE)).toBe(other);
+  expect(files.writes).toEqual([]);
 });
 
 test("a folder without a store file has no annotations", async () => {
@@ -126,9 +139,10 @@ test("a store file with an invalid annotation is kept aside whole", async () => 
 test("parseStoreFile says what is wrong", () => {
   expect(() => parseStoreFile("[]")).toThrow("not a JSON object");
   expect(() => parseStoreFile('{"version":2,"annotations":[]}')).toThrow("unknown version 2");
-  expect(() => parseStoreFile('{"version":1}')).toThrow("no list of annotations");
+  expect(() => parseStoreFile('{"version":1}')).toThrow("no folder");
+  expect(() => parseStoreFile('{"version":1,"folder":"/f"}')).toThrow("no list of annotations");
   const noText = { ...sample()[0], text: undefined };
-  expect(() => parseStoreFile(JSON.stringify({ version: 1, annotations: [noText] }))).toThrow(
+  expect(() => parseStoreFile(JSON.stringify({ version: 1, folder: "/f", annotations: [noText] }))).toThrow(
     "annotation 0: a comment without text",
   );
 });
