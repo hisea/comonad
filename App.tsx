@@ -1,7 +1,10 @@
 import { batch, cleanup, computed, keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
+import path from "path";
 import { AnnotationsPanel } from "./Annotate";
+import { ChangesPanel } from "./ChangesPanel";
+import { changesByPath } from "./changes";
 import { folderAnnotations } from "./annotations/folder";
 import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
@@ -10,6 +13,8 @@ import { FileTree } from "./FileTree";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
 import { chooseFolder, openFolder, openLaunchFolder } from "./folder";
+import { folderChanges } from "./folderChanges";
+import { gitIn } from "./git";
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
@@ -51,6 +56,17 @@ function FolderView(props: { path: string }) {
   // The panel appears on demand.
   const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
+
+  // What git says changed, followed while the folder is open: the tree marks it, the panel lists it.
+  const git = gitIn(props.path);
+  const changes = folderChanges(git);
+  const changeList = computed(() => {
+    const r = changes.result();
+    return r?.state === "ok" ? r.changes : [];
+  });
+  const changed = computed(() => changesByPath(props.path, changeList()));
+  const showChanges = signal(false);
+  keymap.bind("mod+shift+g", () => showChanges.update((v) => !v));
 
   // Resolved annotations are no longer shown in the files.
   const annotated = computed(
@@ -103,6 +119,16 @@ function FolderView(props: { path: string }) {
           )}
         </If>
         <Button
+          testID="toggle-changes"
+          accessibilityLabel="Changes"
+          onPress={() => showChanges.update((v) => !v)}
+          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showChanges() ? "bg-accent" : ""}`}
+        >
+          <Text class="text-xs text-foreground">
+            {changeList().length > 0 ? `Changes · ${changeList().length}` : "Changes"}
+          </Text>
+        </Button>
+        <Button
           testID="toggle-annotations"
           accessibilityLabel="Annotations"
           onPress={() => showPanel.update((v) => !v)}
@@ -119,6 +145,7 @@ function FolderView(props: { path: string }) {
             root={props.path}
             onOpen={open}
             annotated={annotated()}
+            changed={changed()}
             current={openFile()}
           />
         </View>
@@ -130,6 +157,15 @@ function FolderView(props: { path: string }) {
           anchor={anchor()}
           onOpenFile={openLinked}
         />
+        <If when={showChanges()}>
+          <View class="w-72 border-l border-border">
+            <ChangesPanel
+              changes={changes}
+              git={git}
+              onOpen={(p) => open(path.join(props.path, ...p.split("/")))}
+            />
+          </View>
+        </If>
         <If when={showPanel()}>
           <View class="w-72 border-l border-border">
             <AnnotationsPanel notes={notes} onSelect={select} onCopy={() => void copy()} />
