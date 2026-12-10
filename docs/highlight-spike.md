@@ -140,8 +140,9 @@ runs), not `Highlight.begin`; the session and its runs stay in Rust.
 
 That is the highlighter's grammar data plus text, runs and styles. The app today reports about
 210 MB for the 26k-line spike fixture; both are within that order. The native store keeps at most
-64 sessions and drops the oldest when a new one arrives. A Markdown fence finishes its session as
-soon as it has copied its runs; the code view keeps one until the file changes or closes.
+64 sessions that have already handed out a slice, dropping the oldest; a Markdown fence between
+`begin` and its first `slice` is never evicted, and it finishes as soon as it has copied its runs.
+The code view keeps its one session until the file changes or closes.
 
 ### Binary size added
 
@@ -339,10 +340,10 @@ What the real task must do properly:
   its runs once, up to 2,000 lines; it does not follow the visible rows of a long fence. The real
   task needs a line window per fence (the native session already supports line slices) so a large
   in-budget block never moves all its runs into QuickJS at once.
-- **Session lifecycle.** The prototype has a bounded, process-wide store (64, oldest evicted) and
-  finishes Markdown sessions right after copying. The real task should give the code view one
-  explicit session per open file, finish it on close or replacement, and avoid global eviction as
-  the ownership model.
+- **Session lifecycle.** The prototype has a bounded, process-wide store (64 sliced sessions,
+  oldest evicted; an unsliced fence is held until its first slice) and finishes Markdown sessions
+  right after copying. The real task should give the code view one explicit session per open file,
+  finish it on close or replacement, and avoid global eviction as the ownership model.
 - **DiffView.** It has no per-range token style API today, so it cannot take these colors. The
   real task needs the small nsh-base patch described above (a `decorations` prop or a context
   highlighter used by `diff/controller.rs`).

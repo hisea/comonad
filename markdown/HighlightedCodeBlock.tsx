@@ -115,6 +115,10 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     const code = props.block.code;
     const language = props.block.language ?? "";
     const annotated = (props.block.content?.length ?? 0) > 0;
+    // Annotated content and an unlabelled fence have no code parse: an empty
+    // text is enough to read the theme's foreground, while the content (or
+    // the plain code) supplies the text.
+    const themeOnly = annotated || language === "";
     // A new source or setting replaces everything this block knew.
     info.set(null);
     runs.set([]);
@@ -122,18 +126,14 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     session?.finish();
     session = null;
     if (engine === "nsh") return;
-    if (!annotated && (language === "" || highlightTooLarge(code) || exceedsLines(code, MAX_MARKDOWN_FENCE_LINES))) {
-      return;
-    }
+    if (!themeOnly && (highlightTooLarge(code) || exceedsLines(code, MAX_MARKDOWN_FENCE_LINES))) return;
     const mine = generation;
-    // For an annotated block the code is not parsed: an empty text is enough
-    // to read the theme's foreground, and the content already has its marks.
     const path = `block.${language || "txt"}`;
     const timer = setTimeout(() => {
       const next = openHighlight(engine);
       session = next;
       void next
-        .begin(path, annotated ? "" : code)
+        .begin(path, themeOnly ? "" : code)
         .then((parsed) => {
           if (mine !== generation) {
             next.finish();
@@ -145,7 +145,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
             return;
           }
           info.set(parsed);
-          if (annotated) {
+          if (themeOnly) {
             next.finish();
             if (session === next) session = null;
             return;

@@ -148,21 +148,24 @@ test("unstyled rendered Markdown code uses the highlighter theme's foreground", 
   const dir = `/tmp/comonad-tests/highlight-foreground-${Date.now()}`;
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, "plain.md"), "```text\nplain identifier\n```\n");
+  await fs.writeFile(path.join(dir, "unlabelled.md"), "```\nplain identifier\n```\n");
   const expected: Record<"giallo" | "arborium", string> = {
     giallo: "#000000ff",
     arborium: "#242529ff",
   };
   for (const engine of ["giallo", "arborium"] as const) {
-    const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
-      platform: "macos",
-      width: 800,
-      height: 500,
-      host: { params: { file: path.join(dir, "plain.md"), root: dir, engine } },
-    });
-    await app.waitFor("text:plain identifier");
-    await app.waitUntil(() => app.spanStyle("text:plain identifier").color === expected[engine], { timeout: 3000 });
-    expect(app.spanStyle("text:plain identifier").color).toBe(expected[engine]);
-    app.dispose();
+    for (const file of ["plain.md", "unlabelled.md"]) {
+      const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
+        platform: "macos",
+        width: 800,
+        height: 500,
+        host: { params: { file: path.join(dir, file), root: dir, engine } },
+      });
+      await app.waitFor("text:plain identifier");
+      await app.waitUntil(() => app.spanStyle("text:plain identifier").color === expected[engine], { timeout: 3000 });
+      expect(app.spanStyle("text:plain identifier").color).toBe(expected[engine]);
+      app.dispose();
+    }
   }
   await removeCopy(dir);
 });
@@ -204,12 +207,13 @@ test("a Markdown fence over the line limit renders plain", async () => {
   await removeCopy(dir);
 });
 
-test("eight fenced blocks keep their own highlight sessions", async () => {
+test("65 fenced blocks in one list keep their own highlight sessions", async () => {
   const dir = `/tmp/comonad-tests/highlight-blocks-${Date.now()}`;
   await fs.mkdir(dir, { recursive: true });
+  // One list block, so all 65 fences are in one TextView at once.
   const body = Array.from(
-    { length: 8 },
-    (_, i) => `## Block ${i}\n\n\`\`\`rust\nfn item${i}() -> u32 { ${i} }\n\`\`\`\n`,
+    { length: 65 },
+    (_, i) => `- item ${i}\n\n  \`\`\`rust\n  fn item${i}() -> u32 { ${i} }\n  \`\`\`\n`,
   ).join("\n");
   await fs.writeFile(path.join(dir, "blocks.md"), body);
   const app = await open("./fixtures/highlight/MarkdownHarness.tsx", {
@@ -219,8 +223,8 @@ test("eight fenced blocks keep their own highlight sessions", async () => {
     host: { params: { file: path.join(dir, "blocks.md"), root: dir, engine: "giallo" } },
   });
   await app.waitFor("text:fn");
-  await app.waitUntil(() => app.count("text:fn") === 8, { timeout: 5000 });
-  expect(app.count("text:fn")).toBe(8);
+  await app.waitUntil(() => app.count("text:fn") === 65, { timeout: 5000 });
+  expect(app.count("text:fn")).toBe(65);
   app.dispose();
   await removeCopy(dir);
 });
