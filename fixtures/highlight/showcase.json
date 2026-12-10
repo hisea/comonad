@@ -1,0 +1,13 @@
+{
+  "name": "comonad",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "check": "nsh check",
+    "test": "nsh test"
+  },
+  "keywords": ["reader", "annotations", "native"],
+  "count": 42,
+  "enabled": true,
+  "missing": null
+}

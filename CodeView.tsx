@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
 import {
   AlertDialog,
   Button,
@@ -23,7 +23,16 @@ import { type FileContent, READ_LIMIT } from "./file";
 import { type FileState, STATE_CLASS, stateText } from "./fileState";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
+import {
+  type HighlightInfo,
+  type HighlightRun,
+  highlightDecorations,
+  highlightTextColor,
+  openHighlight,
+  type HighlightSession,
+} from "./highlight";
 import type { FileSession } from "./session";
+import { highlighter } from "./settings";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
@@ -138,6 +147,71 @@ function TextView(props: {
   const lines = computed(() => props.text.split("\n"));
   const { live, stale } = fileAnnotations(props);
 
+  // The experimental highlighter: the visible lines' runs, colored by the
+  // session's parse. `nsh` leaves the editor's own colors on, today's behavior.
+  const visibleTop = signal(0);
+  const visibleBottom = signal(80);
+  const runs = signal<HighlightRun[]>([]);
+  const parse = signal<HighlightInfo | null>(null);
+  let session: HighlightSession | null = null;
+  let generation = 0;
+  let slices = 0;
+  cleanup(() => {
+    generation++;
+    session?.finish();
+    session = null;
+  });
+  effect(() => {
+    const engine = highlighter();
+    const value = props.value;
+    const file = props.file;
+    // A new parse clears the old colors at once: they belong to other text.
+    parse.set(null);
+    runs.set([]);
+    if (engine === "nsh") {
+      generation++;
+      session?.finish();
+      session = null;
+      return;
+    }
+    const mine = ++generation;
+    const timer = setTimeout(() => {
+      const next = openHighlight(engine);
+      session?.finish();
+      session = next;
+      void next
+        .begin(file, value)
+        .then((info) => {
+          if (mine !== generation) {
+            next.finish();
+            return;
+          }
+          parse.set(info);
+        })
+        .catch((e) => console.warn("highlight", e));
+    }, 80);
+    return () => clearTimeout(timer);
+  });
+  effect(() => {
+    const info = parse();
+    const start = Math.max(0, visibleTop() - 40);
+    const end = visibleBottom() + 40;
+    if (!info || !session) return;
+    const mine = ++slices;
+    const active = session;
+    void active
+      .slice(start, end)
+      .then((part) => {
+        if (mine === slices && session === active) runs.set(part.runs);
+      })
+      .catch((e) => console.warn("highlight", e));
+  });
+  const colored = computed(() => {
+    const info = parse();
+    if (!info) return [];
+    return highlightDecorations(runs(), info.styles, colorScheme() === "dark");
+  });
+
   const selection = () => props.selection;
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
   const revealed = signal<string | null>(null);
@@ -153,7 +227,11 @@ function TextView(props: {
     if (r) ids.add(r);
     return ids;
   });
-  const decorations = computed(() => [...props.decorations, ...annotationDecorations(live(), lines(), draftRange())]);
+  const decorations = computed(() => [
+    ...colored(),
+    ...props.decorations,
+    ...annotationDecorations(live(), lines(), draftRange()),
+  ]);
   const blocks = computed(() => {
     const d = draft();
     const r = draftRange();
@@ -278,11 +356,24 @@ function TextView(props: {
                 editor?.setSelections([{ anchor: at, head }]);
               }
               if (top > 0) editor?.scrollToLine(top);
+              void editor
+                ?.visibleRange()
+                .then((r) => {
+                  visibleTop.set(r.start.line);
+                  visibleBottom.set(r.end.line);
+                })
+                .catch(() => {});
             }, 0);
           }}
           class="flex-1"
           value={props.value}
           language={path.basename(props.file)}
+          highlighting={highlighter() === "nsh"}
+          styles={
+            parse()
+              ? { content: { color: highlightTextColor(parse()!, colorScheme() === "dark") } }
+              : undefined
+          }
           readOnly={!props.editable}
           onChange={(e) => props.onEdit(e.value)}
           onScroll={() => {
@@ -291,7 +382,14 @@ function TextView(props: {
             scrollTimer = setTimeout(() => {
               const at = editor;
               if (!at) return;
-              void at.visibleRange().then((r) => props.onTopLine(r.start.line)).catch(() => {});
+              void at
+                .visibleRange()
+                .then((r) => {
+                  props.onTopLine(r.start.line);
+                  visibleTop.set(r.start.line);
+                  visibleBottom.set(r.end.line);
+                })
+                .catch(() => {});
             }, 40);
           }}
           decorations={decorations()}

@@ -41,12 +41,14 @@ import type { LineChange } from "./diff";
 import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./markdown/blocks";
 import { MERMAID_EXTENSION, mermaidSource } from "./markdown/diagrams";
 import { blockDocuments } from "./markdown/documents";
+import { HighlightedCodeBlock } from "./markdown/HighlightedCodeBlock";
 import { linkTarget } from "./markdown/links";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "./find";
 import type { FindSession } from "./FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./markdown/marks";
 import { placeSelection, type RenderedSelection } from "./markdown/selection";
 import { type BlockMap, blockMap, markDocument } from "./markdown/sourceMap";
+import { highlighter, refreshHighlighter } from "./settings";
 
 /**
  * The event a test sends (`app.send`) to select text in the rendered view, as
@@ -149,6 +151,9 @@ export function MarkdownView(props: {
   find?: FindSession | null;
 }) {
   const docs = blockDocuments(props.file, props.root);
+  // `open`'s test storage can be seeded after this module loaded: read the
+  // setting again as the view appears.
+  effect(() => void refreshHighlighter());
   const blocks = computed(() => {
     const next = splitMarkdown(props.text);
     docs.update(next);
@@ -524,13 +529,25 @@ export function MarkdownView(props: {
                 <If
                   when={mermaidSource(b())}
                   else={
-                    <TextView
-                      testID={`md-block:${b().startLine}`}
-                      document={documentOf(b())}
-                      renderCustom={customBlock}
-                      classes={CLASSES}
-                      onLinkPress={(e) => void openLink(e.url)}
-                    />
+                    // Keyed by the highlighter: its `renderCodeBlock` is read
+                    // when the view is made, so a setting changed after the
+                    // first frame makes a new one.
+                    <Each of={[highlighter()]}>
+                      {() => (
+                        <TextView
+                          testID={`md-block:${b().startLine}`}
+                          document={documentOf(b())}
+                          renderCustom={customBlock}
+                          renderCodeBlock={
+                            highlighter() === "nsh"
+                              ? undefined
+                              : (block) => <HighlightedCodeBlock block={block} file={props.file} />
+                          }
+                          classes={CLASSES}
+                          onLinkPress={(e) => void openLink(e.url)}
+                        />
+                      )}
+                    </Each>
                   }
                 >
                   {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} found={diagramFound(b())} />}

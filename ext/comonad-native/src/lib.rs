@@ -10,6 +10,7 @@
 //! 0.9.0, and the app's host is a GUI, so the server is a small program of its
 //! own. The app reaches it only through `Mcp`, for its tests.
 
+pub mod highlight;
 pub mod mcp;
 
 use nsh_core::file_dialog::OpenDialog;
@@ -23,7 +24,8 @@ fn native(registry: &mut Registry) {
         .module::<Launch>()
         .module::<Dirs>()
         .module::<Files>()
-        .module::<Mcp>();
+        .module::<Mcp>()
+        .module::<highlight::Highlight>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests

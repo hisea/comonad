@@ -1,0 +1,103 @@
+// The highlighting spike's TSX side (`docs/highlight-spike.md`): calls the
+// native highlighter, and turns the runs of the visible lines into
+// `EditorDecoration`s. The file's text and the file on disk stay the app's:
+// the decorations only color what is already there.
+
+import { colorScheme } from "nsh";
+import type { EditorDecoration } from "nsh/base";
+import { Highlight } from "comonad-native";
+import type { Highlighter } from "./settings";
+
+/** A token style the native highlighter gives, for both appearances. */
+export interface HighlightStyle {
+  light: string;
+  dark: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+}
+
+/** A token run in one line: UTF-16 columns, `end` exclusive. */
+export interface HighlightRun {
+  line: number;
+  start: number;
+  end: number;
+  style: number;
+}
+
+/** What a parse reports: its grammar, line count and the theme's text colors. */
+export interface HighlightInfo {
+  language: string;
+  lines: number;
+  parseMs: number;
+  foregroundLight: string;
+  foregroundDark: string;
+  backgroundLight: string;
+  backgroundDark: string;
+  styles: HighlightStyle[];
+}
+
+/** The visible part of a parse. */
+export interface HighlightSlice {
+  runs: HighlightRun[];
+}
+
+/** A parsed text, kept in Rust between scrolls. */
+export interface HighlightSession {
+  readonly id: string;
+  begin(path: string, text: string): Promise<HighlightInfo>;
+  slice(startLine: number, endLine: number): Promise<HighlightSlice>;
+  finish(): void;
+}
+
+let nextSession = 0;
+
+/** A session for one file and one highlighter; `begin` may be called again after an edit. */
+export function openHighlight(engine: Exclude<Highlighter, "nsh">): HighlightSession {
+  const id = `highlight-${Date.now()}-${nextSession++}`;
+  let finished = false;
+  return {
+    id,
+    begin: (path, text) => Highlight.begin(id, engine, path, text),
+    slice: (startLine, endLine) => Highlight.slice(id, startLine, endLine),
+    finish() {
+      if (finished) return;
+      finished = true;
+      Highlight.finish(id);
+    },
+  };
+}
+
+/** The decorations of `runs` in the current appearance, with `styles`. */
+export function highlightDecorations(
+  runs: readonly HighlightRun[],
+  styles: readonly HighlightStyle[],
+  dark = colorScheme() === "dark",
+): EditorDecoration[] {
+  const out: EditorDecoration[] = [];
+  for (const run of runs) {
+    const token = styles[run.style];
+    if (!token || run.start >= run.end) continue;
+    const style: Record<string, unknown> = { color: dark ? token.dark : token.light };
+    if (token.bold) style.fontWeight = "bold";
+    if (token.italic) style.fontStyle = "italic";
+    const decorations = [token.underline ? "underline" : null, token.strikethrough ? "line-through" : null].filter(
+      Boolean,
+    );
+    if (decorations.length > 0) style.textDecorationLine = decorations.join(" ");
+    out.push({
+      range: {
+        start: { line: run.line, column: run.start },
+        end: { line: run.line, column: run.end },
+      },
+      style,
+    });
+  }
+  return out;
+}
+
+/** The theme's text color, for the editor's default text. */
+export function highlightTextColor(info: HighlightInfo, dark = colorScheme() === "dark"): string {
+  return dark ? info.foregroundDark : info.foregroundLight;
+}
