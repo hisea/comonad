@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture } from "./testing";
+import { copyFixture, removeCopy } from "./testing";
 
 // The headless engine cannot start processes (nsh 0.9.0): git's answers are
 // stood in for, as in Changes.test.tsx, and the files are a copy of the
@@ -316,4 +316,36 @@ test("find in the diff: the new text by default, the old one on demand; a collap
 
   await app.keyboard.press("escape");
   await app.waitFor("id:find-bar", { state: "gone" });
+});
+
+test("find in the diff keeps each occurrence's place on a line, not only the line", async () => {
+  const { app, dir } = await openChanged("diff-find-same-line", {
+    status: modified("same.txt"),
+    answers: blob("same.txt", "ddd2", "foo\n"),
+  });
+  await fs.writeFile(path.join(dir, "same.txt"), "foo foo\n");
+  await app.press("id:change:same.txt");
+  await app.waitUntil(() => position(app) === "1 change");
+
+  await app.keyboard.press("mod+f");
+  await app.type("id:find-input", "foo");
+  await app.waitUntil(() => findCount(app) === "1 of 2");
+  const at = () => app.accessibility("id:diff-find-match")?.label ?? "";
+  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+
+  // The second occurrence is another match, not the same line again.
+  await app.keyboard.press("mod+g");
+  await app.waitUntil(() => findCount(app) === "2 of 2");
+  await app.waitUntil(() => at().includes("column 5"), { timeout: 3000 });
+  await app.keyboard.press("mod+g");
+  await app.waitUntil(() => findCount(app) === "1 of 2");
+  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+
+  // A line selected in the diff fills the query with its text.
+  await app.keyboard.press("escape");
+  await app.waitFor("id:find-bar", { state: "gone" });
+  await app.press("text:foo foo");
+  await app.keyboard.press("mod+f");
+  await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
+  await removeCopy(dir);
 });
