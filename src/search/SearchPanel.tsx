@@ -180,7 +180,7 @@ export function SearchPanel(props: {
     timer = setTimeout(() => void run(mine, asked), SEARCH_DEBOUNCE_MS);
   };
 
-  const groups = computed((): Group[] => {
+  const groups = (): Group[] => {
     if (fuzzy()) return [];
     const byFile = new Map<string, SearchHit[]>();
     for (const hit of hits()) {
@@ -189,7 +189,7 @@ export function SearchPanel(props: {
       else byFile.set(hit.file, [hit]);
     }
     return [...byFile].map(([file, list]) => ({ file, hits: list }));
-  });
+  };
 
   const status = computed(() => {
     if (query().trim().length === 0) return "Type to search the folder's text files";

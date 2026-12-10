@@ -18,6 +18,10 @@ export const SEARCH_HIT_LIMIT = 2_000;
 export const SEARCH_MAX_FILE_BYTES = 1_000_000;
 /** How long typing waits before a search starts, in milliseconds. */
 export const SEARCH_DEBOUNCE_MS = 150;
+/** How long a streaming git search waits between result updates, in milliseconds. */
+const STREAM_UPDATE_MS = 50;
+/** How often a streaming git search looks for a cancelled query, in milliseconds. */
+const CANCEL_POLL_MS = 25;
 
 export type { SearchHit };
 
@@ -42,6 +46,8 @@ export interface SearchSource {
   read(relative: string): Promise<string | null>;
   /** The file's size, `null` when it cannot be read. */
   size(relative: string): Promise<number | null>;
+  /** The files of `paths` at most `SEARCH_MAX_FILE_BYTES` large. */
+  small(paths: readonly string[]): Promise<readonly string[]>;
 }
 
 /** A search's results so far. */
@@ -109,6 +115,11 @@ export function gitPathspecs(globs: Globs): string[] {
   return paths;
 }
 
+/** Pathspecs that keep specific files out, as literals even when their names hold wildcards. */
+function excludedFiles(paths: readonly string[]): string[] {
+  return paths.map((path) => `:(exclude,literal)${path}`);
+}
+
 /** The repository check, once per `Git`: the folder does not move in and out of git while it is open. */
 const repositories = new WeakMap<Git, Promise<boolean>>();
 
@@ -134,18 +145,31 @@ function messageOf(error: unknown): string {
   return err.message ?? err.code ?? String(error);
 }
 
-function exactArgs(request: SearchRequest, globs: Globs): string[] {
+function exactArgs(request: SearchRequest, globs: Globs, excluded: readonly string[] = []): string[] {
   const args = ["grep", "-n", "-I", "--column", "--no-color", "-z", "--untracked", "--exclude-standard"];
+  if (!request.matchCase) args.push("-i");
+  if (request.wholeWord) args.push("-w");
+  args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs), ...excludedFiles(excluded));
+  return args;
+}
+
+function exactFileArgs(request: SearchRequest, globs: Globs): string[] {
+  const args = ["grep", "-l", "-I", "-z", "--untracked", "--exclude-standard"];
   if (!request.matchCase) args.push("-i");
   if (request.wholeWord) args.push("-w");
   args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs));
   return args;
 }
 
-function fuzzyCandidateArgs(term: string, request: SearchRequest, globs: Globs): string[] {
+function fuzzyCandidateArgs(
+  term: string,
+  request: SearchRequest,
+  globs: Globs,
+  excluded: readonly string[] = [],
+): string[] {
   const args = ["grep", "-n", "-I", "--column", "--no-color", "-z", "--untracked", "--exclude-standard"];
   if (!request.matchCase) args.push("-i");
-  args.push("-E", "-e", fuzzyGrepPattern(term), "--", ...gitPathspecs(globs));
+  args.push("-E", "-e", fuzzyGrepPattern(term), "--", ...gitPathspecs(globs), ...excludedFiles(excluded));
   return args;
 }
 
@@ -172,7 +196,7 @@ function optionsOf(request: SearchRequest): SearchOptions {
 /** Reports a finished search, cutting the native "+1" hit that tells there are more. */
 function finish(hits: readonly SearchHit[], scanned: number, hooks: SearchHooks): SearchOutcome {
   const capped = hits.length > SEARCH_HIT_LIMIT;
-  const shown = capped ? hits.slice(0, SEARCH_HIT_LIMIT) : hits;
+  const shown = capped ? hits.slice(0, SEARCH_HIT_LIMIT) : [...hits];
   hooks.update({ hits: shown, scanned, done: true, capped });
   return { state: "ok", scanned, capped };
 }
@@ -181,7 +205,7 @@ function filesIn(hits: readonly SearchHit[]): number {
   return new Set(hits.map((hit) => hit.file)).size;
 }
 
-/** Drops the hits of files over the size limit; git saw them, the panel skips them. */
+/** Drops hits whose files are over the size limit (one may have grown since the prefilter). */
 async function withoutLarge(source: SearchSource, hits: readonly SearchHit[]): Promise<SearchHit[]> {
   const small = new Map<string, Promise<boolean>>();
   const kept: SearchHit[] = [];
@@ -194,6 +218,139 @@ async function withoutLarge(source: SearchSource, hits: readonly SearchHit[]): P
     if (await isSmall) kept.push(hit);
   }
   return kept;
+}
+
+interface GitRunResult {
+  output: GitOutput | null;
+  cancelled: boolean;
+  error: string | null;
+}
+
+/**
+ * Runs git to the end, streaming its output to `onStdout` when `Git.stream`
+ * is there. Every poll of `hooks.cancelled` that sees a changed query kills
+ * the child, so a broad grep does not go on after the user types again.
+ */
+async function runGit(
+  source: SearchSource,
+  args: readonly string[],
+  hooks: SearchHooks,
+  onStdout?: (output: string) => void,
+): Promise<GitRunResult> {
+  const git = source.git;
+  if (!git) return { output: null, cancelled: false, error: "git is not available" };
+  if (!git.stream) {
+    try {
+      const output = await git(args);
+      if (hooks.cancelled()) return { output: null, cancelled: true, error: null };
+      return { output, cancelled: false, error: null };
+    } catch (error) {
+      return { output: null, cancelled: false, error: `Cannot run git: ${messageOf(error)}` };
+    }
+  }
+  let stdout = "";
+  let stderr = "";
+  let poll: ReturnType<typeof setInterval> | undefined;
+  try {
+    let child;
+    try {
+      child = await git.stream(args, {
+        stdout: (chunk) => {
+          stdout += chunk;
+          onStdout?.(stdout);
+        },
+        stderr: (chunk) => {
+          stderr += chunk;
+        },
+      });
+    } catch (error) {
+      // A host without process streams (a headless test with a recorded git)
+      // still runs the command the plain way.
+      try {
+        const output = await git(args);
+        if (hooks.cancelled()) return { output: null, cancelled: true, error: null };
+        return { output, cancelled: false, error: null };
+      } catch {
+        return { output: null, cancelled: false, error: `Cannot run git: ${messageOf(error)}` };
+      }
+    }
+    if (hooks.cancelled()) {
+      child.kill();
+      return { output: null, cancelled: true, error: null };
+    }
+    poll = setInterval(() => {
+      if (hooks.cancelled()) child.kill();
+    }, CANCEL_POLL_MS);
+    const exit = await child.done;
+    if (poll !== undefined) clearInterval(poll);
+    const output = { code: exit.code ?? null, stdout, stderr };
+    if (hooks.cancelled()) return { output: null, cancelled: true, error: null };
+    return { output, cancelled: false, error: null };
+  } catch (error) {
+    if (poll !== undefined) clearInterval(poll);
+    return { output: null, cancelled: false, error: `Cannot run git: ${messageOf(error)}` };
+  }
+}
+
+/** The output up to its last complete line, for parsing while git is still writing. */
+function completeOutput(output: string): string {
+  const end = output.lastIndexOf("\n");
+  return end < 0 ? "" : output.slice(0, end + 1);
+}
+
+/**
+ * Streams a grep's matches: `parse` runs on the complete output so far at most
+ * every `STREAM_UPDATE_MS`, and once more at the end. Returns the matches of
+ * the whole output.
+ */
+async function streamHits(
+  source: SearchSource,
+  args: readonly string[],
+  hooks: SearchHooks,
+  parse: (output: string) => Promise<readonly SearchHit[]>,
+): Promise<{ result: GitRunResult; hits: readonly SearchHit[] }> {
+  let latest = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastHits: readonly SearchHit[] = [];
+  let chain = Promise.resolve();
+  const update = (output: string) => {
+    chain = chain
+      .then(async () => {
+        if (hooks.cancelled()) return;
+        const hits = await parse(output);
+        if (hooks.cancelled()) return;
+        lastHits = hits;
+        hooks.update({
+          hits: hits.slice(0, SEARCH_HIT_LIMIT),
+          scanned: filesIn(hits),
+          done: false,
+          capped: hits.length > SEARCH_HIT_LIMIT,
+        });
+      })
+      .catch((error) => console.warn("search stream", error));
+    return chain;
+  };
+  const result = await runGit(source, args, hooks, (output) => {
+    latest = completeOutput(output);
+    if (latest.length === 0 || timer !== undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void update(latest);
+    }, STREAM_UPDATE_MS);
+  });
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  if (result.cancelled) return { result, hits: lastHits };
+  if (result.output) {
+    await update(completeOutput(result.output.stdout));
+    await chain;
+    const hits = await parse(result.output.stdout);
+    return { result, hits };
+  }
+  await chain;
+  return { result, hits: lastHits };
 }
 
 /**
@@ -224,25 +381,39 @@ async function exactSearch(
   const globs = parseGlobs(request.globs);
   if (!repo || !source.git) return exactWalk(source, request, globs, hooks);
 
-  let output: GitOutput;
-  try {
-    output = await source.git(exactArgs(request, globs));
-  } catch (error) {
-    return { state: "error", message: `Cannot run git: ${messageOf(error)}`, scanned: 0, capped: false };
+  // First the matching files alone, so their sizes are known before a broad
+  // grep can fill the 2,001-hit cap with a file the panel must skip.
+  const listed = await runGit(source, exactFileArgs(request, globs), hooks);
+  if (listed.cancelled) return { state: "cancelled", scanned: 0, capped: false };
+  if (listed.error) return { state: "error", message: listed.error, scanned: 0, capped: false };
+  if (!listed.output) return { state: "cancelled", scanned: 0, capped: false };
+  if (listed.output.code === 1) return finish([], 0, hooks);
+  if (listed.output.code !== 0) {
+    return { state: "error", message: firstError(listed.output, "git grep failed"), scanned: 0, capped: false };
   }
+  const files = await Search.grepPaths(listed.output.stdout);
   if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
+  const small = await source.small(files);
+  if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
+  const keep = new Set(small);
+  const large = files.filter((file) => !keep.has(file));
+
+  const streamed = await streamHits(
+    source,
+    exactArgs(request, globs, large),
+    hooks,
+    (output) => Search.grepExact(output, request.query, optionsOf(request), SEARCH_HIT_LIMIT + 1),
+  );
+  if (streamed.result.cancelled) return { state: "cancelled", scanned: 0, capped: false };
+  if (streamed.result.error) return { state: "error", message: streamed.result.error, scanned: 0, capped: false };
+  const output = streamed.result.output;
+  if (!output) return { state: "cancelled", scanned: 0, capped: false };
   if (output.code === 1) return finish([], 0, hooks);
   if (output.code !== 0) {
     return { state: "error", message: firstError(output, "git grep failed"), scanned: 0, capped: false };
   }
-  try {
-    const hits = await Search.grepExact(output.stdout, request.query, optionsOf(request), SEARCH_HIT_LIMIT + 1);
-    if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
-    const kept = await withoutLarge(source, hits);
-    return finish(kept, filesIn(kept), hooks);
-  } catch (error) {
-    return { state: "error", message: messageOf(error), scanned: 0, capped: false };
-  }
+  const kept = await withoutLarge(source, streamed.hits);
+  return finish(kept, filesIn(kept), hooks);
 }
 
 async function exactWalk(
@@ -268,46 +439,59 @@ async function exactWalk(
       found.length = SEARCH_HIT_LIMIT + 1;
       break;
     }
-    if (i % 20 === 0) hooks.update({ hits: found, scanned, done: false, capped: false });
+    if (i % 20 === 0) hooks.update({ hits: [...found], scanned, done: false, capped: false });
   }
   return finish(found, scanned, hooks);
 }
 
 interface Prefilter {
   term: string;
+  paths: string[];
   none: boolean;
+  cancelled: boolean;
   error: string | null;
 }
 
 /**
  * The rarest literal term of a fuzzy query, by the number of files git finds
  * it in: grepping the rarest one leaves the fewest candidate lines to score.
- * A term with no files means no line can match every term.
+ * A term with no files means no line can match every term. Its files are kept
+ * so the large ones can be left out before the detailed grep.
  */
 async function rarestTerm(
-  git: Git,
+  source: SearchSource,
   terms: readonly string[],
   request: SearchRequest,
   globs: Globs,
+  hooks: SearchHooks,
 ): Promise<Prefilter> {
   let best = terms[0];
   let bestCount = Infinity;
+  let bestPaths: string[] = [];
   for (const term of terms) {
-    let output: GitOutput;
-    try {
-      output = await git(fuzzyFileArgs(term, request, globs));
-    } catch (error) {
-      return { term: best, none: false, error: `Cannot run git: ${messageOf(error)}` };
+    const result = await runGit(source, fuzzyFileArgs(term, request, globs), hooks);
+    if (result.cancelled) return { term: best, paths: bestPaths, none: false, cancelled: true, error: null };
+    if (result.error) return { term: best, paths: bestPaths, none: false, cancelled: false, error: result.error };
+    const output = result.output;
+    if (!output) return { term: best, paths: bestPaths, none: false, cancelled: true, error: null };
+    if (output.code === 1) return { term, paths: [], none: true, cancelled: false, error: null };
+    if (output.code !== 0) {
+      return {
+        term: best,
+        paths: bestPaths,
+        none: false,
+        cancelled: false,
+        error: firstError(output, "git grep failed"),
+      };
     }
-    if (output.code === 1) return { term, none: true, error: null };
-    if (output.code !== 0) return { term: best, none: false, error: firstError(output, "git grep failed") };
-    const count = await Search.grepPathCount(output.stdout);
-    if (count < bestCount) {
+    const paths = await Search.grepPaths(output.stdout);
+    if (paths.length < bestCount) {
       best = term;
-      bestCount = count;
+      bestCount = paths.length;
+      bestPaths = paths;
     }
   }
-  return { term: best, none: false, error: null };
+  return { term: best, paths: bestPaths, none: false, cancelled: false, error: null };
 }
 
 async function fuzzySearch(
@@ -320,28 +504,31 @@ async function fuzzySearch(
   const terms = request.query.split(/\s+/).filter((term) => term.length > 0);
   if (terms.length === 0) return finish([], 0, hooks);
   const globs = parseGlobs(request.globs);
-  const prefilter = await rarestTerm(source.git, terms, request, globs);
-  if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
+  const prefilter = await rarestTerm(source, terms, request, globs, hooks);
+  if (prefilter.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   if (prefilter.error) return { state: "error", message: prefilter.error, scanned: 0, capped: false };
   if (prefilter.none) return finish([], 0, hooks);
 
-  let output: GitOutput;
-  try {
-    output = await source.git(fuzzyCandidateArgs(prefilter.term, request, globs));
-  } catch (error) {
-    return { state: "error", message: `Cannot run git: ${messageOf(error)}`, scanned: 0, capped: false };
-  }
+  const small = await source.small(prefilter.paths);
   if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
+  const keep = new Set(small);
+  const large = prefilter.paths.filter((file) => !keep.has(file));
+
+  const streamed = await streamHits(
+    source,
+    fuzzyCandidateArgs(prefilter.term, request, globs, large),
+    hooks,
+    (output) => Search.grepFuzzy(output, request.query, request.matchCase, SEARCH_HIT_LIMIT + 1),
+  );
+  if (streamed.result.cancelled) return { state: "cancelled", scanned: 0, capped: false };
+  if (streamed.result.error) return { state: "error", message: streamed.result.error, scanned: 0, capped: false };
+  const output = streamed.result.output;
+  if (!output) return { state: "cancelled", scanned: 0, capped: false };
   if (output.code === 1) return finish([], 0, hooks);
-  if (output.code !== 0) return { state: "error", message: firstError(output, "git grep failed"), scanned: 0, capped: false };
-  try {
-    const hits = await Search.grepFuzzy(output.stdout, request.query, request.matchCase, SEARCH_HIT_LIMIT + 1);
-    if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
-    const kept = await withoutLarge(source, hits);
-    return finish(kept, filesIn(kept), hooks);
-  } catch (error) {
-    return { state: "error", message: messageOf(error), scanned: 0, capped: false };
+  if (output.code !== 0) {
+    return { state: "error", message: firstError(output, "git grep failed"), scanned: 0, capped: false };
   }
+  return finish(streamed.hits, filesIn(streamed.hits), hooks);
 }
 
 async function fuzzyWalk(source: SearchSource, request: SearchRequest, hooks: SearchHooks): Promise<SearchOutcome> {
@@ -385,6 +572,7 @@ export function folderSearchSource(root: string, files: FileIndex, git: Git | nu
         return null;
       }
     },
+    small: (paths) => Search.smallPaths(root, [...paths], SEARCH_MAX_FILE_BYTES),
   };
 }
 

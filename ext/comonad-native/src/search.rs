@@ -160,6 +160,39 @@ impl Search {
             Ok::<_, String>(output.split('\0').filter(|part| !part.is_empty()).count() as u32)
         })
     }
+
+    /// The files `git grep -l -z` output names, in order.
+    pub fn grep_paths(output: String) -> Later<Vec<String>> {
+        Later::new(async move {
+            Ok::<_, String>(
+                output
+                    .split('\0')
+                    .filter(|part| !part.is_empty())
+                    .map(|path| path.replace('\\', "/"))
+                    .collect(),
+            )
+        })
+    }
+
+    /// The files of `paths` at most `max_bytes` large, for skipping large files
+    /// before a git grep's output reaches the result cap.
+    pub fn small_paths(root: String, paths: Vec<String>, max_bytes: f64) -> Later<Vec<String>> {
+        Later::new(async move {
+            let kept = blocking(move || {
+                paths
+                    .into_iter()
+                    .filter(|path| {
+                        std::fs::metadata(std::path::Path::new(&root).join(path)).is_ok_and(|meta| {
+                            meta.is_file() && meta.len() as f64 <= max_bytes
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(kept)
+        })
+    }
 }
 
 /// A line of parsed `git grep -z --column` output.

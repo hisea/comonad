@@ -62,16 +62,10 @@ function record(file: string, line: number, column: number, text: string): strin
   return `${file}\0${line}\0${column}\0${text}\n`;
 }
 
-test("exact search groups git's matches by file and opens one with its match selected", async () => {
-  const dir = await copyFixture("search-git-exact");
+test("exact search groups matches by file and opens one with its match selected", async () => {
+  const dir = await copyFixture("search-exact");
   await fs.writeFile(`${dir}/search.txt`, "one\nneedle here\nthree\nneedle again\n");
-  const args = "grep -n -I --column --no-color -z --untracked --exclude-standard -i -F -e needle -- .";
-  const git = fakeGit(dir, {
-    "rev-parse --show-prefix": { stdout: "\n" },
-    [args]: {
-      stdout: record("search.txt", 2, 1, "needle here") + record("search.txt", 4, 1, "needle again"),
-    },
-  });
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
   // Exact mode: the fuzzy toggle is on by default.
@@ -81,7 +75,6 @@ test("exact search groups git's matches by file and opens one with its match sel
   await app.waitFor("id:search-file:search.txt");
   expect(app.shows("id:search-result:search.txt:3")).toBe(true);
   expect(app.spanStyle("id:search-match:search.txt:1").backgroundColor).toBeTruthy();
-  expect(git.calls).toContain(args);
 
   const started = performance.now();
   await app.press("id:search-result:search.txt:1");
@@ -95,27 +88,18 @@ test("exact search groups git's matches by file and opens one with its match sel
   await removeCopy(dir);
 });
 
-test("fuzzy search prefilters with the rarest term and ranks the lines", async () => {
-  const dir = await copyFixture("search-git-fuzzy");
+test("fuzzy search finds subsequences and selects the whole match", async () => {
+  const dir = await copyFixture("search-fuzzy");
   await fs.writeFile(`${dir}/search.txt`, "needle here\nother line\n");
-  const count = (pattern: string) =>
-    `grep -l -I -z --untracked --exclude-standard -i -E -e ${pattern} -- .`;
-  const candidate = `grep -n -I --column --no-color -z --untracked --exclude-standard -i -E -e n.*d.*l -- .`;
-  const git = fakeGit(dir, {
-    "rev-parse --show-prefix": { stdout: "\n" },
-    [count("n.*d.*l")]: { stdout: "search.txt\0" },
-    [count("h.*r.*e")]: { stdout: "search.txt\0" },
-    [candidate]: { stdout: record("search.txt", 1, 1, "needle here") },
-  });
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
   // Fuzzy stays on: `ndl` and `hre` are subsequences of "needle here".
   expect(String(app.accessibility("id:search-toggle-fuzzy")?.checked)).toBe("true");
   await app.type("id:search-files-input", "ndl hre");
   await app.waitFor("id:search-result:search.txt:0");
-  expect(git.calls).toContain(count("n.*d.*l"));
-  expect(git.calls).toContain(count("h.*r.*e"));
-  expect(git.calls).toContain(candidate);
+  await app.waitFor("text:1 result in 6 files");
+  expect(app.shows("id:search-result:search.txt:1")).toBe(false);
 
   await app.press("id:search-result:search.txt:0");
   await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("needle here"));

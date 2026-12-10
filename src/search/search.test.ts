@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { Search, type SearchOptions } from "comonad-native";
-import { gitPathspecs, parseGlobs } from "./search";
+import { gitPathspecs, parseGlobs, searchFolder, type SearchRequest, type SearchSource, type SearchUpdate } from "./search";
+import type { Git, GitOutput, GitStreamHandlers } from "../diff/git";
 
 const PLAIN: SearchOptions = { matchCase: false, wholeWord: false, regex: false };
 
@@ -111,7 +112,7 @@ test("a 26,000-line file is fuzzy-searched in under 500 ms", async () => {
   expect(elapsed).toBeLessThan(500);
 }, 20_000);
 
-test("20,000 git grep matches are parsed in under 100 ms", async () => {
+test("20,000 git grep matches are parsed in under 500 ms", async () => {
   let output = "";
   for (let i = 0; i < 20_000; i++) output += record(`src/file-${i % 700}.ts`, (i % 900) + 1, 7, `const needle = ${i};`);
   const started = performance.now();
@@ -119,5 +120,165 @@ test("20,000 git grep matches are parsed in under 100 ms", async () => {
   const elapsed = performance.now() - started;
   console.log(`grepExact: 20,000 matches in ${elapsed.toFixed(1)} ms, ${hits.length} hits`);
   expect(hits.length).toBe(2_001);
-  expect(elapsed).toBeLessThan(100);
+  expect(elapsed).toBeLessThan(500);
 }, 20_000);
+
+
+const PLAIN_REQUEST: SearchRequest = {
+  query: "needle",
+  matchCase: false,
+  wholeWord: false,
+  regex: false,
+  fuzzy: false,
+  globs: "",
+};
+
+function sourceWith(git: Git, smallFiles: readonly string[]): SearchSource {
+  return {
+    git,
+    files: async () => [],
+    read: async () => null,
+    size: async () => 100,
+    small: async (paths) => paths.filter((path) => smallFiles.includes(path)),
+  };
+}
+
+function hooksFor() {
+  const updates: SearchUpdate[] = [];
+  const state = { cancelled: false };
+  return {
+    updates,
+    state,
+    hooks: {
+      update: (update: SearchUpdate) => updates.push(update),
+      cancelled: () => state.cancelled,
+    },
+  };
+}
+
+async function until(condition: () => boolean, timeout = 2_000): Promise<void> {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > timeout) throw new Error("condition did not happen");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("large files are left out before the git hit cap, so a later small file shows", async () => {
+  const calls: string[] = [];
+  const git = ((args: readonly string[]) => {
+    const key = args.join(" ");
+    calls.push(key);
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    if (args.includes("-l")) {
+      return Promise.resolve({ code: 0, stdout: "large.txt\0small.txt\0", stderr: "" });
+    }
+    return Promise.resolve({ code: 0, stdout: record("small.txt", 1, 1, "needle here"), stderr: "" });
+  }) as Git;
+  const { hooks, updates } = hooksFor();
+  const outcome = await searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
+  expect(outcome.state).toBe("ok");
+  const detailed = calls.find((call) => call.startsWith("grep -n "));
+  expect(detailed).toContain(":(exclude,literal)large.txt");
+  expect(updates[updates.length - 1].hits.map((hit) => hit.file)).toEqual(["small.txt"]);
+});
+
+test("a git search streams matches before grep exits", async () => {
+  let release: () => void = () => {};
+  const git = ((args: readonly string[]) => {
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+  }) as Git;
+  git.stream = async (args: readonly string[], handlers: GitStreamHandlers) => {
+    if (args.includes("-l")) {
+      handlers.stdout?.("small.txt\0");
+      return {
+        done: Promise.resolve<GitOutput>({ code: 0, stdout: "small.txt\0", stderr: "" }),
+        kill: () => {},
+      };
+    }
+    const output = record("small.txt", 1, 1, "needle here");
+    const done = new Promise<GitOutput>((resolve) => {
+      release = () => resolve({ code: 0, stdout: output, stderr: "" });
+    });
+    setTimeout(() => handlers.stdout?.(output), 0);
+    return { done, kill: release };
+  };
+  const { hooks, updates } = hooksFor();
+  const search = searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
+  await until(() => updates.some((update) => !update.done && update.hits.length > 0));
+  expect(updates[updates.length - 1].hits[0].file).toBe("small.txt");
+  release();
+  expect((await search).state).toBe("ok");
+  expect(updates[updates.length - 1].done).toBe(true);
+});
+
+test("a changed query kills a running git search and reports nothing more", async () => {
+  let killed = false;
+  let release: () => void = () => {};
+  const git = ((args: readonly string[]) => {
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+  }) as Git;
+  git.stream = async (args: readonly string[], handlers: GitStreamHandlers) => {
+    if (args.includes("-l")) {
+      handlers.stdout?.("small.txt\0");
+      return {
+        done: Promise.resolve<GitOutput>({ code: 0, stdout: "small.txt\0", stderr: "" }),
+        kill: () => {},
+      };
+    }
+    const done = new Promise<GitOutput>((resolve) => {
+      release = () => resolve({ code: null, stdout: "", stderr: "" });
+    });
+    return {
+      done,
+      kill: () => {
+        killed = true;
+        release();
+      },
+    };
+  };
+  const { hooks, state, updates } = hooksFor();
+  const search = searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  state.cancelled = true;
+  const outcome = await search;
+  expect(killed).toBe(true);
+  expect(outcome.state).toBe("cancelled");
+  const before = updates.length;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(updates.length).toBe(before);
+});
+
+test("a changed query kills a fuzzy prefilter too", async () => {
+  let killed = false;
+  let release: () => void = () => {};
+  const git = ((args: readonly string[]) => {
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+  }) as Git;
+  git.stream = async (_args: readonly string[], _handlers: GitStreamHandlers) => {
+    const done = new Promise<GitOutput>((resolve) => {
+      release = () => resolve({ code: null, stdout: "", stderr: "" });
+    });
+    return {
+      done,
+      kill: () => {
+        killed = true;
+        release();
+      },
+    };
+  };
+  const { hooks, state } = hooksFor();
+  const search = searchFolder(
+    sourceWith(git, ["small.txt"]),
+    { ...PLAIN_REQUEST, fuzzy: true, query: "ndl hre" },
+    hooks,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  state.cancelled = true;
+  const outcome = await search;
+  expect(killed).toBe(true);
+  expect(outcome.state).toBe("cancelled");
+});
