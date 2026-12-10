@@ -38,6 +38,7 @@ function FolderView(props: { path: string }) {
   // One file is open at a time; there are no tabs.
   const openFile = signal<string | null>(null);
   const notes = folderAnnotations(props.path);
+  cleanup(() => notes.dispose());
   const reveal = signal<Reveal | null>(null);
   // The panel appears on demand.
   const showPanel = signal(false);

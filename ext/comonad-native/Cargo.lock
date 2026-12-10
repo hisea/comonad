@@ -186,6 +186,7 @@ name = "comonad-native"
 version = "0.1.0"
 dependencies = [
  "nsh-core",
+ "sha2",
 ]
 
 [[package]]

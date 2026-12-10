@@ -308,17 +308,27 @@ export function AnnotationsPanel(props: {
                       <Text class="px-3 pt-1 pb-0.5 text-xs text-muted-foreground">{g().path}</Text>
                       <Each of={g().list}>
                         {(a) => (
-                          <View testID={`resolved:${rowId(a())}`} class="mx-1 flex-row items-center gap-1.5 px-2 py-0.5">
-                            <Text class="text-xs text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
-                            <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
-                              {`${kindName(a())}: ${summary(a()) || `“${firstLine(a().quote)}”`}`}
-                            </Text>
-                            <SmallButton
-                              testID={`resolved-delete:${rowId(a())}`}
-                              label="Delete"
-                              accessibilityLabel="Delete resolved annotation"
-                              onPress={() => props.notes.remove(a().id)}
-                            />
+                          <View>
+                            <View testID={`resolved:${rowId(a())}`} class="mx-1 flex-row items-center gap-1.5 px-2 py-0.5">
+                              <Text class="text-xs text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
+                              <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">
+                                {`${kindName(a())}: ${summary(a()) || `“${firstLine(a().quote)}”`}`}
+                              </Text>
+                              <SmallButton
+                                testID={`resolved-delete:${rowId(a())}`}
+                                label="Delete"
+                                accessibilityLabel="Delete resolved annotation"
+                                onPress={() => props.notes.remove(a().id)}
+                              />
+                            </View>
+                            {/* What the agent said it did, when it marked the annotation handled over MCP. */}
+                            <If when={a().reply}>
+                              {(reply) => (
+                                <Text testID={`reply:${rowId(a())}`} class="mx-1 px-2 pb-1 pl-6 text-xs text-foreground">
+                                  {`Agent: ${reply()}`}
+                                </Text>
+                              )}
+                            </If>
                           </View>
                         )}
                       </Each>
