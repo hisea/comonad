@@ -379,6 +379,18 @@ test("followBlock follows one of many identical blocks of the 5,000-line fixture
   expect(after150(mixed, k)).toBe(true);
 });
 
+test("followBlock does not take a block with a copy in the common start or end for a sure neighbour", () => {
+  // `P` once in the changed middle, but its copy is in the common start.
+  const before = splitMarkdown(md("A", "", "P", "", "P", "", "Target", "", "End"));
+  const after = splitMarkdown(md("A", "", "P", "", "Target edited", "", "Added", "", "P", "", "End"));
+  expect(after[followBlock(before, after, before[3].key)].source).toBe("Target edited");
+
+  // The same with the copy in the common end.
+  const before2 = splitMarkdown(md("Start", "", "Target", "", "P", "", "P", "", "Z"));
+  const after2 = splitMarkdown(md("Start", "", "P", "", "Added", "", "Target edited", "", "P", "", "Z"));
+  expect(after2[followBlock(before2, after2, before2[1].key)].source).toBe("Target edited");
+});
+
 test("followBlock uses the unchanged block after it when none before it is left", () => {
   const before = splitMarkdown(md("a", "", "b", "", "c"));
   const after = splitMarkdown(md("a2", "", "b2", "", "c"));

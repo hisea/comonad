@@ -455,7 +455,7 @@ function positions(blocks: readonly MdBlock[], from: number, to: number): Map<st
  *   it: the copy of the same rank among its copies when there are as many,
  *   else the copy nearest its old place shifted by the change in length.
  * - A changed block is looked for between its nearest neighbours whose
- *   content is in the middle exactly once on both sides: the block there
+ *   content is in each whole list exactly once: the block there
  *   most like it, else the one as far in as it was.
  */
 export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
@@ -492,11 +492,16 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
     return best;
   }
 
-  // Changed: between the nearest neighbours found for sure (in the middle
-  // once on each side, or the common start and end).
+  // Changed: between the nearest neighbours found for sure (once in each
+  // whole list, or the common start and end).
+  // Once in the whole of each list, not only in the middle: a copy in the
+  // common start or end makes a block of the middle ambiguous.
+  const wasAll = positions(before, 0, before.length);
+  const nowAll = positions(after, 0, after.length);
   const unique = (i: number) => {
     const c = contentOf(before[i]);
-    return was.get(c)!.length === 1 && now.get(c)?.length === 1 ? now.get(c)![0] : -1;
+    const there = nowAll.get(c);
+    return wasAll.get(c)!.length === 1 && there?.length === 1 ? there[0] : -1;
   };
   let from = start;
   let fromOld = start;
