@@ -142,10 +142,10 @@ const PLAIN_REQUEST: SearchRequest = {
   globs: "",
 };
 
-function sourceWith(git: Git, smallFiles: readonly string[]): SearchSource {
+function sourceWith(git: Git, smallFiles: readonly string[], allFiles: readonly string[] = smallFiles): SearchSource {
   return {
     git,
-    files: async () => [],
+    files: async () => allFiles,
     read: async () => null,
     size: async () => 100,
     small: async (paths) => paths.filter((path) => smallFiles.includes(path)),
@@ -185,10 +185,34 @@ test("large files are left out before the git hit cap, so a later small file sho
     return Promise.resolve({ code: 0, stdout: record("small.txt", 1, 1, "needle here"), stderr: "" });
   }) as Git;
   const { hooks, updates } = hooksFor();
-  const outcome = await searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
+  const outcome = await searchFolder(sourceWith(git, ["small.txt"], ["large.txt", "small.txt"]), PLAIN_REQUEST, hooks);
   expect(outcome.state).toBe("ok");
-  const detailed = calls.find((call) => call.startsWith("grep -n "));
-  expect(detailed).toContain(":(exclude,literal)large.txt");
+  const greps = calls.filter((call) => call.startsWith("grep "));
+  expect(greps.length).toBeGreaterThan(1);
+  for (const call of greps) expect(call).toContain(":(exclude,literal)large.txt");
+  expect(updates[updates.length - 1].hits.map((hit) => hit.file)).toEqual(["small.txt"]);
+});
+
+test("fuzzy prefilter greps skip oversized files too", async () => {
+  const calls: string[] = [];
+  const git = ((args: readonly string[]) => {
+    calls.push(args.join(" "));
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    if (args.includes("-l")) {
+      return Promise.resolve({ code: 0, stdout: "large.txt\0small.txt\0", stderr: "" });
+    }
+    return Promise.resolve({ code: 0, stdout: record("small.txt", 1, 1, "needle here"), stderr: "" });
+  }) as Git;
+  const { hooks, updates } = hooksFor();
+  const outcome = await searchFolder(
+    sourceWith(git, ["small.txt"], ["large.txt", "small.txt"]),
+    { ...PLAIN_REQUEST, fuzzy: true, query: "ndl hre" },
+    hooks,
+  );
+  expect(outcome.state).toBe("ok");
+  const greps = calls.filter((call) => call.startsWith("grep "));
+  expect(greps.length).toBeGreaterThan(2);
+  for (const call of greps) expect(call).toContain(":(exclude,literal)large.txt");
   expect(updates[updates.length - 1].hits.map((hit) => hit.file)).toEqual(["small.txt"]);
 });
 

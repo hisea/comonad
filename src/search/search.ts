@@ -153,11 +153,11 @@ function exactArgs(request: SearchRequest, globs: Globs, excluded: readonly stri
   return args;
 }
 
-function exactFileArgs(request: SearchRequest, globs: Globs): string[] {
+function exactFileArgs(request: SearchRequest, globs: Globs, excluded: readonly string[] = []): string[] {
   const args = ["grep", "-l", "-I", "-z", "--untracked", "--exclude-standard"];
   if (!request.matchCase) args.push("-i");
   if (request.wholeWord) args.push("-w");
-  args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs));
+  args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs), ...excludedFiles(excluded));
   return args;
 }
 
@@ -173,10 +173,15 @@ function fuzzyCandidateArgs(
   return args;
 }
 
-function fuzzyFileArgs(term: string, request: SearchRequest, globs: Globs): string[] {
+function fuzzyFileArgs(
+  term: string,
+  request: SearchRequest,
+  globs: Globs,
+  excluded: readonly string[] = [],
+): string[] {
   const args = ["grep", "-l", "-I", "-z", "--untracked", "--exclude-standard"];
   if (!request.matchCase) args.push("-i");
-  args.push("-E", "-e", fuzzyGrepPattern(term), "--", ...gitPathspecs(globs));
+  args.push("-E", "-e", fuzzyGrepPattern(term), "--", ...gitPathspecs(globs), ...excludedFiles(excluded));
   return args;
 }
 
@@ -218,6 +223,19 @@ async function withoutLarge(source: SearchSource, hits: readonly SearchHit[]): P
     if (await isSmall) kept.push(hit);
   }
   return kept;
+}
+
+/** The files of the request's globs that are over the size limit, found before any grep reads them. */
+async function largeFiles(
+  source: SearchSource,
+  globs: Globs,
+  hooks: SearchHooks,
+): Promise<{ large: string[]; cancelled: boolean }> {
+  const paths = await Search.filterPaths([...(await source.files())], globs.include, globs.exclude);
+  if (hooks.cancelled()) return { large: [], cancelled: true };
+  const small = new Set(await source.small(paths));
+  if (hooks.cancelled()) return { large: [], cancelled: true };
+  return { large: paths.filter((path) => !small.has(path)), cancelled: false };
 }
 
 interface GitRunResult {
@@ -413,9 +431,11 @@ async function exactSearch(
   const globs = parseGlobs(request.globs);
   if (!repo || !source.git) return exactWalk(source, request, globs, hooks);
 
-  // First the matching files alone, so their sizes are known before a broad
-  // grep can fill the 2,001-hit cap with a file the panel must skip.
-  const listed = await runGit(source, exactFileArgs(request, globs), hooks);
+  // Leave oversized files out before any grep reads their contents.
+  const prepared = await largeFiles(source, globs, hooks);
+  if (prepared.cancelled) return { state: "cancelled", scanned: 0, capped: false };
+  const large = prepared.large;
+  const listed = await runGit(source, exactFileArgs(request, globs, large), hooks);
   if (listed.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   if (listed.error) return { state: "error", message: listed.error, scanned: 0, capped: false };
   if (!listed.output) return { state: "cancelled", scanned: 0, capped: false };
@@ -423,13 +443,6 @@ async function exactSearch(
   if (listed.output.code !== 0) {
     return { state: "error", message: firstError(listed.output, "git grep failed"), scanned: 0, capped: false };
   }
-  const files = await Search.grepPaths(listed.output.stdout);
-  if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
-  const small = await source.small(files);
-  if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
-  const keep = new Set(small);
-  const large = files.filter((file) => !keep.has(file));
-
   const streamed = await streamHits(
     source,
     exactArgs(request, globs, large),
@@ -496,13 +509,14 @@ async function rarestTerm(
   terms: readonly string[],
   request: SearchRequest,
   globs: Globs,
+  large: readonly string[],
   hooks: SearchHooks,
 ): Promise<Prefilter> {
   let best = terms[0];
   let bestCount = Infinity;
   let bestPaths: string[] = [];
   for (const term of terms) {
-    const result = await runGit(source, fuzzyFileArgs(term, request, globs), hooks);
+    const result = await runGit(source, fuzzyFileArgs(term, request, globs, large), hooks);
     if (result.cancelled) return { term: best, paths: bestPaths, none: false, cancelled: true, error: null };
     if (result.error) return { term: best, paths: bestPaths, none: false, cancelled: false, error: result.error };
     const output = result.output;
@@ -537,15 +551,14 @@ async function fuzzySearch(
   const terms = request.query.split(/\s+/).filter((term) => term.length > 0);
   if (terms.length === 0) return finish([], 0, hooks);
   const globs = parseGlobs(request.globs);
-  const prefilter = await rarestTerm(source, terms, request, globs, hooks);
+  // Leave oversized files out before the prefilter greps any contents.
+  const prepared = await largeFiles(source, globs, hooks);
+  if (prepared.cancelled) return { state: "cancelled", scanned: 0, capped: false };
+  const large = prepared.large;
+  const prefilter = await rarestTerm(source, terms, request, globs, large, hooks);
   if (prefilter.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   if (prefilter.error) return { state: "error", message: prefilter.error, scanned: 0, capped: false };
   if (prefilter.none) return finish([], 0, hooks);
-
-  const small = await source.small(prefilter.paths);
-  if (hooks.cancelled()) return { state: "cancelled", scanned: 0, capped: false };
-  const keep = new Set(small);
-  const large = prefilter.paths.filter((file) => !keep.has(file));
 
   const streamed = await streamHits(
     source,
