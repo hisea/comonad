@@ -1,5 +1,9 @@
 import { expect, test } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import { prepareFolderNavigation } from "./recent";
 import { JUMP_LINES, pushLocation, scrolled, setLocationLine, stepHistory, touchRecent } from "./recent";
+import { removeCopy, WORK } from "./testing";
 
 const A = { file: "/a", line: 0 };
 const B = { file: "/b", line: 10 };
@@ -59,4 +63,36 @@ test("a line is set on the current place only, and stepping stops at the ends", 
   expect(stepHistory([A, B, C], 1, 1)).toEqual({ location: C, index: 2 });
   expect(stepHistory([A, B, C], 0, -1)).toBe(null);
   expect(stepHistory([A, B, C], 2, 1)).toBe(null);
+});
+
+
+test("rapid navigation writes leave the newest recent files and history on disk", async () => {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const root = path.join(WORK, `nav-writes-${stamp}`);
+  const data = path.join(WORK, `nav-writes-data-${stamp}`);
+  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(data, { recursive: true });
+  for (const name of ["a.txt", "b.txt", "c.txt"]) await fs.writeFile(path.join(root, name), name);
+
+  const memory = await prepareFolderNavigation(root, data);
+  const a = path.join(root, "a.txt");
+  const b = path.join(root, "b.txt");
+  const c = path.join(root, "c.txt");
+  // Every visit starts a write, with no waiting between them.
+  memory.visit(a, 0);
+  memory.visit(b, 0);
+  memory.visit(c, 0);
+  memory.visit(a, 3);
+  memory.visit(b, 9);
+  memory.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  const file = (await fs.readdir(data)).find((name) => name.startsWith("nav-"))!;
+  const stored = JSON.parse(await fs.readFile(path.join(data, file), "utf8"));
+  expect(stored.recent).toEqual(["b.txt", "a.txt", "c.txt"]);
+  expect(stored.history.map((h: { file: string }) => h.file)).toEqual(["a.txt", "b.txt", "c.txt", "a.txt", "b.txt"]);
+  expect(stored.history[stored.index]).toEqual({ file: "b.txt", line: 9 });
+
+  await removeCopy(root);
+  await removeCopy(data);
 });

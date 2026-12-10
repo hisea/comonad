@@ -237,9 +237,24 @@ function FolderView(props: { path: string }) {
     return true;
   };
 
+  // The file a cross-file link opened, until its heading's line is known: the
+  // history entry moves there instead of keeping the top line the file opened at.
+  let awaitingAnchor: string | null = null;
+
   /** Opens `file` from a link in a Markdown file, then goes to its heading `heading`. */
   const openLinked = async (file: string, heading: string | null) => {
+    awaitingAnchor = heading ? file : null;
     showFile(file, { anchor: heading });
+  };
+
+  /** A Markdown heading was gone to: a link's own history step, or the line of the file a link opened. */
+  const anchorLine = (file: string, line: number | null) => {
+    if (awaitingAnchor === file) {
+      awaitingAnchor = null;
+      if (line !== null) memory.moveCurrent(file, line);
+      return;
+    }
+    if (line !== null) memory.visit(file, line);
   };
 
   /** Shows the diff of a changed file (a press in the Changes panel). */
@@ -417,8 +432,12 @@ function FolderView(props: { path: string }) {
               goTo={goTo()}
               anchor={anchor()}
               onOpenFile={openLinked}
+              onAnchorLine={anchorLine}
               filter={filter()}
-              onTopLine={(file, line) => memory.scroll(file, line)}
+              onTopLine={(file, line) => {
+                // Until a link's heading is known, the old top line is not a visit.
+                if (awaitingAnchor !== file) memory.scroll(file, line);
+              }}
             />
           }
         >

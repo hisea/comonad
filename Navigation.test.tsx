@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "./testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "./testing";
 
 // Each test works on a copy of the fixture and a data directory of its own:
 // test files run in parallel.
@@ -38,6 +38,11 @@ async function start(folder: string, data: string): Promise<App> {
 
 const editor = (app: App) => app.value("id:code-editor") ?? "";
 const NOTES = "Notes kept beside the code.\n";
+
+/** Where a view is on screen (its top), or null while it is not laid out. */
+function top(app: App, selector: string): number | null {
+  return app.layout(selector)?.y ?? null;
+}
 
 /** Opens `name` from the tree and waits for the code editor. */
 async function openFile(app: App, name: string): Promise<void> {
@@ -98,6 +103,43 @@ test("ctrl+tab lists recent files in most-recently-used order and Enter opens th
   // Another quick ctrl+tab goes back to README.md, now the previous file.
   await app.keyboard.press("ctrl+tab");
   await app.waitUntil(() => app.shows("id:markdown-view"));
+  await removeCopy(dir);
+  await removeCopy(data);
+});
+
+test("a link to a deep heading records the heading, so Back returns to the origin in one step", async () => {
+  const dir = await copyFixture("nav-link-heading", MARKDOWN_FIXTURE);
+  const data = await dataDir("nav-link-heading-data");
+  const app = await start(dir, data);
+  await app.press("text:guide.md");
+  await app.waitFor("text:Its details section");
+  await app.press("text:Its details section");
+  await app.waitFor("text:The details are here.");
+
+  // One Back returns to the guide, not to the other file's top line first.
+  await app.keyboard.press("ctrl+minus");
+  await app.waitUntil(() => app.shows("text:Its details section"));
+  expect(app.texts()).toContain("guide.md");
+  expect(app.texts()).not.toContain("docs/other.md");
+  await removeCopy(dir);
+  await removeCopy(data);
+});
+
+test("an anchor link within a Markdown file is a history step", async () => {
+  const dir = await copyFixture("nav-link-same", MARKDOWN_FIXTURE);
+  const data = await dataDir("nav-link-same-data");
+  const app = await start(dir, data);
+  await app.press("text:guide.md");
+  await app.waitFor("text:Down to the table");
+  const before = top(app, "text:The table");
+  expect(before).not.toBe(null);
+
+  await app.press("text:Down to the table");
+  await app.waitUntil(() => (top(app, "text:The table") ?? before!) < before! - 150);
+  const linked = top(app, "text:The table")!;
+  await app.keyboard.press("ctrl+minus");
+  // Back before the link, not left at the heading.
+  await app.waitUntil(() => (top(app, "text:The table") ?? linked) > linked + 100);
   await removeCopy(dir);
   await removeCopy(data);
 });

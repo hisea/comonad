@@ -512,6 +512,8 @@ function FileView(props: {
   filter: Filter;
   anchor: AnchorRequest | null;
   onOpenFile?: (file: string, anchor: string | null) => void;
+  /** A Markdown heading was gone to, at its source line (null: there is no such heading). */
+  onAnchorLine?: (file: string, line: number | null) => void;
   goTo: GoTo | null;
   /** The line at the top of the view, as it scrolls: the folder's history follows it. */
   onTopLine?: (file: string, line: number) => void;
@@ -729,6 +731,10 @@ function FileView(props: {
                 startLine={untracked(s.topLine)}
                 goToLine={props.goTo}
                 anchor={props.anchor}
+                onAnchorLine={(line) => {
+                  if (line !== null) s.setTopLine(line);
+                  props.onAnchorLine?.(file, line);
+                }}
                 onOpenFile={props.onOpenFile}
                 onTopLine={(line) => {
                   s.setTopLine(line);
@@ -767,6 +773,8 @@ export function CodeView(props: {
   anchor?: (AnchorRequest & { file: string }) | null;
   /** A link in a Markdown file asks to open another file of the folder. */
   onOpenFile?: (file: string, anchor: string | null) => void;
+  /** A Markdown heading was gone to, at its source line (null: there is no such heading). */
+  onAnchorLine?: (file: string, line: number | null) => void;
   goTo?: GoTo | null;
   /** The line at the top of the view, as it scrolls: the folder's history follows it. */
   onTopLine?: (file: string, line: number) => void;
@@ -786,6 +794,7 @@ export function CodeView(props: {
                 filter={props.filter ?? "all"}
                 anchor={props.anchor?.file === f() ? props.anchor : null}
                 onOpenFile={props.onOpenFile}
+                onAnchorLine={props.onAnchorLine}
                 goTo={props.goTo ?? null}
                 onTopLine={props.onTopLine}
               />

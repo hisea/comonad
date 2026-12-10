@@ -207,6 +207,14 @@ export class FolderMemory {
     this.save();
   }
 
+  /** The current history location, when it is `file`, moves to `line` (a link's heading) without a new step. */
+  moveCurrent(file: string, line: number): void {
+    const current = this.historyList()[this.historyIndex()];
+    if (!current || current.file !== file || current.line === line) return;
+    this.historyList.set(setLocationLine(this.historyList(), this.historyIndex(), file, Math.max(0, line)));
+    this.save();
+  }
+
   /** The view in `file` scrolled to `line`: a jump goes into the history, a short move updates its line. */
   scroll(file: string, line: number): void {
     const moved = scrolled(this.historyList(), this.historyIndex(), file, Math.max(0, line));
@@ -235,40 +243,52 @@ export class FolderMemory {
     if (soon) {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
-      void this.write();
+      this.write();
       return;
     }
     if (this.saveTimer !== undefined) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined;
-      void this.write();
+      this.write();
     }, 250);
   }
 
-  private async write(): Promise<void> {
+  /**
+   * Queues a write after the ones before it. Each write takes the lists when
+   * it runs, so a slow earlier write can never put an older snapshot back
+   * over a newer one.
+   */
+  private write(): void {
     const file = fileName(this.dir, this.root);
-    if (!file || this.disposed) return;
-    const relative = (f: string) => relativeTo(this.root, f);
-    const recent = this.recentList().map(relative).filter((r): r is string => r !== null);
-    const history = this.historyList()
-      .map((h) => ({ file: relative(h.file), line: h.line }))
-      .filter((h): h is Location => h.file !== null);
-    // A location that could not be made relative would move the indexes: none can, the lists only take files in the folder.
-    const data: StoredNavigation = {
-      version: 1,
-      folder: this.root,
-      recent,
-      history,
-      index: Math.max(0, Math.min(this.historyIndex(), history.length - 1)),
-    };
-    try {
-      await fs.mkdir(this.dir!, { recursive: true });
-      const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-      await fs.writeFile(temporary, JSON.stringify(data, null, 2) + "\n");
-      await fs.rename(temporary, file);
-    } catch (e) {
-      console.warn("navigation", e);
-    }
+    if (!file) return;
+    const before = writeQueues.get(file) ?? Promise.resolve();
+    const task = before.then(async () => {
+      const relative = (f: string) => relativeTo(this.root, f);
+      const recent = this.recentList().map(relative).filter((r): r is string => r !== null);
+      const history = this.historyList()
+        .map((h) => ({ file: relative(h.file), line: h.line }))
+        .filter((h): h is Location => h.file !== null);
+      // A location that could not be made relative would move the indexes: none can, the lists only take files in the folder.
+      const data: StoredNavigation = {
+        version: 1,
+        folder: this.root,
+        recent,
+        history,
+        index: Math.max(0, Math.min(this.historyIndex(), history.length - 1)),
+      };
+      try {
+        await fs.mkdir(this.dir!, { recursive: true });
+        const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+        await fs.writeFile(temporary, JSON.stringify(data, null, 2) + "\n");
+        await fs.rename(temporary, file);
+      } catch (e) {
+        console.warn("navigation", e);
+      }
+    });
+    writeQueues.set(file, task);
+    void task.finally(() => {
+      if (writeQueues.get(file) === task) writeQueues.delete(file);
+    });
   }
 
   /** Stops saving; what changed is written first. */
@@ -276,13 +296,15 @@ export class FolderMemory {
     if (this.disposed) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    void this.write();
+    this.write();
     this.disposed = true;
     if (folderNavigation(this.root) === this) prepared.delete(this.root);
   }
 }
 
 const prepared = new Map<string, FolderMemory>();
+// One writer at a time per stored file, across the memories of folders.
+const writeQueues = new Map<string, Promise<void>>();
 
 /** Removes stored recent files and history entries whose files are gone, keeping order. */
 async function prune(root: string, stored: Awaited<ReturnType<typeof readStored>>) {
