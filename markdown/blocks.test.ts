@@ -391,6 +391,23 @@ test("followBlock does not take a block with a copy in the common start or end f
   expect(after2[followBlock(before2, after2, before2[1].key)].source).toBe("Target edited");
 });
 
+test("followBlock finds an edited block whose sure neighbour moved past it", () => {
+  // `A` moved after the edited block: the gap after `A` is empty.
+  const before = splitMarkdown(md("A", "", "Target", "", "End"));
+  const after = splitMarkdown(md("Target edited", "", "A", "", "End"));
+  expect(after[followBlock(before, after, before[1].key)].source).toBe("Target edited");
+
+  // The mirror: the neighbour after it moved before it.
+  const before2 = splitMarkdown(md("Start", "", "Target", "", "B"));
+  const after2 = splitMarkdown(md("Start", "", "B", "", "Target edited"));
+  expect(after2[followBlock(before2, after2, before2[1].key)].source).toBe("Target edited");
+
+  // A new block with nothing in common is not taken for it: as far in as it was.
+  const before3 = splitMarkdown(md("A", "", "Target", "", "End"));
+  const after3 = splitMarkdown(md("zzz", "", "A", "", "End"));
+  expect(followBlock(before3, after3, before3[1].key)).toBe(2);
+});
+
 test("followBlock uses the unchanged block after it when none before it is left", () => {
   const before = splitMarkdown(md("a", "", "b", "", "c"));
   const after = splitMarkdown(md("a2", "", "b2", "", "c"));

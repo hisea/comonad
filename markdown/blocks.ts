@@ -456,7 +456,9 @@ function positions(blocks: readonly MdBlock[], from: number, to: number): Map<st
  *   else the copy nearest its old place shifted by the change in length.
  * - A changed block is looked for between its nearest neighbours whose
  *   content is in each whole list exactly once: the block there
- *   most like it, else the one as far in as it was.
+ *   most like it. With nothing like it there (those neighbours moved past
+ *   it), the new block of the middle most like it; else the one as far in
+ *   as it was.
  */
 export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
   if (after.length === 0) return -1;
@@ -537,6 +539,22 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
       bestDistance = distance;
     }
   }
+  if (bestScore > 0) return best;
+
+  // Nothing like it there: the neighbours may have moved past it (`A, T` as
+  // `T edited, A`). It is then the new block of the middle most like it,
+  // the nearest to that place on a tie.
+  let moved = -1;
+  let movedScore = 0;
+  for (let k = start; k < endB; k++) {
+    if (wasAll.has(contentOf(after[k]))) continue;
+    const score = likeness(old, after[k]);
+    if (score > movedScore || (score === movedScore && moved >= 0 && Math.abs(k - from) < Math.abs(moved - from))) {
+      moved = k;
+      movedScore = score;
+    }
+  }
+  if (moved >= 0) return moved;
   return best >= 0 ? best : Math.min(from, last);
 }
 
