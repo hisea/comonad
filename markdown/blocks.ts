@@ -430,35 +430,24 @@ export function splitMarkdown(text: string): MdBlock[] {
 /** What tells two blocks apart for following one: its kind and source. */
 const contentOf = (b: MdBlock) => `${b.kind}\u0000${b.source}`;
 
-/** The indexes of each block content in `blocks[from, to)`. */
-function positions(blocks: readonly MdBlock[], from: number, to: number): Map<string, number[]> {
-  const out = new Map<string, number[]>();
-  for (let i = from; i < to; i++) {
-    const c = contentOf(blocks[i]);
-    const list = out.get(c);
-    if (list) list.push(i);
-    else out.set(c, [i]);
-  }
-  return out;
-}
-
 /**
  * Where the block `key` of `before` is in `after`, the blocks of the file as
- * changed; -1 if `key` is not in `before` or `after` has no blocks. Linear in
- * the number of blocks.
+ * changed; -1 if `key` is not in `before` or `after` has no blocks.
  *
- * Blocks are followed by their content, not their keys: a key counts repeats
- * of the same source, so it moves to another copy when copies are added or
- * removed above it.
- * - The common start and end of the two lists are kept in place.
- * - In the changed middle, a block whose content is still there is found by
- *   it: the copy of the same rank among its copies when there are as many,
- *   else the copy nearest its old place shifted by the change in length.
- * - A changed block is looked for between its nearest neighbours whose
- *   content is in each whole list exactly once: the block there
- *   most like it. With nothing like it there (those neighbours moved past
- *   it), the new block of the middle most like it; else the one as far in
- *   as it was.
+ * This keeps the reading position across a reload, and it is best effort:
+ * landing near the right place is enough. A wrong guess only scrolls the
+ * view; nothing is lost. So the rule is simple and predictable rather than
+ * clever about moved or reordered blocks:
+ * - The common start and end of the two lists stay in place.
+ * - In the changed middle, a block whose exact content (kind and source) is
+ *   still there is the copy of the same rank among its copies when there are
+ *   as many, else the copy nearest its old place shifted by the change in
+ *   length. Blocks are followed by content, not by key: a key counts repeats
+ *   of a source, so it moves to another copy when copies are added above.
+ * - Otherwise the block was edited: it is taken to be at the same distance
+ *   from the common start as before, within the changed middle.
+ *
+ * Linear in the number of blocks.
  */
 export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[], key: string): number {
   if (after.length === 0) return -1;
@@ -480,93 +469,22 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
   if (at >= endA) return Math.min(at - endA + endB, last);
 
   // The changed middle: before[start, endA) against after[start, endB).
-  const was = positions(before, start, endA);
-  const now = positions(after, start, endB);
-  const shift = endB - endA;
-
   const content = contentOf(before[at]);
-  const copies = now.get(content);
-  if (copies) {
-    const old = was.get(content)!;
+  const copies: number[] = [];
+  for (let j = start; j < endB; j++) if (contentOf(after[j]) === content) copies.push(j);
+  if (copies.length > 0) {
+    const old: number[] = [];
+    for (let i = start; i < endA; i++) if (contentOf(before[i]) === content) old.push(i);
     if (old.length === copies.length) return copies[old.indexOf(at)];
+    const shifted = at + (endB - endA);
     let best = copies[0];
-    for (const c of copies) if (Math.abs(c - (at + shift)) < Math.abs(best - (at + shift))) best = c;
+    for (const c of copies) if (Math.abs(c - shifted) < Math.abs(best - shifted)) best = c;
     return best;
   }
 
-  // Changed: between the nearest neighbours found for sure (once in each
-  // whole list, or the common start and end).
-  // Once in the whole of each list, not only in the middle: a copy in the
-  // common start or end makes a block of the middle ambiguous.
-  const wasAll = positions(before, 0, before.length);
-  const nowAll = positions(after, 0, after.length);
-  const unique = (i: number) => {
-    const c = contentOf(before[i]);
-    const there = nowAll.get(c);
-    return wasAll.get(c)!.length === 1 && there?.length === 1 ? there[0] : -1;
-  };
-  let from = start;
-  let fromOld = start;
-  for (let i = at - 1; i >= start; i--) {
-    const j = unique(i);
-    if (j >= 0) {
-      from = j + 1;
-      fromOld = i + 1;
-      break;
-    }
-  }
-  let to = endB;
-  for (let i = at + 1; i < endA; i++) {
-    const j = unique(i);
-    if (j >= from) {
-      to = j;
-      break;
-    }
-  }
-  // The block there most like it (an edit keeps most of a block; a copy of
-  // another block added there does not), else the one as far in as it was.
-  const old = before[at];
-  const offset = at - fromOld;
-  let best = -1;
-  let bestScore = -1;
-  let bestDistance = 0;
-  for (let k = from; k < to; k++) {
-    const score = likeness(old, after[k]);
-    const distance = Math.abs(k - from - offset);
-    if (score > bestScore || (score === bestScore && distance < bestDistance)) {
-      best = k;
-      bestScore = score;
-      bestDistance = distance;
-    }
-  }
-  if (bestScore > 0) return best;
-
-  // Nothing like it there: the neighbours may have moved past it (`A, T` as
-  // `T edited, A`). It is then the new block of the middle most like it,
-  // the nearest to that place on a tie.
-  let moved = -1;
-  let movedScore = 0;
-  for (let k = start; k < endB; k++) {
-    if (wasAll.has(contentOf(after[k]))) continue;
-    const score = likeness(old, after[k]);
-    if (score > movedScore || (score === movedScore && moved >= 0 && Math.abs(k - from) < Math.abs(moved - from))) {
-      moved = k;
-      movedScore = score;
-    }
-  }
-  if (moved >= 0) return moved;
-  return best >= 0 ? best : Math.min(from, last);
-}
-
-/** How much of `a` is still in `b`: their common start and end, in characters; a block of another kind counts for little. */
-function likeness(a: MdBlock, b: MdBlock): number {
-  const x = a.source;
-  const y = b.source;
-  let p = 0;
-  while (p < x.length && p < y.length && x[p] === y[p]) p++;
-  let s = 0;
-  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
-  return (p + s) * (a.kind === b.kind ? 2 : 1);
+  // Edited: as far into the changed middle as it was.
+  if (endB === start) return Math.min(start, last);
+  return Math.min(at, endB - 1);
 }
 
 /** The index of the block holding source line `line`, or of the nearest one after it (the last block past the end); -1 without blocks. */

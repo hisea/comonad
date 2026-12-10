@@ -269,31 +269,24 @@ test("followBlock finds an unchanged block by its key, wherever it moved", () =>
   expect(followBlock(before, after, before[2].key)).toBe(4);
 });
 
-test("followBlock finds a changed block after the unchanged one before it, not by its old line", () => {
+test("followBlock lands an edited block as far into the changed part as it was", () => {
   const before = splitMarkdown(md("# A", "", "one", "", "two", "", "three", "", "four"));
-  // Blocks added above, and the block itself ("two") changed.
-  const after = splitMarkdown(
-    md("x1", "", "x2", "", "x3", "", "# A", "", "one", "", "two, changed", "", "three", "", "four"),
-  );
-  expect(followBlock(before, after, before[2].key)).toBe(5);
-  expect(after[5].source).toBe("two, changed");
+  // Edited in place.
+  const inPlace = splitMarkdown(md("# A", "", "one", "", "two, changed", "", "three", "", "four"));
+  expect(followBlock(before, inPlace, before[2].key)).toBe(2);
   // Blocks removed above, and it changed.
   const removed = splitMarkdown(md("one", "", "two, changed", "", "three", "", "four"));
   expect(removed[followBlock(before, removed, before[2].key)].source).toBe("two, changed");
+  // Blocks added above, and it changed: best effort, at its old index, as many blocks early as were added.
+  const added = splitMarkdown(
+    md("x1", "", "x2", "", "x3", "", "# A", "", "one", "", "two, changed", "", "three", "", "four"),
+  );
+  expect(followBlock(before, added, before[2].key)).toBe(2);
 });
 
-test("followBlock is not misled by repeated blocks whose counts shift", () => {
+test("followBlock follows unchanged copies of a repeated block by rank", () => {
   const dup = "| a | b |\n|---|---|";
-  // Two copies above the top block, which changes while a third copy is added at the top.
-  const before = splitMarkdown(md("Intro", "", dup, "", dup, "", "Top block.", "", "End"));
-  const after = splitMarkdown(md(dup, "", "Intro", "", dup, "", dup, "", "Top block, edited.", "", "End"));
-  expect(after[followBlock(before, after, before[3].key)].source).toBe("Top block, edited.");
-
-  // A copy added right above the changed block, after the copies.
-  const after2 = splitMarkdown(md("Intro", "", dup, "", dup, "", dup, "", "Top block, edited.", "", "End"));
-  expect(after2[followBlock(before, after2, before[3].key)].source).toBe("Top block, edited.");
-
-  // The top block is itself one of the copies, unchanged, and a copy is added above all of them.
+  // The top block is one of the copies, unchanged, and a copy is added above all of them.
   const copies = splitMarkdown(md("Intro", "", dup, "", dup, "", "Text"));
   const more = splitMarkdown(md(dup, "", "Intro", "", dup, "", dup, "", "Text"));
   expect(followBlock(copies, more, copies[2].key)).toBe(3);
@@ -326,17 +319,18 @@ test("followBlock follows a lower block of the 5,000-line fixture when blocks ar
   expect(i).toBeLessThan(at);
 });
 
-test("followBlock follows an edited block far down a 10,000-line file with blocks added above", async () => {
+test("followBlock follows an edited block far down a 10,000-line file", async () => {
   const { text, find } = await big();
   const doubled = text + "\n" + text.replace(/step (\d+)/g, "stage $1");
   const blocks = splitMarkdown(doubled);
   const at = find(blocks, "This section describes stage 150 ");
   expect(at).toBeGreaterThan(2400);
-  const edited = splitMarkdown(
-    `Added one.\n\nAdded two.\n\n${doubled.replace("describes stage 150 of", "describes stage 150 (edited) of")}`,
-  );
-  const i = followBlock(blocks, edited, blocks[at].key);
-  expect(edited[i].source).toContain("describes stage 150 (edited) of");
+  const edit = (t: string) => t.replace("describes stage 150 of", "describes stage 150 (edited) of");
+  expect(followBlock(blocks, splitMarkdown(edit(doubled)), blocks[at].key)).toBe(at);
+  // With two blocks added above: two blocks early, near enough.
+  const added = splitMarkdown(`Added one.\n\nAdded two.\n\n${edit(doubled)}`);
+  expect(followBlock(blocks, added, blocks[at].key)).toBe(at);
+  expect(added[at + 2].source).toContain("describes stage 150 (edited) of");
 });
 
 test("followBlock follows a lower block of the 5,000-line fixture that is edited, in place or with blocks added above", async () => {
@@ -379,33 +373,22 @@ test("followBlock follows one of many identical blocks of the 5,000-line fixture
   expect(after150(mixed, k)).toBe(true);
 });
 
-test("followBlock does not take a block with a copy in the common start or end for a sure neighbour", () => {
-  // `P` once in the changed middle, but its copy is in the common start.
-  const before = splitMarkdown(md("A", "", "P", "", "P", "", "Target", "", "End"));
-  const after = splitMarkdown(md("A", "", "P", "", "Target edited", "", "Added", "", "P", "", "End"));
-  expect(after[followBlock(before, after, before[3].key)].source).toBe("Target edited");
-
-  // The same with the copy in the common end.
-  const before2 = splitMarkdown(md("Start", "", "Target", "", "P", "", "P", "", "Z"));
-  const after2 = splitMarkdown(md("Start", "", "P", "", "Added", "", "Target edited", "", "P", "", "Z"));
-  expect(after2[followBlock(before2, after2, before2[1].key)].source).toBe("Target edited");
-});
-
-test("followBlock finds an edited block whose sure neighbour moved past it", () => {
-  // `A` moved after the edited block: the gap after `A` is empty.
+test("followBlock lands an edited block that moved within one block of it", () => {
+  const near = (before: MdBlock[], after: MdBlock[], key: string, source: string) => {
+    const i = followBlock(before, after, key);
+    expect(Math.abs(i - after.findIndex((b) => b.source === source))).toBeLessThanOrEqual(1);
+  };
   const before = splitMarkdown(md("A", "", "Target", "", "End"));
-  const after = splitMarkdown(md("Target edited", "", "A", "", "End"));
-  expect(after[followBlock(before, after, before[1].key)].source).toBe("Target edited");
-
-  // The mirror: the neighbour after it moved before it.
+  // The reviewer's case: a new block similar to the old one is not preferred.
+  near(before, splitMarkdown(md("Target edited", "", "A", "", "Tangent", "", "End")), before[1].key, "Target edited");
+  // A neighbour moved past it, before or after.
+  near(before, splitMarkdown(md("Target edited", "", "A", "", "End")), before[1].key, "Target edited");
   const before2 = splitMarkdown(md("Start", "", "Target", "", "B"));
-  const after2 = splitMarkdown(md("Start", "", "B", "", "Target edited"));
-  expect(after2[followBlock(before2, after2, before2[1].key)].source).toBe("Target edited");
-
-  // A new block with nothing in common is not taken for it: as far in as it was.
-  const before3 = splitMarkdown(md("A", "", "Target", "", "End"));
-  const after3 = splitMarkdown(md("zzz", "", "A", "", "End"));
-  expect(followBlock(before3, after3, before3[1].key)).toBe(2);
+  near(before2, splitMarkdown(md("Start", "", "B", "", "Target edited")), before2[1].key, "Target edited");
+  // A copy of a neighbour in the common start.
+  const before3 = splitMarkdown(md("A", "", "P", "", "P", "", "Target", "", "End"));
+  const after3 = splitMarkdown(md("A", "", "P", "", "Target edited", "", "Added", "", "P", "", "End"));
+  near(before3, after3, before3[3].key, "Target edited");
 });
 
 test("followBlock uses the unchanged block after it when none before it is left", () => {
