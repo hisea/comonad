@@ -180,6 +180,16 @@ test("in a list item, 4 columns past the item's content is indented code, mapped
   expect(m.source[0]).toBe(6);
 });
 
+test("a fence in a list item that starts empty is read from the item's content column", () => {
+  const text = md("-", "  ```js", "  js", "  ```");
+  const p = placeSelection(selectIn(text, "js"), splitMarkdown(text), mapOf);
+  expect(p?.ok && p.range).toEqual({ start: { line: 2, column: 2 }, end: { line: 2, column: 4 } });
+  // A numbered one, the fence after a blank line.
+  const numbered = md("1.", "", "   ```ts", "   ts", "   ```");
+  const q = placeSelection(selectIn(numbered, "ts"), splitMarkdown(numbered), mapOf);
+  expect(q?.ok && q.range.start).toEqual({ line: 3, column: 3 });
+});
+
 test("front matter maps to its lines; code that is not read here is refused, not guessed", () => {
   const fm = md("---", "title: Guide", "---", "", "# Guide");
   expect(placed(fm, selectIn(fm, "title: Guide"))).toBe("title: Guide");

@@ -327,9 +327,17 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     },
     linkEnd: skipLinkTail,
     codeBlock(b) {
-      // The code block's first line: the next one with something on it.
+      // The code block's first line: the next one with something on it, past a line that is only
+      // an empty list item's marker (`-`, then the code on the lines below).
       let k = cursor;
-      while (k < source.length && /\s/.test(source[k])) k++;
+      for (;;) {
+        while (k < source.length && /\s/.test(source[k])) k++;
+        const start = source.lastIndexOf("\n", k - 1) + 1;
+        const { end, text } = lineAt(start);
+        const item = listMarker(text.slice(QUOTE_MARKERS.exec(text)![0].length));
+        if (!item?.empty || end >= source.length) break;
+        k = end + 1;
+      }
       const lineStart = source.lastIndexOf("\n", k - 1) + 1;
       const lineEnd = source.indexOf("\n", lineStart) < 0 ? source.length : source.indexOf("\n", lineStart);
       const line = lineAt(lineStart).text;
