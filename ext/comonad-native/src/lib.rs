@@ -1,7 +1,7 @@
 //! Comonad's Rust, an nshm of its own (`nsh.json` `"dependencies"`): what
 //! the app imports from `comonad-native`. It holds only what nsh 0.9.0 does
 //! not give TSX: the system's folder dialog, the app's command line, listing
-//! a very large directory and saving a file in place.
+//! a very large directory, and saving a file in place or creating it again.
 //! The TypeScript declarations are generated into
 //! `.nsh/types/comonad-native.d.ts`.
 //!
@@ -152,6 +152,57 @@ impl Files {
                 Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
             })
         })
+    }
+
+    /// Creates the file at `path` with `text` (UTF-8), as the user's save of
+    /// a file that was deleted: the text goes to a temporary file in the
+    /// directory, which is then hard-linked at the path, so no partial file
+    /// shows and nothing is written over a file another program made there
+    /// meanwhile (`conflict`). Rejects when the directory is gone.
+    pub fn create(path: String, text: String) -> Later<SaveOutcome> {
+        Later::new(async move {
+            let outcome = blocking(move || create(&path, &text)).await.map_err(|e| e.to_string())??;
+            Ok::<_, String>(match outcome {
+                Outcome::Written { size, mtime_ms } => SaveOutcome { conflict: None, size, mtime_ms },
+                Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
+            })
+        })
+    }
+}
+
+/// `Files.create`.
+fn create(path: &str, text: &str) -> Saved {
+    use std::io::Write;
+
+    let target = std::path::Path::new(path);
+    let dir = target.parent().ok_or_else(|| format!("{path} has no directory"))?;
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let temp = dir.join(format!(".{name}.comonad-{}-{stamp}.tmp", std::process::id()));
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e.to_string());
+    }
+    let linked = std::fs::hard_link(&temp, target);
+    let stamp = std::fs::metadata(&temp).map(|m| stamp_of(&m));
+    let _ = std::fs::remove_file(&temp);
+    match linked {
+        Ok(()) => {
+            let (size, mtime_ms) = stamp.map_err(|e| e.to_string())?;
+            Ok(Outcome::Written { size, mtime_ms })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(Outcome::Conflict(format!("{path} was created on disk meanwhile")))
+        }
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -370,7 +421,7 @@ fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{Expected, Step, save, save_with};
+    use super::{Expected, Step, create, save, save_with};
     use std::os::unix::fs::PermissionsExt;
 
     /// The file's size and mtime now, as a caller that just read it has them.
@@ -412,6 +463,27 @@ mod tests {
         assert_eq!(save(link.to_str().unwrap(), "new\n", expected(&target)).unwrap().conflict(), None);
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_makes_a_missing_file_and_leaves_no_temporary_file() {
+        let dir = temp_dir("create");
+        let file = dir.join("back.txt");
+        assert_eq!(create(file.to_str().unwrap(), "mine\n").unwrap().conflict(), None);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn create_never_writes_over_a_file_that_is_there() {
+        let dir = temp_dir("create-there");
+        let file = dir.join("there.txt");
+        std::fs::write(&file, "theirs\n").unwrap();
+        assert!(create(file.to_str().unwrap(), "mine\n").unwrap().conflict().is_some());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

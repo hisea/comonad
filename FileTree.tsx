@@ -2,6 +2,7 @@ import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { ChangeKind } from "./changes";
 import { KIND_MARK } from "./ChangesPanel";
+import { STATE_CLASS } from "./fileState";
 import { type Listing, listDirectory, READDIR_LIMIT, recentlyChanged, sameListing } from "./tree";
 
 /** The id of the note under a directory whose list `readdir` cut. */
@@ -27,14 +28,16 @@ const REFRESH_MS = 1500;
  * Selecting a file reports it with `onOpen`; when that resolves `false` (the
  * file was not opened), the open file is selected again. The files in
  * `annotated` (absolute paths) are marked, so are those in `changed` with how
- * git sees them, and `unsaved`, the file with unsaved changes; `current`, the
- * open file, is selected.
+ * git sees them, `unsaved`, the file with unsaved changes, and `conflict`,
+ * the one whose unsaved changes conflict with the disk; `current`, the open
+ * file, is selected.
  */
 export function FileTree(props: {
   root: string;
   onOpen: (file: string) => void | Promise<boolean>;
   annotated?: ReadonlySet<string>;
   unsaved?: string | null;
+  conflict?: string | null;
   changed?: ReadonlyMap<string, ChangeKind>;
   current?: string | null;
 }) {
@@ -147,13 +150,22 @@ export function FileTree(props: {
           ✎
         </Text>
       </If>
-      <If when={!item.folder && props.unsaved === item.id}>
+      <If when={!item.folder && props.unsaved === item.id && props.conflict !== item.id}>
         <Text
           testID={`unsaved:${item.label}`}
           accessibilityLabel="Unsaved changes"
-          class="text-xs font-bold text-foreground"
+          class={`text-xs font-bold ${STATE_CLASS.unsaved}`}
         >
           ●
+        </Text>
+      </If>
+      <If when={!item.folder && props.conflict === item.id}>
+        <Text
+          testID={`conflict:${item.label}`}
+          accessibilityLabel="Conflict with the disk"
+          class={`text-xs font-bold ${STATE_CLASS.conflict}`}
+        >
+          !
         </Text>
       </If>
       <If when={!item.folder && recent().has(item.id)}>
