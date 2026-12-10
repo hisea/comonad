@@ -4,11 +4,12 @@ import { Application, Window } from "nsh/desktop";
 import path from "path";
 import { AnnotationsPanel } from "./Annotate";
 import { ChangesPanel } from "./ChangesPanel";
-import { changesByPath } from "./changes";
+import { type Change, changesByPath } from "./changes";
 import { folderAnnotations } from "./annotations/folder";
 import type { Annotation } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
-import { CodeView, relativePath, type Reveal } from "./CodeView";
+import { CodeView, type GoTo, relativePath, type Reveal } from "./CodeView";
+import { DiffPane } from "./DiffPane";
 import { FileTree } from "./FileTree";
 import type { AnchorRequest } from "./MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./copy";
@@ -62,6 +63,7 @@ function FolderView(props: { path: string }) {
   const reveal = signal<Reveal | null>(null);
   // A heading a link in a Markdown file asked for, in the file it opened.
   const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
+  const goTo = signal<GoTo | null>(null);
   // The panel appears on demand.
   const showPanel = signal(false);
   keymap.bind("mod+shift+a", () => showPanel.update((v) => !v));
@@ -75,6 +77,17 @@ function FolderView(props: { path: string }) {
   });
   const changed = computed(() => changesByPath(props.path, changeList()));
   const showChanges = signal(false);
+
+  // The changed file whose diff is shown in place of the code view, by its path in the folder.
+  const diffPath = signal<string | null>(null);
+  const diffIndex = computed(() => changeList().findIndex((c) => c.path === diffPath()));
+  // Shown while it is in the list; a file no longer changed shows a note.
+  const diffChange = computed((): Change | null => changeList()[diffIndex()] ?? null);
+  // A view of its own for each file, kind of change and base.
+  const diffKey = computed(() => {
+    const c = diffChange();
+    return c ? JSON.stringify([c.path, c.kind, c.from ?? null, changes.base()]) : null;
+  });
   keymap.bind("mod+shift+g", () => showChanges.update((v) => !v));
 
   // Resolved annotations are no longer shown in the files.
@@ -113,6 +126,8 @@ function FolderView(props: { path: string }) {
   const open = async (file: string): Promise<boolean> => {
     if (!(await mayOpen(file))) return false;
     batch(() => {
+      diffPath.set(null);
+      goTo.set(null);
       openFile.set(file);
       anchor.set(null);
     });
@@ -123,8 +138,29 @@ function FolderView(props: { path: string }) {
   const openLinked = async (file: string, heading: string | null) => {
     if (!(await mayOpen(file))) return;
     batch(() => {
+      diffPath.set(null);
+      goTo.set(null);
       openFile.set(file);
       anchor.update((a) => (heading ? { file, anchor: heading, n: (a?.n ?? 0) + 1 } : null));
+    });
+  };
+
+  /** Shows the diff of a changed file (a press in the Changes panel); the code view's unsaved edits are settled first. */
+  const showDiff = async (p: string) => {
+    if (diffPath() === null && !(await confirmUnsaved())) return;
+    diffPath.set(p);
+  };
+  const stepFile = (step: 1 | -1) => {
+    const next = changeList()[diffIndex() + step];
+    if (next) diffPath.set(next.path);
+  };
+  /** Opens the diff's file in the code view at `line`. */
+  const openAt = (p: string, line: number) => {
+    batch(() => {
+      diffPath.set(null);
+      anchor.set(null);
+      openFile.set(path.join(props.path, ...p.split("/")));
+      goTo.update((g) => ({ line, n: (g?.n ?? 0) + 1 }));
     });
   };
 
@@ -132,6 +168,8 @@ function FolderView(props: { path: string }) {
     const file = absoluteIn(props.path, a.path);
     if (!(await mayOpen(file))) return;
     batch(() => {
+      diffPath.set(null);
+      goTo.set(null);
       openFile.set(file);
       anchor.set(null);
       reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
@@ -189,20 +227,56 @@ function FolderView(props: { path: string }) {
             current={openFile()}
           />
         </View>
-        <CodeView
-          file={openFile()}
-          root={props.path}
-          notes={notes}
-          reveal={reveal()}
-          anchor={anchor()}
-          onOpenFile={openLinked}
-        />
+        <If
+          when={diffPath()}
+          else={
+            <CodeView
+              file={openFile()}
+              root={props.path}
+              notes={notes}
+              reveal={reveal()}
+              goTo={goTo()}
+              anchor={anchor()}
+              onOpenFile={openLinked}
+            />
+          }
+        >
+          {(p) => (
+            <If
+              when={diffKey()}
+              else={
+                <View class="flex-1 items-center justify-center bg-background p-6">
+                  <Text testID="diff-message" class="text-sm text-muted-foreground">
+                    {`${p()} has no changes against the base now.`}
+                  </Text>
+                </View>
+              }
+            >
+              {(key) => (
+                <Each of={[key()]}>
+                  {() => (
+                    <DiffPane
+                      folder={props.path}
+                      git={git}
+                      change={diffChange()!}
+                      base={changes.base()}
+                      file={{ index: diffIndex(), count: changeList().length }}
+                      onOpenAt={(line) => openAt(p(), line)}
+                      onFile={stepFile}
+                    />
+                  )}
+                </Each>
+              )}
+            </If>
+          )}
+        </If>
         <If when={showChanges()}>
           <View class="w-72 border-l border-border">
             <ChangesPanel
               changes={changes}
               git={git}
-              onOpen={(p) => void open(path.join(props.path, ...p.split("/")))}
+              current={diffPath()}
+              onOpen={(p) => void showDiff(p)}
             />
           </View>
         </If>
