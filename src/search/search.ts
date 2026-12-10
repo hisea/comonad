@@ -292,65 +292,97 @@ async function runGit(
   }
 }
 
-/** The output up to its last complete line, for parsing while git is still writing. */
-function completeOutput(output: string): string {
-  const end = output.lastIndexOf("\n");
-  return end < 0 ? "" : output.slice(0, end + 1);
+/** Appends exact hits in grep order, keeping the extra hit that says there are more. */
+function appendHits(running: readonly SearchHit[], hits: readonly SearchHit[]): readonly SearchHit[] {
+  const room = SEARCH_HIT_LIMIT + 1 - running.length;
+  if (room <= 0) return running;
+  return running.concat(hits.slice(0, room));
 }
 
+/** Keeps the best fuzzy hits from the running top-N and a new chunk. */
+function mergeFuzzy(running: readonly SearchHit[], hits: readonly SearchHit[]): Promise<readonly SearchHit[]> {
+  if (hits.length === 0) return Promise.resolve(running);
+  return Search.topHits([...running, ...hits], SEARCH_HIT_LIMIT + 1);
+}
+
+type MergeHits = (
+  running: readonly SearchHit[],
+  hits: readonly SearchHit[],
+) => readonly SearchHit[] | Promise<readonly SearchHit[]>;
+
 /**
- * Streams a grep's matches: `parse` runs on the complete output so far at most
- * every `STREAM_UPDATE_MS`, and once more at the end. Returns the matches of
- * the whole output.
+ * Streams a grep's matches. Each update takes only the complete records after
+ * the last one parsed, rather than parsing the whole output again. Parses are
+ * coalesced: while one runs, newer output waits for one more pass. Returns
+ * the matches of the whole output.
  */
-async function streamHits(
+export async function streamHits(
   source: SearchSource,
   args: readonly string[],
   hooks: SearchHooks,
   parse: (output: string) => Promise<readonly SearchHit[]>,
+  merge: MergeHits,
 ): Promise<{ result: GitRunResult; hits: readonly SearchHit[] }> {
-  let latest = "";
+  let stdout = "";
+  let parsed = 0;
+  let running: readonly SearchHit[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastHits: readonly SearchHit[] = [];
-  let chain = Promise.resolve();
-  const update = (output: string) => {
-    chain = chain
-      .then(async () => {
-        if (hooks.cancelled()) return;
-        const hits = await parse(output);
-        if (hooks.cancelled()) return;
-        lastHits = hits;
-        hooks.update({
-          hits: hits.slice(0, SEARCH_HIT_LIMIT),
-          scanned: filesIn(hits),
-          done: false,
-          capped: hits.length > SEARCH_HIT_LIMIT,
-        });
-      })
-      .catch((error) => console.warn("search stream", error));
-    return chain;
+  let parsing = false;
+  let pending = false;
+
+  const parseNew = async () => {
+    const end = stdout.lastIndexOf("\n") + 1;
+    if (end <= parsed) return;
+    const chunk = stdout.slice(parsed, end);
+    parsed = end;
+    if (hooks.cancelled()) return;
+    const hits = await parse(chunk);
+    if (hooks.cancelled()) return;
+    running = await merge(running, hits);
+    hooks.update({
+      hits: running.slice(0, SEARCH_HIT_LIMIT),
+      scanned: filesIn(running),
+      done: false,
+      capped: running.length > SEARCH_HIT_LIMIT,
+    });
   };
+
+  const pump = async () => {
+    if (parsing) {
+      pending = true;
+      return;
+    }
+    parsing = true;
+    try {
+      do {
+        pending = false;
+        await parseNew();
+      } while (pending && !hooks.cancelled());
+    } catch (error) {
+      console.warn("search stream", error);
+    } finally {
+      parsing = false;
+    }
+  };
+
   const result = await runGit(source, args, hooks, (output) => {
-    latest = completeOutput(output);
-    if (latest.length === 0 || timer !== undefined) return;
+    stdout = output;
+    if (timer !== undefined) return;
     timer = setTimeout(() => {
       timer = undefined;
-      void update(latest);
+      void pump();
     }, STREAM_UPDATE_MS);
   });
   if (timer !== undefined) {
     clearTimeout(timer);
     timer = undefined;
   }
-  if (result.cancelled) return { result, hits: lastHits };
-  if (result.output) {
-    await update(completeOutput(result.output.stdout));
-    await chain;
-    const hits = await parse(result.output.stdout);
-    return { result, hits };
-  }
-  await chain;
-  return { result, hits: lastHits };
+  if (result.cancelled) return { result, hits: running };
+  if (result.output) stdout = result.output.stdout;
+  pending = true;
+  await pump();
+  while (parsing) await new Promise((resolve) => setTimeout(resolve, 0));
+  return { result, hits: running };
 }
 
 /**
@@ -403,6 +435,7 @@ async function exactSearch(
     exactArgs(request, globs, large),
     hooks,
     (output) => Search.grepExact(output, request.query, optionsOf(request), SEARCH_HIT_LIMIT + 1),
+    appendHits,
   );
   if (streamed.result.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   if (streamed.result.error) return { state: "error", message: streamed.result.error, scanned: 0, capped: false };
@@ -519,6 +552,7 @@ async function fuzzySearch(
     fuzzyCandidateArgs(prefilter.term, request, globs, large),
     hooks,
     (output) => Search.grepFuzzy(output, request.query, request.matchCase, SEARCH_HIT_LIMIT + 1),
+    mergeFuzzy,
   );
   if (streamed.result.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   if (streamed.result.error) return { state: "error", message: streamed.result.error, scanned: 0, capped: false };
