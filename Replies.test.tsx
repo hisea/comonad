@@ -188,3 +188,19 @@ test("Connect an agent shows the MCP configuration for the open folder and copie
   await app.waitFor("id:agent-config", { state: "gone" });
   await tearDown(folder, data);
 });
+
+test("a --data-dir the app may not write in is ignored, and the configuration leaves it out", async () => {
+  const folder = await copyFixture("replies-ungranted");
+  const app = await openMain(folder, "/Users/nobody/comonad-data");
+  await app.press("id:toggle-annotations");
+  await app.press("id:connect-agent");
+  await app.waitFor("id:agent-config");
+  const snippet = JSON.stringify({ mcpServers: { comonad: { command: "comonad-mcp" } } }, null, 2);
+  expect(app.texts()).toContain(snippet);
+  expect(app.texts().join("\n")).not.toContain("--data-dir");
+  // Annotations still work, kept where the app may keep them.
+  await annotate(app, 2, "m", "Why a String?");
+  await app.waitFor("id:annotation:3");
+  expect(app.texts()).not.toContain("Cannot save annotations");
+  await removeCopy(folder);
+});

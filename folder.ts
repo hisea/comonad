@@ -66,12 +66,24 @@ export function dataDirArgument(args: readonly string[], cwd: string): string | 
   return cwd ? path.resolve(cwd, dir) : path.resolve(dir);
 }
 
+/**
+ * Where a `--data-dir` may be: the tests' write root, the one folder besides
+ * the app's own data directory that `nsh.json` lets the app write in. The app
+ * could not keep a store anywhere else.
+ */
+export const DATA_DIR_ROOT = "/tmp/comonad-tests";
+
+/** `dir` when the app may keep its store there (see DATA_DIR_ROOT); null otherwise. */
+export function usableDataDir(dir: string | null): string | null {
+  return dir !== null && dir.startsWith(DATA_DIR_ROOT + "/") ? dir : null;
+}
+
 let launchDataDir: string | null = null;
 
 /**
  * The data directory the annotation store is in: the one given with
- * `--data-dir` (the tests give one; the app may only write in it when it is
- * in a folder `nsh.json` grants), else the app's own; null when there is none.
+ * `--data-dir` when the app may write there (the tests give one), else the
+ * app's own; null when there is none.
  */
 export function dataDir(): string | null {
   return launchDataDir ?? process.dataDir ?? null;
@@ -86,7 +98,11 @@ export function dataDirGiven(): boolean {
 export async function openLaunchFolder(): Promise<void> {
   const args = await Launch.args();
   const cwd = await Launch.cwd();
-  launchDataDir = dataDirArgument(args, cwd);
+  const given = dataDirArgument(args, cwd);
+  launchDataDir = usableDataDir(given);
+  if (given !== null && launchDataDir === null) {
+    console.warn(`--data-dir ${given} ignored: the app may only write in its own data directory or ${DATA_DIR_ROOT}`);
+  }
   const dir = folderArgument(args, cwd);
   if (dir) await setOpenFolder(dir);
 }

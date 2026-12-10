@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { agentConfig } from "./connect";
-import { dataDirArgument, folderArgument, openFolder, setOpenFolder } from "./folder";
+import { dataDirArgument, folderArgument, openFolder, setOpenFolder, usableDataDir } from "./folder";
 
 const FIXTURE = decodeURIComponent(new URL("./fixtures/sample", import.meta.url).pathname);
 
@@ -37,6 +37,14 @@ test("dataDirArgument takes --data-dir's value; the folder is still the last arg
   expect(dataDirArgument(["/repo"], "/home")).toBe(null);
   expect(dataDirArgument(["--data-dir"], "/home")).toBe(null);
   expect(dataDirArgument(["--data-dir", "--other"], "/home")).toBe(null);
+});
+
+test("a --data-dir is used only where the app may write: the tests' root", () => {
+  expect(usableDataDir("/tmp/comonad-tests/run-1-data")).toBe("/tmp/comonad-tests/run-1-data");
+  expect(usableDataDir("/Users/me/comonad-data")).toBe(null);
+  expect(usableDataDir("/tmp/comonad-tests")).toBe(null);
+  expect(usableDataDir("/tmp/comonad-tests-other/data")).toBe(null);
+  expect(usableDataDir(null)).toBe(null);
 });
 
 test("the agent's MCP configuration goes in the folder's .mcp.json, with the data directory when one is given", () => {
