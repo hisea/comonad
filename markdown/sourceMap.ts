@@ -13,6 +13,7 @@
 // selection that starts or ends on one is not placed rather than guessed.
 
 import type { TextViewBlock, TextViewDocument, TextViewInline } from "nsh/base";
+import { fenceOpen, stripIndent } from "./blocks";
 
 /** A block's rendered text, and where each of its UTF-16 units is in the block's source. */
 export interface BlockMap {
@@ -126,11 +127,8 @@ function walk(doc: TextViewDocument, v: Visitor): TextViewDocument {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * An opening code fence right at the cursor: after white space, a quote's `>`
- * and a list item's marker, the fence and its info string, to the line's end.
- */
-const FENCE_LINE = /[\s>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:`{3,}|~{3,})[^\n]*(?:\n|$)/y;
+/** A block quote's `>` markers, then a list item's marker, at the start of a line. */
+const CONTAINER = /^((?: {0,3}> ?)*)( {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)?/;
 
 /** How far ahead a character of a piece that is not in the source as it shows is looked for. */
 const NEAR = 32;
@@ -226,6 +224,34 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     push(s, (k) => offsets[k]);
   };
 
+  /**
+   * Maps `code`, an indented code block's code, line by line from the source
+   * line at `start`: each line is its source line with up to 4 columns of
+   * indent taken off, as the splitter reads it. False, with nothing mapped,
+   * when the lines are not that.
+   */
+  const indentedCode = (start: number, code: string): boolean => {
+    const offsets: number[] = [];
+    let at = start;
+    const lines = code.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (at > source.length) return false;
+      const nl = source.indexOf("\n", at);
+      const end = nl < 0 ? source.length : nl;
+      const line = source.slice(at, end).replace(/\r$/, "");
+      const body = stripIndent(line, 4);
+      if (body !== lines[i] && !(lines[i] === "" && body.trim() === "")) return false;
+      const from = at + line.length - body.length;
+      for (let j = 0; j < lines[i].length; j++) offsets.push(from + j);
+      // The line break.
+      if (i < lines.length - 1) offsets.push(-1);
+      at = end + 1;
+    }
+    push(code, (k) => offsets[k]);
+    cursor = Math.min(at, source.length);
+    return true;
+  };
+
   /** After a link's text: its `](destination)`, `][label]` or `>` (an autolink) is skipped. */
   const skipLinkTail = () => {
     let k = cursor;
@@ -266,11 +292,20 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
     },
     linkEnd: skipLinkTail,
     codeBlock(b) {
-      // A fenced block's code starts after its opening fence line: its info string (```js) is not code.
-      FENCE_LINE.lastIndex = cursor;
-      const fence = FENCE_LINE.exec(source);
-      if (fence) cursor = fence.index + fence[0].length;
-      piece(b.code);
+      // The code block's first line: the next one with something on it.
+      let k = cursor;
+      while (k < source.length && /\s/.test(source[k])) k++;
+      const lineStart = source.lastIndexOf("\n", k - 1) + 1;
+      const lineEnd = source.indexOf("\n", lineStart) < 0 ? source.length : source.indexOf("\n", lineStart);
+      const line = source.slice(lineStart, lineEnd);
+      const container = CONTAINER.exec(line)!;
+      const content = line.slice(container[0].length);
+      // A fence, as the splitter reads one (indented by 3 spaces at most): its code starts on the next
+      // line, its info string (```js) is not code.
+      if (fenceOpen(content)) {
+        cursor = lineEnd + 1;
+        piece(b.code);
+      } else if (container[0] || !indentedCode(lineStart, b.code)) piece(b.code);
       return b;
     },
   });

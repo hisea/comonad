@@ -254,7 +254,7 @@ function listEnd(lines: string[], i: number, first: Marker): number {
 }
 
 /** `line` with up to `n` columns of indent taken off. */
-function stripIndent(line: string, n: number): string {
+export function stripIndent(line: string, n: number): string {
   let w = 0;
   let k = 0;
   while (k < line.length && w < n) {

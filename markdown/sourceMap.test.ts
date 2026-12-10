@@ -106,6 +106,45 @@ test("a code block's code is found after its opening fence, not in its info stri
   expect(placed(indented, selectIn(indented, "code"))).toBe("code");
 });
 
+test("an indented code block is its source lines less 4 columns of indent, even when one looks like a fence", () => {
+  const source = md("    ```js", "    js", "\t  tabbed", "", "    ```");
+  const [b] = splitMarkdown(source);
+  expect(b.kind).toBe("code");
+  const map = mapOf(b)!;
+  expect(map.text).toBe("```js\njs\n  tabbed\n\n```");
+  // Each line's units are on their own source line, at the column after the indent.
+  const lines = source.split("\n");
+  const starts = lineStarts(source);
+  const at = (k: number) => {
+    const o = map.source[k];
+    const line = starts.filter((s) => s <= o).length - 1;
+    return { line, column: o - starts[line] };
+  };
+  expect(at(map.text.indexOf("```js"))).toEqual({ line: 0, column: 4 });
+  expect(at(map.text.indexOf("js\n"))).toEqual({ line: 0, column: 7 });
+  expect(at(map.text.indexOf("\njs") + 1)).toEqual({ line: 1, column: 4 });
+  expect(at(map.text.indexOf("tabbed"))).toEqual({ line: 2, column: 3 });
+  expect(at(map.text.lastIndexOf("```"))).toEqual({ line: 4, column: 4 });
+  for (let k = 0; k < map.text.length; k++) {
+    if (/\s/.test(map.text[k])) continue;
+    expect(lines[at(k).line][at(k).column]).toBe(map.text[k]);
+  }
+  expect(placed(source, selectIn(source, "js", 1))).toBe("js");
+  const p = placeSelection(selectIn(source, "js", 1), [b], mapOf);
+  expect(p?.ok && p.range.start).toEqual({ line: 1, column: 4 });
+});
+
+test("a fence indented by 1 to 3 spaces is a fence; in a list item too", () => {
+  for (const pad of [" ", "  ", "   "]) {
+    const text = md(`${pad}\`\`\`js`, `${pad}js`, `${pad}\`\`\``);
+    const p = placeSelection(selectIn(text, "js"), splitMarkdown(text), mapOf);
+    expect(p?.ok && p.range.start).toEqual({ line: 1, column: pad.length });
+  }
+  const item = md("- step:", "  ```sh", "  sh", "  ```");
+  const p = placeSelection(selectIn(item, "sh"), splitMarkdown(item), mapOf);
+  expect(p?.ok && p.range.start).toEqual({ line: 2, column: 2 });
+});
+
 test("a selection across blocks runs from the first block's text to the last's", () => {
   const text = md("First paragraph here.", "", "- one", "- two", "", "Last words.");
   const blocks = splitMarkdown(text);
