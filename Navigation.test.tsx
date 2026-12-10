@@ -144,6 +144,27 @@ test("an anchor link within a Markdown file is a history step", async () => {
   await removeCopy(data);
 });
 
+test("an explicit link to the same Markdown file is a history step", async () => {
+  const dir = await copyFixture("nav-link-explicit", MARKDOWN_FIXTURE);
+  const data = await dataDir("nav-link-explicit-data");
+  const filler = Array.from({ length: 80 }, (_, i) => `Filler ${i + 1}.`).join("\n\n");
+  await fs.writeFile(
+    `${dir}/explicit.md`,
+    `# Explicit\n\n[To the deep part](explicit.md#deep-part)\n\nTop marker.\n\n${filler}\n\n# Deep part\n\nDeep marker.\n`,
+  );
+  const app = await start(dir, data);
+  await app.press("text:explicit.md");
+  await app.waitFor("text:To the deep part");
+  expect(top(app, "text:Top marker.")).not.toBe(null);
+
+  await app.press("text:To the deep part");
+  await app.waitFor("text:Deep marker.");
+  await app.keyboard.press("ctrl+minus");
+  await app.waitUntil(() => top(app, "text:Top marker.") !== null);
+  await removeCopy(dir);
+  await removeCopy(data);
+});
+
 test("a jump of more than 20 lines goes into the history, and back restores the line", async () => {
   const dir = await copyFixture("nav-lines");
   const data = await dataDir("nav-lines-data");

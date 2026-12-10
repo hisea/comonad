@@ -243,8 +243,11 @@ function FolderView(props: { path: string }) {
 
   /** Opens `file` from a link in a Markdown file, then goes to its heading `heading`. */
   const openLinked = async (file: string, heading: string | null) => {
-    awaitingAnchor = heading ? file : null;
-    showFile(file, { anchor: heading });
+    // A link to the same file is a step of its own: the heading visit is added
+    // after the top it was followed from, not moved over it.
+    const sameFile = file === openFile();
+    awaitingAnchor = heading && !sameFile ? file : null;
+    showFile(file, { anchor: heading, history: sameFile ? false : undefined });
   };
 
   /** A Markdown heading was gone to: a link's own history step, or the line of the file a link opened. */
