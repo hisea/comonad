@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
+import path from "path";
 import type { ChangeKind } from "./changes";
 import { KIND_MARK } from "./ChangesPanel";
 import { STATE_CLASS } from "./fileState";
@@ -30,7 +31,8 @@ const REFRESH_MS = 1500;
  * `annotated` (absolute paths) are marked, so are those in `changed` with how
  * git sees them, `unsaved`, the files with unsaved changes, and `conflict`,
  * those whose unsaved changes conflict with the disk; `current`, the open
- * file, is selected.
+ * file, is selected. `reveal` asks to expand the folders around a file and
+ * select it (`n` tells two asks for the same file apart).
  */
 export function FileTree(props: {
   root: string;
@@ -40,6 +42,7 @@ export function FileTree(props: {
   conflict?: ReadonlySet<string>;
   changed?: ReadonlyMap<string, ChangeKind>;
   current?: string | null;
+  reveal?: { file: string; n: number } | null;
   /** A directory was read (again), for the Quick Open file list. */
   onListing?: (dir: string, listing: Listing) => void;
 }) {
@@ -97,6 +100,29 @@ export function FileTree(props: {
   cleanup(() => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
+  });
+
+  // "Reveal open file in tree": the folders above it open, and it is selected.
+  let revealedN = -1;
+  effect(() => {
+    const r = props.reveal;
+    if (!r || r.n === revealedN) return;
+    revealedN = r.n;
+    const root = props.root.endsWith(path.sep) ? props.root : props.root + path.sep;
+    const dirs: string[] = [];
+    let dir = path.dirname(r.file);
+    while (dir === props.root || dir.startsWith(root)) {
+      dirs.unshift(dir);
+      if (dir === props.root) break;
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    if (dirs.length > 0) {
+      expanded.update((current) => [...new Set([...current, ...dirs])]);
+      for (const d of dirs) void load(d);
+    }
+    selected.set(r.file);
   });
 
   const childrenOf = (dir: string): TreeItem[] | undefined => {
