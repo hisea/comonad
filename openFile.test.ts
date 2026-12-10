@@ -203,6 +203,50 @@ test("openFile refuses to save a file that is gone", async () => {
   await removeCopy(dir);
 });
 
+test("openFile creates a gone file again, and the file it made is not taken for a change", async () => {
+  const dir = await copyFixture("open-recreate");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, MANUAL);
+  await until(() => file.content() !== null);
+
+  // Not gone: refused.
+  expect(await file.recreate("Mine.\n")).toEqual({ kind: "conflict" });
+  await fs.unlink(path);
+  await file.check();
+  expect(file.state()).toBe("gone");
+
+  expect(await file.recreate("Mine.\n")).toEqual({ kind: "saved" });
+  expect(await fs.readFile(path, "utf8")).toBe("Mine.\n");
+  expect(file.state()).toBe("inStep");
+  expect(file.text()).toBe("Mine.\n");
+  await file.check();
+  expect(file.state()).toBe("inStep");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile never creates a gone file over one another program made there", async () => {
+  const dir = await copyFixture("open-recreate-there");
+  const path = `${dir}/docs/notes.txt`;
+  const file = openFile(path, {
+    ...MANUAL,
+    // Another program makes the file just before the creation.
+    create: async (p, t) => {
+      await fs.writeFile(p, "Theirs.\n");
+      return Files.create(p, t);
+    },
+  });
+  await until(() => file.content() !== null);
+  await fs.unlink(path);
+  await file.check();
+
+  const result = await file.recreate("Mine.\n");
+  expect(result.kind).toBe("conflict");
+  expect(await fs.readFile(path, "utf8")).toBe("Theirs.\n");
+  file.close();
+  await removeCopy(dir);
+});
+
 test("openFile reports a failed write and keeps its text", async () => {
   const dir = await copyFixture("open-save-error");
   const path = `${dir}/docs/notes.txt`;

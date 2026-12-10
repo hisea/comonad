@@ -173,7 +173,7 @@ test("the rendered view follows the disk: changed blocks are drawn again and mar
     .replace("Line 22 of filler.", "Line 22 of filler, changed.");
   await fs.writeFile(file, edited);
   await app.waitFor("text:Line 22 of filler, changed.", { timeout: 1000 });
-  await app.waitFor("text:Changed on disk");
+  await app.waitFor("text:Changed on disk: reloaded");
   await app.wait(200);
   // The same block is still about where it was.
   const after = top(app, "text:Line 20 of filler.");
@@ -183,7 +183,7 @@ test("the rendered view follows the disk: changed blocks are drawn again and mar
   expect(app.count("id:md-changed:52")).toBe(1);
   expect(app.count("id:md-changed:48")).toBe(0);
 
-  await app.waitFor("id:disk-notice", { state: "gone", timeout: 5000 });
+  await app.waitFor("id:status:changed", { state: "gone", timeout: 5000 });
   await removeCopy(dir);
 });
 
@@ -226,7 +226,7 @@ test("a deleted Markdown file stays rendered, marked gone", async () => {
   const dir = await copyFixture("md-gone", MARKDOWN_FIXTURE);
   const app = await openGuide(dir);
   await fs.unlink(`${dir}/guide.md`);
-  await app.waitFor("text:Deleted or moved on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("text:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
   expect(app.shows("id:markdown-view")).toBe(true);
   expect(app.texts()).toContain("Guide");
   await removeCopy(dir);

@@ -39,10 +39,19 @@ export interface OpenFile {
    * Writes `text` over the file, as the user's save of edits made to
    * `base`, the text they started from: refused when the file is gone, when
    * it changed on disk (its size or mtime) since it was read last, or when
-   * what was read last is not `base` (a reload since the edits began). On
-   * success, `text()` is `text` and the file is in step.
+   * what was read last is not `base` (a reload since the edits began; `null`:
+   * what was read last is not text, so a file that became binary or too
+   * large is written over only when the user chose to). On success,
+   * `text()` is `text` and the file is in step.
    */
-  save(text: string, base: string): Promise<SaveResult>;
+  save(text: string, base: string | null): Promise<SaveResult>;
+  /**
+   * Creates the file again with `text`, as the user's save of edits to a file
+   * that is `gone`: refused (`conflict`) unless it is gone, and when another
+   * program made a file at the path meanwhile, which is never written over.
+   * On success, `text()` is `text` and the file is in step.
+   */
+  recreate(text: string): Promise<SaveResult>;
   /** Stops following the disk. */
   close(): void;
 }
@@ -69,6 +78,15 @@ export type FileWriter = (
   expected: { size: number; mtimeMs: number },
 ) => Promise<{ conflict?: string | null; size: number; mtimeMs: number }>;
 
+/**
+ * Creates a file at `path` with `text`, never over one that is there (then
+ * `conflict` says so): resolves with the size and mtime of the file it wrote.
+ */
+export type FileCreator = (
+  path: string,
+  text: string,
+) => Promise<{ conflict?: string | null; size: number; mtimeMs: number }>;
+
 export interface OpenFileOptions {
   /** How often the file is polled, in milliseconds. */
   pollMs?: number;
@@ -76,6 +94,8 @@ export interface OpenFileOptions {
   noticeMs?: number;
   /** How a save writes the file (default `Files.save`: a temporary file renamed over it). */
   write?: FileWriter;
+  /** How `recreate` creates the file (default `Files.create`). */
+  create?: FileCreator;
 }
 
 /** What a `stat` of the file says, to tell a change by. */
@@ -99,6 +119,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
   const pollMs = options.pollMs ?? 250;
   const noticeMs = options.noticeMs ?? 3000;
   const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
+  const create: FileCreator = options.create ?? ((p, t) => Files.create(p, t));
 
   const state = signal<DiskState>("inStep");
   const content = signal<FileContent | null>(null);
@@ -218,12 +239,15 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     return next;
   };
 
-  const save = (text: string, base: string): Promise<SaveResult> =>
+  const save = (text: string, base: string | null): Promise<SaveResult> =>
     exclusive(async (): Promise<SaveResult> => {
       const shown = content();
-      if (closed || shown?.kind !== "text") return { kind: "error", message: "The file is not open as text." };
+      if (closed || shown === null || shown.kind === "error") {
+        return { kind: "error", message: "The file is not open." };
+      }
       // Changed on disk since the edits began, or since it was read (or gone): not written over.
-      if (shown.text !== base || state() === "gone") return { kind: "conflict" };
+      if (textOf(shown) !== base || state() === "gone") return { kind: "conflict" };
+      const bom = shown.kind === "text" && shown.bom === true;
       let stats: { size: number; mtimeMs: number };
       try {
         stats = await fs.stat(path);
@@ -236,31 +260,51 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       let written: { size: number; mtimeMs: number };
       try {
         const expected = { size: stats.size, mtimeMs: stats.mtimeMs };
-        const result = await write(path, shown.bom ? "\uFEFF" + text : text, expected);
+        const result = await write(path, bom ? "\uFEFF" + text : text, expected);
         if (result.conflict) return { kind: "conflict", message: result.conflict };
         written = result;
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
-      // The file as saved is what was read last, so the polls do not take the
-      // save for a change; but only while the path still holds that file: one
-      // another program put there since is reloaded by the next poll.
+      return saved(text, bom, written);
+    });
+
+  /** After a write of `text` that made a file of size and mtime `written`: in step with it. */
+  const saved = async (text: string, bom: boolean, written: { size: number; mtimeMs: number }): Promise<SaveResult> => {
+    // The file as saved is what was read last, so the polls do not take the
+    // save for a change; but only while the path still holds that file: one
+    // another program put there since is reloaded by the next poll.
+    try {
+      const now = await fs.stat(path);
+      const same = now.size === written.size && Math.abs(now.mtimeMs - written.mtimeMs) < 1;
+      seen = same ? signature(now) : `saved:${signature(written)}`;
+    } catch {
+      seen = null;
+    }
+    if (closed) return { kind: "saved" };
+    clearNotice();
+    batch(() => {
+      content.set(bom ? { kind: "text", text, bom: true } : { kind: "text", text });
+      changes.set([]);
+      state.set("inStep");
+    });
+    return { kind: "saved" };
+  };
+
+  const recreate = (text: string): Promise<SaveResult> =>
+    exclusive(async (): Promise<SaveResult> => {
+      const shown = content();
+      if (closed || shown?.kind !== "text") return { kind: "error", message: "The file is not open as text." };
+      if (state() !== "gone") return { kind: "conflict" };
+      let result: Awaited<ReturnType<FileCreator>>;
       try {
-        const now = await fs.stat(path);
-        const same = now.size === written.size && Math.abs(now.mtimeMs - written.mtimeMs) < 1;
-        seen = same ? signature(now) : `saved:${signature(written)}`;
-      } catch {
-        seen = null;
+        result = await create(path, shown.bom ? "\uFEFF" + text : text);
+      } catch (e) {
+        return { kind: "error", message: messageOf(e) };
       }
-      if (closed) return { kind: "saved" };
-      clearNotice();
-      batch(() => {
-        content.set(shown.bom ? { kind: "text", text, bom: true } : { kind: "text", text });
-        changes.set([]);
-        state.set("inStep");
-      });
-      return { kind: "saved" };
+      if (result.conflict) return { kind: "conflict", message: result.conflict };
+      return saved(text, shown.bom === true, result);
     });
 
   const loop = async () => {
@@ -277,6 +321,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     changedLines: () => changes(),
     check,
     save,
+    recreate,
     close: () => {
       closed = true;
       if (pollTimer !== undefined) clearTimeout(pollTimer);

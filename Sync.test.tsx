@@ -30,7 +30,7 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
   const app = await openCopy(dir);
   await app.press("text:long.txt");
   await app.waitFor("text:line 0");
-  expect(app.shows("id:disk-notice")).toBe(false);
+  expect(app.shows("id:status:changed")).toBe(false);
 
   await app.scroll("id:code-editor", 2000);
   await app.waitFor("text:line 150");
@@ -44,10 +44,10 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
   await app.waitUntil(() => app.value("id:code-editor")?.includes("line 200, changed") ?? false, { timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1000);
   expect(app.layout("text:line 150")!.y).toBe(before);
-  await app.waitFor("text:Changed on disk");
+  await app.waitFor("text:Changed on disk: reloaded");
 
   // The notice goes away by itself; the text stays as reloaded.
-  await app.waitFor("id:disk-notice", { state: "gone", timeout: 5000 });
+  await app.waitFor("id:status:changed", { state: "gone", timeout: 5000 });
   expect(app.value("id:code-editor")).toContain("line 200, changed");
   await removeCopy(dir);
 });
@@ -61,15 +61,15 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
   await app.waitUntil(() => app.value("id:code-editor") === text);
 
   await fs.unlink(file);
-  await app.waitFor("text:Deleted or moved on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("text:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
   expect(app.value("id:code-editor")).toBe(text);
   // It stays: it does not go away by itself.
   await app.wait(1500);
-  expect(app.shows("id:disk-notice")).toBe(true);
+  expect(app.shows("id:status:changed")).toBe(true);
 
   // Re-created as it was: in step again, no notice.
   await fs.writeFile(file, text);
-  await app.waitFor("id:disk-notice", { state: "gone", timeout: 1000 });
+  await app.waitFor("id:status:changed", { state: "gone", timeout: 1000 });
   expect(app.value("id:code-editor")).toBe(text);
   await removeCopy(dir);
 });
@@ -80,9 +80,9 @@ test("the gone notice goes when another file is opened", async () => {
   await app.press("text:README.md");
   await app.waitFor("id:markdown-view");
   await fs.rename(`${dir}/README.md`, `${dir}/README.old.md`);
-  await app.waitFor("id:disk-notice", { timeout: 1000 });
+  await app.waitFor("id:status:changed", { timeout: 1000 });
   await app.press("text:Zeta.toml");
-  await app.waitFor("id:disk-notice", { state: "gone" });
+  await app.waitFor("id:status:changed", { state: "gone" });
   await removeCopy(dir);
 });
 

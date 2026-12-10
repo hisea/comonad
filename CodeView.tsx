@@ -1,6 +1,8 @@
-import { batch, cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
 import {
+  AlertDialog,
   Button,
+  DiffView,
   Editor,
   type EditorBlock,
   type EditorDecoration,
@@ -28,8 +30,9 @@ import { relativeTo } from "./annotations/paths";
 import type { LineChange } from "./diff";
 import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
 import { type FileContent, READ_LIMIT } from "./file";
+import { type FileState, fileState, STATE_CLASS, stateText } from "./fileState";
 import { type AnchorRequest, MarkdownView } from "./MarkdownView";
-import { type DiskState, openFile } from "./openFile";
+import { openFile, type SaveResult } from "./openFile";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
@@ -460,7 +463,6 @@ interface EditState {
 function FileHeader(props: {
   file: string;
   root: string | null;
-  state: DiskState;
   edit: EditState;
   /** A Markdown file: how it is shown; `null` for other files. */
   mode: MarkdownMode | null;
@@ -473,11 +475,6 @@ function FileHeader(props: {
         <Text testID="file-path" class="line-clamp-1 text-sm text-foreground">
           {shown()}
         </Text>
-        <If when={props.edit.unsaved}>
-          <Text testID="unsaved-mark" accessibilityLabel="Unsaved changes" class="text-xs text-foreground">
-            ● Unsaved
-          </Text>
-        </If>
       </View>
       <If when={props.edit.notice}>
         {(text) => (
@@ -514,18 +511,88 @@ function FileHeader(props: {
           <Text class="text-xs text-foreground">{props.edit.editable ? "Editing" : "Edit"}</Text>
         </Button>
       </If>
-      <If when={props.state === "changed"}>
-        <Text testID="disk-notice" class="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
-          Changed on disk
-        </Text>
-      </If>
-      <If when={props.state === "gone"}>
-        <Text testID="disk-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">
-          Deleted or moved on disk: showing the last text read
-        </Text>
-      </If>
     </View>
   );
+}
+
+/** The open file's status line: one of the four states, in words, in its color. */
+function StatusLine(props: { state: FileState; gone: boolean }) {
+  return (
+    <View class="flex-row items-center gap-1.5 border-t border-border px-3 py-1">
+      <Text class={`text-xs ${STATE_CLASS[props.state]}`}>●</Text>
+      <Text testID={`status:${props.state}`} class={`text-xs ${STATE_CLASS[props.state]}`}>
+        {stateText(props.state, props.gone)}
+      </Text>
+    </View>
+  );
+}
+
+/** The bar over a file in conflict, until it is resolved: keep mine, take the disk's, or compare them. */
+function ConflictBar(props: {
+  gone: boolean;
+  comparing: boolean;
+  onKeepMine: () => void;
+  onTakeDisk: () => void;
+  onCompare: () => void;
+}) {
+  const button = (testID: string, label: string, onPress: () => void, active = false) => (
+    <Button
+      testID={testID}
+      accessibilityLabel={label}
+      onPress={onPress}
+      class={`rounded-sm border border-red-500/40 px-2 py-0.5 hover:bg-red-500/15 ${active ? "bg-red-500/15" : ""}`}
+    >
+      <Text class="text-xs text-foreground">{label}</Text>
+    </Button>
+  );
+  return (
+    <View testID="conflict-bar" class="flex-row items-center gap-2 border-b border-red-500/40 bg-red-500/10 px-3 py-1.5">
+      <Text class="flex-1 text-xs text-red-700 dark:text-red-300">
+        {props.gone
+          ? "This file was deleted or renamed on disk while you edited it."
+          : "This file changed on disk while you edited it."}
+      </Text>
+      {button("keep-mine", "Keep mine", props.onKeepMine)}
+      {button("take-disk", props.gone ? "Discard mine" : "Take disk version", props.onTakeDisk)}
+      {button("compare", props.comparing ? "Hide comparison" : "Compare", props.onCompare, props.comparing)}
+    </View>
+  );
+}
+
+/** The buttons of a conflict's confirmations, by what `AlertDialog.show` reports. */
+export const CONFIRM_ACTIONS = {
+  keepMine: "Keep mine",
+  takeDisk: "Take disk version",
+  discard: "Discard mine",
+  cancel: "Cancel",
+} as const;
+
+/** Asks before a conflict's resolution: whether the user confirmed it. */
+async function confirm(title: string, description: string, label: string): Promise<boolean> {
+  const { action } = await AlertDialog.show({
+    title,
+    description,
+    actions: [
+      { id: "confirm", label, role: "destructive" },
+      { id: "cancel", label: CONFIRM_ACTIONS.cancel, role: "cancel" },
+    ],
+    closeOnEscape: true,
+  });
+  return action === "confirm";
+}
+
+/** Asks once to show notifications (of conflicts), as the user starts editing: a conflict needs edits. */
+let askedNotifications = false;
+function askForNotifications(): void {
+  if (askedNotifications) return;
+  askedNotifications = true;
+  void (async () => {
+    try {
+      if ((await Notifications.permission()) === "default") await Notifications.requestPermission();
+    } catch {
+      // Not granted or not available here: conflicts still show in the app.
+    }
+  })();
 }
 
 /** One open file, following the disk until it is closed (another file opened). */
@@ -557,6 +624,8 @@ function FileView(props: {
   const isText = computed(() => open.content()?.kind === "text");
   const editable = signal(false);
   const buffer = signal<string | null>(null);
+  // The editor stays while there are edits, even when the file on disk is no longer text.
+  const showsText = computed(() => isText() || buffer() !== null);
   const notice = signal<string | null>(null);
   let base = "";
   const unsaved = computed(() => buffer() !== null);
@@ -575,28 +644,108 @@ function FileView(props: {
     buffer.set(next);
   };
 
+  // How the file stands: the four states of the status line. `diskMoved`:
+  // with edits, the disk's text is no longer the one they began from.
+  const gone = computed(() => open.state() === "gone");
+  const diskMoved = signal(false);
+  const state = computed(() => fileState(open.state(), unsaved(), diskMoved()));
+  const conflict = computed(() => state() === "conflict");
+  // As the disk's text is read again while there are edits: back to where
+  // they began, no conflict; the same as the edits, nothing is unsaved.
+  effect(() => {
+    const disk = open.text();
+    untracked(() => {
+      const b = buffer();
+      if (b === null) return diskMoved.set(false);
+      // Replaced on disk by a file that is not text (binary, too large).
+      if (disk === null) return diskMoved.set(open.content() !== null);
+      if (open.state() !== "gone" && editorText(disk) === b) {
+        base = disk;
+        batch(() => {
+          diskMoved.set(false);
+          buffer.set(null);
+        });
+        return;
+      }
+      diskMoved.set(disk !== base);
+    });
+  });
+
+  /** After a write of `written`, made from the editor's text `b`: says whether it saved. */
+  const settle = (result: SaveResult, b: string, written: string): boolean => {
+    if (result.kind !== "saved") {
+      notice.set(
+        result.kind === "conflict" && !result.message
+          ? "Not saved: the file changed on disk since it was opened"
+          : `Not saved: ${result.message}`,
+      );
+      return false;
+    }
+    notice.set(null);
+    base = written;
+    batch(() => {
+      diskMoved.set(false);
+      // Typed on while it saved: still unsaved.
+      if (buffer() === b) buffer.set(null);
+    });
+    return true;
+  };
+
   let saving: Promise<boolean> | null = null;
-  const save = (): Promise<boolean> => {
+  /**
+   * Writes the edits: `save`, over the file as the edits began from it;
+   * `over` (Keep mine), over the file as read last; `recreate` (Keep mine
+   * on a deleted file), as the file again, never over one that is there.
+   */
+  const write = (how: "save" | "over" | "recreate"): Promise<boolean> => {
     saving ??= (async () => {
       const b = buffer();
       if (b === null) return true;
       const written = withLineEnding(b, lineEnding(base));
-      const result = await open.save(written, base);
-      if (result.kind !== "saved") {
-        notice.set(
-          result.kind === "conflict" && !result.message
-            ? "Not saved: the file changed on disk since it was opened"
-            : `Not saved: ${result.message}`,
-        );
-        return false;
-      }
-      notice.set(null);
-      base = written;
-      // Typed on while it saved: still unsaved.
-      if (buffer() === b) buffer.set(null);
-      return true;
+      const result =
+        how === "save"
+          ? await open.save(written, base)
+          : how === "recreate"
+            ? await open.recreate(written)
+            : await open.save(written, open.text());
+      return settle(result, b, written);
     })().finally(() => (saving = null));
     return saving;
+  };
+  const save = () => write("save");
+
+  // Resolving a conflict, each way after the user confirms it.
+  const name = path.basename(props.file);
+  const comparing = signal(false);
+  effect(() => {
+    if (!conflict()) untracked(() => comparing() && comparing.set(false));
+  });
+  const keepMine = async () => {
+    const recreating = gone();
+    const ok = await confirm(
+      recreating ? `Create ${name} again with your text?` : `Save your version of ${name} over the disk's?`,
+      recreating
+        ? "It was deleted or renamed on disk. Your text is saved at its old path."
+        : "The version on disk now is replaced by yours.",
+      CONFIRM_ACTIONS.keepMine,
+    );
+    // As confirmed: a file confirmed to be created again is never written over, should one appear meanwhile.
+    if (ok && conflict()) await write(recreating ? "recreate" : "over");
+  };
+  const takeDisk = async () => {
+    const ok = await confirm(
+      `Discard your changes to ${name}?`,
+      gone()
+        ? "It was deleted or renamed on disk: the last text read stays shown, and your edits are lost."
+        : "The version on disk is shown, and your edits are lost.",
+      gone() ? CONFIRM_ACTIONS.discard : CONFIRM_ACTIONS.takeDisk,
+    );
+    if (!ok || !conflict()) return;
+    notice.set(null);
+    batch(() => {
+      diskMoved.set(false);
+      buffer.set(null);
+    });
   };
 
   // A Markdown file opens rendered, the edits included; its source is the
@@ -605,7 +754,7 @@ function FileView(props: {
   // source line at the top of the view.
   const markdown = isMarkdown(props.file);
   const mode = signal<MarkdownMode>("rendered");
-  const rendered = computed(() => markdown && isText() && mode() === "rendered");
+  const rendered = computed(() => markdown && showsText() && mode() === "rendered");
   const startLine = signal(0);
   let topLine = 0;
   let editor: EditorRef | undefined;
@@ -633,9 +782,12 @@ function FileView(props: {
   };
 
   const toggle = () => {
-    if (!isText()) return;
+    if (!showsText()) return;
     // Editing is in the source.
-    if (!editable()) void setMode("source");
+    if (!editable()) {
+      void setMode("source");
+      askForNotifications();
+    }
     editable.update((v) => !v);
   };
   // "always": the editor has the focus, and counts as editing.
@@ -656,7 +808,9 @@ function FileView(props: {
   }
 
   // The app knows of the unsaved changes, to ask before they would be lost.
-  effect(() => setUnsaved(props.file, unsaved() ? { file: props.file, save } : null));
+  effect(() =>
+    setUnsaved(props.file, unsaved() ? { file: props.file, conflict: conflict(), gone: gone(), save } : null),
+  );
   cleanup(() => setUnsaved(props.file, null));
 
   // As the file is read (again) or edited, its annotations are found in it again and the stale ones noted.
@@ -671,23 +825,32 @@ function FileView(props: {
       <FileHeader
         file={props.file}
         root={props.root}
-        state={open.state()}
         edit={{
-          canEdit: isText(),
+          canEdit: showsText(),
           editable: editable(),
           unsaved: unsaved(),
           notice: notice(),
           onToggle: toggle,
           onSave: () => void save(),
         }}
-        mode={markdown && isText() ? mode() : null}
+        mode={markdown && showsText() ? mode() : null}
         onMode={(m) => void setMode(m)}
       />
       <If when={open.content()}>
         {(content) => (
-          // The views stay while the text changes, so a reload keeps the scroll position.
-          <If when={content().kind === "text"} else={<Message text={describe(content())} />}>
-            <View class={rendered() ? "hidden" : "flex-1"}>
+          // The editor stays while the text changes, so a reload keeps the scroll position.
+          <If when={content().kind === "text" || unsaved()} else={<Message text={describe(content())} />}>
+            <If when={conflict()}>
+              <ConflictBar
+                gone={gone()}
+                comparing={comparing()}
+                onKeepMine={() => void keepMine()}
+                onTakeDisk={() => void takeDisk()}
+                onCompare={() => comparing.update((v) => !v)}
+              />
+            </If>
+            {/* Hidden, not unmounted, while Markdown is rendered or compared: the edit history stays. */}
+            <View class={rendered() || comparing() ? "hidden" : "flex-1"}>
               <TextView
                 file={props.file}
                 path={relative}
@@ -701,7 +864,17 @@ function FileView(props: {
                 onEditor={(e) => (editor = e)}
               />
             </View>
-            <If when={rendered()}>
+            <If when={comparing()}>
+              {/* The disk's version on the left, mine on the right. */}
+              <DiffView
+                testID="compare-view"
+                class="flex-1"
+                oldValue={gone() ? "" : editorText(diskText())}
+                newValue={value()}
+                language={name}
+              />
+            </If>
+            <If when={rendered() && !comparing()}>
               <MarkdownView
                 file={props.file}
                 root={props.root}
@@ -715,6 +888,9 @@ function FileView(props: {
             </If>
           </If>
         )}
+      </If>
+      <If when={showsText()}>
+        <StatusLine state={state()} gone={gone()} />
       </If>
     </View>
   );
