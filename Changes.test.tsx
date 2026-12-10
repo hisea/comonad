@@ -91,11 +91,19 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   expect(app.texts()).toContain("← Old name.toml");
   expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Added: src/main.rs");
   expect(app.accessibility("id:change:src/removed.rs")?.label).toBe("Deleted: src/removed.rs");
-  // A deleted file cannot be opened; another opens in the code view and is selected in the tree.
-  await expect(app.press("id:change:src/removed.rs")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+  // A file pressed shows its diff in place of the code view, a deleted one too; the row is marked as the one shown.
   await app.press("id:change:src/main.rs");
-  await app.waitUntil(() => app.value("id:code-editor")?.includes("fn main") ?? false);
+  await app.waitFor("id:diff-view");
+  expect(app.texts()).toContain("fn main() {");
   expect(app.texts()).toContain("src/main.rs");
+  expect(app.accessibility("id:change:src/main.rs")?.selected).toBe(true);
+  await app.press("id:change:src/removed.rs");
+  await app.waitUntil(() => app.texts().includes("src/removed.rs"));
+  expect(app.accessibility("id:change:src/main.rs")?.selected).toBe(false);
+  // The tree goes back to the code view.
+  await app.press("id:file-tree >> text:README.md");
+  await app.waitUntil(() => app.value("id:code-editor")?.startsWith("# Sample") ?? false);
+  expect(app.shows("id:diff-pane")).toBe(false);
 });
 
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {
