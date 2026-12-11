@@ -98,6 +98,20 @@ test("the picker lists worktrees, then local branches, with their commits", asyn
   await cleanup(root, agent);
 });
 
+test("typing filters the picker and a filtered branch can still be chosen", async () => {
+  const { root, agent } = await fixture("filter");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:main");
+  await app.type("id:location-input", "agent");
+  await app.waitFor("id:location-branch:agent");
+  await app.waitUntil(() => !app.shows("id:location-branch:main"));
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
+  await cleanup(root, agent);
+});
+
 test("a branch opens read-only, from git objects, and changes nothing on disk", async () => {
   const { root, agent } = await fixture("branch-view");
   const before = await fs.readFile(path.join(root, "readme.txt"), "utf8");
