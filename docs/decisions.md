@@ -5,6 +5,21 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-11
 
+- **Editing is a full second use.** Reading stays first, but editing is no longer kept to small
+  changes: it covers what VS Code and Zed offer for editing text, without language servers, plugins
+  or auto-save. This replaces "Editing is kept for small changes" (2026-12-09) and the Obsidian
+  entry's "Nothing here creates or edits a note" (Markdown notes can now be edited; the vault's
+  index and links follow the edits). It covers: file operations in the tree (new, rename, move,
+  duplicate, delete to the trash); find and replace in a file and across the folder; the editor's
+  full command set (multiple carets, line moves, comments, folding) with VS Code's keys; Markdown
+  editing with a source and preview split; a vim mode about as complete as VS Code's Vim extension
+  and Zed's vim mode; and keybindings the user can change, from a base keymap of either VS Code or
+  Vim. Code structure comes from tree-sitter, parsed in `comonad-native` off the UI thread: an
+  outline, go to symbol in the file and in the folder, go to definition and references by name
+  across the folder, and syntax-aware selection and movement. No language servers. Unchanged: the
+  disk is the source of truth, saving is by hand, the four file states, annotations never modify
+  the file.
+
 - **Annotations per branch.** One annotation set per repository and branch, identified by the repository's common git directory, so a branch has the same set in its own worktree and when browsed read-only from another. A detached HEAD keeps one set per commit; a folder outside a repository keeps one per folder. A checkout, seen when HEAD changes, switches the panel, the tree marks, the code view and "Copy for agent" to the new branch's set, and nothing is moved or deleted. A branch renamed outside Comonad offers its old set for the new name once; a deleted branch's set stays readable from the panel's scope menu until the user removes it. The panel's header names the scope, and "Copy for agent" names the branch and commit at the top. Existing per-folder store files are assigned, on first load, to the branch checked out then, with the old file kept as a backup; `comonad-mcp` resolves a folder's scope the same way, in `ext/comonad-native/src/scope.rs`, and sees only that branch's annotations.
 - **Worktrees and branches.** Choosing a worktree switches the current window's folder in place,
   with Back returning to the previous one; Command+Enter in the picker opens it in a new window.
