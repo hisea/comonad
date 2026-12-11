@@ -41,9 +41,38 @@ reading, disk sync and editing, `src/code/` the code view and find, `src/markdow
 Markdown and diagrams, `src/diff/` changes and diffs, `src/annotations/` the annotation model,
 store, export and MCP connect UI, and `src/search/` Quick Open, the fuzzy matcher and search.
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
-`docs/`, `vendor/` and `ext/comonad-native/` stay where they are.
+`docs/`, `vendor/` and `ext/comonad-native/` stay where they are. `src/open/` resolves files the
+system, a `comonad://` link or the command line asks for and the windows that show them.
 
-## Appearance and themes
+## Opening files from the system and the terminal
+
+Comonad opens Markdown, the source-code files the code view highlights, plain text, JSON/YAML/TOML and the image formats the image viewer shows. The list lives in one place, `nsh.json`'s `fileTypes`; macOS shows Comonad in Finder's Open With for those types, and double-clicking one opens it. A file opens in a window for its git repository root (or its parent folder outside a repository), with the file open and selected in the tree. A window already showing that folder is reused and brought to the front; another folder opens another window. A path that does not exist shows a quiet notice and changes nothing.
+
+Build and install the app for daily use (needs `nsh`):
+
+```sh
+scripts/install-macos.sh
+```
+
+This builds the release app and copies it to `~/Applications/Comonad.app`, then registers it with Launch Services. Make it the default for Markdown and code files in Finder: right-click one, choose **Open With > Comonad**, then **Change All**. The `duti` tool does the same for the declared extensions:
+
+```sh
+duti -s app.comonad .md all
+duti -s app.comonad .rs all
+duti -s app.comonad .ts all
+```
+
+Repeat for the other extensions in `nsh.json` (`duti -s app.comonad .py all`, and so on). Terminals open a file link with the default app for that file's type, so with the types set, a path printed by Claude Code, pi or another agent opens in Comonad.
+
+For the terminal, install the `comonad` command from the command palette: **Install command-line tool**. It writes a small shell script into `~/.local/bin` or `/usr/local/bin`, whichever is writable and on `PATH`, asking before it replaces one. Then:
+
+```sh
+comonad path/to/file.rs:12:3   # open at line 12, column 3 (both 1-based)
+comonad path/to/repo           # open a folder
+```
+
+The command hands the path to the running app through the `comonad://` link (or starts it), so it also works for links from other programs. A later command-line launch uses the app's second-instance channel where the platform has one.
+
 
 Appearance is System (the default), Light or Dark; System follows the system's own changes
 live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and Nord. The

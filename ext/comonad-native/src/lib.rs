@@ -181,6 +181,17 @@ impl Files {
         })
     }
 
+    /// Whether the file or folder at `path` can be read by the user: a file
+    /// is opened, a folder is listed. Permission is the user's, not only the
+    /// mode bits (an ACL can allow or refuse), and opening a folder is what
+    /// the tree will do. Resolves `false` for a missing path or another kind
+    /// of file.
+    pub fn readable(path: String) -> Later<bool> {
+        Later::new(async move {
+            blocking(move || readable(&path)).await.map_err(|e| e.to_string())
+        })
+    }
+
     /// Creates the file at `path` with `text` (UTF-8), as the user's save of
     /// a file that was deleted: the text goes to a temporary file in the
     /// directory, which is then hard-linked at the path, so no partial file
@@ -194,6 +205,15 @@ impl Files {
                 Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
             })
         })
+    }
+}
+
+/// `Files.readable`.
+fn readable(path: &str) -> bool {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::read_dir(path).is_ok(),
+        Ok(meta) if meta.is_file() => std::fs::File::open(path).is_ok(),
+        _ => false,
     }
 }
 
@@ -448,7 +468,7 @@ fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{Expected, Step, create, save, save_with};
+    use super::{Expected, Step, create, readable, save, save_with};
     use std::os::unix::fs::PermissionsExt;
 
     /// The file's size and mtime now, as a caller that just read it has them.
@@ -511,6 +531,17 @@ mod tests {
         assert!(create(file.to_str().unwrap(), "mine\n").unwrap().conflict().is_some());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn readable_sees_files_folders_and_missing_paths() {
+        let dir = temp_dir("readable");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "text\n").unwrap();
+        assert!(readable(file.to_str().unwrap()));
+        assert!(readable(dir.to_str().unwrap()));
+        assert!(!readable(dir.join("missing.txt").to_str().unwrap()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
