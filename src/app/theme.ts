@@ -38,6 +38,12 @@ export interface ThemeColors {
   "diff-removed": string;
   "diff-added-strong": string;
   "diff-removed-strong": string;
+  /** Changed files in the tree and the Changes panel: 3:1 or better on the sidebar and selected row. */
+  "change-added": string;
+  "change-untracked": string;
+  "change-modified": string;
+  "change-renamed": string;
+  "change-deleted": string;
   "chart-1": string;
   "chart-2": string;
   "chart-3": string;
@@ -98,6 +104,11 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   "diff-removed": "#ef44441f",
   "diff-added-strong": "#22c55e3d",
   "diff-removed-strong": "#ef44443d",
+  "change-added": "#1d7a4b",
+  "change-untracked": "#1d7a4b",
+  "change-modified": "#a65c00",
+  "change-renamed": "#6d28d9",
+  "change-deleted": "#b91c1c",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",
@@ -138,6 +149,11 @@ export const NEUTRAL_DARK: ThemeColors = {
   "diff-removed": "#ef444426",
   "diff-added-strong": "#22c55e33",
   "diff-removed-strong": "#ef444433",
+  "change-added": "#5fcf9a",
+  "change-untracked": "#5fcf9a",
+  "change-modified": "#f5a524",
+  "change-renamed": "#c4b5fd",
+  "change-deleted": "#fca5a5",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",

@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
+import { NEUTRAL_LIGHT } from "../app/theme";
 import { createAnnotation } from "../annotations/model";
 import { WORK } from "../testing/testing";
 import { readRepository } from "./repository";
@@ -130,6 +131,14 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.press("id:branch-compare");
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
+  // The tree follows the branch comparison, not the working tree's changes.
+  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:readme.txt")?.color).toBe(NEUTRAL_LIGHT.foreground + "ff");
+  // The open file stays selected; another row shows the branch's color.
+  expect(app.spanStyle("id:file-tree >> text:main.txt")?.color).toBe(NEUTRAL_LIGHT["accent-foreground"] + "ff");
+  await app.press("id:file-tree >> text:readme.txt");
+  await app.waitFor("id:file-tree >> text:main.txt");
+  expect(app.spanStyle("id:file-tree >> text:main.txt")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
   // A deleted branch file opens as its comparison, not as a missing file.
   await app.waitFor("id:change:gone.txt");
   await app.press("id:change:gone.txt");

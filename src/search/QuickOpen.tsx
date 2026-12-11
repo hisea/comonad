@@ -8,6 +8,7 @@ import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
 import { activeThemeId, setThemeId } from "../app/settings";
+import { FileIcon } from "../files/FileIcon";
 import { themes } from "../app/theme";
 import { RESULT_LIMIT, type RankedPath } from "./fuzzy";
 import { openPathRanker, type PathRanker } from "./pathRank";
@@ -67,6 +68,7 @@ function MatchedText(props: { text: string; positions: readonly number[]; testID
 }
 
 function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void }) {
+  const name = props.entry.path.slice(props.entry.path.lastIndexOf("/") + 1);
   return (
     <Button
       testID={`quick:${props.entry.path}`}
@@ -74,10 +76,11 @@ function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void 
       accessibilityState={{ selected: props.selected }}
       focusable={false}
       onPress={props.onPress}
-      class={`w-full flex-row items-center rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+      class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
         props.selected ? "bg-accent" : ""
       }`}
     >
+      <FileIcon testID={`quick-icon:${props.entry.path}`} name={name} />
       <MatchedText
         text={props.entry.path}
         positions={props.entry.positions}

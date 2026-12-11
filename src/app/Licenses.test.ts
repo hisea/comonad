@@ -42,9 +42,21 @@ test("every bundled theme, grammar and asset is listed", () => {
     "VS Code Dark+ and Light+ themes",
     "textmate-grammars-themes",
     "mermaid",
+    "material-icon-theme",
   ]) {
     expect([name, names.has(name)]).toEqual([name, true]);
   }
+});
+
+test("material-icon-theme is listed at the version the app pins", async () => {
+  const pkg = JSON.parse(await fs.readFile(path.join(ROOT, "package.json"), "utf8")) as {
+    devDependencies?: Record<string, string>;
+  };
+  const icons = notices.components.find((component) => component.name === "material-icon-theme");
+  expect(icons).toBeTruthy();
+  expect(icons!.version).toBe(pkg.devDependencies?.["material-icon-theme"]);
+  expect(icons!.kind).toBe("asset");
+  expect(icons!.license).toBe("MIT");
 });
 
 test("giallo is stated as unmodified under EUPL-1.2, with its version and source", async () => {

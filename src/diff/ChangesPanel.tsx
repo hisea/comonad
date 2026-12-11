@@ -4,15 +4,17 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { type Base, baseLabel, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
+import { FileIcon } from "../files/FileIcon";
 import type { FolderChanges } from "./folderChanges";
 import type { Git } from "./git";
 
 /** The letter and color that mark a change, in the panel and the tree. */
 export const KIND_MARK: Record<ChangeKind, { letter: string; label: string; class: string }> = {
-  added: { letter: "A", label: "Added", class: "text-emerald-600 dark:text-emerald-400" },
-  modified: { letter: "M", label: "Modified", class: "text-orange-600 dark:text-orange-400" },
-  deleted: { letter: "D", label: "Deleted", class: "text-red-600 dark:text-red-400" },
-  renamed: { letter: "R", label: "Renamed", class: "text-violet-600 dark:text-violet-400" },
+  added: { letter: "A", label: "Added", class: "text-change-added" },
+  untracked: { letter: "U", label: "Untracked", class: "text-change-untracked" },
+  modified: { letter: "M", label: "Modified", class: "text-change-modified" },
+  deleted: { letter: "D", label: "Deleted", class: "text-change-deleted" },
+  renamed: { letter: "R", label: "Renamed", class: "text-change-renamed" },
 };
 
 function fileName(p: string): string {
@@ -122,7 +124,8 @@ function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: str
       onPress={() => props.onOpen(props.change.path)}
       class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.current ? "bg-accent" : ""}`}
     >
-      <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium ${mark().class}`}>{mark().letter}</Text>
+      <FileIcon testID={`change-icon:${props.change.path}`} name={fileName(props.change.path)} />
+      <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium aria-selected:text-accent-foreground ${mark().class}`}>{mark().letter}</Text>
       <Text class={`line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
       <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.change.from !== undefined ? `← ${props.change.from}` : dirName(props.change.path)}

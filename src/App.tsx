@@ -22,7 +22,7 @@ import { loadInstalledFonts } from "./app/fonts";
 import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
-import { type Base, type Change, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
+import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
@@ -531,6 +531,12 @@ function FolderView(props: {
     const r = branchChangesResult();
     if (!b || r?.state !== "ok") return changesByPath(props.path, changeList());
     return changesByPath(b.root, r.changes);
+  });
+  const activeChangedFolders = computed(() => {
+    const b = browsing();
+    const r = branchChangesResult();
+    if (!b || r?.state !== "ok") return changedFolders(changesByPath(props.path, changeList()), props.path);
+    return changedFolders(changesByPath(b.root, r.changes), b.root);
   });
   const branchBaseLabel = computed(() => {
     const base = branchBase();
@@ -1291,6 +1297,7 @@ function FolderView(props: {
                 unsaved={unsavedSet()}
                 conflict={conflictSet()}
                 changed={activeChanged()}
+                changedFolders={activeChangedFolders()}
                 current={openFile()}
                 reveal={revealFile()}
                 list={

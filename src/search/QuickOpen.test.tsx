@@ -45,6 +45,8 @@ test("cmd+P shows recent files first, moves with the arrows and ctrl+n/ctrl+p, a
   // Empty query: the two recent files, most recent first, and no other files.
   expect(app.shows("id:quick:Zeta.toml")).toBe(true);
   expect(app.shows("id:quick:README.md")).toBe(true);
+  expect(app.shows("id:quick-icon:Zeta.toml")).toBe(true);
+  expect(app.shows("id:quick-icon:README.md")).toBe(true);
   expect(app.shows("id:quick:notes.txt")).toBe(false);
   await app.waitUntil(() => app.accessibility("id:quick:Zeta.toml")?.selected === true);
   await app.keyboard.press("ctrl+n");
@@ -80,6 +82,7 @@ test("typing filters by fuzzy path, ranks the file name first and highlights the
   await app.type("id:quick-input", "cv");
   await app.waitFor("id:quick:src/CodeView.tsx");
   await app.waitFor("id:quick:src/conversion.ts");
+  expect(app.shows("id:quick-icon:src/CodeView.tsx")).toBe(true);
   const code = app.layout("id:quick:src/CodeView.tsx")!;
   const conversion = app.layout("id:quick:src/conversion.ts")!;
   expect(code.y).toBeLessThan(conversion.y);

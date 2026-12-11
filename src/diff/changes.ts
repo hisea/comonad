@@ -7,7 +7,7 @@ import path from "path";
 import { GitParse, type Change as NativeChange } from "comonad-native";
 import type { Git } from "./git";
 
-export type ChangeKind = "added" | "modified" | "deleted" | "renamed";
+export type ChangeKind = "added" | "untracked" | "modified" | "deleted" | "renamed";
 
 /** A changed file. */
 export interface Change {
@@ -64,7 +64,8 @@ function toChanges(changes: readonly NativeChange[]): Change[] {
  * repository (`git rev-parse --show-prefix`). A file added to the index and
  * deleted from the working tree is in neither HEAD nor the folder, so it is
  * left out; an unmerged file counts as modified, and so does a file whose
- * deletion is staged while it is back in the working tree.
+ * deletion is staged while it is back in the working tree. An untracked file
+ * is its own kind.
  */
 export async function parseStatus(out: string, prefix = ""): Promise<Change[]> {
   return toChanges(await GitParse.status(out, prefix));
@@ -78,7 +79,7 @@ export async function parseNameStatus(out: string, prefix = ""): Promise<Change[
   return toChanges(await GitParse.nameStatus(out, prefix));
 }
 
-/** Parses `git ls-files -z` (untracked files) as added files. */
+/** Parses `git ls-files -z` (untracked files) as untracked files. */
 export async function parseUntracked(out: string, prefix = ""): Promise<Change[]> {
   return toChanges(await GitParse.untracked(out, prefix));
 }
@@ -90,10 +91,12 @@ export async function parseUntracked(out: string, prefix = ""): Promise<Change[]
  */
 function recreated(changes: Change[]): Change[] {
   const deleted = new Set(changes.filter((c) => c.kind === "deleted").map((c) => c.path));
-  const back = new Set(changes.filter((c) => c.kind === "added" && deleted.has(c.path)).map((c) => c.path));
+  const back = new Set(
+    changes.filter((c) => (c.kind === "added" || c.kind === "untracked") && deleted.has(c.path)).map((c) => c.path),
+  );
   if (back.size === 0) return changes;
   return changes
-    .filter((c) => !(back.has(c.path) && c.kind === "added"))
+    .filter((c) => !(back.has(c.path) && (c.kind === "added" || c.kind === "untracked")))
     .map((c) => (back.has(c.path) && c.kind === "deleted" ? { path: c.path, kind: "modified" as const } : c));
 }
 
@@ -255,4 +258,24 @@ export function changesByPath(folder: string, changes: readonly Change[]): Map<s
   const map = new Map<string, ChangeKind>();
   for (const c of changes) map.set(path.join(folder, ...c.path.split("/")).normalize("NFC"), c.kind);
   return map;
+}
+
+/**
+ * The folders under `root` that hold a changed file below them, for coloring
+ * them in the tree while they are open or closed.
+ */
+export function changedFolders(changed: ReadonlyMap<string, ChangeKind>, root: string): Set<string> {
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  const folders = new Set<string>();
+  for (const file of changed.keys()) {
+    let dir = path.dirname(file);
+    while (dir === root || dir.startsWith(prefix)) {
+      folders.add(dir);
+      if (dir === root) break;
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return folders;
 }

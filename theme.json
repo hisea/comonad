@@ -19,7 +19,12 @@
       "diff-added": "#22c55e1f",
       "diff-removed": "#ef44441f",
       "diff-added-strong": "#22c55e3d",
-      "diff-removed-strong": "#ef44443d"
+      "diff-removed-strong": "#ef44443d",
+      "change-added": "#1d7a4b",
+      "change-untracked": "#1d7a4b",
+      "change-modified": "#a65c00",
+      "change-renamed": "#6d28d9",
+      "change-deleted": "#b91c1c"
     }
   }
 }

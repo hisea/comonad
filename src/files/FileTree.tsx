@@ -3,6 +3,7 @@ import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import path from "path";
 import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
+import { FileIcon } from "./FileIcon";
 import { STATE_CLASS } from "./fileState";
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing } from "./tree";
 
@@ -31,9 +32,9 @@ let nextWatcher = 0;
  * Selecting a file reports it with `onOpen`; when that resolves `false` (the
  * file was not opened), the open file is selected again. The files in
  * `annotated` (absolute paths) are marked, so are those in `changed` with how
- * git sees them, `unsaved`, the files with unsaved changes, and `conflict`,
- * those whose unsaved changes conflict with the disk; `current`, the open
- * file, is selected. `reveal` asks to expand the folders around a file and
+ * git sees them, a folder in `changedFolders` that holds one is colored too,
+ * `unsaved`, the files with unsaved changes, and `conflict`, those whose
+ * unsaved changes conflict with the disk; `current`, the open file, is selected. `reveal` asks to expand the folders around a file and
  * select it (`n` tells two asks for the same file apart).
  */
 export function FileTree(props: {
@@ -43,6 +44,7 @@ export function FileTree(props: {
   unsaved?: ReadonlySet<string>;
   conflict?: ReadonlySet<string>;
   changed?: ReadonlyMap<string, ChangeKind>;
+  changedFolders?: ReadonlySet<string>;
   current?: string | null;
   reveal?: { file: string; n: number } | null;
   /** A directory was read (again), for the Quick Open file list. */
@@ -174,26 +176,39 @@ export function FileTree(props: {
 
   const items = computed(() => childrenOf(props.root) ?? []);
 
+  const changeKind = (item: TreeEntry): ChangeKind | undefined =>
+    item.folder ? undefined : props.changed?.get(item.id.normalize("NFC"));
+  const folderChanged = (item: TreeEntry): boolean =>
+    item.folder && (props.changedFolders?.has(item.id.normalize("NFC")) ?? false);
+  const nameClass = (item: TreeEntry): string => {
+    if (item.disabled) return "line-clamp-1 text-(length:--text-sm) leading-[1.4286] italic text-muted-foreground";
+    const kind = changeKind(item);
+    const color = folderChanged(item) ? KIND_MARK.modified.class : kind ? KIND_MARK[kind].class : "text-foreground";
+    return `line-clamp-1 text-(length:--text-sm) leading-[1.4286] group-selected:text-accent-foreground ${color}`;
+  };
+
   const renderItem = (item: TreeEntry) => (
     <View class="flex-row items-center gap-1 py-0.5" style={{ paddingLeft: 8 + item.depth * 12 }}>
       <Text class="w-3 text-(length:--text-xs) leading-[1.3333] text-muted-foreground group-aria-expanded:rotate-90">
         {item.folder ? "›" : ""}
       </Text>
-      <Text
-        class={
-          item.disabled
-            ? "line-clamp-1 text-(length:--text-sm) leading-[1.4286] italic text-muted-foreground"
-            : "line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-        }
-      >
+      <If when={!item.id.endsWith(CUT)}>
+        <FileIcon
+          testID={`icon:${item.label}`}
+          name={item.label}
+          folder={item.folder}
+          open={() => item.folder && expanded().includes(item.id)}
+        />
+      </If>
+      <Text testID={`name:${item.label}`} class={nameClass(item)}>
         {item.label}
       </Text>
-      <If when={item.folder ? undefined : props.changed?.get(item.id.normalize("NFC"))}>
+      <If when={changeKind(item)}>
         {(kind) => (
           <Text
             testID={`changed:${item.label}`}
             accessibilityLabel={KIND_MARK[kind()].label}
-            class={`text-(length:--text-xs) leading-[1.3333] font-medium ${KIND_MARK[kind()].class}`}
+            class={`text-(length:--text-xs) leading-[1.3333] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
           >
             {KIND_MARK[kind()].letter}
           </Text>
