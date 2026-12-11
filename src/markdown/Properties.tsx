@@ -180,6 +180,8 @@ export function Properties(props: {
 }) {
   const parsed = parseProperties(props.source);
   const open = signal(true);
+  // A property's links follow the vault index as it loads and changes.
+  props.vault.version();
   if (!parsed) {
     return (
       <View testID="md-properties-raw" class="pb-4">
