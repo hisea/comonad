@@ -373,6 +373,28 @@ test("side by side keeps its two editors scrolled together", async () => {
   await removeCopy(dir);
 });
 
+test("a scroll on the other side right after a synced scroll still moves both", async () => {
+  const base = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  const changed = base.map((line, i) => (i % 40 === 20 ? `${line} changed` : line));
+  const { app, dir } = await openChanged("diff-sync-back", {
+    status: modified("back.txt"),
+    answers: blob("back.txt", "ddd7", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "back.txt"), changed.join("\n") + "\n");
+  await app.press("id:change:back.txt");
+  await app.waitUntil(() => app.texts().includes("+5 −5"));
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+
+  // The old side scrolls, then the new side is scrolled back at once: that is
+  // real input, not the echo of the first move, so the old side follows.
+  await app.scroll("id:diff-editor-old", 3200);
+  await app.scroll("id:diff-editor-new", -1600);
+  await app.waitUntil(() => app.texts().includes("line 100 changed"), { timeout: 3000 });
+  expect(app.texts()).toContain("line 100");
+  await removeCopy(dir);
+});
+
 test("removed lines after the first use their own source line's token colors", async () => {
   const base = Array.from({ length: 30 }, (_, i) => `let line${i} = ${i};`);
   base[20] = 'let removed = "old_token";';

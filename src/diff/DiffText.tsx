@@ -790,16 +790,21 @@ export function DiffText(props: {
   props.onRef?.(ref);
 
   // A side-by-side scroll moves the other side to the same row. The editor
-  // the move came from reports it too, and is not moved back.
-  let syncedFrom: DiffSide | null = null;
-  let syncedUntil = 0;
+  // the move came from reports that offset too; it is recognized by the offset
+  // expected there and not taken as the reader scrolling that side.
+  let expected: { side: DiffSide; y: number } | null = null;
   const syncScroll = (from: DiffSide, y: number) => {
-    const at = Date.now();
-    if (syncedFrom === from && at < syncedUntil) return;
+    const offset = Math.max(0, y);
+    if (expected && expected.side === from && Math.abs(offset - expected.y) <= 1) {
+      expected = null;
+      return;
+    }
+    expected = null;
     const target = from === "old" ? "new" : "old";
-    syncedFrom = target;
-    syncedUntil = at + 80;
-    (target === "old" ? oldEditor : newEditor)?.setScrollOffset({ x: 0, y: Math.max(0, y) });
+    const editor = target === "old" ? oldEditor : newEditor;
+    if (!editor) return;
+    expected = { side: target, y: offset };
+    editor.setScrollOffset({ x: 0, y: offset });
   };
 
   return (
