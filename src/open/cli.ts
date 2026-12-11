@@ -38,9 +38,15 @@ if [ "$#" -eq 0 ]; then
   esac
 fi
 
+# A relative path is relative to the shell's directory, not the app's.
+target=$1
+case "$target" in
+  /*) ;;
+  *) target="$PWD/$target" ;;
+esac
+
 # Percent-encode every byte: the link's target is a query value and a path
 # may hold spaces, #, ? or &.
-target=$1
 encoded=$(printf '%s' "$target" | od -An -v -tx1 | tr -d ' \\n' | sed 's/../%&/g')
 
 case "$(uname -s)" in

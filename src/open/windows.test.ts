@@ -147,9 +147,14 @@ test("resolveTarget gives the parent folder for a file outside a repository", as
   });
 });
 
-test("resolveTarget refuses a missing path", async () => {
+test("resolveTarget refuses a path", async () => {
   const stat = fakeStat({});
   expect(await resolveTarget({ path: "/nope", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
+});
+
+test("resolveTarget refuses a file with no read permission", async () => {
+  const stat = async () => ({ isDirectory: false, isFile: true, mode: 0o200 });
+  expect(await resolveTarget({ path: "/repo/secret", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
 });
 
 test("openFiles opens a file in its repository window, with the file selected", async () => {

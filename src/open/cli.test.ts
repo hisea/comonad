@@ -7,6 +7,7 @@ test("the command-line script hands the target to the app's comonad:// link", ()
   expect(script).toContain("comonad://open?target=$encoded");
   expect(script).toContain('open "comonad://open?target=$encoded"');
   expect(script).toContain("od -An -v -tx1");
+  expect(script).toContain('target="$PWD/$target"');
   expect(script).toContain("Usage: comonad <path>[:line[:column]]");
 });
 

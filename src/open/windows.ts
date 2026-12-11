@@ -64,16 +64,13 @@ export async function openTargets(
   }
 }
 
-/** The paths the system opened the app with (`Application.on("openFiles")`). */
+/**
+ * The paths the system opened the app with (`Application.on("openFiles")`):
+ * files to show from their start, or folders. A file's name may hold a colon,
+ * so it is never read as a line.
+ */
 export function openFiles(paths: readonly string[], host: OpenHost, options: TargetOptions = {}): Promise<void> {
-  return openTargets(
-    paths.map((p) => {
-      const parsed = parseTarget(p);
-      return parsed ? { ...parsed, path: p } : { path: p, line: 0, column: 0 };
-    }),
-    host,
-    options,
-  );
+  return openTargets(paths.map((path) => ({ path, line: 0, column: 0 })), host, options);
 }
 
 /** A later launch (`Application.on("secondInstance")`), its relative paths against its working directory. */

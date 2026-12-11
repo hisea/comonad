@@ -5,6 +5,14 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-10
 
+- **Opening files from outside.** File types are declared in one place, `nsh.json`'s `fileTypes`: Markdown,
+  the source-code extensions the code view highlights, plain text, JSON/YAML/TOML and the image formats the
+  viewer shows. A file opens in a window for its git repository root (or its parent folder outside one), with
+  the file open and selected in the tree; a window already showing that folder is reused, another folder gets
+  a window of its own. The `comonad` command hands `path[:line[:column]]` to the running app through a
+  `comonad://open` link (or starts it), so it works on every desktop; a later command-line launch uses
+  nsh's `secondInstance` where the platform has it. The command can be installed from the palette into
+  `~/.local/bin` or `/usr/local/bin`, whichever is writable and on `PATH`, asking before overwriting.
 - **No tab bar.** Moving between files uses recent files (ctrl+tab), back / forward, and Quick Open.
   Each file keeps its own state while the folder is open: scroll position, selection, Markdown mode,
   find query, and unsaved edits.

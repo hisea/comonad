@@ -46,6 +46,8 @@ export async function gitRootOf(
 export interface PathInfo {
   isDirectory: boolean;
   isFile: boolean;
+  /** Its permission bits, when known: a file with none read is unreadable. */
+  mode?: number;
 }
 
 /** How a target's path is checked and its folder found, for tests to stand in for. */
@@ -75,7 +77,7 @@ export async function resolveTarget(
 ): Promise<OpenTarget | null> {
   const stat = options.stat ?? (async (p: string) => {
     const stats = await fs.stat(p);
-    return { isDirectory: stats.isDirectory(), isFile: stats.isFile() };
+    return { isDirectory: stats.isDirectory(), isFile: stats.isFile(), mode: stats.mode };
   });
   let info: PathInfo;
   try {
@@ -86,6 +88,9 @@ export async function resolveTarget(
   const absolute = path.resolve(target.path);
   if (info.isDirectory) return { folder: absolute, file: null, line: 0, column: 0 };
   if (!info.isFile) return null;
+  // No read permission bits: the file cannot be read (an ACL could still
+  // allow it, but that is not visible here; the view says so if it opens).
+  if (info.mode !== undefined && (info.mode & 0o444) === 0) return null;
   const gitRoot = options.gitRoot ?? ((folder: string) => gitRootOf(folder, gitInFolder));
   const root = await gitRoot(path.dirname(absolute)).catch(() => null);
   return {
