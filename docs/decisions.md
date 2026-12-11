@@ -5,6 +5,16 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-11
 
+- **Worktrees and branches.** Choosing a worktree switches the current window's folder in place,
+  with Back returning to the previous one; Command+Enter in the picker opens it in a new window.
+  Choosing a branch browses it read-only from git objects: no checkout, no change on disk, the tree
+  from `git ls-tree`, files from `git cat-file --batch`, Quick Open and Search over the branch, and
+  annotations that record the branch and commit. A separate, explicit Checkout command does a real
+  `git checkout`; it refuses a dirty tree and never stashes or discards, and redirects to the
+  worktree that already has the branch checked out. Two controls answer two questions: the
+  location pill says where the reader is looking, and the Changes panel's base chooser says what
+  the changes are compared with. Listing worktrees and branches, and loading a branch of 100,000
+  files, run in `ext/comonad-native`, off the UI thread.
 - **Settings is a page.** cmd+, and the palette's "Open Settings" take the window's content area,
   as operad-desktop, VS Code and Zed do, rather than showing a small overlay: General, Appearance,
   Fonts, Code and About down the left, the chosen part's rows on the right. Each row has its name,

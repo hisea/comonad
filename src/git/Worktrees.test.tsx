@@ -1,0 +1,209 @@
+import { expect, open, test } from "nsh/test";
+import { GitRepo } from "comonad-native";
+import fs from "fs/promises";
+import path from "path";
+import { createAnnotation } from "../annotations/model";
+import { WORK } from "../testing/testing";
+import { readRepository } from "./repository";
+
+async function fixture(name: string): Promise<{ root: string; agent: string }> {
+  const asked = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(asked, { recursive: true });
+  await GitRepo.fixture(asked);
+  const o = (await readRepository(asked)).overview!;
+  const agent = o.worktrees.find((w) => w.branch === "agent")!.path;
+  return { root: o.root, agent };
+}
+
+async function removeTree(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) await removeTree(p);
+    else await fs.unlink(p);
+  }
+  await fs.rmdir(dir);
+}
+
+async function cleanup(root: string, agent: string): Promise<void> {
+  await removeTree(agent);
+  await removeTree(root);
+}
+
+/** A fake `git` for the parts that run through `process.run`; git objects use the real native module. */
+function fakeGit(status: string, calls: string[]) {
+  return (command: string, args: string[]) => {
+    calls.push(`${command} ${args.join(" ")}`);
+    if (command !== "git") return { code: 1, stdout: "", stderr: "" };
+    const at = args.indexOf("-C");
+    const rest = args.slice(at + 2).join(" ");
+    if (rest === "rev-parse --show-prefix") return { code: 0, stdout: "\n", stderr: "" };
+    if (rest.startsWith("status --porcelain=v2")) return { code: 0, stdout: status, stderr: "" };
+    if (rest.startsWith("checkout ")) return { code: 0, stdout: "", stderr: "" };
+    if (rest.startsWith("for-each-ref") || rest.startsWith("log ")) return { code: 0, stdout: "", stderr: "" };
+    return { code: 1, stdout: "", stderr: "fatal: no answer" };
+  };
+}
+
+function appModules(root: string, run: ReturnType<typeof fakeGit>) {
+  return {
+    "comonad-native": {
+      "Folders.pick": () => null,
+      "Launch.args": () => [root],
+      "Launch.cwd": () => "/",
+    },
+    process: { run },
+  };
+}
+
+async function openApp(root: string, run = fakeGit("", [])) {
+  const app = await open("../App.tsx", { platform: "macos", width: 1200, height: 760, modules: appModules(root, run) });
+  await app.waitFor("id:file-tree");
+  return app;
+}
+
+test("the picker lists worktrees, then local branches, with their commits", async () => {
+  const { root, agent } = await fixture("picker");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-picker");
+  await app.waitFor("text:WORKTREES");
+  expect(app.texts()).toContain("Agent changes");
+  expect(app.texts()).toContain("Test User");
+  expect(app.shows(`id:location-worktree:${root}`)).toBe(true);
+  expect(app.shows(`id:location-worktree:${agent}`)).toBe(true);
+  expect(app.shows("id:location-branch:main")).toBe(true);
+  expect(app.shows("id:location-branch:agent")).toBe(true);
+  // The dirty main worktree says how many files are uncommitted.
+  expect(app.texts()).toContain("1 uncommitted");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:location-picker", { state: "gone" });
+  await cleanup(root, agent);
+});
+
+test("a branch opens read-only, from git objects, and changes nothing on disk", async () => {
+  const { root, agent } = await fixture("branch-view");
+  const before = await fs.readFile(path.join(root, "readme.txt"), "utf8");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
+  await app.waitFor("id:location-read-only");
+  await app.press("id:file-tree >> text:src");
+  await app.waitFor("id:file-tree >> text:main.txt");
+  await app.press("id:file-tree >> text:main.txt");
+  await app.waitUntil(() => app.value("id:code-editor") === "main\nagent\n");
+  // Compare with the merge base of the current branch: the agent's one change.
+  await app.press("id:branch-compare");
+  await app.waitFor("id:changes-panel");
+  await app.waitFor("id:change:src/main.txt");
+  // The working tree on disk is byte-identical after the read-only view.
+  expect(await fs.readFile(path.join(root, "readme.txt"), "utf8")).toBe(before);
+  expect(await fs.readFile(path.join(root, "src/main.txt"), "utf8")).toBe("main\n");
+  await app.press("id:branch-back");
+  await app.waitFor("id:branch-banner", { state: "gone" });
+  await cleanup(root, agent);
+});
+
+test("an annotation made on a branch records the branch and commit", () => {
+  const made = createAnnotation({
+    path: "src/main.txt",
+    text: "main\nagent\n",
+    range: { start: { line: 1, column: 0 }, end: { line: 1, column: 5 } },
+    content: { kind: "comment", text: "why?" },
+    branch: "agent",
+    commit: "0123456789abcdef",
+    now: new Date("2026-12-11T00:00:00Z"),
+  });
+  expect(made.branch).toBe("agent");
+  expect(made.commit).toBe("0123456789abcdef");
+});
+
+test("choosing a worktree switches the window in place, and Back returns", async () => {
+  const { root, agent } = await fixture("switch");
+  const app = await openApp(root);
+  await app.press("id:file-tree >> text:readme.txt");
+  await app.waitUntil(() => app.value("id:code-editor") === "one\ntwo\ndirty\n");
+  await app.press("id:location-pill");
+  await app.waitFor(`id:location-worktree:${agent}`);
+  await app.press(`id:location-worktree:${agent}`);
+  await app.waitUntil(() => app.texts().some((t) => t.includes(agent)));
+  // The same relative path exists in the other worktree: the file stays open.
+  await app.waitUntil(() => app.value("id:code-editor") === "one\n");
+  await app.keyboard.press("ctrl+minus");
+  await app.waitUntil(() => app.texts().some((t) => t.includes(root) && !t.includes(agent)), { timeout: 5000 });
+  await cleanup(root, agent);
+});
+
+test("Command+Enter on a worktree opens it in a new window", async () => {
+  const { root, agent } = await fixture("new-window");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor(`id:location-worktree:${agent}`);
+  await app.keyboard.press("down");
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => app.windowIds().length >= 2, { timeout: 5000 });
+  expect(app.windowIds().length).toBe(2);
+  await cleanup(root, agent);
+});
+
+test("checkout refuses a dirty working tree, and does it when clean", async () => {
+  const { root, agent } = await fixture("checkout");
+  const dirtyCalls: string[] = [];
+  const cleanCalls: string[] = [];
+  const dirty = "1 .M N... 100644 100644 100644 abc abc readme.txt\0";
+
+  const dirtyApp = await openApp(root, fakeGit(dirty, dirtyCalls));
+  let dirtyDialog: { title?: string | null; message?: string | null } | null = null;
+  dirtyApp.onDialog((dialog) => {
+    dirtyDialog = dialog;
+    return "Keep browsing";
+  });
+  await dirtyApp.press("id:location-pill");
+  await dirtyApp.waitFor("id:location-branch:main");
+  await dirtyApp.press("id:location-branch:main");
+  await dirtyApp.waitFor("id:branch-banner");
+  await dirtyApp.press("id:branch-checkout");
+  await dirtyApp.waitUntil(() => dirtyDialog !== null);
+  expect(dirtyDialog!.title).toBe("Can't check out main");
+  expect(dirtyDialog!.message).toContain("readme.txt");
+  expect(dirtyCalls.some((c) => c.includes("checkout main"))).toBe(false);
+  await dirtyApp.press("id:branch-back");
+
+  const cleanApp = await openApp(root, fakeGit("", cleanCalls));
+  cleanApp.onDialog(() => "Check out");
+  await cleanApp.press("id:location-pill");
+  await cleanApp.waitFor("id:location-branch:main");
+  await cleanApp.press("id:location-branch:main");
+  await cleanApp.waitFor("id:branch-banner");
+  await cleanApp.press("id:branch-checkout");
+  await cleanApp.waitUntil(() => cleanCalls.some((c) => c.includes("checkout main")), { timeout: 5000 });
+  await cleanup(root, agent);
+});
+
+test("a branch checked out in another worktree offers to switch there", async () => {
+  const { root, agent } = await fixture("redirect");
+  const app = await openApp(root);
+  let redirect: { title?: string | null; buttons: readonly string[] } | null = null;
+  app.onDialog((dialog) => {
+    redirect = dialog;
+    return "Switch here";
+  });
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-checkout");
+  await app.waitUntil(() => redirect !== null);
+  expect(redirect!.buttons).toContain("Open in new window");
+  expect(redirect!.title).toContain(agent);
+  await app.waitUntil(() => app.texts().some((t) => t.includes(agent)), { timeout: 5000 });
+  await cleanup(root, agent);
+});

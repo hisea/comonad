@@ -1,6 +1,7 @@
 import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
+import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
 import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
@@ -88,7 +89,7 @@ function showOpenNotice(message: string | null): void {
 /** A window opened for a folder of its own; the main window is not in this list. */
 interface ExtraWindow {
   id: string;
-  folder: string;
+  folder: ReturnType<typeof signal<string>>;
   request: ReturnType<typeof signal<OpenTarget | null>>;
 }
 const extraWindows = signal<readonly ExtraWindow[]>([]);
@@ -126,7 +127,7 @@ const openHost: OpenHost = {
     }
     const id = `folder-${++nextExtraWindow}`;
     const request = signal<OpenTarget | null>(target.file ? target : null);
-    extraWindows.update((list) => [...list, { id, folder: target.folder, request }]);
+    extraWindows.update((list) => [...list, { id, folder: signal(target.folder), request }]);
   },
   notice: showOpenNotice,
 };
@@ -137,10 +138,12 @@ function closeExtraWindow(id: string): void {
 }
 
 /** Opens `folder` in a window of its own, as Command+Enter in the picker does. */
-function openFolderInNewWindow(folder: string): void {
+function openFolderInNewWindow(folder: string, branch?: string): void {
   const id = `folder-${++nextExtraWindow}`;
-  const request = signal<OpenTarget | null>(null);
-  extraWindows.update((list) => [...list, { id, folder, request }]);
+  const request = signal<OpenTarget | null>(
+    branch ? { folder, file: null, line: 0, column: 0, branch } : null,
+  );
+  extraWindows.update((list) => [...list, { id, folder: signal(folder), request }]);
 }
 
 /** The settings.json to start from when the file does not exist yet. */
@@ -362,9 +365,12 @@ function FolderView(props: {
   onRequest: (target: OpenTarget | null) => void;
   /** The window it renders in, for bringing it to the front. */
   windowId: string;
+  /** Switches this window's folder in place; the main window opens it as the app's folder. */
+  switchFolder?: (folder: string) => Promise<boolean>;
 }) {
   // One file is shown at a time; there are no tabs. The sessions keep each
   // file's state while the folder is open.
+  if (folderHistory().length === 0) resetFolderTrail({ folder: props.path, file: null, line: 0 });
   const sessions = fileSessions();
   // Recent files and the back/forward history, remembered across launches.
   const memory =
@@ -730,7 +736,7 @@ function FolderView(props: {
       });
       previousSessions?.dispose();
       previous?.dispose();
-      if (relative && tree.blobs.has(relative)) showFile(path.join(tree.root, ...relative.split("/")), { line });
+      if (relative && files.has(relative)) showFile(path.join(tree.root, ...relative.split("/")), { line });
       await loadBranchChanges();
     } catch (e) {
       showNotice(`Cannot refresh ${b.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -746,10 +752,25 @@ function FolderView(props: {
       return;
     }
     if (worktree.path === props.path) return;
-    updateFolderVisit(props.path, openFile(), activeSession()?.topLine() ?? 0);
-    insertVisit({ folder: worktree.path, file: null, line: 0 });
-    setPendingVisit({ folder: worktree.path, file: null, line: 0 });
-    if (!(await setOpenFolder(worktree.path))) setPendingVisit(null);
+    const current = openFile();
+    const line = activeSession()?.topLine() ?? 0;
+    const relative = current ? relativePath(props.path, current) : null;
+    // The same relative path stays open in the worktree when it exists there.
+    let keep: string | null = null;
+    if (relative && relative !== current && !relative.startsWith("../")) {
+      const target = path.join(worktree.path, ...relative.split("/"));
+      try {
+        if ((await fs.stat(target)).isFile()) keep = target;
+      } catch {
+        keep = null;
+      }
+    }
+    const visit = { folder: worktree.path, file: keep, line: keep ? line : 0 };
+    updateFolderVisit(props.path, current, line);
+    insertVisit(visit);
+    setPendingVisit(visit);
+    const switched = props.switchFolder ? await props.switchFolder(worktree.path) : await setOpenFolder(worktree.path);
+    if (!switched) setPendingVisit(null);
   };
 
   /** A real checkout, after confirming it; git's own errors are shown. */
@@ -791,7 +812,7 @@ function FolderView(props: {
   /** The picker chose a branch: remember it and browse it read-only. */
   const chooseBranch = (branch: BranchInfo, options: { newWindow?: boolean; compare?: boolean } = {}) => {
     rememberPlace(branch.remote ? "remote" : "branch", branch.name);
-    if (options.newWindow) openFolderInNewWindow(props.path);
+    if (options.newWindow) openFolderInNewWindow(props.path, branch.name);
     else void browseBranch(branch);
   };
 
@@ -828,6 +849,18 @@ function FolderView(props: {
     // starts them leaves the editor without its text.
     setTimeout(() => {
       if (disposed || props.request() !== request) return;
+      if (request.branch) {
+        void (async () => {
+          const result = repository() ?? (await readRepository(props.path));
+          const found =
+            result.overview?.branches.find((b) => b.name === request.branch) ??
+            result.overview?.remotes.find((b) => b.name === request.branch);
+          if (found) await browseBranch(found);
+          else showNotice(`Cannot browse ${request.branch}`);
+          props.onRequest(null);
+        })();
+        return;
+      }
       if (request.file) {
         showFile(request.file, {
           line: request.line,
@@ -912,8 +945,11 @@ function FolderView(props: {
     const visit = stepFolderTrail(delta);
     if (!visit) return;
     setPendingVisit(visit);
-    void setOpenFolder(visit.folder);
+    if (props.switchFolder) void props.switchFolder(visit.folder);
+    else void setOpenFolder(visit.folder);
   };
+  keymap.bind("mod+[", () => stepHistory(-1), { when: "always", overFocused: true });
+  keymap.bind("mod+]", () => stepHistory(1), { when: "always", overFocused: true });
   // ctrl+- and ctrl+shift+- on macOS; alt+left and alt+right elsewhere,
   // where ctrl+- is zoom out.
 
@@ -1117,7 +1153,7 @@ function FolderView(props: {
           testID="location-pill"
           accessibilityLabel="Switch branch or worktree"
           onPress={() => choosingLocation.set(true)}
-          class={`flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
+          class={`min-w-0 max-w-[520px] flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
             browsing()
               ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
               : "border-border"
@@ -1130,7 +1166,7 @@ function FolderView(props: {
             {locationBranch()}
           </Text>
           <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
-          <Text testID="folder-path" class="line-clamp-1 max-w-[340px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          <Text testID="folder-path" class="line-clamp-1 max-w-[240px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             <Text testID="folder-path-foreground">{props.path}</Text>
           </Text>
           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
@@ -1206,7 +1242,7 @@ function FolderView(props: {
             reveal={revealFile()}
             list={
               browsing()
-                ? (dir) => Promise.resolve(branchFilesSignal()?.listing(dir) ?? { entries: [], truncated: false })
+                ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
                 : undefined
             }
             watch={browsing() === null}
@@ -1355,12 +1391,16 @@ function App() {
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
-          <FolderView
-            path={path()}
-            request={mainRequest}
-            onRequest={(target) => mainRequest.set(target)}
-            windowId="main"
-          />
+          <Each of={[path()]}>
+            {(folder) => (
+              <FolderView
+                path={folder()!}
+                request={mainRequest}
+                onRequest={(target) => mainRequest.set(target)}
+                windowId="main"
+              />
+            )}
+          </Each>
         )}
       </If>
       <If when={!openFolder()}>
@@ -1522,12 +1562,20 @@ mount(() => (
         >
           <View class="flex-1 text-(length:--text-base)">
             <DiagramEngineView />
-            <FolderView
-              path={window().folder}
-              request={window().request}
-              onRequest={(target) => window().request.set(target)}
-              windowId={window().id}
-            />
+            <Each of={[window().folder()]}>
+              {(folder) => (
+                <FolderView
+                  path={folder()!}
+                  request={window().request}
+                  onRequest={(target) => window().request.set(target)}
+                  windowId={window().id}
+                  switchFolder={async (next) => {
+                    window().folder.set(next);
+                    return true;
+                  }}
+                />
+              )}
+            </Each>
           </View>
         </Window>
       )}

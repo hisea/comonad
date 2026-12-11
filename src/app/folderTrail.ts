@@ -37,7 +37,7 @@ export function updateFolderVisit(folder: string, file: string | null, line: num
   const at = index();
   const current = list[at];
   if (!current || current.folder !== folder) {
-    if (file !== null) insertVisit({ folder, file, line });
+    insertVisit({ folder, file, line });
     return;
   }
   if (current.file === file && current.line === line) return;

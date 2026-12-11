@@ -29,60 +29,27 @@ export interface BranchTree {
   /** The commit it pointed at when it was read. */
   sha: string;
   short: string;
-  /** Directories by absolute path, as the tree shows them. */
-  dirs: Map<string, Listing>;
-  /** Blob ids by relative path ("/" separated). */
-  blobs: Map<string, string>;
-  /** Blob sizes by relative path. */
-  sizes: Map<string, number>;
-  /** Every file, relative, in tree order. */
+  /** Every file, relative with "/" separators, in tree order. */
   files: string[];
   /** How many files the tree has. */
   count: number;
-  /** How long listing it took, in milliseconds. */
+  /** How long listing the files took, in milliseconds. */
   listMs: number;
 }
 
-/** Reads the tree of `rev` in `folder`, rooted at `root`. */
+/** Reads the tree of `rev` in `folder`: its files, and what the branch points at now. */
 export async function readBranchTree(folder: string, root: string, rev: string): Promise<BranchTree> {
-  const tree = await GitRepo.tree(folder, root, rev);
-  const head = await GitRepo.head(folder, rev);
-  const dirs = new Map<string, Listing>();
-  const blobs = new Map<string, string>();
-  const sizes = new Map<string, number>();
-  const files: string[] = [];
-  for (const dir of tree.dirs) {
-    dirs.set(
-      dir.path,
-      {
-        entries: dir.entries.map((e) => ({ path: e.path, name: e.name, isDirectory: e.isDir })),
-        truncated: false,
-      },
-    );
-    for (const e of dir.entries) {
-      if (e.isDir) continue;
-      const relative = relativeTo(root, e.path);
-      if (relative === null) continue;
-      files.push(relative);
-      if (e.id) {
-        blobs.set(relative, e.id);
-        sizes.set(relative, e.size);
-      }
-    }
-  }
-  files.sort();
+  const started = Date.now();
+  const [files, head] = await Promise.all([GitRepo.files(folder, rev), GitRepo.head(folder, rev)]);
   return {
     folder,
     root,
     rev,
     sha: head.sha,
     short: head.short,
-    dirs,
-    blobs,
-    sizes,
     files,
-    count: tree.files,
-    listMs: tree.listMs,
+    count: files.length,
+    listMs: Date.now() - started,
   };
 }
 
@@ -98,11 +65,17 @@ function hasBom(bytes: Uint8Array): boolean {
   return bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
 }
 
-/** Reads blobs from a branch in batches: calls in the same turn share one `cat-file --batch`. */
+/** A blob read from git: its id and bytes. */
+export interface BranchObject {
+  id: string;
+  bytes: Uint8Array;
+}
+
+/** Reads objects from a branch in batches: calls in the same turn share one `cat-file --batch`. */
 export class BranchBlobs {
   private readonly folder: string;
-  private readonly waiting = new Map<string, Promise<Uint8Array | null>>();
-  private pending = new Map<string, (bytes: Uint8Array | null) => void>();
+  private readonly waiting = new Map<string, Promise<BranchObject | null>>();
+  private pending = new Map<string, (object: BranchObject | null) => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
@@ -110,38 +83,43 @@ export class BranchBlobs {
     this.folder = folder;
   }
 
-  /** The bytes of blob `id`; `null` when it cannot be read. */
-  get(id: string): Promise<Uint8Array | null> {
+  /** The object `spec` names (a blob id or `<rev>:<path>`); `null` when it cannot be read. */
+  object(spec: string): Promise<BranchObject | null> {
     if (this.disposed) return Promise.resolve(null);
-    const known = this.waiting.get(id);
+    const known = this.waiting.get(spec);
     if (known) return known;
-    const promise = new Promise<Uint8Array | null>((resolve) => {
-      this.pending.set(id, resolve);
+    const promise = new Promise<BranchObject | null>((resolve) => {
+      this.pending.set(spec, resolve);
       this.timer ??= setTimeout(() => void this.flush(), 0);
     });
-    this.waiting.set(id, promise);
+    this.waiting.set(spec, promise);
     return promise;
+  }
+
+  /** The bytes `spec` names; `null` when it cannot be read. */
+  async get(spec: string): Promise<Uint8Array | null> {
+    return (await this.object(spec))?.bytes ?? null;
   }
 
   private async flush(): Promise<void> {
     this.timer = undefined;
-    const ids = [...this.pending.keys()];
+    const specs = [...this.pending.keys()];
     const resolvers = this.pending;
     this.pending = new Map();
-    if (ids.length === 0) return;
+    if (specs.length === 0) return;
     try {
-      const objects = await GitRepo.blobs(this.folder, ids);
-      const byId = new Map(objects.map((o) => [o.id, o]));
-      for (const id of ids) {
-        const object = byId.get(id);
-        const bytes = object && object.data.length > 0 ? bytesOf(object.data) : null;
-        resolvers.get(id)?.(bytes);
-        this.waiting.set(id, Promise.resolve(bytes));
+      const objects = await GitRepo.blobs(this.folder, specs);
+      for (let i = 0; i < specs.length; i++) {
+        const spec = specs[i];
+        const object = objects[i];
+        const value = object && object.data.length > 0 ? { id: object.id, bytes: bytesOf(object.data) } : null;
+        resolvers.get(spec)?.(value);
+        this.waiting.set(spec, Promise.resolve(value));
       }
     } catch {
-      for (const id of ids) {
-        resolvers.get(id)?.(null);
-        this.waiting.set(id, Promise.resolve(null));
+      for (const spec of specs) {
+        resolvers.get(spec)?.(null);
+        this.waiting.set(spec, Promise.resolve(null));
       }
     }
   }
@@ -158,14 +136,16 @@ export class BranchBlobs {
 export async function readBranchFile(
   folder: string,
   relative: string,
-  id: string,
-  size: number,
+  rev: string,
   blobs: BranchBlobs,
 ): Promise<FileContent> {
   try {
+    const spec = `${rev}:${relative}`;
     const format = imageFormatOf(relative);
     if (format !== null && format !== "svg") {
-      const image = await Images.gitBlob(folder, id, false);
+      const object = await blobs.object(spec);
+      if (object === null) return { kind: "error", message: `Cannot read ${relative}` };
+      const image = await Images.gitBlob(folder, object.id, false);
       if (image === null) return { kind: "error", message: `Cannot read ${relative}` };
       return {
         kind: "image",
@@ -177,9 +157,9 @@ export async function readBranchFile(
         height: image.height,
       };
     }
-    if (size > READ_LIMIT) return { kind: "tooLarge", size };
-    const bytes = await blobs.get(id);
+    const bytes = await blobs.get(spec);
     if (bytes === null) return { kind: "error", message: `Cannot read ${relative}` };
+    if (bytes.length > READ_LIMIT) return { kind: "tooLarge", size: bytes.length };
     const text = decodeText(bytes);
     if (text === null) return { kind: "binary" };
     return hasBom(bytes)
@@ -196,17 +176,38 @@ export class BranchFiles {
   readonly tree: BranchTree;
   readonly blobs: BranchBlobs;
   private readonly index: FileIndex;
+  private readonly fileSet: Set<string>;
+  private readonly listings = new Map<string, Promise<Listing>>();
 
   constructor(tree: BranchTree) {
     this.tree = tree;
     this.blobs = new BranchBlobs(tree.folder);
     this.index = fileIndex(tree.root, null);
     this.index.seed(tree.files);
+    this.fileSet = new Set(tree.files);
   }
 
-  /** The tree's listing of `dir`, when it has one. */
-  listing(dir: string): Listing | undefined {
-    return this.tree.dirs.get(dir);
+  /** Whether the branch has `relative`. */
+  has(relative: string): boolean {
+    return this.fileSet.has(relative);
+  }
+
+  /** The entries of `dir`, read from git the first time it is shown. */
+  listing(dir: string): Promise<Listing> {
+    const known = this.listings.get(dir);
+    if (known) return known;
+    let relative = relativeTo(this.tree.root, dir);
+    if (relative === null && dir.replace(/\/+$/, "") === this.tree.root.replace(/\/+$/, "")) relative = "";
+    const read = (async (): Promise<Listing> => {
+      if (relative === null) return { entries: [], truncated: false };
+      const entries = await GitRepo.listDir(this.tree.folder, this.tree.rev, relative);
+      return {
+        entries: entries.map((e) => ({ path: path.join(dir, e.name), name: e.name, isDirectory: e.isDir })),
+        truncated: false,
+      };
+    })();
+    this.listings.set(dir, read);
+    return read;
   }
 
   /** The file list for Quick Open. */
@@ -214,17 +215,20 @@ export class BranchFiles {
     return this.index;
   }
 
+  /** Reads `relative` as the code view shows it. */
+  read(relative: string): Promise<FileContent> {
+    return readBranchFile(this.tree.folder, relative, this.tree.rev, this.blobs);
+  }
+
   /** The text of `relative`, `null` when it is not text or cannot be read. */
   async text(relative: string): Promise<string | null> {
-    const id = this.tree.blobs.get(relative);
-    if (!id) return null;
-    const content = await readBranchFile(this.tree.folder, relative, id, this.tree.sizes.get(relative) ?? 0, this.blobs);
+    const content = await this.read(relative);
     return content.kind === "text" ? content.text : null;
   }
 
-  /** The file's size, `null` when it cannot be read. */
+  /** The file's size is not read until its bytes are; search treats its files as small. */
   size(relative: string): number | null {
-    return this.tree.sizes.get(relative) ?? null;
+    return this.has(relative) ? 0 : null;
   }
 
   /** A session factory for the branch's files; each keeps its place while it is open. */
@@ -240,9 +244,10 @@ export class BranchFiles {
 /** A read-only file of a branch. */
 function branchSession(files: BranchFiles, file: string): FileSession {
   const relative = relativeTo(files.tree.root, file) ?? path.basename(file);
-  const id = files.tree.blobs.get(relative);
   const content = signal<FileContent | null>(null);
-  const mode = signal<"rendered" | "source">("rendered");
+  // An SVG is shown as its source: the image element reads files from the
+  // disk, which a branch's file is not.
+  const mode = signal<"rendered" | "source">(imageFormatOf(relative) === "svg" ? "source" : "rendered");
   const selection = signal<Range>(NO_SELECTION);
   const find = findSession();
   let top = 0;
@@ -251,11 +256,12 @@ function branchSession(files: BranchFiles, file: string): FileSession {
   let loaded = false;
 
   const load = async () => {
-    if (closed || !id) {
-      if (!closed && !id) content.set({ kind: "error", message: `Cannot read ${relative}` });
+    if (closed) return false;
+    if (!files.has(relative)) {
+      content.set({ kind: "error", message: `Cannot read ${relative}` });
       return false;
     }
-    const next = await readBranchFile(files.tree.folder, relative, id, files.tree.sizes.get(relative) ?? 0, files.blobs);
+    const next = await files.read(relative);
     if (closed) return false;
     content.set(next);
     return next.kind === "text";
@@ -379,6 +385,6 @@ export function branchSearchSource(files: BranchFiles) {
     files: async () => files.tree.files,
     read: (relative: string) => files.text(relative),
     size: async (relative: string) => files.size(relative),
-    small: async (paths: readonly string[]) => paths.filter((p) => (files.size(p) ?? Infinity) <= 1_000_000),
+    small: async (paths: readonly string[]) => paths,
   };
 }

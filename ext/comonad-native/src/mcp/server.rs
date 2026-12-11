@@ -367,6 +367,12 @@ fn describe(a: &Annotation, number: usize, stale: bool) -> Json {
     if let Some(base) = &a.base {
         pairs.push(("base", Json::str(base)));
     }
+    if let Some(branch) = &a.branch {
+        pairs.push(("branch", Json::str(branch)));
+    }
+    if let Some(commit) = &a.commit {
+        pairs.push(("commit", Json::str(commit)));
+    }
     if let Some(reply) = &a.reply {
         pairs.push(("reply", Json::str(reply)));
     }

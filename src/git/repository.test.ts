@@ -1,0 +1,88 @@
+import { expect, test } from "nsh/test";
+import { GitRepo } from "comonad-native";
+import fs from "fs/promises";
+import path from "path";
+import { readRepository } from "./repository";
+import { BranchFiles, readBranchTree } from "./branch";
+import { WORK } from "../testing/testing";
+
+/** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
+async function fixture(name: string): Promise<{ root: string; agent: string }> {
+  const root = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(root, { recursive: true });
+  await GitRepo.fixture(root);
+  const o = (await readRepository(root)).overview!;
+  const agent = o.worktrees.find((w) => w.branch === "agent")!.path;
+  return { root: o.root, agent };
+}
+
+async function removeTree(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) await removeTree(p);
+    else await fs.unlink(p);
+  }
+  await fs.rmdir(dir);
+}
+
+test("overview: worktrees, branches and remote-less repository, in the picker's shape", async () => {
+  const { root, agent } = await fixture("git-overview");
+  const result = await readRepository(root);
+  expect(result.overview).not.toBeNull();
+  const o = result.overview!;
+  expect(o.root).toBe(root);
+  expect(o.branch).toBe("main");
+  expect(o.dirty).toBeGreaterThan(0);
+  expect(o.worktrees.map((w) => w.path).sort()).toEqual([agent, root].sort());
+  const agentTree = o.worktrees.find((w) => w.path === agent)!;
+  expect(agentTree.branch).toBe("agent");
+  expect(agentTree.dirty).toBe(0);
+  expect(o.branches.map((b) => b.name).sort()).toEqual(["agent", "main"]);
+  expect(o.branches.find((b) => b.name === "main")!.current).toBe(true);
+  expect(o.branches.find((b) => b.name === "agent")!.commit.subject).toBe("Agent changes");
+  expect(o.branches.find((b) => b.name === "agent")!.commit.author).toBe("Test User");
+  expect(o.remotes).toEqual([]);
+  await removeTree(agent);
+  await removeTree(root);
+});
+
+test("branch tree and files come from git objects, not the working tree", async () => {
+  const { root, agent } = await fixture("git-branch");
+  const started = Date.now();
+  const tree = await readBranchTree(root, root, "agent");
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(tree.short.length).toBeGreaterThan(0);
+  expect(tree.files).toContain("src/main.txt");
+  // The agent worktree has it too; the branch itself is read from objects.
+  expect(await fs.readFile(path.join(agent, "src/main.txt"), "utf8")).toBe("main\nagent\n");
+  expect(await fs.readFile(path.join(root, "src/main.txt"), "utf8")).toBe("main\n");
+  const files = new BranchFiles(tree);
+  expect(await files.text("src/main.txt")).toBe("main\nagent\n");
+  files.dispose();
+  await removeTree(agent);
+  await removeTree(root);
+});
+
+test("a branch with 100,000 files lists in under a second, off the UI thread", async () => {
+  const root = path.join(WORK, `git-many-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(root, { recursive: true });
+  await GitRepo.fixtureTree(root, 100_000);
+  const o = (await readRepository(root)).overview!;
+  const real = o.root;
+  const started = Date.now();
+  const tree = await readBranchTree(real, real, "many");
+  const took = Date.now() - started;
+  // Budget at 100,000 files: listing and building the tree in TSX stays
+  // under 1 s, so the read-only tree appears within the owner's 1 s limit.
+  expect(tree.files.length).toBe(100_000);
+  expect(took).toBeLessThan(1000);
+  const rootListing = await GitRepo.listDir(real, "many", "");
+  expect(rootListing.map((e) => e.name)).toEqual(["src"]);
+  await removeTree(real);
+});

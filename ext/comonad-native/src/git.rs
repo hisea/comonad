@@ -67,6 +67,15 @@ pub struct GitOverview {
     pub remotes: Vec<GitBranch>,
 }
 
+/// One entry of one directory of a branch.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitDirEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub id: String,
+    pub size: f64,
+}
+
 /// One entry of a branch's tree, with an absolute path.
 #[derive(Clone, Debug, JsObject)]
 pub struct GitTreeEntry {
@@ -123,6 +132,7 @@ pub struct GitRun {
     pub stderr: String,
 }
 
+/// Reading worktrees, branches and branch files through git, off the UI thread.
 #[module]
 pub struct GitRepo;
 
@@ -151,7 +161,91 @@ impl GitRepo {
         })
     }
 
-    /// Reads blobs `ids` from `folder`'s repository in one `cat-file --batch`.
+    /// The files of `rev`, relative with "/" separators; `git ls-tree -r --name-only`.
+    pub fn files(folder: String, rev: String) -> Later<Vec<String>> {
+        Later::new(async move {
+            let files = blocking(move || {
+                let out = run(&folder, &["ls-tree", "-r", "-z", "--name-only", &rev])?;
+                if !out.status.success() {
+                    return Err(first_error(&out.stderr, &format!("Cannot read {rev}")));
+                }
+                Ok::<_, String>(
+                    out.stdout
+                        .split(|b| *b == 0)
+                        .filter(|p| !p.is_empty())
+                        .map(|p| String::from_utf8_lossy(p).replace('\\', "/"))
+                        .collect(),
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(files)
+        })
+    }
+
+    /// One directory of `rev`: its entries, names relative to it. `path` is
+    /// empty for the root.
+    pub fn list_dir(folder: String, rev: String, path: String) -> Later<Vec<GitDirEntry>> {
+        Later::new(async move {
+            let entries = blocking(move || {
+                let spec = if path.is_empty() {
+                    rev.clone()
+                } else {
+                    format!("{rev}:{path}")
+                };
+                let out = run(&folder, &["ls-tree", "-z", &spec])?;
+                if !out.status.success() {
+                    return Err(first_error(&out.stderr, &format!("Cannot read {spec}")));
+                }
+                let mut entries = Vec::new();
+                for record in out.stdout.split(|b| *b == 0) {
+                    if record.is_empty() {
+                        continue;
+                    }
+                    let Some(tab) = record.iter().position(|b| *b == b'\t') else {
+                        continue;
+                    };
+                    let header = String::from_utf8_lossy(&record[..tab]);
+                    let mut fields = header.split(' ');
+                    let _mode = fields.next();
+                    let kind = fields.next().unwrap_or_default();
+                    let id = fields.next().unwrap_or_default().to_owned();
+                    let name = String::from_utf8_lossy(&record[tab + 1..]).replace('\\', "/");
+                    if kind != "blob" {
+                        if kind == "tree" {
+                            entries.push(GitDirEntry {
+                                name,
+                                is_dir: true,
+                                id,
+                                size: 0.0,
+                            });
+                        }
+                        continue;
+                    }
+                    entries.push(GitDirEntry {
+                        name,
+                        is_dir: false,
+                        id,
+                        size: 0.0,
+                    });
+                }
+                entries.sort_by(|a, b| {
+                    a.is_dir
+                        .cmp(&b.is_dir)
+                        .reverse()
+                        .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                        .then_with(|| a.name.cmp(&b.name))
+                });
+                Ok::<_, String>(entries)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(entries)
+        })
+    }
+
+    /// Reads objects `ids` (blob ids or `<rev>:<path>` expressions) from
+    /// `folder`'s repository in one `cat-file --batch`.
     pub fn blobs(folder: String, ids: Vec<String>) -> Later<Vec<GitObject>> {
         Later::new(async move {
             let blobs = blocking(move || blobs(&folder, &ids))
@@ -231,10 +325,21 @@ impl GitRepo {
         })
     }
 
+    /// Builds a repository whose branch `many` holds `files` files, written
+    /// with `git fast-import` and never checked out. Resolves with its path.
+    pub fn fixture_tree(path: String, files: u32) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || fixture_tree(&path, files as usize))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
+
     /// Builds the test repository the worktree and branch tests use: two
     /// commits on `main`, a branch `agent` with a second commit, a second
-    /// worktree for `agent` under `agent-wt`, and an uncommitted change in
-    /// the main worktree. Resolves with the main worktree's path.
+    /// worktree for `agent` beside it (`<path>-agent`), and an uncommitted
+    /// change in the main worktree. Resolves with the main worktree's path.
     pub fn fixture(path: String) -> Later<String> {
         Later::new(async move {
             let root = blocking(move || fixture(&path))
@@ -682,6 +787,79 @@ fn compare(folder: &str, from: &str, to: &str) -> Result<Vec<super::git_parse::C
     Ok(super::git_parse::parse_name_status(&String::from_utf8_lossy(&out.stdout), ""))
 }
 
+fn fixture_tree(path: &str, files: usize) -> Result<String, String> {
+    let dir = Path::new(path);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<std::process::Output, String> {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))
+    };
+    let input = |args: &[&str], text: &str| -> Result<std::process::Output, String> {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| format!("Cannot write to git: {e}"))?;
+        }
+        child
+            .wait_with_output()
+            .map_err(|e| format!("Cannot read git: {e}"))
+    };
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test User"],
+    ] {
+        let out = git(args)?;
+        if !out.status.success() {
+            return Err(first_error(&out.stderr, "git failed"));
+        }
+    }
+    let blob = input(&["hash-object", "-w", "--stdin"], "x")?;
+    if !blob.status.success() {
+        return Err(first_error(&blob.stderr, "git hash-object failed"));
+    }
+    let blob = text(&blob.stdout);
+    let mut entries = String::with_capacity(files * 48);
+    for i in 0..files {
+        entries.push_str(&format!("100644 blob {blob}\tfile{i:06}.txt\n"));
+    }
+    let src = input(&["mktree"], &entries)?;
+    if !src.status.success() {
+        return Err(first_error(&src.stderr, "git mktree failed"));
+    }
+    let src = text(&src.stdout);
+    let root = input(&["mktree"], &format!("040000 tree {src}\tsrc\n"))?;
+    if !root.status.success() {
+        return Err(first_error(&root.stderr, "git mktree failed"));
+    }
+    let root = text(&root.stdout);
+    let commit = input(&["commit-tree", &root], "many\n")?;
+    if !commit.status.success() {
+        return Err(first_error(&commit.stderr, "git commit-tree failed"));
+    }
+    let commit = text(&commit.stdout);
+    let out = git(&["update-ref", "refs/heads/many", &commit])?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git update-ref failed"));
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 fn fixture(path: &str) -> Result<String, String> {
     let dir = Path::new(path);
     let _ = std::fs::remove_dir_all(dir);
@@ -716,10 +894,10 @@ fn fixture(path: &str) -> Result<String, String> {
     std::fs::write(dir.join("readme.txt"), "one\ntwo\n").map_err(|e| e.to_string())?;
     git(&["add", "."])?;
     git(&["commit", "-q", "-m", "Main moves"])?;
-    let agent = dir
-        .parent()
-        .ok_or("fixture has no parent")?
-        .join("agent-wt");
+    let agent = dir.with_file_name(format!(
+        "{}-agent",
+        dir.file_name().unwrap_or_default().to_string_lossy()
+    ));
     let _ = std::fs::remove_dir_all(&agent);
     git(&[
         "worktree",

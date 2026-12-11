@@ -165,7 +165,8 @@ export function LocationPicker(props: {
 
   const rows = computed(() => {
     const o = overview();
-    return o ? filterRows(pickerRows(o, agentOpen()), query()) : [];
+    const all = query().trim() === "" ? REMOTE_SHOWN : Number.MAX_SAFE_INTEGER;
+    return o ? filterRows(pickerRows(o, agentOpen(), all), query()) : [];
   });
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
 
@@ -175,8 +176,8 @@ export function LocationPicker(props: {
     selected.update((i) => (i + step + count) % count);
   };
 
-  const choose = (options: { newWindow?: boolean; compare?: boolean; checkout?: boolean } = {}) => {
-    const match = rows()[at()];
+  const choose = (index = at(), options: { newWindow?: boolean; compare?: boolean; checkout?: boolean } = {}) => {
+    const match = rows()[index];
     if (!match) return;
     const row = match.row;
     if (row.kind === "agent") {
@@ -202,9 +203,9 @@ export function LocationPicker(props: {
       "ctrl+n": () => move(1),
       "ctrl+p": () => move(-1),
       enter: () => choose(),
-      "mod+enter": () => choose({ newWindow: true }),
-      "alt+enter": () => choose({ compare: true }),
-      "mod+shift+enter": () => choose({ checkout: true }),
+      "mod+enter": () => choose(at(), { newWindow: true }),
+      "alt+enter": () => choose(at(), { compare: true }),
+      "mod+shift+enter": () => choose(at(), { checkout: true }),
       escape: () => props.onClose(),
     },
     { when: "always", overFocused: true },
@@ -258,7 +259,7 @@ export function LocationPicker(props: {
                               testID="location-agent-worktrees"
                               accessibilityLabel="Agent worktrees"
                               accessibilityState={{ selected: isSelected(), expanded: (row() as { open: boolean }).open }}
-                              onPress={() => choose()}
+                              onPress={() => choose(i())}
                               class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
                             >
                               <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{(row() as { open: boolean }).open ? "▾" : "▸"}</Text>
@@ -270,13 +271,14 @@ export function LocationPicker(props: {
                         <If when={row().kind === "worktree"}>
                           {() => {
                             const w = (row() as { worktree: WorktreeInfo }).worktree;
+                            const commit = overview()!.branches.find((b) => b.name === w.branch)?.commit;
                             return (
                               <Button
                                 testID={`location-worktree:${w.path}`}
                                 accessibilityLabel={`${worktreeLabel(w)}${w.missing ? " (missing)" : ""}`}
                                 accessibilityState={{ selected: isSelected(), disabled: w.missing }}
                                 disabled={w.missing}
-                                onPress={() => choose()}
+                                onPress={() => choose(i())}
                                 class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""} ${w.missing ? "opacity-50" : ""}`}
                               >
                                 <Text class="w-3 text-(length:--text-xs) text-foreground">{w.path === overview()!.root ? "✓" : ""}</Text>
@@ -289,9 +291,17 @@ export function LocationPicker(props: {
                                   </Text>
                                 </If>
                                 <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {w.missing ? detailOf(w) : w.branch ?? `detached at ${w.short}`}
+                                  {w.missing ? detailOf(w) : w.path}
                                 </Text>
-                                <Text class="line-clamp-1 max-w-[200px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{detailOf(w)}</Text>
+                                <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                  {w.missing ? "" : commit?.subject ?? (w.branch ?? `detached at ${w.short}`)}
+                                </Text>
+                                <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                  {w.missing ? "" : commit?.date ?? ""}
+                                </Text>
+                                <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                  {w.missing ? "" : commit?.author ?? ""}
+                                </Text>
                               </Button>
                             );
                           }}
@@ -316,7 +326,7 @@ export function LocationPicker(props: {
                             testID={`location-branch:${b().name}`}
                             accessibilityLabel={b().name}
                             accessibilityState={{ selected: isSelected() }}
-                            onPress={() => choose()}
+                            onPress={() => choose(i())}
                             class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
                           >
                             <Text class="w-3 text-(length:--text-xs) text-foreground">{b().current ? "✓" : ""}</Text>
@@ -346,7 +356,7 @@ export function LocationPicker(props: {
                             testID={`location-remote:${b().name}`}
                             accessibilityLabel={b().name}
                             accessibilityState={{ selected: isSelected() }}
-                            onPress={() => choose()}
+                            onPress={() => choose(i())}
                             class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
                           >
                             <Text class="w-3 text-(length:--text-xs) text-foreground" />

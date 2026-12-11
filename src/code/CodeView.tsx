@@ -622,7 +622,7 @@ function FileHeader(props: {
           </View>
         )}
       </If>
-      <If when={props.edit.canEdit}>
+      <If when={props.edit.canEdit && !props.readOnly}>
         <Button
           testID="toggle-edit"
           accessibilityLabel={props.edit.editable ? "Stop editing" : "Edit"}
@@ -1034,7 +1034,7 @@ function FileView(props: {
           </If>
         )}
       </If>
-      <If when={showsText() || showsImage()}>
+      <If when={!props.branch && (showsText() || showsImage())}>
         <StatusLine state={s.state()} gone={s.gone()} kind={showsImage() ? "image" : "text"} />
       </If>
     </View>
