@@ -185,8 +185,8 @@ function apply(session: Session, index: VaultIndex) {
   session.version.update((n) => n + 1);
 }
 
-function indexOf(session: Session, start: string) {
-  return Vault.index(start)
+function indexOf(session: Session, file: string, fallback: string) {
+  return Vault.index(file, fallback)
     .then((index) => {
       if (session.disposed) {
         Vault.close(index.id);
@@ -315,7 +315,7 @@ export function vaultFor(root: string | null, file: string): VaultState {
     },
   };
   sessions.set(start, current);
-  void indexOf(current, start);
+  void indexOf(current, file, start);
   // A vault may be edited while it is read: names and aliases follow.
   current.timer = setInterval(() => refreshOf(current), 2000);
   return current.state;

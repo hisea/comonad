@@ -76,11 +76,15 @@ pub struct Vault;
 
 #[module]
 impl Vault {
-    /// Finds the vault that `start` (a file or a folder) is in, indexes it and
-    /// remembers the index under an id for `refresh` and `close`.
-    pub fn index(start: String) -> Later<VaultIndex> {
+    /// Finds the vault that `start` (the open note, or a folder) is in,
+    /// climbing from its folder, and indexes it. Outside a vault, `fallback`
+    /// (the open folder, or empty) is indexed instead, so names still resolve
+    /// within the folder the window shows.
+    ///
+    /// Remembers the index under an id for `refresh` and `close`.
+    pub fn index(start: String, fallback: String) -> Later<VaultIndex> {
         Later::new(async move {
-            blocking(move || index(&start))
+            blocking(move || index(&start, &fallback))
                 .await
                 .map_err(|e| e.to_string())?
         })
@@ -362,12 +366,18 @@ fn scan_with(root: &Path, previous: Option<&HashMap<String, StoredEntry>>) -> Ha
     out
 }
 
-fn index(start: &str) -> Result<VaultIndex, String> {
+fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     let path = PathBuf::from(start);
     if !path.exists() {
         return Err(format!("no file or folder at {start}"));
     }
-    let (root, vault) = find_root(&path);
+    let (mut root, vault) = find_root(&path);
+    if !vault && !fallback.is_empty() {
+        let folder = PathBuf::from(fallback);
+        if folder.is_dir() {
+            root = folder;
+        }
+    }
     let entries = scan(&root);
     let id = next_id();
     let attachment = if vault { attachment_folder(&root) } else { String::new() };

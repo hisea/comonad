@@ -30,6 +30,51 @@ test("a folder with .obsidian is a vault, and its attachment folder is read", as
   vault.release();
 });
 
+test("a vault nested below the open folder is found from the opened note", async () => {
+  const dir = path.join(WORK, `nested-vault-${Date.now()}`);
+  const vault = path.join(dir, "vault");
+  await fs.mkdir(path.join(vault, ".obsidian"), { recursive: true });
+  await fs.mkdir(path.join(vault, "assets"), { recursive: true });
+  await fs.writeFile(path.join(vault, ".obsidian", "app.json"), JSON.stringify({ attachmentFolderPath: "assets" }));
+  await fs.writeFile(path.join(vault, "Home.md"), "# Home\n\n[[Note]]\n");
+  await fs.writeFile(path.join(vault, "Note.md"), "# Note\n");
+  const note = path.join(vault, "Home.md");
+  try {
+    // The open folder is the repository root, but the note is in a vault below it.
+    const index = await Vault.index(note, dir);
+    expect(index.vault).toBe(true);
+    expect(index.root).toBe(vault);
+    expect(index.attachmentFolder).toBe("assets");
+    expect(index.entries.some((e) => e.rel === "Note.md")).toBe(true);
+    Vault.close(index.id);
+
+    const state = vaultFor(dir, note);
+    await until(() => state.version() > 0);
+    expect(state.root).toBe(vault);
+    expect(state.resolve("Note", null, note).path).toBe(path.join(vault, "Note.md"));
+    state.release();
+  } finally {
+    await rm(dir);
+  }
+});
+
+test("outside a vault, the open folder is indexed even when the note is in a subfolder", async () => {
+  const dir = path.join(WORK, `plain-folder-${Date.now()}`);
+  const notes = path.join(dir, "notes");
+  await fs.mkdir(notes, { recursive: true });
+  await fs.writeFile(path.join(notes, "Home.md"), "# Home\n");
+  await fs.writeFile(path.join(notes, "Note.md"), "# Note\n");
+  const index = await Vault.index(path.join(notes, "Home.md"), dir);
+  try {
+    expect(index.vault).toBe(false);
+    expect(index.root).toBe(dir);
+    expect(index.entries.some((e) => e.rel === "notes/Note.md")).toBe(true);
+  } finally {
+    Vault.close(index.id);
+    await rm(dir);
+  }
+});
+
 test("a wikilink resolves: explicit path first, then name anywhere by folder and path length", async () => {
   const home = path.join(OBSIDIAN_FIXTURE, "Home.md");
   const vault = await loaded(home);
@@ -87,7 +132,7 @@ test("an embed resolves attachments by name, preferring the attachment folder an
 
 test("the index follows files added while the folder is open", async () => {
   const dir = await copyFixture("vault-refresh", OBSIDIAN_FIXTURE);
-  const index = await Vault.index(dir);
+  const index = await Vault.index(dir, "");
   try {
     await fs.writeFile(path.join(dir, "New Note.md"), "# New\n");
     const change = await Vault.refresh(index.id);
@@ -126,7 +171,7 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
   }
   try {
     const started = performance.now();
-    const index = await Vault.index(dir);
+    const index = await Vault.index(dir, "");
     const elapsed = performance.now() - started;
     console.log(`vault index: ${count} notes in ${elapsed.toFixed(1)} ms`);
     expect(index.entries.length).toBe(count);
