@@ -11,7 +11,7 @@ import {
   materialIconVersion,
   openFolderIcon,
 } from "./fileIcons";
-import { materialIconData } from "./material-icons.generated";
+import { materialIconData, materialIconDataHash, materialIconManifestHash } from "./material-icons.generated";
 import { materialIconUrls } from "./material-icon-urls.generated";
 
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname);
@@ -49,15 +49,31 @@ test("the generated tables and the copied SVGs match the pinned package", async 
     devDependencies?: Record<string, string>;
   };
   expect(rootPackage.devDependencies?.["material-icon-theme"]).toBe("5.40.0");
+  expect(materialIconVersion).toBe("5.40.0");
+
+  const dataDigest = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(materialIconData))
+    .update(Object.keys(materialIconUrls).sort().join("\n"))
+    .digest("hex");
+  expect(materialIconDataHash).toBe(dataDigest);
+
   const packageRoot = path.join(ROOT, "node_modules/material-icon-theme");
+  try {
+    await fs.stat(packageRoot);
+  } catch {
+    // A gate checkout has no `node_modules`: the committed digest still ties
+    // the tables to the output `scripts/file-icons.ts` wrote.
+    return;
+  }
   const packageJson = JSON.parse(await fs.readFile(path.join(packageRoot, "package.json"), "utf8")) as {
     version: string;
   };
-  const manifest = JSON.parse(
-    await fs.readFile(path.join(packageRoot, "dist/material-icons.json"), "utf8"),
-  ) as MaterialIconManifest;
+  const manifestText = await fs.readFile(path.join(packageRoot, "dist/material-icons.json"), "utf8");
+  const manifest = JSON.parse(manifestText) as MaterialIconManifest;
   const expected = trimMaterialIcons(manifest, packageJson.version);
   expect(materialIconVersion).toBe(packageJson.version);
+  expect(materialIconManifestHash).toBe(crypto.createHash("sha256").update(manifestText).digest("hex"));
   expect(materialIconData).toEqual(expected.data);
   expect(Object.keys(materialIconUrls).sort()).toEqual([...expected.icons]);
   expect((await fs.readdir(path.join(ROOT, "src/files/icons"))).sort()).toEqual([...expected.icons]);

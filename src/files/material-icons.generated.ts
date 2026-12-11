@@ -2,6 +2,8 @@
 import type { MaterialIconData } from "./fileIconData";
 
 export const materialIconVersion = "5.40.0";
+export const materialIconManifestHash = "4b43c31b9e54d99ac14afb36027cf1699167dc56fc33f524dcb0ef112fcd65c2";
+export const materialIconDataHash = "c767ba63f7a988b051b90159cb4cfae3ab00e2d18701a2cc8761392855999a3f";
 export const materialIconData: MaterialIconData = {
 	"fileNames": {
 		".Rhistory": "r.svg",
