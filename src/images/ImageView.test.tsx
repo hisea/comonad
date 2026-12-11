@@ -127,6 +127,23 @@ test("an image over 100 megapixels waits for Open anyway too", async () => {
   await app.waitFor("id:image");
 });
 
+test("an image whose size cannot be measured asks before it is decoded", async () => {
+  const unmeasured = {
+    format: "svg",
+    width: 0,
+    height: 0,
+    size: 248,
+    mtimeMs: 1,
+  };
+  const app = await openImages(IMAGES, { "Images.metadata": () => unmeasured });
+  await app.press("text:sample.svg");
+  await app.waitFor("id:image-large");
+  expect(app.texts()).toContain("This image is large: 248 B.");
+  expect(app.shows("id:image")).toBe(false);
+  await app.press("id:image-open-anyway");
+  await app.waitFor("id:image");
+});
+
 test("an SVG can be shown as its source, where it is text like any other file", async () => {
   const app = await openImages(IMAGES);
   await app.press("text:sample.svg");

@@ -103,7 +103,8 @@ export const IMAGE_MAX_PIXELS = 100_000_000;
 
 /** Whether an image of `width` × `height` and `size` bytes needs the note first. */
 export function imageNeedsConfirm(width: number, height: number, size: number): boolean {
-  return size > IMAGE_MAX_BYTES || width * height > IMAGE_MAX_PIXELS;
+  // Dimensions that could not be measured cannot be shown to be under the limit.
+  return size > IMAGE_MAX_BYTES || width <= 0 || height <= 0 || width * height > IMAGE_MAX_PIXELS;
 }
 
 /** A byte size as the header shows it: "12.3 KB", "4.1 MB". */

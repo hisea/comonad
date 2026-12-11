@@ -322,6 +322,15 @@ export function ImageView(props: {
                     src={fallback() ?? imageSource(props.file, props.content.mtimeMs)}
                     accessibilityLabel={path.basename(props.file)}
                     style={{ width: content().width, height: content().height, objectFit: "contain" }}
+                    onLoad={(e) => {
+                      const l = loaded();
+                      if (l && (l.info.width <= 0 || l.info.height <= 0)) {
+                        loaded.set({
+                          info: { ...l.info, width: e.size.width, height: e.size.height },
+                          format: l.format,
+                        });
+                      }
+                    }}
                     onError={(e) => {
                       if ((format() === "bmp" || format() === "ico") && fallback() === null) {
                         void imageFallback(props.file)
