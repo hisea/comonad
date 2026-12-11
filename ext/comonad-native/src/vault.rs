@@ -14,9 +14,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use nsh_core::prelude::*;
 use regex::{Regex, RegexBuilder};
 
@@ -164,7 +165,6 @@ struct CandidateRef {
 /// so a content change in one note does not walk the vault.
 #[derive(Clone, Default)]
 struct DirCache {
-    mtime: Option<SystemTime>,
     files: Vec<String>,
     dirs: Vec<String>,
 }
@@ -179,6 +179,14 @@ struct Lookup {
     files_by_rel: HashMap<String, VaultEntry>,
 }
 
+/// The paths changed since the last refresh, and whether the watcher lost events
+/// and a full rescan is needed.
+#[derive(Default)]
+struct WatchDirty {
+    paths: HashSet<PathBuf>,
+    rescan: bool,
+}
+
 struct Index {
     root: String,
     attachment: String,
@@ -188,6 +196,11 @@ struct Index {
     resolved: HashMap<String, Vec<CandidateRef>>,
     /// The folders walked so far, by their path from the root (the root is "").
     dirs: HashMap<String, DirCache>,
+    /// The filesystem watcher for this vault, and the paths it has reported.
+    watcher: Option<RecommendedWatcher>,
+    dirty: Arc<Mutex<WatchDirty>>,
+    /// How many file metadata calls a refresh made; a test hook for idle refreshes.
+    metadata_calls: Arc<AtomicU64>,
 }
 
 /// The vault index.
@@ -291,6 +304,26 @@ impl Vault {
         })
     }
 
+    /// How many file metadata calls refreshes made since the last reset, for
+    /// the idle-refresh test hook.
+    pub fn metadata_calls(id: String) -> u64 {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .get(&id)
+            .map(|index| index.metadata_calls.load(Ordering::Relaxed))
+            .unwrap_or(0)
+    }
+
+    /// Resets the metadata-call count, for the idle-refresh test hook.
+    pub fn reset_metadata_calls(id: String) {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = state.get(&id) {
+            index.metadata_calls.store(0, Ordering::Relaxed);
+        }
+    }
+
     /// Forgets an index.
     pub fn close(id: String) {
         indexes()
@@ -308,6 +341,32 @@ fn indexes() -> &'static Mutex<HashMap<String, Index>> {
 fn next_id() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     format!("vault-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn start_watcher(
+    root: &Path,
+    dirty: &Arc<Mutex<WatchDirty>>,
+) -> notify::Result<RecommendedWatcher> {
+    let sink = Arc::clone(dirty);
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        let mut state = sink.lock().unwrap_or_else(|e| e.into_inner());
+        match result {
+            Ok(event) if event.need_rescan() => {
+                state.rescan = true;
+                state.paths.clear();
+            }
+            Ok(event) if event.kind.is_access() => {}
+            Ok(event) => {
+                state.paths.extend(event.paths);
+            }
+            Err(_) => {
+                state.rescan = true;
+                state.paths.clear();
+            }
+        }
+    })?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
+    Ok(watcher)
 }
 
 /// The folder a starting path names: the path itself when it is a folder, else
@@ -347,25 +406,11 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn directory_path(root: &Path, rel: &str) -> PathBuf {
-    if rel.is_empty() {
-        root.to_path_buf()
-    } else {
-        root.join(rel)
-    }
-}
-
 /// Walks `dir` under `root`, collecting its files and recording every folder's
 /// immediate children and mtime for the next refresh.
 fn walk(root: &Path, dir: &Path, files: &mut Vec<PathBuf>, dirs: &mut HashMap<String, DirCache>) {
     let rel = relative_dir(root, dir);
-    let mtime = std::fs::metadata(dir)
-        .ok()
-        .and_then(|meta| meta.modified().ok());
-    let mut cache = DirCache {
-        mtime,
-        ..DirCache::default()
-    };
+    let mut cache = DirCache::default();
     let Ok(read) = std::fs::read_dir(dir) else {
         dirs.insert(rel, cache);
         return;
@@ -617,7 +662,26 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     let location = locate(start, fallback);
     let root = PathBuf::from(&location.root);
     let vault = location.vault;
+    // The watcher starts before the scan, so a note changed while the index is
+    // built is not missed, and it is ready when `index` returns.
+    let dirty = Arc::new(Mutex::new(WatchDirty::default()));
+    let watcher = match start_watcher(&root, &dirty) {
+        Ok(watcher) => Some(watcher),
+        Err(_) => {
+            // Without events, the first refresh falls back to a full scan.
+            dirty.lock().unwrap_or_else(|e| e.into_inner()).rescan = true;
+            None
+        }
+    };
     let (entries, dirs) = scan(&root);
+    // The scan's own reads are not changes; events after this point are.
+    if watcher.is_some() {
+        dirty
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .paths
+            .clear();
+    }
     let id = next_id();
     let attachment = if vault {
         attachment_folder(&root)
@@ -636,6 +700,9 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             lookup,
             resolved,
             dirs,
+            watcher,
+            dirty,
+            metadata_calls: Arc::new(AtomicU64::new(0)),
         },
     );
     Ok(snapshot)
@@ -675,108 +742,79 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         });
     }
 
-    // 1. Read only the folders whose own mtime moved. A note edited in place
-    // leaves its folder's mtime alone, so this is not where edits are found;
-    // it is where files and folders added, removed or renamed are.
-    let mut dirty = Vec::new();
-    for (rel, cache) in &state.dirs {
-        let path = directory_path(&root, rel);
-        let mtime = std::fs::metadata(&path)
-            .ok()
-            .and_then(|meta| meta.modified().ok());
-        if cache.mtime != mtime {
-            dirty.push((rel.clone(), mtime));
+    // Drain what the watcher saw. An idle refresh has no paths and no rescan,
+    // so it makes no filesystem call at all.
+    let (mut paths, mut rescan) = {
+        let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
+        let paths: Vec<PathBuf> = dirty.paths.drain().collect();
+        let rescan = dirty.rescan;
+        dirty.rescan = false;
+        (paths, rescan)
+    };
+    // A write made just before this call may still be on its way from the
+    // watcher. Give it a short, quiet moment; an idle refresh still makes no
+    // filesystem call.
+    if !rescan && state.watcher.is_some() && paths.is_empty() {
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+            let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
+            paths.extend(dirty.paths.drain());
+            rescan |= dirty.rescan;
+            dirty.rescan = false;
+            if !paths.is_empty() || rescan {
+                break;
+            }
         }
+    }
+    if rescan || state.watcher.is_none() {
+        let result = full_refresh(state, &root);
+        // Events during the scan are already part of the new index.
+        state
+            .dirty
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .paths
+            .clear();
+        if state.watcher.is_none() {
+            let dirty = Arc::clone(&state.dirty);
+            if let Ok(watcher) = start_watcher(&root, &dirty) {
+                state.watcher = Some(watcher);
+            }
+        }
+        return Ok(result);
     }
 
     let mut added_files: Vec<PathBuf> = Vec::new();
     let mut removed_rels: Vec<String> = Vec::new();
-    for (dir_rel, dir_mtime) in dirty {
-        let dir_path = directory_path(&root, &dir_rel);
-        let Ok(read) = std::fs::read_dir(&dir_path) else {
-            // Its parent's changed folder removes the subtree.
-            continue;
-        };
-        let mut new_files: Vec<(String, PathBuf)> = Vec::new();
-        let mut new_dirs: Vec<(String, PathBuf)> = Vec::new();
-        for item in read.flatten() {
-            let name = item.file_name().to_string_lossy().into_owned();
-            if is_skipped(&name) {
-                continue;
-            }
-            let path = item.path();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            let child = if dir_rel.is_empty() {
-                name
-            } else {
-                format!("{dir_rel}/{name}")
-            };
-            if meta.is_dir() {
-                new_dirs.push((child, path));
-            } else if meta.is_file() {
-                new_files.push((child, path));
-            }
-        }
-        let old = state.dirs.remove(&dir_rel).unwrap_or_default();
-        let old_files: HashSet<&str> = old.files.iter().map(String::as_str).collect();
-        let old_dirs: HashSet<&str> = old.dirs.iter().map(String::as_str).collect();
-        let new_file_set: HashSet<&str> = new_files.iter().map(|(rel, _)| rel.as_str()).collect();
-        let new_dir_set: HashSet<&str> = new_dirs.iter().map(|(rel, _)| rel.as_str()).collect();
-        for rel in &old.files {
-            if !new_file_set.contains(rel.as_str()) {
-                removed_rels.push(rel.clone());
-            }
-        }
-        let mut gone_dirs = Vec::new();
-        for rel in &old.dirs {
-            if !new_dir_set.contains(rel.as_str()) {
-                gone_dirs.push(rel.clone());
-            }
-        }
-        for (rel, path) in &new_files {
-            if !old_files.contains(rel.as_str()) {
-                added_files.push(path.clone());
-            }
-        }
-        for (rel, path) in &new_dirs {
-            if !old_dirs.contains(rel.as_str()) {
-                // A new folder: its whole subtree is new, and read once.
-                let mut found = Vec::new();
-                walk(&root, path, &mut found, &mut state.dirs);
-                added_files.extend(found);
-            }
-        }
-        state.dirs.insert(
-            dir_rel,
-            DirCache {
-                mtime: dir_mtime,
-                files: new_files.into_iter().map(|(rel, _)| rel).collect(),
-                dirs: new_dirs.into_iter().map(|(rel, _)| rel).collect(),
-            },
+    let mut edited: Vec<String> = Vec::new();
+    let mut app_json = false;
+    for path in paths {
+        process_watch_path(
+            state,
+            &root,
+            &path,
+            &mut added_files,
+            &mut removed_rels,
+            &mut edited,
+            &mut app_json,
         );
-        for rel in gone_dirs {
-            remove_dir_subtree(state, &rel, &mut removed_rels);
-        }
     }
-
+    added_files.sort();
+    added_files.dedup();
     removed_rels.sort();
     removed_rels.dedup();
+    edited.sort();
+    edited.dedup();
     for rel in &removed_rels {
         state.entries.remove(rel);
     }
 
-    // 2. Read the new files, and record them as changes for the link index.
     let mut changed: Vec<VaultEntry> = Vec::new();
     let mut changed_rels: Vec<String> = Vec::new();
     let mut added: HashSet<String> = HashSet::new();
     for path in added_files {
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = relative_dir(&root, &path);
         if state.entries.contains_key(&rel) {
             continue;
         }
@@ -794,34 +832,6 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
                 link_spans,
             },
         );
-    }
-
-    // 3. Read the times of the files the index knows. This finds a note edited
-    // in place without walking or listing any folder.
-    let mut edited = Vec::new();
-    for (rel, stored) in &state.entries {
-        if added.contains(rel) {
-            continue;
-        }
-        match std::fs::metadata(&stored.entry.path) {
-            Ok(meta) => {
-                let mtime_ms = meta
-                    .modified()
-                    .ok()
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_secs_f64() * 1000.0)
-                    .unwrap_or(0.0);
-                if stored.mtime_ms != mtime_ms || stored.size != meta.len() as f64 {
-                    edited.push(rel.clone());
-                }
-            }
-            Err(_) => removed_rels.push(rel.clone()),
-        }
-    }
-    removed_rels.sort();
-    removed_rels.dedup();
-    for rel in &removed_rels {
-        state.entries.remove(rel);
     }
 
     let structural = !added.is_empty() || !removed_rels.is_empty();
@@ -859,20 +869,33 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         );
     }
 
+    let mut attachment_changed = false;
+    if app_json {
+        let attachment = attachment_folder(&root);
+        if attachment != state.attachment {
+            state.attachment = attachment;
+            attachment_changed = true;
+        }
+    }
+
     if structural {
         state.lookup = build_lookup(&state.entries);
         state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
-    } else if !changed_rels.is_empty() {
+    } else if !changed_rels.is_empty() || attachment_changed {
         state.lookup = build_lookup(&state.entries);
-        for rel in &changed_rels {
-            if let Some(next) = state.entries.get(rel) {
-                add_resolved(
-                    &mut state.resolved,
-                    &state.lookup,
-                    &state.attachment,
-                    rel,
-                    &next.links,
-                );
+        if attachment_changed {
+            state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
+        } else {
+            for rel in &changed_rels {
+                if let Some(next) = state.entries.get(rel) {
+                    add_resolved(
+                        &mut state.resolved,
+                        &state.lookup,
+                        &state.attachment,
+                        rel,
+                        &next.links,
+                    );
+                }
             }
         }
     }
@@ -882,6 +905,109 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         removed: removed_rels,
         missing: false,
     })
+}
+
+fn process_watch_path(
+    state: &mut Index,
+    root: &Path,
+    path: &Path,
+    added: &mut Vec<PathBuf>,
+    removed: &mut Vec<String>,
+    edited: &mut Vec<String>,
+    app_json: &mut bool,
+) {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return;
+    };
+    let rel = relative.to_string_lossy().replace('\\', "/");
+    if rel.is_empty() {
+        return;
+    }
+    if rel == ".obsidian/app.json" {
+        *app_json = true;
+        return;
+    }
+    if rel
+        .split('/')
+        .any(|part| matches!(part, ".git" | ".obsidian" | ".trash" | "node_modules"))
+    {
+        return;
+    }
+    let meta = {
+        state.metadata_calls.fetch_add(1, Ordering::Relaxed);
+        std::fs::metadata(path).ok()
+    };
+    match meta {
+        Some(meta) if meta.is_file() => {
+            if let Some(stored) = state.entries.get(&rel) {
+                let mtime_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_secs_f64() * 1000.0)
+                    .unwrap_or(0.0);
+                if stored.mtime_ms != mtime_ms || stored.size != meta.len() as f64 {
+                    edited.push(rel);
+                }
+            } else {
+                added.push(path.to_path_buf());
+            }
+        }
+        Some(meta) if meta.is_dir() => {
+            // A new folder: its subtree is part of the change. A folder the
+            // index already knows reports its own files separately.
+            if !state.dirs.contains_key(&rel) {
+                let mut files = Vec::new();
+                walk(root, path, &mut files, &mut state.dirs);
+                for file in files {
+                    let file_rel = relative_dir(root, &file);
+                    if !state.entries.contains_key(&file_rel) {
+                        added.push(file);
+                    }
+                }
+            }
+        }
+        _ => {
+            if state.entries.contains_key(&rel) {
+                removed.push(rel);
+            } else if state.dirs.contains_key(&rel)
+                || state
+                    .entries
+                    .keys()
+                    .any(|entry| entry.starts_with(&format!("{rel}/")))
+            {
+                remove_dir_subtree(state, &rel, removed);
+            }
+        }
+    }
+}
+
+fn full_refresh(state: &mut Index, root: &Path) -> VaultRefresh {
+    let old = std::mem::take(&mut state.entries);
+    let (entries, dirs) = scan(root);
+    let mut changed = Vec::new();
+    for (rel, next) in &entries {
+        match old.get(rel) {
+            Some(previous) if previous.mtime_ms == next.mtime_ms && previous.size == next.size => {}
+            _ => changed.push(next.entry.clone()),
+        }
+    }
+    let removed: Vec<String> = old
+        .keys()
+        .filter(|rel| !entries.contains_key(*rel))
+        .cloned()
+        .collect();
+    state.entries = entries;
+    state.dirs = dirs;
+    state.attachment = attachment_folder(root);
+    state.lookup = build_lookup(&state.entries);
+    state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
+    changed.sort_by(|a, b| a.rel.cmp(&b.rel));
+    VaultRefresh {
+        entries: changed,
+        removed,
+        missing: false,
+    }
 }
 
 fn remove_dir_subtree(state: &mut Index, rel: &str, removed: &mut Vec<String>) {
@@ -1128,17 +1254,47 @@ fn build_resolved(
     lookup: &Lookup,
     attachment: &str,
 ) -> HashMap<String, Vec<CandidateRef>> {
-    let mut map = HashMap::new();
-    let mut sorted: Vec<&StoredEntry> = entries.values().collect();
-    sorted.sort_by(|a, b| a.entry.rel.cmp(&b.entry.rel));
-    for stored in sorted {
-        add_resolved(
-            &mut map,
-            lookup,
-            attachment,
-            &stored.entry.rel,
-            &stored.links,
-        );
+    let files: Vec<&StoredEntry> = entries.values().collect();
+    let threads = if files.len() < 5_000 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(8)
+    };
+    let chunk = files.len().div_ceil(threads.max(1));
+    let mut parts = Vec::new();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    let mut local = HashMap::new();
+                    for stored in part {
+                        add_resolved(
+                            &mut local,
+                            lookup,
+                            attachment,
+                            &stored.entry.rel,
+                            &stored.links,
+                        );
+                    }
+                    local
+                })
+            })
+            .collect();
+        for handle in handles {
+            if let Ok(part) = handle.join() {
+                parts.push(part);
+            }
+        }
+    });
+    let mut map: HashMap<String, Vec<CandidateRef>> = HashMap::new();
+    for part in parts {
+        for (key, list) in part {
+            map.entry(key).or_default().extend(list);
+        }
     }
     map
 }

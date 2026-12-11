@@ -12,6 +12,21 @@ function note(name: string): string {
   return path.join(OBSIDIAN_FIXTURE, name);
 }
 
+type VaultChange = Awaited<ReturnType<typeof Vault.refresh>>;
+
+/** Refreshes until `done` sees the change, or after a second. */
+async function refreshWithin(
+  id: string,
+  done: (change: VaultChange) => boolean,
+): Promise<{ change: VaultChange; elapsed: number }> {
+  const started = Date.now();
+  while (Date.now() - started < 1000) {
+    const change = await Vault.refresh(id);
+    if (done(change)) return { change, elapsed: Date.now() - started };
+  }
+  throw new Error("the vault did not follow the change within a second");
+}
+
 test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {
   const index = await Vault.index(path.join(OBSIDIAN_FIXTURE, "Home.md"), "");
   try {
@@ -221,15 +236,60 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     console.log(`unlinked mentions: ${mentions.length} in ${mentionTime.toFixed(1)} ms`);
     expect(mentionTime).toBeLessThan(1000);
 
-    // A content change is found from the files' own times: no folder is walked.
+    // No change: an idle refresh makes no metadata call and reports nothing.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    Vault.resetMetadataCalls(index.id);
+    const idle = await Vault.refresh(index.id);
+    const idleCalls = Vault.metadataCalls(index.id);
+    console.log(`backlinks idle refresh: ${idleCalls} metadata calls`);
+    expect(idle.entries.length).toBe(0);
+    expect(idle.removed.length).toBe(0);
+    expect(idleCalls).toBe(0);
+
+    // Each change follows within a second, and only its path is touched.
     const edited = path.join(dir, "d0", "Note 1.md");
     await fs.writeFile(edited, (await fs.readFile(edited, "utf8")) + "\n[[Note 1]]\n");
-    const beforeRefresh = performance.now();
-    const change = await Vault.refresh(index.id);
-    const refreshTime = performance.now() - beforeRefresh;
-    console.log(`backlinks refresh: one edited note in ${refreshTime.toFixed(1)} ms`);
-    expect(change.entries.length).toBe(1);
-    expect(refreshTime).toBeLessThan(1000);
+    Vault.resetMetadataCalls(index.id);
+    let next = await refreshWithin(index.id, (change) =>
+      change.entries.some((entry) => entry.rel === "d0/Note 1.md"),
+    );
+    let calls = Vault.metadataCalls(index.id);
+    console.log(`backlinks refresh: edited one note in ${next.elapsed} ms, ${calls} calls`);
+    expect(next.elapsed).toBeLessThan(1000);
+    expect(calls).toBeLessThanOrEqual(2);
+
+    const added = path.join(dir, "d0", "Added.md");
+    await fs.writeFile(added, "# Added\n\n[[Note 0]]\n");
+    Vault.resetMetadataCalls(index.id);
+    next = await refreshWithin(index.id, (change) =>
+      change.entries.some((entry) => entry.rel === "d0/Added.md"),
+    );
+    calls = Vault.metadataCalls(index.id);
+    console.log(`backlinks refresh: added one note in ${next.elapsed} ms, ${calls} calls`);
+    expect(next.elapsed).toBeLessThan(1000);
+    expect(calls).toBeLessThanOrEqual(2);
+
+    const renamed = path.join(dir, "d0", "Renamed.md");
+    await fs.rename(added, renamed);
+    Vault.resetMetadataCalls(index.id);
+    next = await refreshWithin(
+      index.id,
+      (change) =>
+        change.entries.some((entry) => entry.rel === "d0/Renamed.md") &&
+        change.removed.includes("d0/Added.md"),
+    );
+    calls = Vault.metadataCalls(index.id);
+    console.log(`backlinks refresh: renamed one note in ${next.elapsed} ms, ${calls} calls`);
+    expect(next.elapsed).toBeLessThan(1000);
+    expect(calls).toBeLessThanOrEqual(3);
+
+    await fs.unlink(renamed);
+    Vault.resetMetadataCalls(index.id);
+    next = await refreshWithin(index.id, (change) => change.removed.includes("d0/Renamed.md"));
+    const removedCalls = Vault.metadataCalls(index.id);
+    console.log(`backlinks refresh: removed one note in ${next.elapsed} ms, ${removedCalls} calls`);
+    expect(next.elapsed).toBeLessThan(1000);
+    expect(removedCalls).toBeLessThanOrEqual(2);
     Vault.close(index.id);
   } finally {
     await rm(dir);
