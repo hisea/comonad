@@ -33,6 +33,11 @@ export interface ThemeColors {
   /** A find match, and the current one (background tints over the theme's background). */
   find: string;
   "find-current": string;
+  /** Added and removed diff rows, and the stronger tints of the words changed in them. */
+  "diff-added": string;
+  "diff-removed": string;
+  "diff-added-strong": string;
+  "diff-removed-strong": string;
   "chart-1": string;
   "chart-2": string;
   "chart-3": string;
@@ -89,6 +94,10 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   ring: "#b5b5b5",
   find: "#fcd34d99",
   "find-current": "#fbbf2499",
+  "diff-added": "#22c55e1f",
+  "diff-removed": "#ef44441f",
+  "diff-added-strong": "#22c55e3d",
+  "diff-removed-strong": "#ef44443d",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",
@@ -125,6 +134,10 @@ export const NEUTRAL_DARK: ThemeColors = {
   ring: "#8e8e8e",
   find: "#fbbf244d",
   "find-current": "#fbbf2473",
+  "diff-added": "#22c55e26",
+  "diff-removed": "#ef444426",
+  "diff-added-strong": "#22c55e4d",
+  "diff-removed-strong": "#ef44444d",
   "chart-1": "#dedede",
   "chart-2": "#8e8e8e",
   "chart-3": "#707070",

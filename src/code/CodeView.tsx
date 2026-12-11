@@ -2,7 +2,6 @@ import { batch, cleanup, colorScheme, computed, effect, keymap, Notifications, s
 import {
   AlertDialog,
   Button,
-  DiffView,
   Editor,
   type EditorBlock,
   type EditorDecoration,
@@ -18,6 +17,7 @@ import type { FolderAnnotations } from "../annotations/folder";
 import { type Filter, type Kind, type Range, comparePositions } from "../annotations/model";
 import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
+import { DiffText } from "../diff/DiffText";
 import { editorText } from "../files/edit";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
@@ -942,19 +942,19 @@ function FileView(props: {
                 </View>
                 <If when={comparing()}>
                   {/* The disk's version on the left, mine on the right. */}
-                  <DiffView
+                  <DiffText
                     testID="compare-view"
-                    class="flex-1"
                     oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
                     newValue={s.value()}
-                    language={name}
+                    path={name}
+                    layout="split"
                     fontFamily={codeFontFamily()}
                     fontSize={codeFontSize()}
                     lineHeight={codeFontLine()}
-                    styles={{
-                      content: { fontFeatureSettings: codeFontFeatures() },
-                      line: { fontFeatureSettings: codeFontFeatures() },
-                    }}
+                    fontFeatures={codeFontFeatures()}
+                    annotations={[]}
+                    annotationHeight={() => 0}
+                    renderAnnotation={() => <View />}
                   />
                 </If>
                 <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>

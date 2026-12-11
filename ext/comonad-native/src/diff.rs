@@ -48,6 +48,10 @@ pub struct DiffResult {
     pub deleted: u32,
     /// The words changed within changed lines (may be empty for a huge hunk).
     pub words: Vec<WordChange>,
+    /// How many lines the old text has.
+    pub old_lines: u32,
+    /// How many lines the new text has.
+    pub new_lines: u32,
     /// How long the diff took, in milliseconds.
     pub diff_ms: f64,
 }
@@ -79,6 +83,8 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
             added: 0,
             deleted: 0,
             words: Vec::new(),
+            old_lines: old.split('\n').count() as u32,
+            new_lines: new.split('\n').count() as u32,
             diff_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
     }
@@ -123,6 +129,8 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
         added,
         deleted,
         words,
+        old_lines: old_lines.len() as u32,
+        new_lines: new_lines.len() as u32,
         diff_ms: started.elapsed().as_secs_f64() * 1000.0,
     }
 }

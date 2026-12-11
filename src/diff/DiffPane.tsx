@@ -6,17 +6,15 @@ import { batch, cleanup, computed, effect, Scroll, signal, Text, untracked, View
 import {
   Button,
   type DiffAnnotation,
-  DiffView,
   type DiffHunk,
   type DiffLineRange,
   type DiffSide,
   type DiffStats,
-  type DiffViewRef,
   TextView as RichText,
 } from "nsh/base";
 import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions } from "../annotations/Annotate";
 import { anchor, anchorAll } from "../annotations/anchor";
-import { blockLine, DRAFT, kindName } from "../annotations/draw";
+import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
 import {
   type Annotation,
@@ -33,7 +31,7 @@ import { KIND_MARK } from "./ChangesPanel";
 import { bindCommands } from "../app/commands";
 import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
-import { diffLineY } from "./diffFind";
+import { DiffText, type DiffTextRef } from "./DiffText";
 import { FIND_KEYS, FindBar, findSession, FindToggle } from "../code/FindBar";
 import { codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize, codeInputStyle, readingTextStyles } from "../app/fonts";
 import { compileQuery, findMatches, firstFrom, lineOf, lineStarts, type Match } from "../code/find";
@@ -159,7 +157,7 @@ export function DiffPane(props: {
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
   const rendered = signal(false);
 
-  let diff: DiffViewRef | undefined;
+  let diff: DiffTextRef | undefined;
   const stats = signal<DiffStats | null>(null);
   const current = signal<number | null>(null);
   const selected = signal<DiffLineRange | null>(null);
@@ -318,6 +316,12 @@ export function DiffPane(props: {
     const d = draft();
     return d ? [...places(), { id: DRAFT, ...d.place }] : places();
   });
+  /** The room an annotation's block takes in the diff: the same card the code view draws. */
+  const annotationHeight = (value: DiffAnnotation): number => {
+    if (value.id === DRAFT) return HEIGHTS.form;
+    const a = live().find((x) => x.id === value.id);
+    return a ? blockHeight(a, editing() === a.id) : 0;
+  };
 
   // Annotations on unchanged lines far from a change are collapsed with them: their gaps are expanded,
   // once for each diff (a new one collapses them again).
@@ -334,7 +338,7 @@ export function DiffPane(props: {
     for (const g of gaps) {
       if (expanded.has(g)) continue;
       expanded.add(g);
-      diff.expand(g, "all");
+      diff.expand(g);
     }
   });
 
@@ -530,7 +534,6 @@ export function DiffPane(props: {
     return { matches, error: null, text: text! };
   });
   const foundAt = signal<number | null>(null);
-  let viewport = 0;
 
   let goN = 0;
   const goToMatch = async (i: number) => {
@@ -538,22 +541,10 @@ export function DiffPane(props: {
     const line = untracked(found)?.matches[i]?.line;
     if (line === undefined || !diff) return;
     const side = untracked(findSide);
-    const n = ++goN;
+    ++goN;
     diff.setSelectedLines({ side, start: line, end: line });
-    for (let tries = 0; tries < 2; tries++) {
-      // The rows are as tall as the code font, which follows the font setting and the zoom.
-      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded, codeFontLine());
-      if (n !== goN) return;
-      if ("y" in at) {
-        diff.setScrollOffset({ x: 0, y: Math.max(0, at.y - viewport / 3) });
-        return;
-      }
-      // Its lines are collapsed: they are shown, then laid out.
-      expanded.add(at.expand);
-      diff.expand(at.expand, "all");
-      await new Promise((r) => setTimeout(r, 50));
-      if (n !== goN) return;
-    }
+    // A collapsed line is unfolded by the editor's reveal, and shown there.
+    diff.revealLine(side, line);
   };
   const stepFound = (dir: 1 | -1) => {
     const count = untracked(found)?.matches.length ?? 0;
@@ -770,29 +761,25 @@ export function DiffPane(props: {
                   </If>
                   {/* Hidden, not unmounted, while Markdown is rendered: the view keeps its place. */}
                   <View class={rendered() ? "hidden" : "flex-1"}>
-                    <DiffView
+                    <DiffText
                       testID="diff-view"
-                      ref={(r) => (diff = r)}
+                      onRef={(r) => (diff = r)}
                       oldValue={texts().oldText}
                       newValue={texts().newText}
-                      language={props.change.path}
+                      path={props.change.path}
                       fontFamily={codeFontFamily()}
                       fontSize={codeFontSize()}
                       lineHeight={codeFontLine()}
-                      styles={{
-                        content: { fontFeatureSettings: codeFontFeatures() },
-                        line: { fontFeatureSettings: codeFontFeatures() },
-                      }}
+                      fontFeatures={codeFontFeatures()}
                       layout={layout()}
-                      onStatsChange={(e) => {
-                        stats.set(e.stats);
+                      onStatsChange={(next) => {
+                        stats.set(next);
                         const t = shown();
                         if (t) readHunks(t);
                       }}
-                      onLineSelectionChange={(e) => selected.set(e.range)}
-                      onScroll={(e) => (viewport = e.size.height)}
-                      selectLineOnPress
+                      onLineSelectionChange={(range) => selected.set(range)}
                       annotations={annotations()}
+                      annotationHeight={annotationHeight}
                       renderAnnotation={renderAnnotation}
                       renderAddAnnotation={(lines) => (
                         <Button
@@ -804,7 +791,6 @@ export function DiffPane(props: {
                           <Text class="text-(length:--text-xs) leading-[1.3333] text-white">+</Text>
                         </Button>
                       )}
-                      class="flex-1"
                     />
                     <If when={target() !== null && draft() === null && editing() === null}>
                       <SelectionActions onAction={(kind) => startDraft(kind)} commentOnly={target()?.kind === "removed"} />
