@@ -1,8 +1,10 @@
 // The Backlinks panel: the notes that link to the open note, each link with
 // its line, and the notes that mention the note's name as plain text. Reading
-// only: a press opens the note at the link or the mention.
+// only: a press opens the note at the link or the mention. The rows are in
+// virtualized lists, so a note with tens of thousands of backlinks makes only
+// the rows in view.
 
-import { Scroll, Text, View } from "nsh";
+import { computed, List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
 import type { BacklinksState } from "./backlinks";
@@ -56,18 +58,36 @@ function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line:
 }
 
 /** The note a group is in: its name, then its folder. */
-function GroupHeader(props: { rel: string }) {
+function GroupHeader(props: { rel: string; testIDPrefix: string }) {
   const slash = props.rel.lastIndexOf("/");
   const name = slash < 0 ? props.rel : props.rel.slice(slash + 1);
   const folder = slash < 0 ? "" : props.rel.slice(0, slash);
   return (
-    <View class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
+    <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
       <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
       <If when={folder !== ""}>
         <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
       </If>
     </View>
   );
+}
+
+type BacklinkRow =
+  | { kind: "group"; key: string; rel: string }
+  | { kind: "link"; key: string; link: VaultBacklink };
+
+type MentionRowItem =
+  | { kind: "group"; key: string; rel: string }
+  | { kind: "mention"; key: string; mention: VaultMention };
+
+function BacklinkListRow(props: { row: BacklinkRow; onOpen: (file: string, line: number) => void }) {
+  if (props.row.kind === "group") return <GroupHeader rel={props.row.rel} testIDPrefix="backlink-group" />;
+  return <LinkRow link={props.row.link} onOpen={props.onOpen} />;
+}
+
+function MentionListRow(props: { row: MentionRowItem; onOpen: (file: string, line: number) => void }) {
+  if (props.row.kind === "group") return <GroupHeader rel={props.row.rel} testIDPrefix="unlinked-group" />;
+  return <MentionRow mention={props.row.mention} onOpen={props.onOpen} />;
 }
 
 /**
@@ -80,8 +100,26 @@ export function BacklinksPanel(props: {
   onOpen: (file: string, line: number) => void;
 }) {
   const note = () => props.file !== null && MARKDOWN.test(props.file);
-  const groups = () => props.state.groups();
-  const mentions = () => props.state.mentions();
+  const backlinkRows = computed(() =>
+    props.state.groups().flatMap((group) => [
+      { kind: "group" as const, key: `group:${group.rel}`, rel: group.rel },
+      ...group.links.map((link) => ({
+        kind: "link" as const,
+        key: `link:${link.rel}:${link.line}:${link.matchStart}:${link.matchEnd}`,
+        link,
+      })),
+    ]),
+  );
+  const mentionRows = computed(() =>
+    props.state.mentions().flatMap((group) => [
+      { kind: "group" as const, key: `group:${group.rel}`, rel: group.rel },
+      ...group.mentions.map((mention) => ({
+        kind: "mention" as const,
+        key: `mention:${mention.rel}:${mention.line}:${mention.matchStart}:${mention.matchEnd}`,
+        mention,
+      })),
+    ]),
+  );
   const unlinkedText = () => {
     if (!props.state.unlinkedOpen()) return "Unlinked mentions";
     return props.state.mentionCount() > 0
@@ -115,28 +153,25 @@ export function BacklinksPanel(props: {
           }
         >
           <If
-            when={groups().length > 0}
+            when={backlinkRows().length > 0}
             else={
               <Text testID="no-backlinks" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 No backlinks
               </Text>
             }
           >
-            <Scroll testID="backlinks-list" class="flex-1 py-1">
-              <Each of={groups()}>
-                {(group) => (
-                  <View testID={`backlink-group:${group().rel}`}>
-                    <GroupHeader rel={group().rel} />
-                    <Each of={group().links}>
-                      {(link) => <LinkRow link={link()} onOpen={props.onOpen} />}
-                    </Each>
-                  </View>
-                )}
-              </Each>
-            </Scroll>
+            <List
+              testID="backlinks-list"
+              each={backlinkRows()}
+              keyExtractor={(row) => row.key}
+              class="flex-1"
+              contentClass="py-1"
+            >
+              {(row) => <BacklinkListRow row={row()} onOpen={props.onOpen} />}
+            </List>
           </If>
         </If>
-        <View class="border-t border-border">
+        <View class="flex-1 border-t border-border">
           <Button
             testID="unlinked-toggle"
             accessibilityLabel={unlinkedText()}
@@ -159,7 +194,7 @@ export function BacklinksPanel(props: {
               }
             >
               <If
-                when={mentions().length > 0}
+                when={mentionRows().length > 0}
                 else={
                   <Text
                     testID="no-unlinked-mentions"
@@ -169,18 +204,15 @@ export function BacklinksPanel(props: {
                   </Text>
                 }
               >
-                <Scroll testID="unlinked-list" class="flex-1 py-1">
-                  <Each of={mentions()}>
-                    {(group) => (
-                      <View testID={`unlinked-group:${group().rel}`}>
-                        <GroupHeader rel={group().rel} />
-                        <Each of={group().mentions}>
-                          {(mention) => <MentionRow mention={mention()} onOpen={props.onOpen} />}
-                        </Each>
-                      </View>
-                    )}
-                  </Each>
-                </Scroll>
+                <List
+                  testID="unlinked-list"
+                  each={mentionRows()}
+                  keyExtractor={(row) => row.key}
+                  class="flex-1"
+                  contentClass="py-1"
+                >
+                  {(row) => <MentionListRow row={row()} onOpen={props.onOpen} />}
+                </List>
               </If>
             </If>
           </If>

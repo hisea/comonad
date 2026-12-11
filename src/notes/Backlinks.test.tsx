@@ -76,6 +76,24 @@ test("unlinked mentions are collapsed and computed only when opened, and skip co
   expect(texts).not.toContain("is a link");
 });
 
+test("a note with thousands of backlinks renders only the rows in view", async () => {
+  const dir = await copyFixture("backlinks-virtual", OBSIDIAN_FIXTURE);
+  const many = Array.from({ length: 2_000 }, () => "[[Note With Spaces]]").join("\n");
+  await fs.writeFile(path.join(dir, "Many.md"), `${many}\n`);
+  const app = await openVault(dir);
+  try {
+    await app.press("text:Note With Spaces.md");
+    await app.waitFor("text:A note whose name has spaces.");
+    await app.press("id:toggle-backlinks");
+    await app.waitFor("id:backlinks-panel");
+    await app.waitFor("id:backlinks-count");
+    expect(app.shows("id:backlink:Many.md:0:0")).toBe(true);
+    expect(app.shows("id:backlink:Many.md:1999:0")).toBe(false);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
 test("the panel follows a note added and renamed on disk within a second", async () => {
   const dir = await copyFixture("backlinks-panel-updates", OBSIDIAN_FIXTURE);
   const app = await openVault(dir);
