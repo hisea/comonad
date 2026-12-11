@@ -13,6 +13,7 @@
 pub mod fonts;
 pub mod highlight;
 pub mod mcp;
+pub mod search;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -27,7 +28,8 @@ fn native(registry: &mut Registry) {
         .module::<Files>()
         .module::<Mcp>()
         .module::<fonts::Fonts>()
-        .module::<highlight::Highlight>();
+        .module::<highlight::Highlight>()
+        .module::<search::Search>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests

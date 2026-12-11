@@ -474,6 +474,7 @@ dependencies = [
  "fontdb",
  "giallo",
  "nsh-core",
+ "regex",
  "serde_json",
  "sha2",
 ]

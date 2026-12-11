@@ -13,8 +13,27 @@ export interface GitOutput {
   stderr: string;
 }
 
+/** A running git command's output, as it comes. */
+export interface GitStreamHandlers {
+  /** A piece of standard output. */
+  stdout?: (chunk: string) => void;
+  /** A piece of standard error. */
+  stderr?: (chunk: string) => void;
+}
+
+/** A git command started by `Git.stream`. */
+export interface GitStream {
+  /** Resolves when git exits, with all its output. */
+  done: Promise<GitOutput>;
+  /** Ends git and its children now. */
+  kill(): void;
+}
+
 /** Runs git with `args` in one folder. Rejects only when git could not be run at all. */
-export type Git = (args: readonly string[]) => Promise<GitOutput>;
+export type Git = ((args: readonly string[]) => Promise<GitOutput>) & {
+  /** Runs git and streams its output; when it is absent, callers fall back to `Git`. */
+  stream?: (args: readonly string[], handlers: GitStreamHandlers) => Promise<GitStream>;
+};
 
 /**
  * Where git is started. nsh refuses a child whose working directory is not in
@@ -35,10 +54,46 @@ export function gitCwd(dataDir: string | null = process.dataDir): string {
  */
 export function gitIn(folder: string, cwd: string = gitCwd()): Git {
   let ready: Promise<unknown> | null = null;
-  return async (args) => {
+  const start = async () => {
     ready ??= fs.mkdir(cwd, { recursive: true }).catch(() => undefined);
     await ready;
-    const out = await process.run("git", ["--no-optional-locks", "-C", folder, ...args], { cwd, timeoutMs: 20_000 });
-    return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
   };
+  const line = ["--no-optional-locks", "-C", folder];
+  const git = (async (args: readonly string[]) => {
+    await start();
+    const out = await process.run("git", [...line, ...args], { cwd, timeoutMs: 20_000 });
+    return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
+  }) as Git;
+  git.stream = async (args, handlers) => {
+    await start();
+    const child = process.spawn("git", [...line, ...args], { cwd, timeoutMs: 20_000 });
+    let stdout = "";
+    let stderr = "";
+    const done = new Promise<GitOutput>((resolve) => {
+      child.on("stdout", (chunk) => {
+        stdout += chunk;
+        handlers.stdout?.(chunk);
+      });
+      child.on("stderr", (chunk) => {
+        stderr += chunk;
+        handlers.stderr?.(chunk);
+      });
+      child.on("exit", (exit) => {
+        const error = exit.error;
+        if (error) stderr += `${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}${error}`;
+        resolve({ code: exit.code ?? null, stdout, stderr });
+      });
+    });
+    return {
+      done,
+      kill: () => {
+        try {
+          child.kill();
+        } catch {
+          // It had already exited.
+        }
+      },
+    };
+  };
+  return git;
 }
