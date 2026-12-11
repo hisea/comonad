@@ -14,6 +14,9 @@ const HEADER_BYTES: usize = 64 * 1024;
 /// The biggest image whose bytes the changes view carries to TSX.
 const BLOB_LIMIT: u64 = 50 * 1024 * 1024;
 
+/// The most pixels an old image may have before the changes view asks first.
+const MAX_PIXELS: f64 = 100_000_000.0;
+
 /// What an image file is, and how large it is.
 #[derive(JsObject)]
 pub struct ImageInfo {
@@ -60,10 +63,13 @@ impl Images {
     }
 
     /// The bytes of blob `id` in the git repository `folder`, as a data URI,
-    /// with its format and pixel size. `null` when git cannot read the blob.
-    pub fn git_blob(folder: String, id: String) -> Later<Option<GitImage>> {
+    /// with its format and pixel size. Only a header is read, and no image is
+    /// decoded, while the blob is over the size limit or its pixel count is
+    /// over 100 megapixels; `allow_large` (the user chose Open anyway) reads
+    /// and converts it. `null` when git cannot read the blob.
+    pub fn git_blob(folder: String, id: String, allow_large: bool) -> Later<Option<GitImage>> {
         Later::new(async move {
-            let result = blocking(move || blob(&folder, &id)).await.map_err(|e| e.to_string())?;
+            let result = blocking(move || blob(&folder, &id, allow_large)).await.map_err(|e| e.to_string())?;
             result.map_err(|e| e.to_string())
         })
     }
@@ -263,9 +269,9 @@ fn svg_length(tag: &str, name: &str) -> Option<f64> {
 }
 
 /// The bytes of blob `id` in repository `folder`, with its details. A blob
-/// over [`BLOB_LIMIT`] is only sized and its header read: the bytes are never
-/// buffered.
-pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
+/// over [`BLOB_LIMIT`] is only sized and its header read; an image over
+/// [`MAX_PIXELS`] is not decoded or converted until `allow_large`.
+pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option<GitImage>> {
     // Only an object id reaches git: never an option or a revision expression.
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Ok(None);
@@ -277,7 +283,7 @@ pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
         },
         None => return Ok(None),
     };
-    if size > BLOB_LIMIT {
+    if size > BLOB_LIMIT && !allow_large {
         let head = blob_head(folder, id).unwrap_or_default();
         let format = format_of(Path::new(""), &head);
         let (width, height) = dimensions(&head, &format);
@@ -297,6 +303,9 @@ pub fn blob(folder: &str, id: &str) -> std::io::Result<Option<GitImage>> {
     let bytes = out.stdout;
     let format = format_of(Path::new(""), &bytes);
     let (width, height) = dimensions(&bytes, &format);
+    if !allow_large && width * height > MAX_PIXELS {
+        return Ok(Some(GitImage { data: String::new(), format, width, height, size: bytes.len() as f64 }));
+    }
     let data = if format == "bmp" || format == "ico" {
         // The app always gets a PNG for these: a platform decoder may not read them.
         png_data_uri(&bytes).unwrap_or_else(|_| base64_uri(&format, &bytes))
@@ -414,6 +423,53 @@ mod tests {
         assert_eq!(svg_size(br#"<svg width="120" height="40"></svg>"#), (120.0, 40.0));
         assert_eq!(svg_size(br#"<svg viewBox="0 0 24 12"></svg>"#), (24.0, 12.0));
         assert_eq!(svg_size(br#"<svg width="10px" viewBox="0 0 5 4"></svg>"#), (10.0, 4.0));
+    }
+
+    #[test]
+    fn a_large_bmp_blob_keeps_only_its_header_until_asked() {
+        let dir = std::env::temp_dir().join(format!(
+            "comonad-image-git-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut bmp = vec![0u8; 54];
+        bmp[0] = b'B';
+        bmp[1] = b'M';
+        bmp[2..6].copy_from_slice(&54u32.to_le_bytes());
+        bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+        bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+        bmp[18..22].copy_from_slice(&20_000i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&6_000i32.to_le_bytes());
+        bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+        bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+        std::fs::write(dir.join("large.bmp"), &bmp).unwrap();
+
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        run(&["add", "large.bmp"]);
+        run(&["commit", "-qm", "large"]);
+        let id = run(&["rev-parse", "HEAD:large.bmp"]).trim().to_string();
+
+        let got = blob(dir.to_str().unwrap(), &id, false).unwrap().unwrap();
+        assert_eq!(got.format, "bmp");
+        assert_eq!((got.width, got.height), (20_000.0, 6_000.0));
+        assert!(got.data.is_empty(), "a large base image is not decoded before Open anyway");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

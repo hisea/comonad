@@ -37,6 +37,10 @@ function labelOf(side: Side | null): string {
   return `${pixels}${formatBytes(side.size)}${format ? ` · ${format}` : ""}`;
 }
 
+function gitSide(got: GitBlob): Side {
+  return { data: got.data, format: got.format, width: got.width, height: got.height, size: got.size };
+}
+
 function Pane(props: {
   testID: string;
   title: string;
@@ -56,8 +60,8 @@ function Pane(props: {
   const show = computed(() => !!props.side?.data && (!big() || props.confirmed));
   const fallbackNote = computed(() => {
     if (!props.side) return props.note;
-    if (!props.side.data) return "Too large to show here";
     if (big() && !props.confirmed) return `This image is large: ${formatBytes(props.side.size)}.`;
+    if (!props.side.data) return "Too large to show here";
     return props.note;
   });
   return (
@@ -76,7 +80,7 @@ function Pane(props: {
               <Text testID={`${props.testID}-note`} class="text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 {problem() ?? fallbackNote()}
               </Text>
-              <If when={props.side?.data && big() && !props.confirmed}>
+              <If when={props.side && big() && !props.confirmed}>
                 <Button
                   testID={`${props.testID}-open-anyway`}
                   accessibilityLabel="Open anyway"
@@ -117,6 +121,7 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
   const old = signal<Side | null>(null);
   const fresh = signal<Side | null>(null);
   const oldMissing = signal(false);
+  const oldId = signal<string | null>(null);
   const problem = signal<string | null>(null);
   const oldConfirmed = signal(false);
   const freshConfirmed = signal(false);
@@ -129,6 +134,7 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     old.set(null);
     fresh.set(null);
     oldMissing.set(false);
+    oldId.set(null);
     problem.set(null);
     oldConfirmed.set(false);
     freshConfirmed.set(false);
@@ -142,15 +148,11 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
           } else if (blob.id === null) {
             if (mine === generation) oldMissing.set(true);
           } else if (props.git.blob) {
-            const got: GitBlob | null = await props.git.blob(blob.id);
+            oldId.set(blob.id);
+            const got: GitBlob | null = await props.git.blob(blob.id, false);
             if (mine !== generation) return;
-            if (got && got.data) {
-              old.set({ data: got.data, format: got.format, width: got.width, height: got.height, size: got.size });
-            } else if (got) {
-              old.set({ data: "", format: got.format, width: got.width, height: got.height, size: got.size });
-            } else {
-              if (mine === generation) oldMissing.set(true);
-            }
+            if (got) old.set(gitSide(got));
+            else oldMissing.set(true);
           } else {
             if (mine === generation) oldMissing.set(true);
           }
@@ -184,6 +186,15 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
   });
   const afterNote = computed(() => (props.change.kind === "deleted" ? "Deleted" : problem() ?? "Reading the file…"));
 
+  /** Open anyway on the base side: a large blob was sent only as its header. */
+  const openOld = async () => {
+    oldConfirmed.set(true);
+    const id = oldId();
+    if (!id || !props.git.blob || old()?.data) return;
+    const got = await props.git.blob(id, true);
+    if (got) old.set(gitSide(got));
+  };
+
   return (
     <View testID="image-diff" class="flex-1 gap-3 bg-background p-4">
       <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{props.change.path}</Text>
@@ -194,7 +205,7 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
           side={old()}
           note={beforeNote()}
           confirmed={oldConfirmed()}
-          onConfirm={() => oldConfirmed.set(true)}
+          onConfirm={() => void openOld()}
         />
         <Pane
           testID="image-diff-new"

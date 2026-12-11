@@ -58,6 +58,47 @@ test("a changed image over the guard asks before the new side is decoded", async
   await removeCopy(dir);
 });
 
+test("a base BMP over 100 megapixels is not decoded until Open anyway", async () => {
+  const dir = await copyFixture("image-diff-bmp-base", IMAGES);
+  const git = fakeGit(dir, {
+    "rev-parse --show-prefix": { stdout: "\n" },
+    [STATUS]: { stdout: `1 .M N... 100644 100644 100644 ${H} ${H} sample.bmp\x00` },
+    "rev-parse --verify --quiet HEAD:./sample.bmp": { stdout: `${H}\n` },
+  });
+  const calls: boolean[] = [];
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 700,
+    modules: {
+      "comonad-native": {
+        "Folders.pick": () => null,
+        "Launch.args": () => [dir],
+        "Launch.cwd": () => "/",
+        "Images.gitBlob": (_folder: string, _id: string, allowLarge: boolean) => {
+          calls.push(allowLarge);
+          return allowLarge
+            ? { data: OLD, format: "png", width: 32, height: 32, size: 100 }
+            : { data: "", format: "bmp", width: 20_000, height: 6_000, size: 54 };
+        },
+      },
+      process: { run: git },
+    },
+  });
+  await app.waitFor("id:file-tree");
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:sample.bmp");
+  await app.press("id:change:sample.bmp");
+  await app.waitFor("id:image-diff-old-open-anyway");
+  expect(calls).toEqual([false]);
+  expect(app.shows("id:image-diff-old")).toBe(false);
+  expect(app.texts()).toContain("This image is large: 54 B.");
+  await app.press("id:image-diff-old-open-anyway");
+  await app.waitFor("id:image-diff-old");
+  expect(calls).toContain(true);
+  await removeCopy(dir);
+});
+
 test("a changed image shows the base's picture and the file's side by side with their sizes", async () => {
   const dir = await copyFixture("image-diff", IMAGES);
   const git = fakeGit(dir, {

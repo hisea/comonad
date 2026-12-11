@@ -26,8 +26,8 @@ export interface GitOutput {
 /** Runs git with `args` in one folder. Rejects only when git could not be run at all. */
 export interface Git {
   (args: readonly string[]): Promise<GitOutput>;
-  /** The bytes of blob `id`, for formats text cannot carry; `null` when it cannot be read. */
-  blob?(id: string): Promise<GitBlob | null>;
+  /** The bytes of blob `id`, for formats text cannot carry; `null` when it cannot be read. `allowLarge`: the user chose Open anyway. */
+  blob?(id: string, allowLarge?: boolean): Promise<GitBlob | null>;
 }
 
 /**
@@ -55,6 +55,6 @@ export function gitIn(folder: string, cwd: string = gitCwd()): Git {
     const out = await process.run("git", ["--no-optional-locks", "-C", folder, ...args], { cwd, timeoutMs: 20_000 });
     return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
   };
-  run.blob = async (id: string) => Images.gitBlob(folder, id);
+  run.blob = async (id: string, allowLarge = false) => Images.gitBlob(folder, id, allowLarge);
   return run;
 }
