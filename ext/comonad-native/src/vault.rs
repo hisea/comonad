@@ -11,11 +11,11 @@
 //! vault in TSX. Unlinked mentions scan note texts here too, off the engine
 //! thread.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
 use regex::{Regex, RegexBuilder};
@@ -159,6 +159,16 @@ struct CandidateRef {
     index: usize,
 }
 
+/// One directory as the index last saw it: its mtime, and its immediate files
+/// and folders. A refresh looks again only at the folders whose mtime moved,
+/// so a content change in one note does not walk the vault.
+#[derive(Clone, Default)]
+struct DirCache {
+    mtime: Option<SystemTime>,
+    files: Vec<String>,
+    dirs: Vec<String>,
+}
+
 /// The name maps one index snapshot resolves names from.
 #[derive(Default)]
 struct Lookup {
@@ -176,6 +186,8 @@ struct Index {
     lookup: Lookup,
     /// The links that resolve to each note, by its path key: the Backlinks panel's index.
     resolved: HashMap<String, Vec<CandidateRef>>,
+    /// The folders walked so far, by their path from the root (the root is "").
+    dirs: HashMap<String, DirCache>,
 }
 
 /// The vault index.
@@ -328,8 +340,34 @@ fn is_skipped(name: &str) -> bool {
     name == ".git" || name == ".obsidian" || name == ".trash" || name == "node_modules"
 }
 
-fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
+fn relative_dir(root: &Path, dir: &Path) -> String {
+    dir.strip_prefix(root)
+        .unwrap_or(dir)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn directory_path(root: &Path, rel: &str) -> PathBuf {
+    if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    }
+}
+
+/// Walks `dir` under `root`, collecting its files and recording every folder's
+/// immediate children and mtime for the next refresh.
+fn walk(root: &Path, dir: &Path, files: &mut Vec<PathBuf>, dirs: &mut HashMap<String, DirCache>) {
+    let rel = relative_dir(root, dir);
+    let mtime = std::fs::metadata(dir)
+        .ok()
+        .and_then(|meta| meta.modified().ok());
+    let mut cache = DirCache {
+        mtime,
+        ..DirCache::default()
+    };
     let Ok(read) = std::fs::read_dir(dir) else {
+        dirs.insert(rel, cache);
         return;
     };
     for item in read.flatten() {
@@ -341,12 +379,20 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
+        let child = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
         if meta.is_dir() {
-            walk(&path, root, out);
+            cache.dirs.push(child);
+            walk(root, &path, files, dirs);
         } else if meta.is_file() {
-            out.push(path);
+            cache.files.push(child);
+            files.push(path);
         }
     }
+    dirs.insert(rel, cache);
 }
 
 /// The attachment folder `app.json` names, relative to the root.
@@ -495,18 +541,7 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Ve
     )
 }
 
-fn scan(root: &Path) -> HashMap<String, StoredEntry> {
-    scan_with(root, None)
-}
-
-/// Walks `root`; an entry whose mtime and size match `previous` is kept without
-/// reading the note again, so a refresh after a small change reads little.
-fn scan_with(
-    root: &Path,
-    previous: Option<&HashMap<String, StoredEntry>>,
-) -> HashMap<String, StoredEntry> {
-    let mut files = Vec::new();
-    walk(root, root, &mut files);
+fn read_entries(root: &Path, files: &[PathBuf]) -> HashMap<String, StoredEntry> {
     // Reading each note's text and links is the cost: split it across threads,
     // so a vault of 20,000 notes and 200,000 links stays under two seconds.
     let threads = std::thread::available_parallelism()
@@ -527,19 +562,6 @@ fn scan_with(
                                 .unwrap_or(path)
                                 .to_string_lossy()
                                 .replace('\\', "/");
-                            if let Some(old) = previous.and_then(|p| p.get(&rel)) {
-                                if let Ok(meta) = std::fs::metadata(path) {
-                                    let mtime_ms = meta
-                                        .modified()
-                                        .ok()
-                                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                                        .map(|d| d.as_secs_f64() * 1000.0)
-                                        .unwrap_or(0.0);
-                                    if old.mtime_ms == mtime_ms && old.size == meta.len() as f64 {
-                                        return (rel, old.clone());
-                                    }
-                                }
-                            }
                             let (entry, mtime_ms, size, links, link_spans) = entry_of(root, path);
                             (
                                 rel,
@@ -565,6 +587,13 @@ fn scan_with(
     out
 }
 
+fn scan(root: &Path) -> (HashMap<String, StoredEntry>, HashMap<String, DirCache>) {
+    let mut files = Vec::new();
+    let mut dirs = HashMap::new();
+    walk(root, root, &mut files, &mut dirs);
+    (read_entries(root, &files), dirs)
+}
+
 fn locate(start: &str, fallback: &str) -> VaultLocation {
     let path = PathBuf::from(start);
     let (mut root, vault) = find_root(&path);
@@ -588,7 +617,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     let location = locate(start, fallback);
     let root = PathBuf::from(&location.root);
     let vault = location.vault;
-    let entries = scan(&root);
+    let (entries, dirs) = scan(&root);
     let id = next_id();
     let attachment = if vault {
         attachment_folder(&root)
@@ -606,6 +635,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             entries,
             lookup,
             resolved,
+            dirs,
         },
     );
     Ok(snapshot)
@@ -644,91 +674,237 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
             missing: true,
         });
     }
-    let fresh = scan_with(&root, Some(&state.entries));
-    let mut changed = Vec::new();
-    let mut changed_rels = Vec::new();
-    for (rel, next) in &fresh {
-        match state.entries.get(rel) {
-            Some(old) if old.mtime_ms == next.mtime_ms && old.size == next.size => {}
-            _ => {
-                changed.push(next.entry.clone());
-                changed_rels.push(rel.clone());
+
+    // 1. Read only the folders whose own mtime moved. A note edited in place
+    // leaves its folder's mtime alone, so this is not where edits are found;
+    // it is where files and folders added, removed or renamed are.
+    let mut dirty = Vec::new();
+    for (rel, cache) in &state.dirs {
+        let path = directory_path(&root, rel);
+        let mtime = std::fs::metadata(&path)
+            .ok()
+            .and_then(|meta| meta.modified().ok());
+        if cache.mtime != mtime {
+            dirty.push((rel.clone(), mtime));
+        }
+    }
+
+    let mut added_files: Vec<PathBuf> = Vec::new();
+    let mut removed_rels: Vec<String> = Vec::new();
+    for (dir_rel, dir_mtime) in dirty {
+        let dir_path = directory_path(&root, &dir_rel);
+        let Ok(read) = std::fs::read_dir(&dir_path) else {
+            // Its parent's changed folder removes the subtree.
+            continue;
+        };
+        let mut new_files: Vec<(String, PathBuf)> = Vec::new();
+        let mut new_dirs: Vec<(String, PathBuf)> = Vec::new();
+        for item in read.flatten() {
+            let name = item.file_name().to_string_lossy().into_owned();
+            if is_skipped(&name) {
+                continue;
+            }
+            let path = item.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let child = if dir_rel.is_empty() {
+                name
+            } else {
+                format!("{dir_rel}/{name}")
+            };
+            if meta.is_dir() {
+                new_dirs.push((child, path));
+            } else if meta.is_file() {
+                new_files.push((child, path));
+            }
+        }
+        let old = state.dirs.remove(&dir_rel).unwrap_or_default();
+        let old_files: HashSet<&str> = old.files.iter().map(String::as_str).collect();
+        let old_dirs: HashSet<&str> = old.dirs.iter().map(String::as_str).collect();
+        let new_file_set: HashSet<&str> = new_files.iter().map(|(rel, _)| rel.as_str()).collect();
+        let new_dir_set: HashSet<&str> = new_dirs.iter().map(|(rel, _)| rel.as_str()).collect();
+        for rel in &old.files {
+            if !new_file_set.contains(rel.as_str()) {
+                removed_rels.push(rel.clone());
+            }
+        }
+        let mut gone_dirs = Vec::new();
+        for rel in &old.dirs {
+            if !new_dir_set.contains(rel.as_str()) {
+                gone_dirs.push(rel.clone());
+            }
+        }
+        for (rel, path) in &new_files {
+            if !old_files.contains(rel.as_str()) {
+                added_files.push(path.clone());
+            }
+        }
+        for (rel, path) in &new_dirs {
+            if !old_dirs.contains(rel.as_str()) {
+                // A new folder: its whole subtree is new, and read once.
+                let mut found = Vec::new();
+                walk(&root, path, &mut found, &mut state.dirs);
+                added_files.extend(found);
+            }
+        }
+        state.dirs.insert(
+            dir_rel,
+            DirCache {
+                mtime: dir_mtime,
+                files: new_files.into_iter().map(|(rel, _)| rel).collect(),
+                dirs: new_dirs.into_iter().map(|(rel, _)| rel).collect(),
+            },
+        );
+        for rel in gone_dirs {
+            remove_dir_subtree(state, &rel, &mut removed_rels);
+        }
+    }
+
+    removed_rels.sort();
+    removed_rels.dedup();
+    for rel in &removed_rels {
+        state.entries.remove(rel);
+    }
+
+    // 2. Read the new files, and record them as changes for the link index.
+    let mut changed: Vec<VaultEntry> = Vec::new();
+    let mut changed_rels: Vec<String> = Vec::new();
+    let mut added: HashSet<String> = HashSet::new();
+    for path in added_files {
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if state.entries.contains_key(&rel) {
+            continue;
+        }
+        let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
+        changed.push(entry.clone());
+        changed_rels.push(rel.clone());
+        added.insert(rel.clone());
+        state.entries.insert(
+            rel,
+            StoredEntry {
+                entry,
+                mtime_ms,
+                size,
+                links,
+                link_spans,
+            },
+        );
+    }
+
+    // 3. Read the times of the files the index knows. This finds a note edited
+    // in place without walking or listing any folder.
+    let mut edited = Vec::new();
+    for (rel, stored) in &state.entries {
+        if added.contains(rel) {
+            continue;
+        }
+        match std::fs::metadata(&stored.entry.path) {
+            Ok(meta) => {
+                let mtime_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_secs_f64() * 1000.0)
+                    .unwrap_or(0.0);
+                if stored.mtime_ms != mtime_ms || stored.size != meta.len() as f64 {
+                    edited.push(rel.clone());
+                }
+            }
+            Err(_) => removed_rels.push(rel.clone()),
+        }
+    }
+    removed_rels.sort();
+    removed_rels.dedup();
+    for rel in &removed_rels {
+        state.entries.remove(rel);
+    }
+
+    let structural = !added.is_empty() || !removed_rels.is_empty();
+    if !structural {
+        // The names are the same: only the edited files' own links move.
+        for rel in &edited {
+            if let Some(old) = state.entries.get(rel) {
+                remove_resolved(
+                    &mut state.resolved,
+                    &state.lookup,
+                    &state.attachment,
+                    rel,
+                    &old.links,
+                );
             }
         }
     }
-    let removed: Vec<String> = state
-        .entries
-        .keys()
-        .filter(|rel| !fresh.contains_key(*rel))
-        .cloned()
-        .collect();
-    let any = !changed_rels.is_empty() || !removed.is_empty();
-    if any {
-        // A file's name, aliases or existence changed: every link may resolve
-        // elsewhere. Otherwise only the changed files' own links move, so the
-        // link index follows them without walking the whole vault.
-        let names_changed = !removed.is_empty()
-            || changed_rels.iter().any(|rel| {
-                let old = state.entries.get(rel);
-                let next = fresh.get(rel);
-                match (old, next) {
-                    (Some(old), Some(next)) => {
-                        old.entry.name != next.entry.name
-                            || old.entry.base != next.entry.base
-                            || old.entry.note != next.entry.note
-                            || old.entry.aliases != next.entry.aliases
-                    }
-                    _ => true,
-                }
-            });
-        if names_changed {
-            state.entries = fresh;
-            state.lookup = build_lookup(&state.entries);
-            state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
-        } else {
-            for rel in &removed {
-                if let Some(old) = state.entries.get(rel) {
-                    remove_resolved(
-                        &mut state.resolved,
-                        &state.lookup,
-                        &state.attachment,
-                        rel,
-                        &old.links,
-                    );
-                }
-            }
-            for rel in &changed_rels {
-                if let Some(old) = state.entries.get(rel) {
-                    remove_resolved(
-                        &mut state.resolved,
-                        &state.lookup,
-                        &state.attachment,
-                        rel,
-                        &old.links,
-                    );
-                }
-            }
-            state.entries = fresh;
-            state.lookup = build_lookup(&state.entries);
-            for rel in &changed_rels {
-                if let Some(next) = state.entries.get(rel) {
-                    add_resolved(
-                        &mut state.resolved,
-                        &state.lookup,
-                        &state.attachment,
-                        rel,
-                        &next.links,
-                    );
-                }
+    for rel in edited {
+        let Some(old) = state.entries.get(&rel) else {
+            continue;
+        };
+        let path = PathBuf::from(&old.entry.path);
+        let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
+        changed.push(entry.clone());
+        changed_rels.push(rel.clone());
+        state.entries.insert(
+            rel,
+            StoredEntry {
+                entry,
+                mtime_ms,
+                size,
+                links,
+                link_spans,
+            },
+        );
+    }
+
+    if structural {
+        state.lookup = build_lookup(&state.entries);
+        state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
+    } else if !changed_rels.is_empty() {
+        state.lookup = build_lookup(&state.entries);
+        for rel in &changed_rels {
+            if let Some(next) = state.entries.get(rel) {
+                add_resolved(
+                    &mut state.resolved,
+                    &state.lookup,
+                    &state.attachment,
+                    rel,
+                    &next.links,
+                );
             }
         }
     }
     changed.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(VaultRefresh {
         entries: changed,
-        removed,
+        removed: removed_rels,
         missing: false,
     })
+}
+
+fn remove_dir_subtree(state: &mut Index, rel: &str, removed: &mut Vec<String>) {
+    let prefix = format!("{rel}/");
+    let entries: Vec<String> = state
+        .entries
+        .keys()
+        .filter(|entry| entry.starts_with(&prefix))
+        .cloned()
+        .collect();
+    for entry in &entries {
+        state.entries.remove(entry);
+        removed.push(entry.clone());
+    }
+    let dirs: Vec<String> = state
+        .dirs
+        .keys()
+        .filter(|dir| *dir == rel || dir.starts_with(&prefix))
+        .cloned()
+        .collect();
+    for dir in dirs {
+        state.dirs.remove(&dir);
+    }
 }
 
 fn push_entry(map: &mut HashMap<String, Vec<VaultEntry>>, key: String, entry: &VaultEntry) {

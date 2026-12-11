@@ -138,6 +138,44 @@ test("a file added, changed, renamed or removed updates the link index", async (
   }
 });
 
+test("a note added in a new folder, changed and renamed updates the index without a full walk", async () => {
+  const dir = path.join(WORK, `backlinks-nested-${Date.now()}`);
+  await fs.mkdir(path.join(dir, "sub"), { recursive: true });
+  await fs.writeFile(path.join(dir, "Target.md"), "# Target\n");
+  await fs.writeFile(path.join(dir, "Source.md"), "# Source\n\n[[Target]]\n");
+  const index = await Vault.index(path.join(dir, "Source.md"), dir);
+  const target = path.join(dir, "Target.md");
+  try {
+    const later = path.join(dir, "later", "deep");
+    await fs.mkdir(later, { recursive: true });
+    await fs.writeFile(path.join(later, "New.md"), "# New\n\n[[Target]]\n");
+    await Vault.refresh(index.id);
+    let links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "later/deep/New.md")).toBe(true);
+
+    await fs.writeFile(path.join(dir, "Source.md"), "# Source\n\nNo link now.\n");
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "Source.md")).toBe(false);
+
+    await fs.rename(path.join(later, "New.md"), path.join(later, "Renamed.md"));
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "later/deep/Renamed.md")).toBe(true);
+    expect(links.some((l) => l.rel === "later/deep/New.md")).toBe(false);
+
+    await fs.unlink(path.join(later, "Renamed.md"));
+    await fs.rmdir(later);
+    await fs.rmdir(path.join(dir, "later"));
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.length).toBe(0);
+  } finally {
+    Vault.close(index.id);
+    await rm(dir);
+  }
+});
+
 test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms, mentions answer under 1 s", async () => {
   const dir = path.join(WORK, `backlinks-20k-${Date.now()}`);
   await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
@@ -182,6 +220,16 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     const mentionTime = performance.now() - beforeMentions;
     console.log(`unlinked mentions: ${mentions.length} in ${mentionTime.toFixed(1)} ms`);
     expect(mentionTime).toBeLessThan(1000);
+
+    // A content change is found from the files' own times: no folder is walked.
+    const edited = path.join(dir, "d0", "Note 1.md");
+    await fs.writeFile(edited, (await fs.readFile(edited, "utf8")) + "\n[[Note 1]]\n");
+    const beforeRefresh = performance.now();
+    const change = await Vault.refresh(index.id);
+    const refreshTime = performance.now() - beforeRefresh;
+    console.log(`backlinks refresh: one edited note in ${refreshTime.toFixed(1)} ms`);
+    expect(change.entries.length).toBe(1);
+    expect(refreshTime).toBeLessThan(1000);
     Vault.close(index.id);
   } finally {
     await rm(dir);
