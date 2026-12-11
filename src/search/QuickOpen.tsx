@@ -9,7 +9,8 @@ import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
 import { activeThemeId, setThemeId } from "../app/settings";
 import { COLOR_THEMES } from "../app/theme";
-import { rankPaths, RESULT_LIMIT, type RankedPath, searchPaths } from "./fuzzy";
+import { RESULT_LIMIT, type RankedPath } from "./fuzzy";
+import { openPathRanker, type PathRanker } from "./pathRank";
 import { type FileIndex, parseQuickQuery } from "./fileIndex";
 import type { PaletteRequest } from "../app/palette";
 
@@ -161,7 +162,8 @@ export function QuickOpen(props: {
   let disposed = false;
   let generation = 0;
   let searchedVersion = -1;
-  let cancel: () => void = () => {};
+  let ranker: PathRanker | null = null;
+  let rankerVersion = -1;
   let timer: ReturnType<typeof setInterval> | undefined;
   let refreshing = false;
   let started = false;
@@ -174,37 +176,47 @@ export function QuickOpen(props: {
   };
   cleanup(() => {
     disposed = true;
-    cancel();
+    ranker?.dispose();
+    ranker = null;
     if (timer !== undefined) clearInterval(timer);
     // Closing the palette without choosing restores the theme it previewed from.
     if (themeMode() && !themeKept) restorePreview();
   });
 
+  /** The Rust ranker for the file list as it is now, reading it again when git changed it. */
+  const ensureRanker = async (): Promise<PathRanker | null> => {
+    if (!props.files) return null;
+    if (ranker && rankerVersion === props.files.version()) return ranker;
+    const version = props.files.version();
+    ranker?.dispose();
+    ranker = await openPathRanker(props.files.files());
+    rankerVersion = version;
+    return ranker;
+  };
+
   const startSearch = (value: string) => {
     const nextGeneration = ++generation;
-    cancel();
-    cancel = () => {};
     const text = parseQuickQuery(value).text;
     if (value.startsWith(">") || text.length === 0 || !loaded() || !props.files) {
       results.set([]);
       return;
     }
     searchedVersion = props.files.version();
-    const paths = props.files.files();
-    if (paths.length <= 5_000) {
-      results.set(rankPaths(text, paths, RESULT_LIMIT, props.files.lowerFiles()));
-      return;
-    }
-    cancel = searchPaths(
-      text,
-      paths,
-      (matches) => {
+    void (async () => {
+      try {
+        const found = await ensureRanker();
+        if (!found || disposed || nextGeneration !== generation) return;
+        const matches = await found.rank(text, RESULT_LIMIT);
         if (disposed || nextGeneration !== generation) return;
         results.set(matches);
         if (selected() >= matches.length) selected.set(0);
-      },
-      { limit: RESULT_LIMIT, lowerPaths: props.files.lowerFiles(), chunk: 5_000 },
-    );
+      } catch (e) {
+        if (!disposed && nextGeneration === generation) {
+          console.warn("quick open", e);
+          results.set([]);
+        }
+      }
+    })();
   };
 
   // A list read before is shown at once; in a git folder git reads it again

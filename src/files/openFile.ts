@@ -187,9 +187,11 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       return;
     }
     clearNotice();
+    const changed = oldText !== null && newText !== null ? await changedLines(oldText, newText) : [];
+    if (closed) return;
     batch(() => {
       content.set(next);
-      changes.set(oldText !== null && newText !== null ? changedLines(oldText, newText) : []);
+      changes.set(changed);
       state.set("changed");
     });
     noticeTimer = setTimeout(() => {

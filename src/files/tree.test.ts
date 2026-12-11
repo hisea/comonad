@@ -1,5 +1,8 @@
 import { expect, test } from "nsh/test";
-import { arrange, listDirectory, READDIR_LIMIT, RECENT_MS, recentlyChanged, sameListing } from "./tree";
+import fs from "fs/promises";
+import path from "path";
+import { removeCopy, WORK } from "../testing/testing";
+import { arrange, finishTree, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, recentlyChanged, refreshTree, sameListing } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });
 const dir = (name: string) => ({ name, isDirectory: () => true });
@@ -101,3 +104,42 @@ test("recentlyChanged gives the files changed in the last minute", async () => {
   };
   expect(Array.from(await recentlyChanged([listing], now, stat))).toEqual(["/r/new"]);
 });
+
+test("a 12,000-entry directory lists and polls in under 200 ms, and an idle poll under 50 ms", async () => {
+  const dir = path.join(WORK, `tree-bench-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  await fs.mkdir(dir, { recursive: true });
+  for (let start = 0; start < 12_000; start += 1_000) {
+    await Promise.all(
+      Array.from({ length: 1_000 }, (_, i) => fs.writeFile(path.join(dir, `file-${String(start + i).padStart(5, "0")}.ts`), "x")),
+    );
+  }
+  const id = `tree-bench-${Date.now()}`;
+  try {
+    let started = performance.now();
+    const first = await refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
+    const firstMs = performance.now() - started;
+    expect(first.listings.length).toBe(1);
+    expect(first.listings[0].entries.length).toBe(READDIR_LIMIT);
+    expect(first.listings[0].truncated).toBe(true);
+    expect(first.recent.length).toBe(RECENT_STAT_LIMIT);
+
+    started = performance.now();
+    const idle = await refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
+    const idleMs = performance.now() - started;
+    console.log(`tree: 12,000 entries listed in ${firstMs.toFixed(1)} ms, idle poll ${idleMs.toFixed(1)} ms`);
+    expect(idle.listings.length).toBe(0);
+    expect(idle.recentChanged).toBe(false);
+    expect(firstMs).toBeLessThan(200);
+    expect(idleMs).toBeLessThan(50);
+  } finally {
+    finishTree(id);
+    for (let start = 0; start < 12_000; start += 1_000) {
+      await Promise.all(
+        Array.from({ length: 1_000 }, (_, i) =>
+          fs.unlink(path.join(dir, `file-${String(start + i).padStart(5, "0")}.ts`)),
+        ),
+      );
+    }
+    await fs.rmdir(dir);
+  }
+}, 120_000);

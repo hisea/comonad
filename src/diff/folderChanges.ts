@@ -3,7 +3,7 @@
 // often than once a second, so a large repository is not kept busy.
 
 import { cleanup, signal } from "nsh";
-import { type Base, type ChangesResult, HEAD_BASE, readChanges, sameBase } from "./changes";
+import { type Base, type ChangesCache, type ChangesResult, HEAD_BASE, readChanges, sameBase } from "./changes";
 import type { Git } from "./git";
 
 /** The shortest time between the starts of two reads, in milliseconds. */
@@ -32,6 +32,7 @@ export function folderChanges(git: Git): FolderChanges {
   let lastStart = -Infinity;
   let wait = MIN_INTERVAL_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const cache: ChangesCache = { base: null, signature: "", result: null };
 
   const schedule = (delay: number) => {
     clearTimeout(timer);
@@ -44,7 +45,7 @@ export function folderChanges(git: Git): FolderChanges {
     lastStart = Date.now();
     const asked = base();
     try {
-      const next = await readChanges(git, asked);
+      const next = await readChanges(git, asked, cache);
       const prev = result();
       const unchanged = prev !== null && sameBase(prev.base, asked) && sameResult(prev.result, next);
       if (!stopped && sameBase(asked, base()) && !unchanged) result.set({ base: asked, result: next });

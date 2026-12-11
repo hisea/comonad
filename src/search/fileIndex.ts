@@ -5,7 +5,7 @@
 
 import fs from "fs/promises";
 import path from "path";
-import { Dirs } from "comonad-native";
+import { Dirs, GitParse } from "comonad-native";
 import { relativeTo } from "../annotations/paths";
 import type { Git } from "../diff/git";
 import type { Entry, Listing } from "../files/tree";
@@ -80,14 +80,8 @@ export async function walkFiles(root: string, limit: number = FILE_LIMIT): Promi
 }
 
 /** The paths in `git ls-files -z` output, with "/" separators. */
-export function parseGitFiles(stdout: string): string[] {
-  const parts = stdout.includes("\0") ? stdout.split("\0") : stdout.split("\n");
-  const files: string[] = [];
-  for (let part of parts) {
-    if (part.endsWith("\r")) part = part.slice(0, -1);
-    if (part.length > 0) files.push(part.replace(/\\/g, "/"));
-  }
-  return files;
+export async function parseGitFiles(stdout: string): Promise<string[]> {
+  return GitParse.lsFiles(stdout);
 }
 
 /** A Quick Open query and the line it names (from 0), if any. */
@@ -117,7 +111,6 @@ export class FileIndex {
   readonly root: string;
   private readonly git: Git | null;
   private paths: string[] = [];
-  private lower: string[] = [];
   private revision = 0;
   private loaded = false;
   private loading: Promise<void> | null = null;
@@ -131,14 +124,9 @@ export class FileIndex {
     this.git = git;
   }
 
-  /** The files, relative with "/" separators. */
+  /** The files relative with "/" separators. */
   files(): readonly string[] {
     return this.paths;
-  }
-
-  /** The files lower-cased, in the same order. */
-  lowerFiles(): readonly string[] {
-    return this.lower;
   }
 
   /** Changes whenever the list changes: a search can tell it is out of date. */
@@ -198,7 +186,7 @@ export class FileIndex {
     if (!this.git) return null;
     try {
       const output = await this.git(["ls-files", "-co", "--exclude-standard", "-z"]);
-      return output.code === 0 ? parseGitFiles(output.stdout) : null;
+      return output.code === 0 ? await parseGitFiles(output.stdout) : null;
     } catch {
       return null;
     }
@@ -300,7 +288,6 @@ export class FileIndex {
     }
     if (!changed) return false;
     this.paths = files;
-    this.lower = files.map((file) => file.toLowerCase());
     this.revision++;
     return true;
   }

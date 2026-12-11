@@ -43,3 +43,24 @@ test("copy leaves an annotation made while it refreshes files pending", async ()
   expect(statuses.get(before.id)).toBe("sent");
   expect(statuses.get(during.id)).toBe("pending");
 });
+
+test("copy waits for the new anchoring before it reads stale status", async () => {
+  const a = note("a");
+  let anchored = false;
+  const notes = {
+    folder: FIXTURE,
+    all: () => [a],
+    stale: () => new Set(anchored ? [a.id] : []),
+    anchorFile: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      anchored = true;
+    },
+    setStatus: () => {},
+  } as unknown as FolderAnnotations;
+
+  const copied = await copyForAgent(notes, async (text) => {
+    expect(text).toContain("no longer in their files");
+    return "written";
+  });
+  expect(copied).toEqual({ copied: 1 });
+});

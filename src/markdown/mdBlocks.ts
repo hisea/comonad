@@ -51,9 +51,9 @@ export function splitBlocks(text: string): { from: number; to: number }[] {
  * its start or end, the block they touch), the next one when they were
  * deleted between blocks, or the last one when deleted after it.
  */
-export function markdownBlocks(oldText: string, newText: string): MdBlock[] {
+export async function markdownBlocks(oldText: string, newText: string): Promise<MdBlock[]> {
   const lines = newText.split("\n");
-  const changes = changedLines(oldText, newText);
+  const changes = await changedLines(oldText, newText);
   const blocks = splitBlocks(newText);
   const marked = blocks.map((b, i) =>
     changes.some((c) => {
