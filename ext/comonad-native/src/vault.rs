@@ -11,7 +11,7 @@
 //! vault in TSX. Unlinked mentions scan note texts here too, off the engine
 //! thread.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -147,8 +147,6 @@ struct RawLink {
     line: u32,
     start: u32,
     end: u32,
-    /// The reverse-index key: a name, `self:<rel>`, or `md:<path>`.
-    key: String,
     target: RawTarget,
     anchor: Option<String>,
     excerpt: String,
@@ -176,7 +174,8 @@ struct Index {
     attachment: String,
     entries: HashMap<String, StoredEntry>,
     lookup: Lookup,
-    candidates: HashMap<String, Vec<CandidateRef>>,
+    /// The links that resolve to each note, by its path key: the Backlinks panel's index.
+    resolved: HashMap<String, Vec<CandidateRef>>,
 }
 
 /// The vault index.
@@ -598,10 +597,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     };
     let snapshot = snapshot(&id, start, &root, vault, &attachment, entries.values());
     let lookup = build_lookup(&entries);
-    let mut candidates: HashMap<String, Vec<CandidateRef>> = HashMap::new();
-    for (rel, stored) in &entries {
-        add_candidates(&mut candidates, rel, &stored.links);
-    }
+    let resolved = build_resolved(&entries, &lookup, &attachment);
     indexes().lock().unwrap_or_else(|e| e.into_inner()).insert(
         id,
         Index {
@@ -609,7 +605,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             attachment,
             entries,
             lookup,
-            candidates,
+            resolved,
         },
     );
     Ok(snapshot)
@@ -666,25 +662,66 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         .filter(|rel| !fresh.contains_key(*rel))
         .cloned()
         .collect();
-    // The link index follows the files that changed, not the whole vault: the
-    // old links leave the reverse map and the new ones enter it.
-    for rel in &removed {
-        if let Some(old) = state.entries.get(rel) {
-            remove_candidates(&mut state.candidates, rel, &old.links);
-        }
-    }
-    for rel in &changed_rels {
-        if let Some(old) = state.entries.get(rel) {
-            remove_candidates(&mut state.candidates, rel, &old.links);
-        }
-        if let Some(next) = fresh.get(rel) {
-            add_candidates(&mut state.candidates, rel, &next.links);
-        }
-    }
     let any = !changed_rels.is_empty() || !removed.is_empty();
-    state.entries = fresh;
     if any {
-        state.lookup = build_lookup(&state.entries);
+        // A file's name, aliases or existence changed: every link may resolve
+        // elsewhere. Otherwise only the changed files' own links move, so the
+        // link index follows them without walking the whole vault.
+        let names_changed = !removed.is_empty()
+            || changed_rels.iter().any(|rel| {
+                let old = state.entries.get(rel);
+                let next = fresh.get(rel);
+                match (old, next) {
+                    (Some(old), Some(next)) => {
+                        old.entry.name != next.entry.name
+                            || old.entry.base != next.entry.base
+                            || old.entry.note != next.entry.note
+                            || old.entry.aliases != next.entry.aliases
+                    }
+                    _ => true,
+                }
+            });
+        if names_changed {
+            state.entries = fresh;
+            state.lookup = build_lookup(&state.entries);
+            state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
+        } else {
+            for rel in &removed {
+                if let Some(old) = state.entries.get(rel) {
+                    remove_resolved(
+                        &mut state.resolved,
+                        &state.lookup,
+                        &state.attachment,
+                        rel,
+                        &old.links,
+                    );
+                }
+            }
+            for rel in &changed_rels {
+                if let Some(old) = state.entries.get(rel) {
+                    remove_resolved(
+                        &mut state.resolved,
+                        &state.lookup,
+                        &state.attachment,
+                        rel,
+                        &old.links,
+                    );
+                }
+            }
+            state.entries = fresh;
+            state.lookup = build_lookup(&state.entries);
+            for rel in &changed_rels {
+                if let Some(next) = state.entries.get(rel) {
+                    add_resolved(
+                        &mut state.resolved,
+                        &state.lookup,
+                        &state.attachment,
+                        rel,
+                        &next.links,
+                    );
+                }
+            }
+        }
     }
     changed.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(VaultRefresh {
@@ -869,45 +906,65 @@ fn rel_from_root(root: &str, path: &str) -> String {
         .unwrap_or_else(|_| path.replace('\\', "/"))
 }
 
-fn add_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
+fn add_resolved(
+    map: &mut HashMap<String, Vec<CandidateRef>>,
+    lookup: &Lookup,
+    attachment: &str,
+    rel: &str,
+    links: &[RawLink],
+) {
     for (index, link) in links.iter().enumerate() {
-        map.entry(link.key.clone()).or_default().push(CandidateRef {
-            rel: rel.to_owned(),
-            index,
-        });
+        if let Some(path) = resolve_raw(link, lookup, attachment, rel) {
+            map.entry(path_key(&path)).or_default().push(CandidateRef {
+                rel: rel.to_owned(),
+                index,
+            });
+        }
     }
 }
 
-fn remove_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
+fn remove_resolved(
+    map: &mut HashMap<String, Vec<CandidateRef>>,
+    lookup: &Lookup,
+    attachment: &str,
+    rel: &str,
+    links: &[RawLink],
+) {
     for (index, link) in links.iter().enumerate() {
-        let empty = if let Some(list) = map.get_mut(&link.key) {
+        let Some(path) = resolve_raw(link, lookup, attachment, rel) else {
+            continue;
+        };
+        let key = path_key(&path);
+        let empty = if let Some(list) = map.get_mut(&key) {
             list.retain(|candidate| !(candidate.rel == rel && candidate.index == index));
             list.is_empty()
         } else {
             false
         };
         if empty {
-            map.remove(&link.key);
+            map.remove(&key);
         }
     }
 }
 
-fn target_keys(entry: &VaultEntry) -> Vec<String> {
-    let mut keys = HashSet::new();
-    let rel = entry.rel.to_lowercase();
-    keys.insert(format!("self:{rel}"));
-    keys.insert(rel.clone());
-    let stem = note_stem(&rel);
-    keys.insert(stem.clone());
-    keys.insert(entry.name.to_lowercase());
-    keys.insert(entry.base.to_lowercase());
-    for alias in &entry.aliases {
-        keys.insert(alias.to_lowercase());
+fn build_resolved(
+    entries: &HashMap<String, StoredEntry>,
+    lookup: &Lookup,
+    attachment: &str,
+) -> HashMap<String, Vec<CandidateRef>> {
+    let mut map = HashMap::new();
+    let mut sorted: Vec<&StoredEntry> = entries.values().collect();
+    sorted.sort_by(|a, b| a.entry.rel.cmp(&b.entry.rel));
+    for stored in sorted {
+        add_resolved(
+            &mut map,
+            lookup,
+            attachment,
+            &stored.entry.rel,
+            &stored.links,
+        );
     }
-    keys.insert(format!("md:{}", path_key(&entry.path)));
-    let mut keys: Vec<String> = keys.into_iter().filter(|key| !key.is_empty()).collect();
-    keys.sort();
-    keys
+    map
 }
 
 fn resolve_raw(link: &RawLink, lookup: &Lookup, attachment: &str, from: &str) -> Option<String> {
@@ -946,16 +1003,10 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
         return Ok(Vec::new());
     }
     let target_path = path_key(&target.entry.path);
-    let keys = target_keys(&target.entry);
-    let mut seen: HashSet<(String, usize)> = HashSet::new();
     let mut out = Vec::new();
-    for key in keys {
-        let Some(list) = index.candidates.get(&key) else {
-            continue;
-        };
+    if let Some(list) = index.resolved.get(&target_path) {
         for candidate in list {
-            if candidate.rel == target_rel || !seen.insert((candidate.rel.clone(), candidate.index))
-            {
+            if candidate.rel == target_rel {
                 continue;
             }
             let Some(source) = index.entries.get(&candidate.rel) else {
@@ -964,13 +1015,6 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
             let Some(link) = source.links.get(candidate.index) else {
                 continue;
             };
-            let Some(found) = resolve_raw(link, &index.lookup, &index.attachment, &candidate.rel)
-            else {
-                continue;
-            };
-            if path_key(&found) != target_path {
-                continue;
-            }
             out.push(VaultBacklink {
                 path: source.entry.path.clone(),
                 rel: source.entry.rel.clone(),
@@ -989,7 +1033,7 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
             });
         }
     }
-    out.sort_by(|a, b| {
+    out.sort_unstable_by(|a, b| {
         a.rel
             .cmp(&b.rel)
             .then(a.line.cmp(&b.line))
@@ -1025,7 +1069,9 @@ fn unlinked(id: &str, path: &str) -> Result<Vec<VaultMention>, String> {
                 .map(|alias| alias.to_lowercase()),
         );
         names.retain(|name| !name.trim().is_empty());
-        names.sort();
+        // A longer alias wins over a name that begins it: `Aliased Note`
+        // highlights as a whole, not merely `Aliased`.
+        names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         names.dedup();
         let files: Vec<(String, String, Vec<(u32, u32)>)> = index
             .entries
@@ -1111,7 +1157,7 @@ fn unlinked(id: &str, path: &str) -> Result<Vec<VaultMention>, String> {
             }
         }
     });
-    out.sort_by(|a, b| {
+    out.sort_unstable_by(|a, b| {
         a.rel
             .cmp(&b.rel)
             .then(a.line.cmp(&b.line))
@@ -1176,12 +1222,6 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             .map(|m| m.as_str())
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
-        let clean = name.trim().trim_start_matches('/').replace('\\', "/");
-        let key = if clean.is_empty() {
-            format!("self:{}", rel.to_lowercase())
-        } else {
-            clean.to_lowercase()
-        };
         let target = if embed {
             RawTarget::Embed(name)
         } else {
@@ -1192,7 +1232,6 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             line: line_at(&lines, whole.start()),
             start,
             end,
-            key,
             target,
             anchor,
             excerpt,
@@ -1219,7 +1258,6 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             line: line_at(&lines, whole.start()),
             start,
             end,
-            key: format!("md:{}", path_key(&path)),
             target: RawTarget::Markdown(path),
             anchor: destination_anchor(&cap[3]),
             excerpt,
@@ -1253,7 +1291,6 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             line: line_at(&lines, whole.start()),
             start,
             end,
-            key: format!("md:{}", path_key(&path)),
             target: RawTarget::Markdown(path),
             anchor: destination_anchor(&destination),
             excerpt,
@@ -1290,7 +1327,18 @@ fn markdown_destination(raw: &str) -> Option<String> {
         return Some(percent_decode(&rest[..end]));
     }
     let end = text.find(char::is_whitespace).unwrap_or(text.len());
-    let destination = &text[..end];
+    let rest = text[end..].trim_start();
+    // A title (quoted or in parentheses) follows the destination; a space
+    // inside a destination is part of a path, as Obsidian writes it.
+    let destination = if rest.is_empty()
+        || rest.starts_with('"')
+        || rest.starts_with('\'')
+        || rest.starts_with('(')
+    {
+        &text[..end]
+    } else {
+        text
+    };
     if destination.is_empty() {
         None
     } else {
@@ -1572,8 +1620,14 @@ mod tests {
     fn links_are_found_outside_code_and_comments() {
         let text = "[[Note]] ![[image.png]] [Other](Other.md)\n\n`[[Code]]` %% [[Hidden]] %%\n\n```\n[[Fenced]]\n```\n";
         let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
-        let keys: Vec<&str> = links.iter().map(|link| link.key.as_str()).collect();
-        assert_eq!(keys, vec!["note", "image.png", "md:/vault/other.md"]);
+        let targets: Vec<&str> = links
+            .iter()
+            .map(|link| match &link.target {
+                RawTarget::Wiki(name) | RawTarget::Embed(name) => name.as_str(),
+                RawTarget::Markdown(path) => path.as_str(),
+            })
+            .collect();
+        assert_eq!(targets, vec!["Note", "image.png", "/vault/Other.md"]);
     }
 
     #[test]

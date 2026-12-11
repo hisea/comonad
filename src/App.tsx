@@ -928,7 +928,7 @@ function FolderView(props: {
             <BacklinksPanel
               file={openFile()}
               state={backlinks}
-              onOpen={(file, line) => showFile(file, { line, source: true })}
+              onOpen={(file, line) => showFile(file, { line })}
             />
           </View>
         </If>

@@ -1,12 +1,14 @@
 // Obsidian vaults, as Comonad reads them: the folder a note is in, raised to
 // the vault root its `.obsidian/` names, the names and aliases the vault's
-// notes have, and the files an embed can show. Reading only: nothing here
-// writes a note.
+// notes have, the files an embed can show, and the links between notes.
+// Reading only: nothing here writes a note.
 //
 // The index is built in `comonad-native` (a vault may not be a git repository,
 // and 20,000 notes are too many to walk in QuickJS), off the UI thread. It is
 // refreshed in the background, so a note added while the folder is open
 // resolves too. Resolving a link is a few map lookups: under a millisecond.
+// Backlinks and unlinked mentions come from the same index, and use the same
+// resolver.
 
 import { signal, type Signal } from "nsh";
 import fs from "fs/promises";
@@ -120,10 +122,7 @@ function refreshOf(session: Session) {
       if (session.disposed || session.id !== id || change.missing) return;
       if (change.entries.length === 0 && change.removed.length === 0) return;
       for (const entry of change.entries) session.texts.delete(entry.path);
-      for (const rel of change.removed) {
-        const entry = change.entries.find((e) => e.rel === rel);
-        if (entry) session.texts.delete(entry.path);
-      }
+      for (const rel of change.removed) session.texts.delete(`${session.state.root}/${rel}`);
       session.version.update((n) => n + 1);
     })
     .catch(() => {

@@ -1,0 +1,198 @@
+// Backlinks and unlinked mentions, from the vault index. The small cases use
+// the Obsidian fixture; the timing case builds a vault of 20,000 notes and
+// 200,000 links, the scale the task names.
+
+import { expect, test } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import { Vault } from "comonad-native";
+import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+
+function note(name: string): string {
+  return path.join(OBSIDIAN_FIXTURE, name);
+}
+
+test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {
+  const index = await Vault.index(path.join(OBSIDIAN_FIXTURE, "Home.md"), "");
+  try {
+    const links = await Vault.backlinks(index.id, note("Note.md"));
+    expect(links.some((l) => l.rel === "Home.md" && l.kind === "wikilink")).toBe(true);
+    expect(links.some((l) => l.rel === "Home.md" && l.kind === "embed")).toBe(true);
+    expect(links.some((l) => l.rel === "Home.md" && l.kind === "markdown")).toBe(true);
+    expect(links.some((l) => l.anchor === "Heading")).toBe(true);
+    expect(links.some((l) => l.anchor === "^block-id")).toBe(true);
+    // A note of the same name in a subfolder is not this note.
+    expect(links.some((l) => l.rel === "folder/Nested.md")).toBe(false);
+    expect(links.some((l) => l.rel === "folder/Note.md")).toBe(false);
+    // Another note links to it by name.
+    expect(links.some((l) => l.rel === "Note With Spaces.md")).toBe(true);
+    // Each link has the line around it, with the link picked out.
+    for (const link of links) {
+      expect(link.excerpt.slice(link.matchStart, link.matchEnd).length).toBeGreaterThan(0);
+      expect(link.kind === "wikilink" || link.kind === "embed" || link.kind === "markdown").toBe(true);
+    }
+  } finally {
+    Vault.close(index.id);
+  }
+});
+
+test("the same note name in two folders resolves to the right note, and an alias links too", async () => {
+  const index = await Vault.index(path.join(OBSIDIAN_FIXTURE, "Home.md"), "");
+  try {
+    const folderNote = await Vault.backlinks(index.id, note("folder/Note.md"));
+    expect(folderNote.some((l) => l.rel === "folder/Nested.md" && l.kind === "wikilink")).toBe(true);
+    expect(folderNote.some((l) => l.rel === "Note With Spaces.md")).toBe(false);
+
+    const aliased = await Vault.backlinks(index.id, note("Aliased.md"));
+    expect(aliased.some((l) => l.rel === "Home.md" && l.kind === "wikilink")).toBe(true);
+    expect(aliased.some((l) => l.rel === "Mentions.md" && l.kind === "wikilink")).toBe(true);
+    expect(aliased.some((l) => l.rel === "Mentions.md" && l.kind === "markdown")).toBe(true);
+  } finally {
+    Vault.close(index.id);
+  }
+});
+
+test("standard Markdown links to a note are counted, encoded or not", async () => {
+  const index = await Vault.index(path.join(OBSIDIAN_FIXTURE, "Home.md"), "");
+  try {
+    const links = await Vault.backlinks(index.id, note("Note With Spaces.md"));
+    const markdown = links.filter((l) => l.rel === "Home.md" && l.kind === "markdown");
+    expect(markdown.length).toBe(2);
+  } finally {
+    Vault.close(index.id);
+  }
+});
+
+test("unlinked mentions skip code and links, and find names and aliases as whole words", async () => {
+  const index = await Vault.index(path.join(OBSIDIAN_FIXTURE, "Home.md"), "");
+  try {
+    const mentions = await Vault.unlinked(index.id, note("Aliased.md"));
+    const excerpts = mentions.map((m) => m.excerpt);
+    expect(excerpts).toContain("An Alternative mention in plain text.");
+    expect(excerpts).toContain("An Aliased Note mention too.");
+    expect(excerpts).not.toContain("`Alternative in code` and [[Alternative]] is a link.");
+    expect(excerpts).not.toContain("Alternative in a fence");
+    expect(excerpts).not.toContain("[Alternative](Aliased.md) is a link.");
+    for (const mention of mentions) expect(mention.rel).not.toBe("Aliased.md");
+  } finally {
+    Vault.close(index.id);
+  }
+});
+
+test("backlinks work in any folder of Markdown notes, outside a vault", async () => {
+  const dir = path.join(WORK, `plain-backlinks-${Date.now()}`);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "A.md"), "# A\n\n[[B]]\n\n[B](B.md)\n");
+  await fs.writeFile(path.join(dir, "B.md"), "# B\n");
+  try {
+    // The note is outside a vault: the open folder is the index's root.
+    const index = await Vault.index(path.join(dir, "A.md"), dir);
+    try {
+      expect(index.vault).toBe(false);
+      const links = await Vault.backlinks(index.id, path.join(dir, "B.md"));
+      expect(links.some((l) => l.rel === "A.md" && l.kind === "wikilink")).toBe(true);
+      expect(links.some((l) => l.rel === "A.md" && l.kind === "markdown")).toBe(true);
+    } finally {
+      Vault.close(index.id);
+    }
+  } finally {
+    await rm(dir);
+  }
+});
+
+test("a file added, changed, renamed or removed updates the link index", async () => {
+  const dir = await copyFixture("backlinks-refresh", OBSIDIAN_FIXTURE);
+  const index = await Vault.index(path.join(dir, "Home.md"), "");
+  const target = path.join(dir, "Note.md");
+  try {
+    const extra = path.join(dir, "Changed.md");
+    await fs.writeFile(extra, "# Changed\n\n[[Note]]\n");
+    await Vault.refresh(index.id);
+    let links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "Changed.md")).toBe(true);
+
+    const renamed = path.join(dir, "Renamed.md");
+    await fs.rename(extra, renamed);
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "Renamed.md")).toBe(true);
+    expect(links.some((l) => l.rel === "Changed.md")).toBe(false);
+
+    await fs.writeFile(renamed, "# Renamed\n\nNo link any more.\n");
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "Renamed.md")).toBe(false);
+
+    await fs.unlink(renamed);
+    await Vault.refresh(index.id);
+    links = await Vault.backlinks(index.id, target);
+    expect(links.some((l) => l.rel === "Renamed.md")).toBe(false);
+  } finally {
+    Vault.close(index.id);
+    await removeCopy(dir);
+  }
+});
+
+test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms, mentions answer under 1 s", async () => {
+  const dir = path.join(WORK, `backlinks-20k-${Date.now()}`);
+  await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
+  const count = 20_000;
+  const linksPerNote = 10;
+  for (let start = 0; start < count; start += 500) {
+    const writes: Promise<void>[] = [];
+    for (let i = start; i < Math.min(count, start + 500); i++) {
+      const bucket = Math.floor(i / 5000);
+      const folder = path.join(dir, `d${bucket}`);
+      await fs.mkdir(folder, { recursive: true });
+      const links = Array.from({ length: linksPerNote }, (_, j) =>
+        j === 0 ? "[[Note 0]]" : `[[Note ${((i + j) % (count - 1)) + 1}]]`,
+      );
+      writes.push(
+        fs.writeFile(
+          path.join(folder, `Note ${i}.md`),
+          `# Note ${i}\n\n${links.join(" ")}\n`,
+        ),
+      );
+    }
+    await Promise.all(writes);
+  }
+  const target = path.join(dir, "d0", "Note 0.md");
+  try {
+    const started = performance.now();
+    const index = await Vault.index(dir, "");
+    const indexed = performance.now() - started;
+    console.log(`backlinks index: ${count} notes, ${count * linksPerNote} links in ${indexed.toFixed(1)} ms`);
+    expect(index.entries.length).toBe(count);
+    expect(indexed).toBeLessThan(2000);
+
+    const at = performance.now();
+    const links = await Vault.backlinks(index.id, target);
+    const shown = performance.now() - at;
+    console.log(`backlinks show: ${links.length} links to one note in ${shown.toFixed(1)} ms`);
+    expect(links.length).toBe(count - 1);
+    expect(shown).toBeLessThan(50);
+
+    const beforeMentions = performance.now();
+    const mentions = await Vault.unlinked(index.id, target);
+    const mentionTime = performance.now() - beforeMentions;
+    console.log(`unlinked mentions: ${mentions.length} in ${mentionTime.toFixed(1)} ms`);
+    expect(mentionTime).toBeLessThan(1000);
+    Vault.close(index.id);
+  } finally {
+    await rm(dir);
+  }
+});
+
+/** Removes a test folder. */
+async function rm(dir: string): Promise<void> {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (let i = 0; i < entries.length; i += 100) {
+    await Promise.all(
+      entries.slice(i, i + 100).map((e) => {
+        const p = path.join(dir, e.name);
+        return e.isDirectory() ? rm(p) : fs.unlink(p);
+      }),
+    );
+  }
+  await fs.rmdir(dir);
+}

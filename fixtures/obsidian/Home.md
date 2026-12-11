@@ -24,7 +24,10 @@ A vault of notes for reading Obsidian-flavored Markdown in Comonad.
 - [[Aliased Note]] names a note by its alias
 - [[Missing Note]] is not there
 - [Standard Markdown](Note%20With%20Spaces.md) and [spaces](Note With Spaces.md)
+- [A note](Note.md) and [a reference][note-ref]
 - [[#^local-block]]
+
+[note-ref]: Note.md
 
 ## Local Heading
 
