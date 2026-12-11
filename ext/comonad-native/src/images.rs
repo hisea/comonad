@@ -283,11 +283,18 @@ pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option
         },
         None => return Ok(None),
     };
-    if size > BLOB_LIMIT && !allow_large {
-        let head = blob_head(folder, id).unwrap_or_default();
-        let format = format_of(Path::new(""), &head);
-        let (width, height) = dimensions(&head, &format);
-        return Ok(Some(GitImage { data: String::new(), format, width, height, size: size as f64 }));
+    // Header first, for every format: no decode, and no full object, before the guard.
+    let head = blob_head(folder, id).unwrap_or_default();
+    let head_format = format_of(Path::new(""), &head);
+    let (head_width, head_height) = dimensions(&head, &head_format);
+    if !allow_large && (size > BLOB_LIMIT || head_width * head_height > MAX_PIXELS) {
+        return Ok(Some(GitImage {
+            data: String::new(),
+            format: head_format,
+            width: head_width,
+            height: head_height,
+            size: size as f64,
+        }));
     }
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -303,6 +310,7 @@ pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option
     let bytes = out.stdout;
     let format = format_of(Path::new(""), &bytes);
     let (width, height) = dimensions(&bytes, &format);
+    // A header the first bytes could not measure (a JPEG's frame far in) is checked again here.
     if !allow_large && width * height > MAX_PIXELS {
         return Ok(Some(GitImage { data: String::new(), format, width, height, size: bytes.len() as f64 }));
     }
