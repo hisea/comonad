@@ -329,10 +329,12 @@ test("a missing font falls back to the platform's and says so quietly", async ()
 test("free-text fallback lists and quoted families are not treated as missing", async () => {
   const folder = await copyFixture("fonts-fallbacks");
   const data = await tempData("fonts-fallbacks-data");
+  const codeFamily = "'Comonad Missing Mono', Menlo";
+  const readingFamily = '"Comonad Missing Serif", Georgia';
   const app = await start(folder, data, {
     fonts: {
-      code: { family: "'Comonad Missing Mono', Menlo", size: 15, lineHeight: 24, ligatures: false },
-      reading: { family: '"Comonad Missing Serif", Georgia', size: 18, lineHeight: 32, width: "medium" },
+      code: { family: codeFamily, size: 15, lineHeight: 24, ligatures: false },
+      reading: { family: readingFamily, size: 18, lineHeight: 32, width: "medium" },
       uiSize: 14,
     },
   });
@@ -340,7 +342,7 @@ test("free-text fallback lists and quoted families are not treated as missing", 
     await app.press("text:Zeta.toml");
     await app.waitFor("id:code-editor");
     const code = 'text:name = "zeta"';
-    await app.waitUntil(() => app.spanStyle(code).fontFamily === "Menlo");
+    await app.waitUntil(() => app.spanStyle(code).fontFamily === codeFamily);
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
     expect(app.shows("id:settings-code-font-missing")).toBe(false);
@@ -349,7 +351,7 @@ test("free-text fallback lists and quoted families are not treated as missing", 
     await app.press("text:README.md");
     await app.waitFor("id:markdown-view");
     const prose = "text:A fixture folder for the tests.";
-    await app.waitUntil(() => app.spanStyle(prose).fontFamily === "Georgia");
+    await app.waitUntil(() => app.spanStyle(prose).fontFamily === readingFamily);
   } finally {
     app.dispose();
     await removeCopy(folder);
