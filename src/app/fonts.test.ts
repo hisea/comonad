@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import {
   codeFeatures,
   DEFAULT_FONTS,
+  fontFamilies,
   held,
   readFonts,
   readingHeading,
@@ -11,6 +12,7 @@ import {
   scaledCodeSize,
   scaledReadingLine,
   scaledReadingSize,
+  scaledReadingWidth,
 } from "./fontModel";
 
 test("an empty or partial font setting takes the defaults", () => {
@@ -48,6 +50,8 @@ test("the zoom multiplies the code and reading sizes", () => {
   expect(scaledCodeLine(fonts, 1.1)).toBe(24);
   expect(scaledReadingSize(fonts, 0.8)).toBe(14.4);
   expect(scaledReadingLine(fonts, 0.8)).toBe(24);
+  expect(scaledReadingWidth("narrow", 1.1)).toBe(682);
+  expect(scaledReadingWidth("wide", 0.8)).toBe(784);
 });
 
 test("reading headings keep their scale above the reading size", () => {
@@ -60,6 +64,19 @@ test("the reading width is one of three measures", () => {
   expect(readingWidth("narrow")).toBe(620);
   expect(readingWidth("medium")).toBe(760);
   expect(readingWidth("wide")).toBe(980);
+});
+
+test("font-family lists name their families, quoted names and commas included", () => {
+  expect(fontFamilies(' Inter , "Noto Sans SC",\'Brand Mono\', ui-monospace, sans-serif,')).toEqual([
+    "Inter",
+    "Noto Sans SC",
+    "Brand Mono",
+    "ui-monospace",
+    "sans-serif",
+  ]);
+  expect(fontFamilies("'ACME, Inc', serif")).toEqual(["ACME, Inc", "serif"]);
+  expect(fontFamilies('"A\\"B", monospace')).toEqual(['A"B', "monospace"]);
+  expect(fontFamilies(" , ")).toEqual([]);
 });
 
 test("ligatures are on or off, and font settings compare by value", () => {
