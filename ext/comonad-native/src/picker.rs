@@ -170,7 +170,7 @@ fn begin(
     // A small repository's worktrees were all read already; a huge one read
     // only the current one, so read the rows the picker draws.
     if session.overview.worktrees.len() > 50 {
-        session.fill_displayed_dirty(agent_open);
+        session.fill_displayed_dirty();
     }
     let listing = PickerListing {
         rows: session.rows("", agent_open, 0),
@@ -253,7 +253,7 @@ impl Session {
     /// The dirty counts of the worktrees the empty picker draws, read only
     /// for those rows: a repository with thousands of agent worktrees does not
     /// run `git status` thousands of times just to open the popover.
-    fn fill_displayed_dirty(&mut self, agent_open: bool) {
+    fn fill_displayed_dirty(&mut self) {
         let ordered: Vec<(String, bool)> = self
             .ordered_worktrees()
             .into_iter()
@@ -266,9 +266,7 @@ impl Session {
             .take(WORKTREE_SHOWN)
             .map(|(path, _)| path)
             .collect();
-        if agent_open {
-            shown.extend(agent.iter().take(AGENT_SHOWN).map(|(path, _)| path));
-        }
+        shown.extend(agent.iter().take(AGENT_SHOWN).map(|(path, _)| path));
         for path in shown {
             if let Some(worktree) = self.overview.worktrees.iter_mut().find(|w| &w.path == path) {
                 if !worktree.missing && !worktree.bare {
