@@ -63,7 +63,7 @@ function leafText(node: TextViewInline): string | null {
     case "break":
       return "\n";
     case "custom":
-      return "";
+      return node.text ?? "";
     default:
       return null;
   }
@@ -108,8 +108,10 @@ function walk(doc: TextViewDocument, v: Visitor): TextViewDocument {
         };
       case "codeBlock":
         return v.codeBlock(b);
-      case "custom":
-        return v.customBlock(b);
+      case "custom": {
+        const children = b.children ? blocks(b.children) : b.children;
+        return v.customBlock(children ? { ...b, children } : b);
+      }
       case "math": {
         const [node] = v.inline({ type: "math", tex: b.tex }, b.tex);
         return node && node.type !== "math" ? { type: "paragraph", content: [node] } : b;
@@ -363,7 +365,7 @@ export function blockMap(doc: TextViewDocument, source: string): BlockMap {
           skipLinkTail();
         } else push(s, () => -1);
       } else if (node.type === "footnoteReference") {
-        const ref = `[^${node.label}]`;
+        const ref = node.label.startsWith("^[") ? node.label : `[^${node.label}]`;
         const start = source.indexOf(ref, cursor);
         if (start >= 0) {
           // The whole reference: its brackets are its first and last unit.

@@ -5,6 +5,13 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-11
 
+- **Obsidian vaults are read well, and only read.** A folder is a vault when it or an ancestor holds
+  `.obsidian/`; the attachment folder is read from `.obsidian/app.json`. Wikilinks, embeds, callouts,
+  inline syntax, properties and aliases render as Obsidian shows them, and names resolve as Obsidian
+  resolves them (an explicit path first, else by name anywhere in the vault, case-insensitive, the
+  same folder and the shortest path first). The name index is built in `comonad-native`, off the UI
+  thread, and kept current; 20,000 notes index under a second and a link resolves under a millisecond.
+  Nothing here creates or edits a note, and the files on disk are never changed.
 - **Settings is a page.** cmd+, and the palette's "Open Settings" take the window's content area,
   as operad-desktop, VS Code and Zed do, rather than showing a small overlay: General, Appearance,
   Fonts, Code and About down the left, the chosen part's rows on the right. Each row has its name,

@@ -69,6 +69,7 @@ export function linkTarget(url: string, file: string, root: string | null): Link
 export function imagePath(src: string, file: string, root: string | null): string | null {
   const s = src.trim();
   if (!root || s === "" || s.startsWith("//") || SCHEME.test(s)) return null;
+  if (path.isAbsolute(s)) return inside(root, path.normalize(s));
   const t = linkTarget(s, file, root);
   return t.kind === "file" ? t.path : null;
 }
