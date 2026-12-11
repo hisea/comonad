@@ -153,17 +153,27 @@ test("resolveTarget refuses a path", async () => {
   expect(await resolveTarget({ path: "/nope", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
 });
 
-test("resolveTarget refuses a file with no read permission", async () => {
+test("resolveTarget accepts a file with no mode read bits when the read succeeds", async () => {
   const stat = async () => ({ isDirectory: false, isFile: true, mode: 0o200 });
-  expect(await resolveTarget({ path: "/repo/secret", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
+  expect(
+    await resolveTarget(
+      { path: "/repo/secret", line: 0, column: 0 },
+      { stat, readable: async () => true, gitRoot: fakeRoot },
+    ),
+  ).toEqual({ folder: "/repo", file: "/repo/secret", line: 0, column: 0 });
 });
 
-test("resolveTarget refuses a directory without read permission", async () => {
+test("resolveTarget accepts a directory with no mode read bits when the listing succeeds", async () => {
   const stat = async () => ({ isDirectory: true, isFile: false, mode: 0o111 });
-  expect(await resolveTarget({ path: "/repo/locked", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
+  expect(
+    await resolveTarget(
+      { path: "/repo/locked", line: 0, column: 0 },
+      { stat, readable: async () => true, gitRoot: fakeRoot },
+    ),
+  ).toEqual({ folder: "/repo/locked", file: null, line: 0, column: 0 });
 });
 
-test("resolveTarget refuses a path the current user cannot read, even with read bits", async () => {
+test("resolveTarget refuses a path the current user cannot read, whatever its mode bits", async () => {
   const stat = fakeStat({ "/repo/a.rs": "file", "/repo/private": "dir" });
   const unreadable = async () => false;
   expect(await resolveTarget({ path: "/repo/a.rs", line: 0, column: 0 }, { stat, readable: unreadable, gitRoot: fakeRoot })).toBe(null);
