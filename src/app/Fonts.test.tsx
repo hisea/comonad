@@ -264,6 +264,33 @@ test("Settings changes the fonts live and keeps them in settings.json", async ()
   }
 });
 
+test("rapid font edits end with the newest settings.json", async () => {
+  const folder = await copyFixture("fonts-rapid");
+  const data = await tempData("fonts-rapid-data");
+  const app = await start(folder, data);
+  try {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    // Each keystroke and each step changes the settings at once: the writes
+    // overlap, and only the newest may be the one left in the file.
+    await app.type("id:settings-code-font", "JetBrains Mono");
+    for (let i = 0; i < 10; i++) await app.press("id:settings-code-size:up");
+
+    await app.waitUntil(async () => {
+      const fonts = await savedFonts(data);
+      const code = fonts?.code as { family?: string; size?: number } | undefined;
+      return code?.family === "JetBrains Mono" && code.size === 23;
+    });
+    const fonts = (await savedFonts(data))!;
+    expect(fonts.code).toMatchObject({ family: "JetBrains Mono", size: 23 });
+    // No temporary file is left beside the settings.
+    expect((await fs.readdir(data)).filter((name) => name.includes(".tmp"))).toEqual([]);
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+  }
+});
+
 test("a missing font falls back to the platform's and says so quietly", async () => {
   const folder = await copyFixture("fonts-missing");
   const data = await tempData("fonts-missing-data");

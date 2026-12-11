@@ -11,6 +11,7 @@ import { colorScheme, signal, Storage } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { storeDir } from "./folder";
+import { createSettingsWriter } from "./settingsWriter";
 import {
   type CodeFont,
   DEFAULT_FONTS,
@@ -143,23 +144,18 @@ function fileContent(next: AppSettings): string {
   ) + "\n";
 }
 
-let writes = 0;
+const settingsWriter = createSettingsWriter({
+  fs,
+  temporary: (file) => `${file}.${crypto.randomUUID()}.tmp`,
+  onSaved: () => settingsNotice.set(null),
+  onError: (e) => console.warn("settings", e),
+});
 
-/** Writes the settings now, unless an earlier write is still on its way (which then writes the latest). */
-async function writeSettings(next: AppSettings): Promise<void> {
+/** Queues `next` as the newest settings to write; a burst ends with the newest. */
+function writeSettings(next: AppSettings): void {
   const file = settingsFile();
   if (file === null) return;
-  const mine = ++writes;
-  try {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    if (mine !== writes) return;
-    const temporary = `${file}.tmp`;
-    await fs.writeFile(temporary, fileContent(next));
-    await fs.rename(temporary, file);
-    if (mine === writes) settingsNotice.set(null);
-  } catch (e) {
-    console.warn("settings", e);
-  }
+  settingsWriter.write(file, fileContent(next));
 }
 
 /** Sets a setting, previewing it (`persist: false`) or keeping it for the next launch (the default). */
@@ -177,7 +173,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
   if (!persist) return;
   // A valid file's unknown keys stay; an invalid one is replaced now that the user changed something.
   settingsNotice.set(null);
-  void writeSettings(next);
+  writeSettings(next);
 }
 
 /** Chooses a color theme; `persist: false` is a live preview, not a change of the file. */
