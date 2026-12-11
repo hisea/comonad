@@ -3,7 +3,7 @@
 // state decides whether the editor's own keys are bound. The file on disk is
 // still the source of truth: these commands only edit the editor's text.
 
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import type { EditorCommand } from "nsh/base";
 
 /** What the active code view offers commands. */
@@ -21,15 +21,19 @@ const focused = signal(false);
 
 /** Publishes `next` as the command target, replacing the last one. */
 export function setEditorTarget(next: EditorTarget | null): void {
-  if (target() !== next) target.set(next);
+  untracked(() => {
+    if (target() !== next) target.set(next);
+  });
 }
 
 /** Removes `which` from the target, when it is still the target. */
 export function clearEditorTarget(which: EditorTarget): void {
-  if (target() === which) {
-    focused.set(false);
-    target.set(null);
-  }
+  untracked(() => {
+    if (target() === which) {
+      focused.set(false);
+      target.set(null);
+    }
+  });
 }
 
 /** The editor app commands act on (reactive). */

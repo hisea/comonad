@@ -1660,28 +1660,35 @@ if (isAvailable) {
   effect(() => {
     const list = commands.unique();
     const entries = keybindings();
-    const item = (command: AppCommand) => {
-      const key = effectiveKey(command, entries);
-      return {
-        label: command.title,
-        shortcut: key ?? undefined,
-        disabled: !(command.when?.() ?? true),
-        // Through the registry, so a command picked here is remembered as recently run too.
-        onSelect: () => void commands.run(command.id),
+    // What each command does now is read outside the effect: the menu follows
+    // command registrations and key changes, not every selection change.
+    const items = untracked(() => {
+      const item = (command: AppCommand) => {
+        const key = effectiveKey(command, entries);
+        return {
+          label: command.title,
+          shortcut: key ?? undefined,
+          disabled: !(command.when?.() ?? true),
+          // Through the registry, so a command picked here is remembered as recently run too.
+          onSelect: () => void commands.run(command.id),
+        };
       };
-    };
-    const edit = list.filter((command) => command.category === "Edit");
-    const selection = list.filter((command) => command.category === "Selection");
-    Menu.setApplicationMenu([
-      { label: "Edit", submenu: [...edit.map(item), ...(selection.length > 0 ? [{ type: "separator" as const }] : []), ...selection.map(item)] },
-      {
-        label: "View",
-        submenu: ZOOM_COMMANDS.map((command) => ({
+      return {
+        edit: list.filter((command) => command.category === "Edit").map(item),
+        selection: list.filter((command) => command.category === "Selection").map(item),
+        view: ZOOM_COMMANDS.map((command) => ({
           label: command.title,
           shortcut: effectiveKey(command, entries) ?? undefined,
           onSelect: () => void commands.run(command.id),
         })),
+      };
+    });
+    Menu.setApplicationMenu([
+      {
+        label: "Edit",
+        submenu: [...items.edit, ...(items.selection.length > 0 ? [{ type: "separator" as const }] : []), ...items.selection],
       },
+      { label: "View", submenu: items.view },
       {
         label: "Help",
         submenu: [
