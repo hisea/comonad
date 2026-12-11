@@ -163,3 +163,8 @@ export function isKeybindingModified(commandId: string): boolean {
 export function hasKeybindingChanges(): boolean {
   return entries().length > 0;
 }
+
+/** Removes every user shortcut, putting every default key back. */
+export function resetAllKeybindings(): void {
+  change([]);
+}

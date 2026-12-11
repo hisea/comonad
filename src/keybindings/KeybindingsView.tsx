@@ -2,17 +2,11 @@
 // over titles, ids and keys, recording by pressing a key, conflicts, reset,
 // the Modified filter and keybindings.json. The page's row draws it there.
 
-import { computed, effect, keymap, type KeyEvent, platform, signal, Text, View } from "nsh";
+import { computed, effect, keymap, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { commands } from "../app/commands";
 import { keybindingsFile, keybindings, resetKeybinding, setKeybinding, isKeybindingModified } from "./store";
-import {
-  effectiveKey,
-  hasEntry,
-  keyConflicts,
-  keystrokeFromEvent,
-  type KeyedCommand,
-} from "./model";
+import { effectiveKey, hasEntry, keyConflicts, normalizeKeystroke, type KeyedCommand } from "./model";
 
 /** How a key is shown where the app runs; the raw keystroke when it cannot be drawn. */
 export function keyLabel(key: string | null): string {
@@ -61,52 +55,96 @@ function shownRows(
     });
 }
 
+/** The keys a recording listens for. */
+const RECORD_KEYS = [
+  ..."abcdefghijklmnopqrstuvwxyz".split(""),
+  ..."0123456789".split(""),
+  "-", "=", "[", "]", "\\", ";", "'", ",", ".", "/", "`",
+  "plus", "minus", "space", "enter", "tab", "backspace", "delete", "insert",
+  "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "escape",
+  ...Array.from({ length: 24 }, (_, i) => `f${i + 1}`),
+];
+
+/** Every keystroke a recording listens for: these keys with no modifiers through four. */
+const RECORDABLE_KEYS: readonly string[] = (() => {
+  const combos: string[][] = [[]];
+  for (const modifier of ["mod", "ctrl", "alt", "shift"]) {
+    for (const combo of [...combos]) combos.push([...combo, modifier]);
+  }
+  return combos.flatMap((combo) =>
+    RECORD_KEYS.map((key) => (combo.length === 0 ? key : `${combo.join("+")}+${key}`)),
+  );
+})();
+
 /** The part's list, inside the Keyboard Shortcuts row. */
 export function KeybindingsSettings(props: { onOpenFile: (file: string) => void }) {
   const query = signal("");
   const modifiedOnly = signal(false);
   const recording = signal<string | null>(null);
   const recordError = signal<string | null>(null);
-  let focusTarget: { focus(): void } | undefined;
 
   const commandsNow = computed(() => allCommands());
   const entries = computed(() => keybindings());
   const rows = computed(() => shownRows(commandsNow(), entries(), query(), modifiedOnly()));
   const keyed = computed<KeyedCommand[]>(() => commandsNow().map((command) => ({ id: command.id, key: effectiveKey(command, entries()) })));
-  const conflicts = computed(() =>
-    keyConflicts(keyed().map((command) => ({ id: command.id, key: command.key ?? null }))),
-  );
-  const conflictPairs = computed(() => [...conflicts().values()].filter((ids, i, all) => all.findIndex((other) => other[0] === ids[0]) === i).length);
-
-  // A recording takes the keyboard focus at once; the next key event lands there.
-  effect(() => {
-    if (recording() === null) return;
-    const timer = setTimeout(() => focusTarget?.focus(), 0);
-    return () => clearTimeout(timer);
+  const conflicts = computed(() => {
+    const all = keyConflicts(keyed().map((command) => ({ id: command.id, key: command.key ?? null })));
+    // A default key shared by commands that never apply together is not a
+    // conflict to show; one the user touched is.
+    const touched = new Set(keyed().filter((command) => hasEntry(entries(), command.id)).map((command) => command.id));
+    const shown = new Map<string, string[]>();
+    for (const [id, others] of all) {
+      if (touched.has(id) || others.some((other) => touched.has(other))) shown.set(id, others);
+    }
+    return shown;
   });
+  const conflictPairs = computed(
+    () => new Set([...conflicts().values()].map((ids) => [...ids].sort().join("\u0000"))).size,
+  );
 
   const startRecording = (id: string) => {
     recordError.set(null);
     recording.set(id);
   };
 
-  const onKeyDown = (event: KeyEvent) => {
-    const id = recording();
-    if (id === null) return;
-    if (event.key === "Escape") {
+  const record = (id: string, keystroke: string) => {
+    if (keystroke === "escape") {
       recording.set(null);
       recordError.set(null);
       return;
     }
-    const key = keystrokeFromEvent(event, platform.os);
-    if (key === null) return;
+    const key = normalizeKeystroke(keystroke);
     recording.set(null);
-    if (key.trim().length === 0) {
+    if (key === null) {
       recordError.set("That key cannot be used.");
       return;
     }
     setKeybinding(id, key);
   };
+
+  // Recording listens for every key the keymap can name, only while a row is
+  // recording; the newest binding wins, so the app's keys do not run then.
+  effect(() => {
+    const id = recording();
+    if (id === null) return;
+    const unbinds: (() => void)[] = [];
+    for (const keystroke of RECORDABLE_KEYS) {
+      try {
+        unbinds.push(
+          keymap.bind(keystroke, (e) => record(id, e.keystroke), {
+            when: "always",
+            overFocused: true,
+            forFocus: true,
+          }),
+        );
+      } catch {
+        // A key the platform keeps (Command+Q and the like) cannot be recorded.
+      }
+    }
+    return () => {
+      for (const unbind of unbinds) unbind();
+    };
+  });
 
   const openFile = () => {
     const file = keybindingsFile();
@@ -149,14 +187,7 @@ export function KeybindingsSettings(props: { onOpenFile: (file: string) => void 
       </View>
       <If when={recording()}>
         {(id) => (
-          <View
-            testID="keybindings-recording"
-            ref={(r) => (focusTarget = r)}
-            focusable
-            captureKeys="all"
-            onKeyDown={onKeyDown}
-            class="rounded-sm border border-primary bg-accent px-2 py-1.5"
-          >
+          <View testID="keybindings-recording" class="rounded-sm border border-primary bg-accent px-2 py-1.5">
             <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
               {`Press a key for ${commandsNow().find((command) => command.id === id())?.title ?? id()}. Escape cancels.`}
             </Text>

@@ -1,0 +1,188 @@
+import { expect, open, test } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import { copyFixture, removeCopy, WORK } from "../testing/testing";
+
+type App = Awaited<ReturnType<typeof open>>;
+
+function native(folder: string, data: string) {
+  return {
+    "comonad-native": {
+      "Folders.pick": () => null,
+      "Launch.args": () => [folder],
+      "Launch.cwd": () => "/",
+      "Launch.storeDirForTests": () => `${data}/annotations`,
+    },
+  };
+}
+
+async function tempData(name: string): Promise<string> {
+  const dir = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  await fs.mkdir(dir, { recursive: true });
+  return dir;
+}
+
+async function start(folder: string, data: string): Promise<App> {
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1100,
+    height: 800,
+    colorScheme: "light",
+    modules: native(folder, data),
+  });
+  await app.waitFor("id:file-tree");
+  return app;
+}
+
+async function openShortcuts(app: App): Promise<void> {
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:keybindings");
+  await app.waitFor("id:keybindings-settings");
+}
+
+async function bindingsFile(data: string): Promise<unknown> {
+  try {
+    return JSON.parse(await fs.readFile(`${data}/keybindings.json`, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function untilBindings(app: App, data: string, check: (value: unknown) => boolean): Promise<void> {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    if (check(await bindingsFile(data))) return;
+    await app.wait(25);
+  }
+  throw new Error(`keybindings.json did not match: ${JSON.stringify(await bindingsFile(data))}`);
+}
+
+test("the Keyboard Shortcuts part lists every command with its key, searchable by title, id and key", async () => {
+  const folder = await copyFixture("keys-part");
+  const data = await tempData("keys-part-data");
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.waitFor("id:keybinding:zoom-in");
+    await app.waitFor("id:keybinding:editor.toggleComment");
+    // The editor commands are listed before a file is open.
+    expect(app.shows("id:keybinding:editor.moveLinesUp")).toBe(true);
+    expect(app.texts()).toContain("Zoom in");
+
+    await app.type("id:keybindings-search", "editor.moveLinesUp");
+    await app.waitFor("id:keybinding:editor.moveLinesUp");
+    expect(app.shows("id:keybinding:zoom-in")).toBe(false);
+
+    await app.clear("id:keybindings-search");
+    await app.type("id:keybindings-search", "mod+shift+a");
+    await app.waitUntil(() => app.shows("id:keybinding:annotations.show"));
+    expect(app.shows("id:keybinding:zoom-in")).toBe(false);
+
+    await app.clear("id:keybindings-search");
+    await app.type("id:keybindings-search", "toggle line comment");
+    await app.waitFor("id:keybinding:editor.toggleComment");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("recording a key writes keybindings.json, a conflicting key is shown, and a row resets", async () => {
+  const folder = await copyFixture("keys-record");
+  const data = await tempData("keys-record-data");
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.type("id:keybindings-search", "zoom");
+    await app.waitFor("id:keybinding:zoom-in");
+    await app.press("id:keybinding-record:zoom-in");
+    await app.waitFor("id:keybindings-recording");
+    await app.wait(150);
+    await app.keyboard.press("ctrl+alt+k");
+    await untilBindings(app, data, (value) => JSON.stringify(value).includes("ctrl+alt+k"));
+    await app.waitFor("id:keybinding-reset:zoom-in");
+
+    // The same key on another command is a conflict both rows name.
+    await app.clear("id:keybindings-search");
+    await app.type("id:keybindings-search", "zoom");
+    await app.press("id:keybinding-record:zoom-out");
+    await app.waitFor("id:keybindings-recording");
+    await app.wait(150);
+    await app.keyboard.press("ctrl+alt+k");
+    await untilBindings(
+      app,
+      data,
+      (value) => JSON.stringify(value).split("ctrl+alt+k").length === 3,
+    );
+    await app.waitFor("id:keybindings-conflicts");
+    await app.waitFor("id:keybinding-conflict:zoom-in");
+    await app.waitFor("id:keybinding-conflict:zoom-out");
+
+    // Modified keeps the changed rows only; Reset puts the default back.
+    await app.press("id:keybindings-modified");
+    await app.waitFor("id:keybinding:zoom-in");
+    expect(app.shows("id:keybinding:folder.open")).toBe(false);
+    await app.press("id:keybinding-reset:zoom-in");
+    await untilBindings(app, data, (value) => !JSON.stringify(value).includes('"command":"zoom-in"') && !JSON.stringify(value).includes('"command": "zoom-in"'));
+    await app.waitFor("id:keybinding-reset:zoom-in", { state: "gone" });
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("keybindings.json is followed while the app runs, and invalid JSON shows a quiet notice", async () => {
+  const folder = await copyFixture("keys-reload");
+  const data = await tempData("keys-reload-data");
+  await fs.writeFile(`${data}/keybindings.json`, "{ not json\n");
+  const app = await start(folder, data);
+  try {
+    await app.waitFor("id:keybindings-invalid-notice");
+    await fs.writeFile(`${data}/keybindings.json`, JSON.stringify([{ key: "ctrl+alt+k", command: "zoom-in" }], null, 2) + "\n");
+    await app.waitFor("id:keybindings-invalid-notice", { state: "gone" });
+    await app.keyboard.press("ctrl+alt+k");
+    await app.waitFor("text:110%");
+    await app.waitFor("id:zoom-notice", { state: "gone", timeout: 3000 });
+    await app.keyboard.press("mod+0");
+    await app.waitUntil(() => app.storage().zoom === "1");
+    // An entry with a "-" command removes a default.
+    await fs.writeFile(`${data}/keybindings.json`, JSON.stringify([{ command: "-zoom-in" }], null, 2) + "\n");
+    await app.wait(300);
+    await app.keyboard.press("mod+plus");
+    await app.wait(300);
+    expect(app.storage().zoom).toBe("1");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("the base keymap setting offers vim, which says it is coming and keeps VS Code's keys", async () => {
+  const folder = await copyFixture("keys-keymap");
+  const data = await tempData("keys-keymap-data");
+  const app = await start(folder, data);
+  try {
+    await app.press("text:Zeta.toml");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:code");
+    await app.waitFor("id:settings-keymap:vim");
+    expect(app.texts()).toContain("Coming soon; the code view uses VS Code's keys");
+    await app.press("id:settings-keymap:vim");
+    await app.wait(100);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
+    const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+    expect(saved.keymap).toBe("vim");
+    // The code view still takes VS Code's keys until the vim task lands.
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("text:Edit");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});

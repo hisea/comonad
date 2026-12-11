@@ -26,7 +26,7 @@ import {
   type BaseKeymap,
   type Highlighter,
 } from "./settings";
-import { hasKeybindingChanges } from "../keybindings/store";
+import { hasKeybindingChanges, resetAllKeybindings } from "../keybindings/store";
 import { themeById } from "./theme";
 import { resetZoom, zoomLevel } from "./zoom";
 import { RECENT_LIMIT } from "./recent";
@@ -311,7 +311,9 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     description: "Every command, its key, and the file that changes them.",
     control: "shortcuts",
     keywords: ["keys", "shortcut", "binding", "keybindings.json", "conflict", "record"],
+    defaultText: () => "Default keys",
     changed: hasKeybindingChanges,
+    reset: resetAllKeybindings,
   },
 
   // About: the app, its licenses and its settings file.
