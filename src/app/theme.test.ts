@@ -66,6 +66,16 @@ test("find matches and the current match keep the code readable", () => {
   });
 });
 
+test("diff row tints keep the code readable on every theme", () => {
+  eachTheme((theme, c, scheme) => {
+    for (const token of ["diff-added", "diff-removed", "diff-added-strong", "diff-removed-strong"] as const) {
+      const behind = blend(c[token], c.background, alpha(c[token]));
+      const ratio = contrast(c.foreground, behind);
+      expect([`${theme.id} ${scheme} ${token}`, ratio >= 4.5]).toEqual([`${theme.id} ${scheme} ${token}`, true]);
+    }
+  });
+});
+
 test("annotation titles and suggestion lines stay readable on every theme", () => {
   eachTheme((theme, c, scheme) => {
     const card = blend(c.muted, c.background, 0.6);

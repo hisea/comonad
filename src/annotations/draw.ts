@@ -194,6 +194,17 @@ export function hasOwnBlock(a: Annotation): boolean {
   }
 }
 
+/** The height of the block `a` takes, or the form while it is edited. */
+export function blockHeight(a: Annotation, editing: boolean): number {
+  if (editing) return HEIGHTS.form;
+  const height =
+    a.kind === "insertion" && !insertionAsChip(a)
+      ? HEIGHTS.lines(insertedLines(a))
+      : HEIGHTS.card(cardText(a));
+  const reply = agentReply(a);
+  return height + (reply ? HEIGHTS.reply(reply) : 0);
+}
+
 /**
  * The blocks: one under each annotation that has one, or that is `open` (to
  * edit or delete it), a form for the one being `editing`, and a form for the
@@ -208,14 +219,7 @@ export function annotationBlocks(
   const out: EditorBlock[] = [];
   for (const a of live) {
     if (!hasOwnBlock(a) && !open.has(a.id) && editing !== a.id) continue;
-    const height =
-      editing === a.id
-        ? HEIGHTS.form
-        : a.kind === "insertion" && !insertionAsChip(a)
-          ? HEIGHTS.lines(insertedLines(a))
-          : HEIGHTS.card(cardText(a));
-    const reply = editing !== a.id ? agentReply(a) : null;
-    out.push({ id: a.id, line: annotationLine(a), height: height + (reply ? HEIGHTS.reply(reply) : 0) });
+    out.push({ id: a.id, line: annotationLine(a), height: blockHeight(a, editing === a.id) });
   }
   if (draft) {
     const line = draft.kind === "insertion" ? draft.range.start.line : blockLine(draft.range);
