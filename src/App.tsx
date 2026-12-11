@@ -67,13 +67,14 @@ import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
 import { BranchFiles, branchSearchSource, readBranchTree } from "./git/branch";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
-import { folderHistory, folderHistoryIndex, insertVisit, resetFolderTrail, setPendingVisit, stepFolderTrail, takePendingVisit, updateFolderVisit } from "./app/folderTrail";
+import { folderTrail, type FolderTrail } from "./app/folderTrail";
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
 const mainRequest = signal<OpenTarget | null>(null);
 // The title says "(read-only)" while a window browses a branch from git objects.
 const readOnlyTitle = signal<string | null>(null);
+const mainTrail = folderTrail();
 // A quiet note about a path that could not be opened, or the command-line
 // tool; it goes by itself.
 const openNotice = signal<string | null>(null);
@@ -91,6 +92,8 @@ interface ExtraWindow {
   id: string;
   folder: ReturnType<typeof signal<string>>;
   request: ReturnType<typeof signal<OpenTarget | null>>;
+  trail: FolderTrail;
+  readOnlyTitle: ReturnType<typeof signal<string | null>>;
 }
 const extraWindows = signal<readonly ExtraWindow[]>([]);
 let nextExtraWindow = 0;
@@ -127,7 +130,7 @@ const openHost: OpenHost = {
     }
     const id = `folder-${++nextExtraWindow}`;
     const request = signal<OpenTarget | null>(target.file ? target : null);
-    extraWindows.update((list) => [...list, { id, folder: signal(target.folder), request }]);
+    extraWindows.update((list) => [...list, { id, folder: signal(target.folder), request, trail: folderTrail(), readOnlyTitle: signal(null) }]);
   },
   notice: showOpenNotice,
 };
@@ -138,12 +141,12 @@ function closeExtraWindow(id: string): void {
 }
 
 /** Opens `folder` in a window of its own, as Command+Enter in the picker does. */
-function openFolderInNewWindow(folder: string, branch?: string): void {
+function openFolderInNewWindow(folder: string, branch?: string, compare = false): void {
   const id = `folder-${++nextExtraWindow}`;
   const request = signal<OpenTarget | null>(
-    branch ? { folder, file: null, line: 0, column: 0, branch } : null,
+    branch ? { folder, file: null, line: 0, column: 0, branch, ...(compare ? { compare: true as const } : {}) } : null,
   );
-  extraWindows.update((list) => [...list, { id, folder: signal(folder), request }]);
+  extraWindows.update((list) => [...list, { id, folder: signal(folder), request, trail: folderTrail(), readOnlyTitle: signal(null) }]);
 }
 
 /** The settings.json to start from when the file does not exist yet. */
@@ -367,10 +370,13 @@ function FolderView(props: {
   windowId: string;
   /** Switches this window's folder in place; the main window opens it as the app's folder. */
   switchFolder?: (folder: string) => Promise<boolean>;
+  /** This window's worktree trail, and the read-only title it shows. */
+  trail: FolderTrail;
+  titleState: ReturnType<typeof signal<string | null>>;
 }) {
   // One file is shown at a time; there are no tabs. The sessions keep each
   // file's state while the folder is open.
-  if (folderHistory().length === 0) resetFolderTrail({ folder: props.path, file: null, line: 0 });
+  if (props.trail.history().length === 0) props.trail.reset({ folder: props.path, file: null, line: 0 });
   const sessions = fileSessions();
   // Recent files and the back/forward history, remembered across launches.
   const memory =
@@ -381,7 +387,7 @@ function FolderView(props: {
     memory.dispose();
     branchFilesSignal()?.dispose();
     branchSessionsSignal()?.dispose();
-    readOnlyTitle.set(null);
+    props.titleState.set(null);
   });
   const openFile = signal<string | null>(null);
   const activeSession = computed((): FileSession | null => {
@@ -438,6 +444,8 @@ function FolderView(props: {
   const branchBase = signal<Base>(HEAD_BASE);
   const branchChangesResult = signal<ChangesResult | null>(null);
   const branchAhead = signal<number | null>(null);
+  // The commit the branch changes are measured against, as git resolved it.
+  const branchBaseSha = signal<string | null>(null);
   const branchMovedBy = signal(0);
   // A branch view goes back to the file the working tree was showing.
   const branchReturn = signal<{ file: string; line: number } | null>(null);
@@ -480,6 +488,7 @@ function FolderView(props: {
     if ("message" in commit) {
       branchChangesResult.set({ state: "error", message: commit.message });
       branchAhead.set(null);
+      branchBaseSha.set(null);
       return;
     }
     try {
@@ -497,9 +506,11 @@ function FolderView(props: {
         }),
       });
       branchAhead.set(await GitRepo.ahead(b.folder, commit.sha, b.sha));
+      branchBaseSha.set(commit.sha);
     } catch (e) {
       branchChangesResult.set({ state: "error", message: e instanceof Error ? e.message : String(e) });
       branchAhead.set(null);
+      branchBaseSha.set(null);
     }
   };
 
@@ -529,13 +540,21 @@ function FolderView(props: {
 
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
-  const diffIndex = computed(() => changeList().findIndex((c) => c.path === diffPath()));
+  const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
   // Shown while it is in the list; a file no longer changed shows a note.
-  const diffChange = computed((): Change | null => changeList()[diffIndex()] ?? null);
+  const diffChange = computed((): Change | null => activeChangeList()[diffIndex()] ?? null);
   // A view of its own for each file, kind of change and base.
   const diffKey = computed(() => {
     const c = diffChange();
-    return c ? JSON.stringify([c.path, c.kind, c.from ?? null, changes.base()]) : null;
+    const branch = browsing();
+    return c
+      ? JSON.stringify([
+          c.path,
+          c.kind,
+          c.from ?? null,
+          branch ? [branch.sha, branchBaseSha()] : changes.base(),
+        ])
+      : null;
   });
 
   // The files with annotations the filter shows.
@@ -638,11 +657,11 @@ function FolderView(props: {
     });
     if (options.history === false) memory.touch(file);
     else memory.visit(file, line);
-    updateFolderVisit(props.path, file, line);
+    props.trail.update(props.path, file, line);
   };
 
   // Back from a folder switch: the file it left there is shown again.
-  const pendingVisit = takePendingVisit(props.path);
+  const pendingVisit = props.trail.takePending(props.path);
   if (pendingVisit?.file) {
     setTimeout(() => showFile(pendingVisit.file!, { line: pendingVisit.line }), 0);
   }
@@ -705,11 +724,12 @@ function FolderView(props: {
       browsing.set(null);
       branchChangesResult.set(null);
       branchAhead.set(null);
+      branchBaseSha.set(null);
       branchMovedBy.set(0);
       branchReturn.set(null);
       diffPath.set(null);
       openFile.set(null);
-      readOnlyTitle.set(null);
+      props.titleState.set(null);
     });
     if (back) showFile(back.file, { line: back.line });
   };
@@ -766,11 +786,11 @@ function FolderView(props: {
       }
     }
     const visit = { folder: worktree.path, file: keep, line: keep ? line : 0 };
-    updateFolderVisit(props.path, current, line);
-    insertVisit(visit);
-    setPendingVisit(visit);
+    props.trail.update(props.path, current, line);
+    props.trail.insert(visit);
+    props.trail.setPending(visit);
     const switched = props.switchFolder ? await props.switchFolder(worktree.path) : await setOpenFolder(worktree.path);
-    if (!switched) setPendingVisit(null);
+    if (!switched) props.trail.setPending(null);
   };
 
   /** A real checkout, after confirming it; git's own errors are shown. */
@@ -812,8 +832,13 @@ function FolderView(props: {
   /** The picker chose a branch: remember it and browse it read-only. */
   const chooseBranch = (branch: BranchInfo, options: { newWindow?: boolean; compare?: boolean } = {}) => {
     rememberPlace(branch.remote ? "remote" : "branch", branch.name);
-    if (options.newWindow) openFolderInNewWindow(props.path, branch.name);
-    else void browseBranch(branch);
+    if (options.newWindow) {
+      openFolderInNewWindow(props.path, branch.name, options.compare === true);
+      return;
+    }
+    void browseBranch(branch).then(() => {
+      if (options.compare && browsing()) showChanges.set(true);
+    });
   };
 
   // While a branch is browsed, git is asked now and then whether it moved.
@@ -831,7 +856,7 @@ function FolderView(props: {
   });
   effect(() => {
     const b = browsing();
-    if (b) readOnlyTitle.set(`${b.name} (read-only)`);
+    if (b) props.titleState.set(`${b.name} (read-only)`);
   });
 
   // A path the system or the command line handed the app: its folder is
@@ -855,8 +880,10 @@ function FolderView(props: {
           const found =
             result.overview?.branches.find((b) => b.name === request.branch) ??
             result.overview?.remotes.find((b) => b.name === request.branch);
-          if (found) await browseBranch(found);
-          else showNotice(`Cannot browse ${request.branch}`);
+          if (found) {
+            await browseBranch(found);
+            if (request.compare && browsing()) showChanges.set(true);
+          } else showNotice(`Cannot browse ${request.branch}`);
           props.onRequest(null);
         })();
         return;
@@ -916,12 +943,10 @@ function FolderView(props: {
 
   /** Shows the diff of a changed file (a press in the Changes panel). */
   const showDiff = async (p: string) => {
-    if (browsing()) showFile(path.join(branchRoot(), ...p.split("/")), { source: true });
-    else diffPath.set(p);
+    diffPath.set(p);
   };
   const stepFile = (step: 1 | -1) => {
-    if (browsing()) return;
-    const next = changeList()[diffIndex() + step];
+    const next = activeChangeList()[diffIndex() + step];
     if (next) diffPath.set(next.path);
   };
   /** Opens the diff's file in the code view at `line`. */
@@ -942,9 +967,9 @@ function FolderView(props: {
       showFile(location.file, { line: location.line, history: false });
       return;
     }
-    const visit = stepFolderTrail(delta);
+    const visit = props.trail.step(delta);
     if (!visit) return;
-    setPendingVisit(visit);
+    props.trail.setPending(visit);
     if (props.switchFolder) void props.switchFolder(visit.folder);
     else void setOpenFolder(visit.folder);
   };
@@ -1231,23 +1256,27 @@ function FolderView(props: {
       </If>
       <View class="flex-1 flex-row">
         <View class="w-64 border-r border-border">
-          <FileTree
-            root={branchRoot()}
-            onOpen={open}
-            annotated={annotated()}
-            unsaved={unsavedSet()}
-            conflict={conflictSet()}
-            changed={activeChanged()}
-            current={openFile()}
-            reveal={revealFile()}
-            list={
-              browsing()
-                ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
-                : undefined
-            }
-            watch={browsing() === null}
-            onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
-          />
+          <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
+            {() => (
+              <FileTree
+                root={branchRoot()}
+                onOpen={open}
+                annotated={annotated()}
+                unsaved={unsavedSet()}
+                conflict={conflictSet()}
+                changed={activeChanged()}
+                current={openFile()}
+                reveal={revealFile()}
+                list={
+                  browsing()
+                    ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
+                    : undefined
+                }
+                watch={browsing() === null}
+                onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
+              />
+            )}
+          </Each>
         </View>
         <If
           when={diffPath()}
@@ -1287,12 +1316,13 @@ function FolderView(props: {
                 <Each of={[key()]}>
                   {() => (
                     <DiffPane
-                      folder={props.path}
+                      folder={branchRoot()}
                       git={git}
                       change={diffChange()!}
-                      base={changes.base()}
+                      base={browsing() && branchBaseSha() ? { kind: "commit", rev: branchBaseSha()! } : changes.base()}
+                      newRev={browsing()?.sha}
                       notes={notes}
-                      file={{ index: diffIndex(), count: changeList().length }}
+                      file={{ index: diffIndex(), count: activeChangeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}
                       onFile={stepFile}
                     />
@@ -1398,6 +1428,8 @@ function App() {
                 request={mainRequest}
                 onRequest={(target) => mainRequest.set(target)}
                 windowId="main"
+                trail={mainTrail}
+                titleState={readOnlyTitle}
               />
             )}
           </Each>
@@ -1549,7 +1581,7 @@ mount(() => (
       {(window) => (
         <Window
           id={window().id}
-          title="Comonad"
+          title={window().readOnlyTitle() ?? "Comonad"}
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {
@@ -1569,6 +1601,8 @@ mount(() => (
                   request={window().request}
                   onRequest={(target) => window().request.set(target)}
                   windowId={window().id}
+                  trail={window().trail}
+                  titleState={window().readOnlyTitle}
                   switchFolder={async (next) => {
                     window().folder.set(next);
                     return true;

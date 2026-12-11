@@ -143,6 +143,8 @@ export function DiffPane(props: {
   git: Git;
   change: Change;
   base: Base;
+  /** Read the new side from this revision instead of the disk (a branch view). */
+  newRev?: string | null;
   notes: FolderAnnotations;
   file: { index: number; count: number };
   onOpenAt: (line: number) => void;
@@ -152,7 +154,7 @@ export function DiffPane(props: {
   if (isImage(props.change.path)) {
     return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} />;
   }
-  const source = followFileDiff(props.git, props.folder, props.change, props.base);
+  const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
   const rendered = signal(false);

@@ -45,6 +45,12 @@ function fakeGit(status: string, calls: string[]) {
     if (rest === "rev-parse --show-prefix") return { code: 0, stdout: "\n", stderr: "" };
     if (rest.startsWith("status --porcelain=v2")) return { code: 0, stdout: status, stderr: "" };
     if (rest.startsWith("checkout ")) return { code: 0, stdout: "", stderr: "" };
+    if (rest.startsWith("rev-parse --verify --quiet") && rest.endsWith("^{commit}")) {
+      return { code: 0, stdout: `${rest.slice("rev-parse --verify --quiet ".length, -"^{commit}".length)}\n`, stderr: "" };
+    }
+    if (rest.startsWith("rev-parse --verify --quiet") && rest.includes("gone.txt")) return { code: 0, stdout: "oldgone\n", stderr: "" };
+    if (rest === "cat-file -s oldgone") return { code: 0, stdout: "5\n", stderr: "" };
+    if (rest === "cat-file blob oldgone") return { code: 0, stdout: "gone\n", stderr: "" };
     if (rest.startsWith("for-each-ref") || rest.startsWith("log ")) return { code: 0, stdout: "", stderr: "" };
     return { code: 1, stdout: "", stderr: "fatal: no answer" };
   };
@@ -104,6 +110,11 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.press("id:branch-compare");
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
+  // A deleted branch file opens as its comparison, not as a missing file.
+  await app.waitFor("id:change:gone.txt");
+  await app.press("id:change:gone.txt");
+  await app.waitFor("id:diff-view");
+  expect(app.texts()).toContain("gone");
   // The working tree on disk is byte-identical after the read-only view.
   expect(await fs.readFile(path.join(root, "readme.txt"), "utf8")).toBe(before);
   expect(await fs.readFile(path.join(root, "src/main.txt"), "utf8")).toBe("main\n");

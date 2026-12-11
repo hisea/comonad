@@ -64,6 +64,8 @@ test("branch tree and files come from git objects, not the working tree", async 
   expect(await fs.readFile(path.join(root, "src/main.txt"), "utf8")).toBe("main\n");
   const files = new BranchFiles(tree);
   expect(await files.text("src/main.txt")).toBe("main\nagent\n");
+  // An empty blob is a file with empty text, not an unreadable one.
+  expect(await files.text("empty.txt")).toBe("");
   files.dispose();
   await removeTree(agent);
   await removeTree(root);

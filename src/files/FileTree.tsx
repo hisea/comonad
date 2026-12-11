@@ -121,7 +121,8 @@ export function FileTree(props: {
     await refresh().catch((e) => console.warn("tree refresh", e));
     if (!stopped) timer = setTimeout(loop, REFRESH_MS);
   };
-  if (!stopped) void loop();
+  if (stopped) void load(props.root).catch((e) => console.warn("tree load", e));
+  else void loop();
   cleanup(() => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);

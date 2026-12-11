@@ -2,10 +2,10 @@
 // window, opened by the location pill, Command+Shift+B or the palette. The
 // list is read by the native module; this only groups and filters it.
 
-import { computed, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { QuickOpen } from "comonad-native";
 import path from "path";
-import { fuzzyMatch } from "../search/fuzzy";
 import {
   type BranchInfo,
   isAgentWorktree,
@@ -76,27 +76,14 @@ export function pickerRows(
   return rows;
 }
 
-function matches(row: Row, query: string): Match | null {
-  if (query.trim() === "") return { row, positions: [] };
-  if (row.kind === "agent") return null;
+/** The text a row is fuzzy matched by, in native code. */
+function rowText(row: Row): string {
+  if (row.kind === "agent") return "";
   if (row.kind === "worktree") {
-    const text = `${worktreeLabel(row.worktree)} ${row.worktree.path} ${row.worktree.branch ?? ""}`;
-    const match = fuzzyMatch(query, text);
-    return match ? { row, positions: match.positions } : null;
+    const w = row.worktree;
+    return `${worktreeLabel(w)} ${w.path} ${w.branch ?? ""}`;
   }
-  const branch = row.branch;
-  const text = `${branch.name} ${branch.commit.subject} ${branch.commit.author}`;
-  const match = fuzzyMatch(query, text);
-  return match ? { row, positions: match.positions } : null;
-}
-
-/** The rows the query keeps, in their order; remote branches are all searched once a query is typed. */
-export function filterRows(rows: readonly Row[], query: string): Match[] {
-  if (query.trim() === "") return rows.map((row) => ({ row, positions: [] }));
-  return rows
-    .filter((row) => row.kind !== "agent")
-    .map((row) => matches(row, query))
-    .filter((m): m is Match => m !== null);
+  return `${row.branch.name} ${row.branch.commit.subject} ${row.branch.commit.author}`;
 }
 
 function RowText(props: { text: string; positions: readonly number[]; class?: string }) {
@@ -163,10 +150,42 @@ export function LocationPicker(props: {
     },
   );
 
-  const rows = computed(() => {
+  const emptyRows = computed(() => {
     const o = overview();
-    const all = query().trim() === "" ? REMOTE_SHOWN : Number.MAX_SAFE_INTEGER;
-    return o ? filterRows(pickerRows(o, agentOpen(), all), query()) : [];
+    return o ? pickerRows(o, agentOpen(), REMOTE_SHOWN).map((row) => ({ row, positions: [] })) : [];
+  });
+  const allRows = computed(() => {
+    const o = overview();
+    return o ? pickerRows(o, true, Number.MAX_SAFE_INTEGER) : [];
+  });
+  const rows = signal<readonly Match[]>([]);
+  const session = `location-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  effect(() => {
+    QuickOpen.begin(session, allRows().map(rowText));
+    return () => QuickOpen.finish(session);
+  });
+  let filterGeneration = 0;
+  effect(() => {
+    const q = query().trim();
+    const generation = ++filterGeneration;
+    if (q === "") {
+      rows.set(emptyRows());
+      return;
+    }
+    const byText = new Map<string, Row>();
+    for (const row of allRows()) if (row.kind !== "agent") byText.set(rowText(row), row);
+    void QuickOpen.rank(session, q, Math.max(1, allRows().length)).then(
+      (found) => {
+        if (generation !== filterGeneration) return;
+        rows.set(found.flatMap((hit) => {
+          const row = byText.get(hit.path);
+          return row ? [{ row, positions: hit.positions }] : [];
+        }));
+      },
+      () => {
+        if (generation === filterGeneration) rows.set([]);
+      },
+    );
   });
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
 

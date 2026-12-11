@@ -112,7 +112,7 @@ export class BranchBlobs {
       for (let i = 0; i < specs.length; i++) {
         const spec = specs[i];
         const object = objects[i];
-        const value = object && object.data.length > 0 ? { id: object.id, bytes: bytesOf(object.data) } : null;
+        const value = object?.found ? { id: object.id, bytes: bytesOf(object.data) } : null;
         resolvers.get(spec)?.(value);
         this.waiting.set(spec, Promise.resolve(value));
       }
@@ -378,10 +378,22 @@ export function branchGit(folder: string): Git {
   return gitIn(folder);
 }
 
-/** What a search of the branch's files reads. */
+/** What a search of the branch's files reads: `git grep` in the branch's tree, off the UI thread. */
 export function branchSearchSource(files: BranchFiles) {
+  const base = gitIn(files.tree.folder);
+  // Search asks for the working tree; the branch's tree is named as the
+  // revision git grep takes, and its working-tree-only options are dropped.
+  const rewrite = (args: readonly string[]): string[] => {
+    if (args[0] !== "grep") return [...args];
+    const out = args.filter((a) => a !== "--untracked" && a !== "--exclude-standard");
+    const at = out.indexOf("--");
+    out.splice(at < 0 ? out.length : at, 0, files.tree.rev);
+    return out;
+  };
+  const git = (async (args: readonly string[]) => base(rewrite(args))) as Git;
+  git.stream = (args, handlers) => base.stream!(rewrite(args), handlers);
   return {
-    git: null,
+    git,
     files: async () => files.tree.files,
     read: (relative: string) => files.text(relative),
     size: async (relative: string) => files.size(relative),

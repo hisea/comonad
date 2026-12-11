@@ -112,6 +112,8 @@ pub struct GitObject {
     /// The bytes, base64 encoded.
     pub data: String,
     pub size: f64,
+    /// Whether git had the object; an empty blob has `data` empty too.
+    pub found: bool,
 }
 
 /// A commit a branch points at now.
@@ -761,6 +763,7 @@ fn blobs(folder: &str, ids: &[String]) -> Result<Vec<GitObject>, String> {
                 id,
                 data: String::new(),
                 size: 0.0,
+                found: false,
             });
             continue;
         };
@@ -774,6 +777,7 @@ fn blobs(folder: &str, ids: &[String]) -> Result<Vec<GitObject>, String> {
             id,
             data,
             size: size as f64,
+            found: true,
         });
     }
     Ok(objects)
@@ -888,6 +892,8 @@ fn fixture(path: &str) -> Result<String, String> {
     std::fs::write(dir.join("readme.txt"), "one\n").map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("src/main.txt"), "main\n").map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("empty.txt"), "").map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("gone.txt"), "gone\n").map_err(|e| e.to_string())?;
     git(&["add", "."])?;
     git(&["commit", "-q", "-m", "First commit"])?;
     git(&["branch", "agent"])?;
@@ -907,6 +913,7 @@ fn fixture(path: &str) -> Result<String, String> {
         "agent",
     ])?;
     std::fs::write(agent.join("src/main.txt"), "main\nagent\n").map_err(|e| e.to_string())?;
+    std::fs::remove_file(agent.join("gone.txt")).map_err(|e| e.to_string())?;
     let out = Command::new("git")
         .arg("-C")
         .arg(&agent)

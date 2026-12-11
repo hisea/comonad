@@ -87,6 +87,13 @@ export function blobSpec(rev: string, relative: string): string {
   return `${rev}:${relative.startsWith("../") ? relative : `./${relative}`}`;
 }
 
+/** The blob of `relative` at `rev`: its id, or `null` when that revision has no such file. */
+export async function revBlob(git: Git, rev: string, relative: string): Promise<{ id: string | null } | { message: string }> {
+  const out = await git(["rev-parse", "--verify", "--quiet", blobSpec(rev, relative)]);
+  if (out.code === 0) return { id: out.stdout.trim() || null };
+  return { id: null };
+}
+
 /** The commit `base` names now, or why it names none. */
 async function baseRev(git: Git, base: Base): Promise<{ rev: string } | { message: string }> {
   if (base.kind === "head") return { rev: "HEAD" };
@@ -148,12 +155,22 @@ export interface FileDiff {
  * Follows the diff of `change` (in `folder`) against `base` until the owner
  * ends: the file on disk, and the base's version of it.
  */
-export function followFileDiff(git: Git, folder: string, change: Change, base: Base, pollMs = BASE_POLL_MS): FileDiff {
+export function followFileDiff(
+  git: Git,
+  folder: string,
+  change: Change,
+  base: Base,
+  pollMs = BASE_POLL_MS,
+  newRev?: string,
+): FileDiff {
   const oldSide = signal<Side | null>(null);
+  const revSide = signal<Side | null>(null);
 
-  // The new side: the file on disk, unless it was deleted.
+  // The new side: a branch's file from git objects, or the file on disk.
   let newSide: () => Side | null;
-  if (change.kind === "deleted") {
+  if (newRev) {
+    newSide = () => revSide();
+  } else if (change.kind === "deleted") {
     newSide = () => ({ kind: "absent" });
   } else {
     const file = openFile(path.join(folder, ...change.path.split("/")));
@@ -173,8 +190,21 @@ export function followFileDiff(git: Git, folder: string, change: Change, base: B
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seen: string | null | undefined;
+  let seenNew: string | null | undefined;
   const poll = async () => {
     try {
+      if (newRev) {
+        const next = change.kind === "deleted" ? { id: null } : await revBlob(git, newRev, change.path);
+        if ("message" in next) {
+          seenNew = undefined;
+          revSide.set({ kind: "error", message: next.message });
+        } else if (next.id !== seenNew) {
+          const side: Side = next.id === null ? { kind: "absent" } : await readBlob(git, next.id);
+          if (stopped) return;
+          seenNew = next.id;
+          revSide.set(side);
+        }
+      }
       const blob = await baseBlob(git, base, change);
       if (stopped) return;
       if ("message" in blob) {
