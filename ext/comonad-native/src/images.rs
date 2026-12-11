@@ -226,17 +226,62 @@ fn svg_size(head: &[u8]) -> (f64, f64) {
 
 /// The value of `name` in the tag `tag`, without quotes.
 fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let at = tag.find(&format!("{name}="))? + name.len() + 1;
-    let rest = tag[at..].trim_start();
-    let quote = rest.chars().next()?;
-    if quote == '"' || quote == '\'' {
-        let body = &rest[1..];
-        let end = body.find(quote)?;
-        Some(&body[..end])
-    } else {
-        let end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/').unwrap_or(rest.len());
-        Some(&rest[..end])
+    let bytes = tag.as_bytes();
+    let is_space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
+    let mut i = 0;
+    // The element name, `<svg`.
+    while i < bytes.len() && !is_space(bytes[i]) {
+        i += 1;
     }
+    while i < bytes.len() {
+        while i < bytes.len() && is_space(bytes[i]) {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'>' || bytes[i] == b'/' {
+            return None;
+        }
+        let start = i;
+        while i < bytes.len() && !is_space(bytes[i]) && !matches!(bytes[i], b'=' | b'>' | b'/') {
+            i += 1;
+        }
+        let candidate = &tag[start..i];
+        while i < bytes.len() && is_space(bytes[i]) {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && is_space(bytes[i]) {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return None;
+        }
+        let quote = bytes[i];
+        let (value_start, value_end);
+        if quote == b'"' || quote == b'\'' {
+            i += 1;
+            value_start = i;
+            while i < bytes.len() && bytes[i] != quote {
+                i += 1;
+            }
+            value_end = i;
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            value_start = i;
+            while i < bytes.len() && !is_space(bytes[i]) && !matches!(bytes[i], b'>' | b'/') {
+                i += 1;
+            }
+            value_end = i;
+        }
+        if candidate == name {
+            return Some(&tag[value_start..value_end]);
+        }
+    }
+    None
 }
 
 /// A CSS length in points; `%`, `em` and unitless values are not points.
@@ -433,6 +478,14 @@ mod tests {
         assert_eq!(svg_size(br#"<svg width="120" height="40"></svg>"#), (120.0, 40.0));
         assert_eq!(svg_size(br#"<svg viewBox="0 0 24 12"></svg>"#), (24.0, 12.0));
         assert_eq!(svg_size(br#"<svg width="10px" viewBox="0 0 5 4"></svg>"#), (10.0, 4.0));
+    }
+
+    #[test]
+    fn svg_attributes_match_their_exact_names_only() {
+        assert_eq!(svg_size(br#"<svg data-width="1" width="20000" height="6000"></svg>"#), (20_000.0, 6_000.0));
+        assert_eq!(svg_size(br#"<svg stroke-width="1" width="12" height="8"></svg>"#), (12.0, 8.0));
+        assert_eq!(svg_size(br#"<svg data-viewBox="0 0 2 1" viewBox="0 0 24 12"></svg>"#), (24.0, 12.0));
+        assert_eq!(svg_size(br#"<svg title="a width=1" width="7" height="5"></svg>"#), (7.0, 5.0));
     }
 
     #[test]

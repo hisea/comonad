@@ -144,6 +144,30 @@ test("an image whose size cannot be measured asks before it is decoded", async (
   await app.waitFor("id:image");
 });
 
+test("SVG width and height are read from their exact attribute names", async () => {
+  const dir = await copyFixture("image-svg-attributes", IMAGES);
+  const dataWidth = path.join(dir, "data-width.svg");
+  const strokeWidth = path.join(dir, "stroke-width.svg");
+  await fs.writeFile(
+    dataWidth,
+    '<svg xmlns="http://www.w3.org/2000/svg" data-width="1" width="20000" height="6000"></svg>',
+  );
+  await fs.writeFile(
+    strokeWidth,
+    '<svg xmlns="http://www.w3.org/2000/svg" stroke-width="1" width="20000" height="6000"></svg>',
+  );
+  const app = await openImages(dir);
+  for (const name of ["data-width.svg", "stroke-width.svg"]) {
+    await app.press(`text:${name}`);
+    await app.waitFor("id:image-large");
+    expect(app.texts()).toContain("20000 × 6000");
+    expect(app.shows("id:image")).toBe(false);
+    await app.press("id:image-open-anyway");
+    await app.waitFor("id:image");
+  }
+  await removeCopy(dir);
+});
+
 test("an SVG can be shown as its source, where it is text like any other file", async () => {
   const app = await openImages(IMAGES);
   await app.press("text:sample.svg");
