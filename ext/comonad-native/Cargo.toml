@@ -37,6 +37,7 @@ imagesize = { version = "0.15", default-features = false, features = ["bmp", "gi
 # A fallback for formats a platform's own decoder may not read (BMP, ICO):
 # turned into PNG in Rust, off the UI thread.
 image = { version = "0.25", default-features = false, features = ["bmp", "ico", "png"] }
+regex = "1"
 
 # The system's fonts, for the font settings: nsh 0.9.0 lists none.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }

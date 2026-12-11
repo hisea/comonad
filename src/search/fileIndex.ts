@@ -124,6 +124,7 @@ export class FileIndex {
   private gitBacked = false;
   private gitRefresh: Promise<boolean> | null = null;
   private gitDirty = false;
+  private listedAt = 0;
 
   constructor(root: string, git: Git | null) {
     this.root = root;
@@ -167,6 +168,19 @@ export class FileIndex {
     return this.runGitRefresh();
   }
 
+  /**
+   * Reads the list again when it is at least `maxAgeMs` old. Outside git
+   * there is no rescan, as in Quick Open; the age still resets. `now` is for
+   * tests. Returns whether it read the list.
+   */
+  async refreshIfOlderThan(maxAgeMs: number, now: number = Date.now()): Promise<boolean> {
+    await this.ensureLoaded();
+    if (now - this.listedAt < maxAgeMs) return false;
+    if (this.gitBacked) await this.refresh();
+    this.listedAt = now;
+    return true;
+  }
+
   private async load(): Promise<void> {
     const fromGit = await this.readGit();
     if (fromGit !== null) {
@@ -177,6 +191,7 @@ export class FileIndex {
       this.setPaths(await walkFiles(this.root));
     }
     this.loaded = true;
+    this.listedAt = Date.now();
   }
 
   private async readGit(): Promise<string[] | null> {
@@ -211,6 +226,7 @@ export class FileIndex {
         this.gitDirty = false;
         const files = await this.readGit();
         if (files === null) return changed;
+        this.listedAt = Date.now();
         changed = this.setPaths(files) || changed;
       }
       return changed;
