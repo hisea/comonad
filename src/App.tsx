@@ -449,6 +449,10 @@ function FolderView(props: {
   // A path the system or the command line handed the app: its folder is
   // open here, so show the file at its line and select it in the tree.
   let handledRequest: OpenTarget | null = null;
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
   effect(() => {
     const request = props.request();
     if (!request || request === handledRequest) return;
@@ -456,7 +460,7 @@ function FolderView(props: {
     // After the views are mounted: showing a file inside the render pass that
     // starts them leaves the editor without its text.
     setTimeout(() => {
-      if (props.request() !== request) return;
+      if (disposed || props.request() !== request) return;
       if (request.file) {
         showFile(request.file, {
           line: request.line,
