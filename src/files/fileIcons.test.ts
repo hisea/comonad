@@ -14,7 +14,11 @@ import {
 import { materialIconData, materialIconDataHash, materialIconManifestHash } from "./material-icons.generated";
 import { materialIconUrls } from "./material-icon-urls.generated";
 
-const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname);
+// A headless module URL may be `asset:Users/...` without the leading slash the
+// pathname needs to be absolute; `path.join` would otherwise read from the
+// runner's current directory instead of the repository.
+const moduleRoot = decodeURIComponent(new URL("../../", import.meta.url).pathname);
+const ROOT = path.isAbsolute(moduleRoot) ? moduleRoot : path.sep + moduleRoot;
 
 test("a file resolves by exact name, then longest extension, then language, then the default", () => {
   expect(fileIcon("package.json")).toBe("nodejs.svg");
