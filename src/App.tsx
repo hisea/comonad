@@ -474,7 +474,7 @@ function FolderView(props: {
     try {
       if (base.kind === "head") return { sha: await GitRepo.resolve(b.folder, "HEAD") };
       if (base.kind === "commit") return { sha: await GitRepo.resolve(b.folder, base.rev) };
-      const merge = await GitRepo.mergeBase(b.folder, b.rev, base.name);
+      const merge = await GitRepo.mergeBase(b.folder, b.sha, base.name);
       return merge ? { sha: merge } : { message: `No common history with ${base.name}` };
     } catch (e) {
       return { message: e instanceof Error ? e.message : String(e) };
