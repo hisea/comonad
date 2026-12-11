@@ -22,6 +22,7 @@ pub mod quick_open;
 pub mod search;
 pub mod themes;
 pub mod tree_watch;
+pub mod vault;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -45,7 +46,8 @@ fn native(registry: &mut Registry) {
         .module::<diff::Diffs>()
         .module::<anchors::Anchors>()
         .module::<git_parse::GitParse>()
-        .module::<tree_watch::Tree>();
+        .module::<tree_watch::Tree>()
+        .module::<vault::Vault>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests

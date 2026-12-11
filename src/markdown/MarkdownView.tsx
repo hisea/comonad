@@ -43,6 +43,10 @@ import { MERMAID_EXTENSION, mermaidSource } from "./diagrams";
 import { blockDocuments } from "./documents";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { imagePath, linkTarget } from "./links";
+import { headingSlug, MISSING_SCHEME, NOTE_SCHEME, stripObsidian, TAG_SCHEME } from "./obsidian";
+import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
+import { Properties } from "./Properties";
+import { vaultFor } from "./vault";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./marks";
@@ -141,6 +145,8 @@ export function MarkdownView(props: {
   onAnchorLine?: (line: number | null) => void;
   /** A link to another file of the folder was pressed: open it, then go to `anchor`. */
   onOpenFile?: (file: string, anchor: string | null) => void;
+  /** A #tag was pressed: search the folder for it. */
+  onOpenTag?: (tag: string) => void;
   /** An image of the folder was pressed: open it in the image viewer. */
   onOpenImage?: (file: string) => void;
   /** The source line at the top of the view, as it scrolls. */
@@ -154,11 +160,13 @@ export function MarkdownView(props: {
   /** The file's find: the rendered text is searched block by block. */
   find?: FindSession | null;
 }) {
-  const docs = blockDocuments(props.file, props.root);
+  const vault = vaultFor(props.root, props.file);
+  cleanup(() => vault.release());
+  const docs = blockDocuments(props.file, props.root, vault);
   // `open`'s test storage can be seeded after this module loaded: read the
   // setting again as the view appears.
   const blocks = computed(() => {
-    const next = splitMarkdown(props.text);
+    const next = splitMarkdown(stripObsidian(props.text));
     docs.update(next);
     return next;
   });
@@ -236,13 +244,29 @@ export function MarkdownView(props: {
     const rendered = (hits ?? []).map((h) => ({ start: h.start, end: h.end, style: h.index === c ? colors.current : colors.match }));
     return markDocument(doc, mapOf(b)!, marks, rendered);
   };
-  /** A custom block of a document: a ```mermaid fence nested in a list or a quote. */
+  /** A custom block of a document: a callout, an embed, or a ```mermaid fence nested in a list or a quote. */
   const customBlock = (node: TextViewCustomNode) =>
     node.name === MERMAID_EXTENSION.name ? (
       <Diagram source={node.text ?? ""} testID="diagram-nested" />
     ) : (
-      <Text>{node.text ?? ""}</Text>
+      obsidianCustom(ui, node)
     );
+  const ui: ObsidianUi = {
+    classes: CLASSES,
+    styles: readingTextStyles(),
+    vault,
+    file: props.file,
+    depth: 0,
+    seen: [props.file],
+    onOpenNote: (path, target) => props.onOpenFile?.(path, target),
+    onLinkPress: (url) => void openLink(url),
+    onImagePress: (image) => {
+      const local = imagePath(image.src, props.file, props.root);
+      if (local) props.onOpenImage?.(local);
+    },
+    onNotice: (text: string) => showNotice(text),
+    renderCodeBlock: highlighter() === "nsh" ? undefined : (block) => <HighlightedCodeBlock block={block} file={props.file} />,
+  };
   /** Whether a diagram's source holds a match, or the current one. */
   const diagramFound = (b: MdBlock): "match" | "current" | null => {
     const hits = foundIn().get(b.key);
@@ -459,7 +483,24 @@ export function MarkdownView(props: {
 
   const goTo = (anchor: string) => {
     const all = untracked(blocks); // the documents follow the blocks as they are now
-    const index = docs.headingIndex(anchor);
+    if (anchor.startsWith("^")) {
+      const id = anchor.slice(1);
+      const line = props.text
+        .split("\n")
+        .findIndex((l) => new RegExp(`(?:^|\\s)\\^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`).test(l));
+      if (line >= 0) {
+        headingUntil = Date.now() + 400;
+        props.onAnchorLine?.(line);
+        list?.scrollToIndex({ index: blockAtLine(all, line), animated: false });
+        return;
+      }
+      showNotice(`No block ^${id} in this file`);
+      return;
+    }
+    const index = (() => {
+      const exact = docs.headingIndex(anchor);
+      return exact >= 0 ? exact : docs.headingIndex(headingSlug(anchor));
+    })();
     if (index < 0) {
       props.onAnchorLine?.(null);
       showNotice(`No heading #${anchor} in this file`);
@@ -492,6 +533,28 @@ export function MarkdownView(props: {
   });
 
   const openLink = async (url: string) => {
+    if (url.startsWith(NOTE_SCHEME)) {
+      const rest = url.slice(NOTE_SCHEME.length);
+      const hash = rest.indexOf("#");
+      const path = decodeURIComponent(hash < 0 ? rest : rest.slice(0, hash));
+      const anchor = hash < 0 ? null : decodeURIComponent(rest.slice(hash + 1));
+      if (path === props.file) {
+        if (anchor) goTo(anchor);
+        return;
+      }
+      props.onOpenFile?.(path, anchor);
+      return;
+    }
+    if (url.startsWith(MISSING_SCHEME)) {
+      showNotice(`No note named ${decodeURIComponent(url.slice(MISSING_SCHEME.length))}`);
+      return;
+    }
+    if (url.startsWith(TAG_SCHEME)) {
+      const tag = url.slice(TAG_SCHEME.length);
+      if (props.onOpenTag) props.onOpenTag(tag);
+      else showNotice(`Search for #${tag}`);
+      return;
+    }
     const target = linkTarget(url, props.file, props.root);
     switch (target.kind) {
       case "anchor":
@@ -557,35 +620,45 @@ export function MarkdownView(props: {
                 style={{ maxWidth: readingColumnWidth() }}
               >
                 <If
-                  when={mermaidSource(b())}
+                  when={b().kind === "frontMatter"}
                   else={
-                    // Keyed by the highlighter: its `renderCodeBlock` is read
-                    // when the view is made, so a setting changed after the
-                    // first frame makes a new one.
-                    <Each of={[highlighter()]}>
-                      {() => (
-                        <TextView
-                          testID={`md-block:${b().startLine}`}
-                          document={documentOf(b())}
-                          renderCustom={customBlock}
-                          renderCodeBlock={
-                            highlighter() === "nsh"
-                              ? undefined
-                              : (block) => <HighlightedCodeBlock block={block} file={props.file} />
-                          }
-                          classes={CLASSES}
-                          styles={readingTextStyles()}
-                          onLinkPress={(e) => void openLink(e.url)}
-                          onImagePress={(e) => {
-                            const local = imagePath(e.image.src, props.file, props.root);
-                            if (local) props.onOpenImage?.(local);
-                          }}
-                        />
-                      )}
-                    </Each>
+                    <If
+                      when={mermaidSource(b())}
+                      else={
+                        // Keyed by the highlighter: its `renderCodeBlock` is read
+                        // when the view is made, so a setting changed after the
+                        // first frame makes a new one.
+                        <Each of={[highlighter()]}>
+                          {() => (
+                            <TextView
+                              testID={`md-block:${b().startLine}`}
+                              document={documentOf(b())}
+                              renderCustom={customBlock}
+                              renderCodeBlock={ui.renderCodeBlock}
+                              classes={CLASSES}
+                              styles={readingTextStyles()}
+                              onLinkPress={(e) => void openLink(e.url)}
+                              onImagePress={(e) => ui.onImagePress(e.image)}
+                            />
+                          )}
+                        </Each>
+                      }
+                    >
+                      {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} found={diagramFound(b())} />}
+                    </If>
                   }
                 >
-                  {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} found={diagramFound(b())} />}
+                  <Properties
+                    source={b().source}
+                    vault={vault}
+                    file={props.file}
+                    onOpenNote={(path, target) => props.onOpenFile?.(path, target)}
+                    onOpenTag={(tag) => {
+                      if (props.onOpenTag) props.onOpenTag(tag);
+                      else showNotice(`Search for #${tag}`);
+                    }}
+                    onNotice={showNotice}
+                  />
                 </If>
                 <Each of={cards().get(b().key) ?? []}>{(a) => <View class="mt-2">{forms.card(a)}</View>}</Each>
                 <If when={draftKey() === b().key}>

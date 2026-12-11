@@ -2,11 +2,17 @@
 // is parsed when it is first shown, and its document is kept for as long as
 // the block is in the file: after a reload, a block whose source did not change
 // gets the very same document, so its view is not drawn again.
+//
+// What the app adds to `TextView`: Obsidian's syntax (`obsidian.ts`). A
+// document is parsed again when the vault index changes, so a link that had no
+// note when it was first drawn resolves once the index is there.
 
 import { TextView, type TextViewDocument } from "nsh/base";
 import type { MdBlock } from "./blocks";
 import { MERMAID_EXTENSION } from "./diagrams";
 import { headingAnchors, referenceDefinitions, resolveImages, uniqueAnchors } from "./links";
+import { calloutSource, OBSIDIAN_EXTENSIONS, obsidianDocument, stripObsidian, type ObsidianContext } from "./obsidian";
+import type { VaultState } from "./vault";
 
 export interface BlockDocuments {
   /** Takes the blocks of the file as it is now: documents of blocks no longer in it are dropped. */
@@ -29,35 +35,38 @@ function frontMatterDocument(source: string): TextViewDocument {
 }
 
 /** The documents of the blocks of the Markdown file `file`, in the folder `root`. */
-export function blockDocuments(file: string, root: string | null): BlockDocuments {
-  let cache = new Map<string, TextViewDocument>();
+export function blockDocuments(file: string, root: string | null, vault: VaultState | null = null): BlockDocuments {
+  let cache = new Map<string, { version: number; doc: TextViewDocument }>();
   let blocks: readonly MdBlock[] = [];
   let definitions = "";
   let parses = 0;
   let anchors: string[][] | null = null;
+  const ctx: ObsidianContext | null = vault ? { vault, file } : null;
 
   /** What a block is parsed from: its source, and the file's link definitions if it may use one. */
-  const input = (b: MdBlock) =>
-    b.kind === "frontMatter"
-      ? `\u0000fm\u0000${b.source}`
-      : definitions && b.kind !== "code" && b.source.includes("[")
-        ? `${b.source}\n\n${definitions}`
-        : b.source;
+  const input = (b: MdBlock) => {
+    if (b.kind === "frontMatter") return "";
+    const source = b.kind === "code" ? b.source : calloutSource(stripObsidian(b.source));
+    return definitions && b.kind !== "code" && b.source.includes("[") ? `${source}\n\n${definitions}` : source;
+  };
 
-  const parse = (b: MdBlock, text: string): TextViewDocument => {
+  const parse = (b: MdBlock, source: string): TextViewDocument => {
     parses++;
     if (b.kind === "frontMatter") return frontMatterDocument(b.source);
-    return resolveImages(TextView.parse(text, null, [MERMAID_EXTENSION]), file, root);
+    const parsed = TextView.parse(source, { math: true }, [MERMAID_EXTENSION, ...OBSIDIAN_EXTENSIONS]);
+    const resolved = resolveImages(parsed, file, root);
+    return ctx ? obsidianDocument(resolved, ctx) : resolved;
   };
 
   const document = (b: MdBlock): TextViewDocument => {
-    const text = input(b);
-    let doc = cache.get(text);
-    if (!doc) {
-      doc = parse(b, text);
-      cache.set(text, doc);
+    const source = b.kind === "frontMatter" ? b.source : input(b);
+    const version = ctx?.vault.version() ?? 0;
+    let kept = cache.get(source);
+    if (!kept || (b.kind !== "frontMatter" && kept.version !== version)) {
+      kept = { version, doc: parse(b, source) };
+      cache.set(source, kept);
     }
-    return doc;
+    return kept.doc;
   };
 
   return {
@@ -67,12 +76,9 @@ export function blockDocuments(file: string, root: string | null): BlockDocument
       const defs: string[] = [];
       for (const b of next) if (b.kind === "paragraph") defs.push(...referenceDefinitions(b.source.split("\n")));
       definitions = defs.join("\n");
-      const kept = new Map<string, TextViewDocument>();
-      for (const b of next) {
-        const text = input(b);
-        const doc = cache.get(text);
-        if (doc) kept.set(text, doc);
-      }
+      const wanted = new Set(next.map((b) => (b.kind === "frontMatter" ? b.source : input(b))));
+      const kept = new Map<string, { version: number; doc: TextViewDocument }>();
+      for (const [source, doc] of cache) if (wanted.has(source)) kept.set(source, doc);
       cache = kept;
     },
     document,
