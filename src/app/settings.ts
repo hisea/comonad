@@ -33,10 +33,19 @@ export interface AppSettings {
   highlighter: Highlighter;
   /** The code, reading and UI fonts. */
   fonts: FontSettings;
+  /** A new line keeps the indentation, and indents after an opening bracket. */
+  autoIndent: boolean;
+  /** Brackets and quotes close as they are typed. */
+  autoClose: boolean;
+  /** The base keymap: VS Code's (the default), or Vim once that mode lands. */
+  keymap: BaseKeymap;
 }
 
 /** The code highlighter: giallo (the default) or nsh's built-in palette. */
 export type Highlighter = "giallo" | "nsh";
+
+/** The base keymap setting; the vim task owns the code view's keys when it lands. */
+export type BaseKeymap = "vscode" | "vim";
 
 /** The defaults, also when no settings file exists or it cannot be read. */
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -44,6 +53,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: "system",
   highlighter: "giallo",
   fonts: DEFAULT_FONTS,
+  autoIndent: true,
+  autoClose: true,
+  keymap: "vscode",
 };
 
 /** The leaf keys a settings object holds, as `fonts.code.size`; arrays stay leaves. */
@@ -86,6 +98,21 @@ export function appearance(): Appearance {
   return current().appearance;
 }
 
+/** Whether a new line keeps the indentation (reactive). */
+export function autoIndent(): boolean {
+  return current().autoIndent;
+}
+
+/** Whether brackets and quotes close as they are typed (reactive). */
+export function autoClose(): boolean {
+  return current().autoClose;
+}
+
+/** The base keymap setting (reactive). */
+export function baseKeymap(): BaseKeymap {
+  return current().keymap;
+}
+
 /** The font settings in use (reactive). */
 export function fontSettings(): FontSettings {
   return current().fonts;
@@ -119,6 +146,16 @@ export function readAppearance(value: unknown): Appearance | null {
   return value === "system" || value === "light" || value === "dark" ? value : null;
 }
 
+/** A base keymap, or null when the value is not one. */
+export function readBaseKeymap(value: unknown): BaseKeymap | null {
+  return value === "vscode" || value === "vim" ? value : null;
+}
+
+/** A boolean setting, or null when the value is not one. */
+function readBoolean(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
 /** The settings a valid file describes, or `null` when it is not one. */
 function parseSettings(text: string): { settings: AppSettings; raw: Record<string, unknown> } | null {
   let value: unknown;
@@ -131,9 +168,20 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
   const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
   const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
-  if (theme === null || mode === null || code === null) return null;
+  const map = value.keymap === undefined ? DEFAULT_SETTINGS.keymap : readBaseKeymap(value.keymap);
+  const indent = value.autoIndent === undefined ? DEFAULT_SETTINGS.autoIndent : readBoolean(value.autoIndent);
+  const close = value.autoClose === undefined ? DEFAULT_SETTINGS.autoClose : readBoolean(value.autoClose);
+  if (theme === null || mode === null || code === null || map === null || indent === null || close === null) return null;
   return {
-    settings: { theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts) },
+    settings: {
+      theme,
+      appearance: mode,
+      highlighter: code,
+      fonts: readFonts(value.fonts),
+      autoIndent: indent,
+      autoClose: close,
+      keymap: map,
+    },
     raw: value,
   };
 }
@@ -231,7 +279,17 @@ export function watchSettingsFile(): void {
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
   return JSON.stringify(
-    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, highlighter: next.highlighter, fonts: next.fonts },
+    {
+      ...raw,
+      version: 1,
+      theme: next.theme,
+      appearance: next.appearance,
+      highlighter: next.highlighter,
+      fonts: next.fonts,
+      autoIndent: next.autoIndent,
+      autoClose: next.autoClose,
+      keymap: next.keymap,
+    },
     null,
     2,
   ) + "\n";
@@ -262,6 +320,9 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     next.theme === current().theme &&
     next.appearance === current().appearance &&
     next.highlighter === current().highlighter &&
+    next.autoIndent === current().autoIndent &&
+    next.autoClose === current().autoClose &&
+    next.keymap === current().keymap &&
     sameFonts(next.fonts, current().fonts)
   ) {
     return;
@@ -282,6 +343,21 @@ export function setThemeId(id: string, options: { persist?: boolean; force?: boo
 /** Chooses the code highlighter; the code view reparses with it. */
 export function setHighlighter(value: Highlighter): void {
   change({ highlighter: value }, true);
+}
+
+/** Turns auto-indent on or off. */
+export function setAutoIndent(on: boolean): void {
+  change({ autoIndent: on }, true);
+}
+
+/** Turns auto-closing brackets and quotes on or off. */
+export function setAutoClose(on: boolean): void {
+  change({ autoClose: on }, true);
+}
+
+/** Chooses the base keymap (the vim mode itself is a later task). */
+export function setBaseKeymap(value: BaseKeymap): void {
+  change({ keymap: value }, true);
 }
 
 /** Chooses the appearance mode; `persist: false` previews it. */

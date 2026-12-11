@@ -7,24 +7,32 @@ import { DEFAULT_FONTS, FONT_LIMITS, READING_WIDTHS, type ReadingWidth } from ".
 import {
   activeThemeId,
   appearance,
+  autoClose,
+  autoIndent,
+  baseKeymap,
   DEFAULT_SETTINGS,
   fontSettings,
   highlighter,
   setAppearance,
+  setAutoClose,
+  setAutoIndent,
+  setBaseKeymap,
   setCodeFont,
   setHighlighter,
   setReadingFont,
   setThemeId,
   setUiFontSize,
   type Appearance,
+  type BaseKeymap,
   type Highlighter,
 } from "./settings";
+import { hasKeybindingChanges } from "../keybindings/store";
 import { themeById } from "./theme";
 import { resetZoom, zoomLevel } from "./zoom";
 import { RECENT_LIMIT } from "./recent";
 
 /** The parts of Settings, in the order the list shows them. */
-export type SettingsPart = "general" | "appearance" | "fonts" | "code" | "about";
+export type SettingsPart = "general" | "appearance" | "fonts" | "code" | "keybindings" | "about";
 
 export interface SettingsPartDef {
   id: SettingsPart;
@@ -39,6 +47,7 @@ export const SETTINGS_PARTS: readonly SettingsPartDef[] = [
   { id: "appearance", title: "Appearance", icon: "◐" },
   { id: "fonts", title: "Fonts", icon: "Aa" },
   { id: "code", title: "Code", icon: "</>" },
+  { id: "keybindings", title: "Keyboard Shortcuts", icon: "⌨" },
   { id: "about", title: "About", icon: "ⓘ" },
 ];
 
@@ -52,6 +61,7 @@ export type SettingsControl =
   | "width"
   | "zoom"
   | "action"
+  | "shortcuts"
   | "info";
 
 /** One row of Settings: a setting, an action or a line about the app. */
@@ -259,6 +269,50 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     changed: () => highlighter() !== DEFAULT_SETTINGS.highlighter,
     reset: () => setHighlighter(DEFAULT_SETTINGS.highlighter),
   },
+  {
+    key: "autoIndent",
+    part: "code",
+    title: "Auto-indent",
+    description: "A new line keeps the indentation, and indents after an opening bracket.",
+    control: "switch",
+    keywords: ["indent", "newline", "enter", "format"],
+    defaultText: () => (DEFAULT_SETTINGS.autoIndent ? "On" : "Off"),
+    changed: () => autoIndent() !== DEFAULT_SETTINGS.autoIndent,
+    reset: () => setAutoIndent(DEFAULT_SETTINGS.autoIndent),
+  },
+  {
+    key: "autoClose",
+    part: "code",
+    title: "Auto-close brackets and quotes",
+    description: "Typing an opening bracket or quote closes it.",
+    control: "switch",
+    keywords: ["bracket", "quote", "pair", "syntax"],
+    defaultText: () => (DEFAULT_SETTINGS.autoClose ? "On" : "Off"),
+    changed: () => autoClose() !== DEFAULT_SETTINGS.autoClose,
+    reset: () => setAutoClose(DEFAULT_SETTINGS.autoClose),
+  },
+  {
+    key: "keymap",
+    part: "code",
+    title: "Base keymap",
+    description: "The keys the code view starts from. Vim mode is coming; until then the code view keeps VS Code's keys.",
+    control: "choice",
+    keywords: ["vim", "vscode", "mode", "editor", "keyboard"],
+    defaultText: () => "VS Code",
+    changed: () => baseKeymap() !== DEFAULT_SETTINGS.keymap,
+    reset: () => setBaseKeymap(DEFAULT_SETTINGS.keymap),
+  },
+
+  // Keyboard shortcuts: one part, one list of every command and its keys.
+  {
+    key: "keybindings.list",
+    part: "keybindings",
+    title: "Keyboard shortcuts",
+    description: "Every command, its key, and the file that changes them.",
+    control: "shortcuts",
+    keywords: ["keys", "shortcut", "binding", "keybindings.json", "conflict", "record"],
+    changed: hasKeybindingChanges,
+  },
 
   // About: the app, its licenses and its settings file.
   {
@@ -324,6 +378,12 @@ export const APPEARANCE_OPTIONS: readonly { id: Appearance; label: string; detai
 export const HIGHLIGHTER_OPTIONS: readonly { id: Highlighter; label: string; detail: string }[] = [
   { id: "giallo", label: "Giallo", detail: "The theme's VS Code colors" },
   { id: "nsh", label: "nsh", detail: "nsh's built-in palette" },
+];
+
+/** The base keymap choices. Vim is kept as a choice before its mode lands. */
+export const KEYMAP_OPTIONS: readonly { id: BaseKeymap; label: string; detail: string }[] = [
+  { id: "vscode", label: "VS Code", detail: "VS Code's keys" },
+  { id: "vim", label: "Vim", detail: "Coming soon; the code view uses VS Code's keys" },
 ];
 
 /** The recent-files line's value. */

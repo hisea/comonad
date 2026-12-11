@@ -7,6 +7,9 @@ import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "n
 import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
+import { keybindings } from "../keybindings/store";
+import { effectiveKey } from "../keybindings/model";
+import { parseGoToLine } from "../editor/goToLine";
 import { activeThemeId, setThemeId } from "../app/settings";
 import { FileIcon } from "../files/FileIcon";
 import { themes } from "../app/theme";
@@ -113,7 +116,15 @@ function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: ()
         {props.entry.category}
       </Text>
       <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {props.entry.key ? keymap.label(props.entry.key) : ""}
+        {(() => {
+          const key = effectiveKey(props.entry, keybindings());
+          if (!key) return "";
+          try {
+            return keymap.label(key);
+          } catch {
+            return key;
+          }
+        })()}
       </Text>
     </Button>
   );
@@ -131,6 +142,7 @@ export function QuickOpen(props: {
   files?: FileIndex | null;
   recent?: readonly string[];
   onOpen?: (file: string, line: number | null) => void;
+  onGoToLine?: (line: number, column: number | null) => void;
   onClose: () => void;
 }) {
   const query = signal(props.request.mode === "commands" ? ">" : "");
@@ -142,13 +154,14 @@ export function QuickOpen(props: {
   const results = signal<readonly RankedPath[]>([]);
   const loaded = signal(false);
   const themeMode = signal(props.request.mode === "themes");
+  const lineMode = signal(props.request.mode === "line");
   // The theme to put back on Escape, and whether Enter or a press kept one.
   let previewFrom: string | null = props.request.mode === "themes" ? activeThemeId() : null;
   let themeKept = false;
   let previewed: string | null = null;
-  const commandMode = computed(() => !themeMode() && query().startsWith(">"));
+  const commandMode = computed(() => !themeMode() && !lineMode() && query().startsWith(">"));
   const commandQuery = computed(() => (commandMode() ? query().slice(1).trimStart() : ""));
-  const parsed = computed(() => parseQuickQuery(commandMode() ? "" : query()));
+  const parsed = computed(() => parseQuickQuery(commandMode() || lineMode() ? "" : query()));
   const recent = computed<RankedPath[]>(() =>
     (props.recent ?? []).map((file) => ({ path: relativePath(props.root ?? null, file), score: 0, positions: [] })),
   );
@@ -157,10 +170,10 @@ export function QuickOpen(props: {
     commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
   );
   const count = computed(() =>
-    themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
+    lineMode() ? 0 : themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
   );
   const at = computed(() => (count() === 0 ? 0 : Math.min(selected(), count() - 1)));
-  const showFileSearch = computed(() => !commandMode() && parsed().text.length > 0);
+  const showFileSearch = computed(() => !commandMode() && !lineMode() && parsed().text.length > 0);
 
   let disposed = false;
   let generation = 0;
@@ -200,7 +213,7 @@ export function QuickOpen(props: {
   const startSearch = (value: string) => {
     const nextGeneration = ++generation;
     const text = parseQuickQuery(value).text;
-    if (value.startsWith(">") || text.length === 0 || !loaded() || !props.files) {
+    if (lineMode() || value.startsWith(">") || text.length === 0 || !loaded() || !props.files) {
       results.set([]);
       return;
     }
@@ -261,7 +274,7 @@ export function QuickOpen(props: {
     );
   };
   effect(() => {
-    if (!themeMode() && !commandMode()) startFiles();
+    if (!themeMode() && !commandMode() && !lineMode()) startFiles();
   });
 
   // Command+Shift+P or Command+P while the palette is open resets it to that mode.
@@ -286,6 +299,7 @@ export function QuickOpen(props: {
       restorePreview();
       themeMode.set(false);
     }
+    lineMode.set(request.mode === "line");
     themeKept = false;
     query.set(request.mode === "commands" ? ">" : "");
     selected.set(0);
@@ -317,6 +331,13 @@ export function QuickOpen(props: {
   };
 
   const choose = (index: number) => {
+    if (lineMode()) {
+      const target = parseGoToLine(query());
+      if (!target) return;
+      props.onClose();
+      props.onGoToLine?.(target.line, target.column);
+      return;
+    }
     if (themeMode()) {
       chooseTheme(index);
       return;
@@ -353,7 +374,7 @@ export function QuickOpen(props: {
 
   return (
     <View
-      testID={themeMode() ? "theme-palette" : commandMode() ? "command-palette" : "quick-open"}
+      testID={lineMode() ? "go-to-line" : themeMode() ? "theme-palette" : commandMode() ? "command-palette" : "quick-open"}
       class="absolute inset-0 items-center bg-black/20 pt-14"
     >
       <View class="w-[560px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
@@ -386,12 +407,12 @@ export function QuickOpen(props: {
           <View class="border-b border-border px-3 py-2">
             <Input
             testID="quick-input"
-            accessibilityLabel={commandMode() ? "Commands" : "Go to file"}
+            accessibilityLabel={lineMode() ? "Go to line" : commandMode() ? "Commands" : "Go to file"}
             class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-            placeholder={commandMode() ? "Type a command…" : "Go to file (path:line) · > commands"}
+            placeholder={lineMode() ? "Go to line or line:column" : commandMode() ? "Type a command…" : "Go to file (path:line) · > commands"}
             value={query()}
             autoFocus
-            selectTextOnFocus={!commandMode()}
+            selectTextOnFocus={!commandMode() && !lineMode()}
             selectedRange={commandMode() ? { start: query().length } : undefined}
             autoCapitalize="none"
             autoCorrect={false}
@@ -425,7 +446,7 @@ export function QuickOpen(props: {
             </View>
           </If>
         </If>
-        <If when={!themeMode() && !commandMode()}>
+        <If when={!themeMode() && !commandMode() && !lineMode()}>
           <If when={recentFiles().length > 0}>
             <Scroll class="max-h-80">
               <View testID="quick-results" class="py-1">
@@ -447,11 +468,13 @@ export function QuickOpen(props: {
         </If>
         <View class="border-t border-border px-3 py-1.5">
           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {themeMode()
-              ? "↑↓ preview · Enter keep · Esc restore"
-              : commandMode()
-                ? "↑↓ move · Enter run · Esc close"
-                : "↑↓ move · Enter open · Esc close"}
+            {lineMode()
+              ? "Enter go · Esc close"
+              : themeMode()
+                ? "↑↓ preview · Enter keep · Esc restore"
+                : commandMode()
+                  ? "↑↓ move · Enter run · Esc close"
+                  : "↑↓ move · Enter open · Esc close"}
           </Text>
         </View>
       </View>

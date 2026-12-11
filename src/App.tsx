@@ -48,6 +48,16 @@ import {
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
+import { EDITOR_COMMANDS } from "./editor/editorCommands";
+import { bindAppKeys } from "./keybindings/bind";
+import { effectiveKey } from "./keybindings/model";
+import {
+  defaultKeybindingsText,
+  keybindings,
+  keybindingsFile,
+  keybindingsNotice,
+  loadKeybindings,
+} from "./keybindings/store";
 import { FileTree } from "./files/FileTree";
 import { QuickOpen } from "./search/QuickOpen";
 import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
@@ -157,10 +167,24 @@ function openFolderInNewWindow(folder: string, branch?: string, compare = false)
 function defaultSettingsText(): string {
   const d = DEFAULT_SETTINGS;
   return JSON.stringify(
-    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
+    {
+      version: 1,
+      theme: d.theme,
+      appearance: d.appearance,
+      highlighter: d.highlighter,
+      fonts: d.fonts,
+      autoIndent: d.autoIndent,
+      autoClose: d.autoClose,
+      keymap: d.keymap,
+    },
     null,
     2,
   ) + "\n";
+}
+
+/** The text a missing settings or keybindings file starts with, unsaved until the user saves it. */
+function seedFor(file: string): string {
+  return path.basename(file) === "keybindings.json" ? defaultKeybindingsText() : defaultSettingsText();
 }
 
 /**
@@ -179,7 +203,7 @@ function openSettingsFile(file: string): void {
     }
     const folder = openFolder();
     if (folder === null) return;
-    mainRequest.set({ folder, file, line: 0, column: 0, seed: defaultSettingsText() });
+    mainRequest.set({ folder, file, line: 0, column: 0, seed: seedFor(file) });
   })();
 }
 
@@ -1203,6 +1227,15 @@ function FolderView(props: {
         run: () => moveSwitcher(1),
       },
       {
+        id: "go.toLine",
+        title: "Go to Line…",
+        category: "Go",
+        key: "ctrl+g",
+        keyOptions: { when: "always", overFocused: true },
+        when: () => openFile() !== null && diffPath() === null,
+        run: () => openPalette("line"),
+      },
+      {
         id: "file.reveal",
         title: "Reveal Open File in Tree",
         category: "File",
@@ -1498,6 +1531,11 @@ function FolderView(props: {
               closePalette();
               showFile(absoluteIn(branchRoot(), file), line === null ? {} : { line, source: true });
             }}
+            onGoToLine={(line, column) => {
+              const file = openFile();
+              if (!file) return;
+              showFile(file, { line, column: column ?? undefined, source: true, history: false });
+            }}
             onClose={closePalette}
           />
         )}
@@ -1508,6 +1546,10 @@ function FolderView(props: {
 
 function App() {
   cleanup(bindCommands(APP_COMMANDS));
+  cleanup(bindCommands(EDITOR_COMMANDS));
+  // Every command's keys, the user's keybindings.json over the defaults; an
+  // editor's own keys are live only while its code view has the focus.
+  effect(() => bindAppKeys());
   // The palette's former key stays an alias, and Command++ is Command+Shift+=.
   cleanup(
     keymap.bind(
@@ -1575,6 +1617,18 @@ function App() {
           </View>
         )}
       </If>
+      <If when={keybindingsNotice() && !paletteRequest() && !settingsOpen()}>
+        {(notice) => (
+          <View class="absolute left-0 right-0 top-10 items-center">
+            <Text
+              testID="keybindings-invalid-notice"
+              class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground shadow-sm"
+            >
+              {notice()}
+            </Text>
+          </View>
+        )}
+      </If>
       <If when={settingsOpen()}>
         <Settings onOpenFile={openSettingsFile} />
       </If>
@@ -1591,6 +1645,7 @@ function App() {
 void (async () => {
   await openLaunchFolder(openHost);
   await loadSettings();
+  await loadKeybindings();
   void loadInstalledFonts();
 })();
 void loadZoom();
@@ -1599,26 +1654,43 @@ void loadSettingsPart();
 effect(() => setColorScheme(appearance()));
 effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));
 
-// The View menu: the same commands as the keys and the palette.
+// The Edit menu is the commands' Edit and Selection categories, and the View
+// menu is zoom; both follow the keys, including the user's changes.
 if (isAvailable) {
-  Menu.setApplicationMenu([
-    {
-      label: "View",
-      submenu: ZOOM_COMMANDS.map((command) => ({
+  effect(() => {
+    const list = commands.unique();
+    const entries = keybindings();
+    const item = (command: AppCommand) => {
+      const key = effectiveKey(command, entries);
+      return {
         label: command.title,
-        shortcut: command.key ?? undefined,
+        shortcut: key ?? undefined,
+        disabled: !(command.when?.() ?? true),
         // Through the registry, so a command picked here is remembered as recently run too.
         onSelect: () => void commands.run(command.id),
-      })),
-    },
-    {
-      label: "Help",
-      submenu: [
-        { label: "Third-party licenses", onSelect: openLicenses },
-        { label: "About Comonad", onSelect: openAbout },
-      ],
-    },
-  ]);
+      };
+    };
+    const edit = list.filter((command) => command.category === "Edit");
+    const selection = list.filter((command) => command.category === "Selection");
+    Menu.setApplicationMenu([
+      { label: "Edit", submenu: [...edit.map(item), ...(selection.length > 0 ? [{ type: "separator" as const }] : []), ...selection.map(item)] },
+      {
+        label: "View",
+        submenu: ZOOM_COMMANDS.map((command) => ({
+          label: command.title,
+          shortcut: effectiveKey(command, entries) ?? undefined,
+          onSelect: () => void commands.run(command.id),
+        })),
+      },
+      {
+        label: "Help",
+        submenu: [
+          { label: "Third-party licenses", onSelect: openLicenses },
+          { label: "About Comonad", onSelect: openAbout },
+        ],
+      },
+    ]);
+  });
 }
 
 // Closing the window or quitting asks once about every file with unsaved changes.

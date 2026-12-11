@@ -1,4 +1,4 @@
-import { batch, cleanup, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, effect, Notifications, signal, Text, untracked, View } from "nsh";
 import {
   AlertDialog,
   Button,
@@ -36,7 +36,9 @@ import {
   type HighlightSession,
 } from "./highlight";
 import type { FileSession } from "../files/session";
-import { highlighter, activeThemeId } from "../app/settings";
+import { highlighter, activeThemeId, autoClose, autoIndent } from "../app/settings";
+import { editorLanguage } from "../editor/language";
+import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
 import { themeById } from "../app/theme";
 import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
 
@@ -162,8 +164,37 @@ function TextView(props: {
   /** The line at the top of the view to restore, and as it scrolls. */
   topLine: number;
   onTopLine: (line: number) => void;
+  /** Undo and redo through the file's own history, which outlives this editor. */
+  onUndo: () => void;
+  onRedo: () => void;
 }) {
   let editor: EditorRef | undefined;
+  // The app's editor commands act on this editor while its file is shown, and
+  // its keys are live only while it has the keyboard focus.
+  effect(() => {
+    if (!props.active) return;
+    const target: EditorTarget = {
+      active: () => props.active,
+      editable: () => props.editable,
+      run: (command) => {
+        if (command === "undo") {
+          props.onUndo();
+          return;
+        }
+        if (command === "redo") {
+          props.onRedo();
+          return;
+        }
+        if (command === "findWithSelection") {
+          props.find.show();
+          return;
+        }
+        editor?.run(command);
+      },
+    };
+    setEditorTarget(target);
+    return () => clearEditorTarget(target);
+  });
   // The scroll from putting the view back where it was is not a jump.
   let ignoreScrollUntil = 0;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -461,7 +492,9 @@ function TextView(props: {
           fontSize={editorFont()}
           lineHeight={editorLine()}
           value={props.value}
-          language={path.basename(props.file)}
+          language={editorLanguage(props.file, parse()?.language)}
+          autoIndent={autoIndent()}
+          autoClose={autoClose()}
           highlighting={highlighter() === "nsh" || tooLarge()}
           styles={{
             ...codeEditorStyles(),
@@ -472,6 +505,10 @@ function TextView(props: {
           }}
           readOnly={!props.editable}
           onChange={(e) => props.onEdit(e.value)}
+          onFocus={() => {
+            if (props.active) setEditorFocus(true);
+          }}
+          onBlur={() => setEditorFocus(false)}
           onScroll={() => {
             if (Date.now() < ignoreScrollUntil) return;
             clearTimeout(scrollTimer);
@@ -845,6 +882,28 @@ function FileView(props: {
         run: toggle,
       },
       {
+        id: "edit.undo",
+        title: "Undo",
+        category: "Edit",
+        key: "mod+z",
+        keyOptions: { when: "always", overFocused: true },
+        when: () => s.editable() && !find.open(),
+        run: () => {
+          s.undo();
+        },
+      },
+      {
+        id: "edit.redo",
+        title: "Redo",
+        category: "Edit",
+        key: "mod+shift+z",
+        keyOptions: { when: "always", overFocused: true },
+        when: () => s.editable() && !find.open(),
+        run: () => {
+          s.redo();
+        },
+      },
+      {
         id: "file.save",
         title: "Save",
         category: "File",
@@ -877,13 +936,6 @@ function FileView(props: {
     if (comparing()) untracked(() => find.open() && find.close());
   });
 
-  // The file's own undo history, so it still works after another file was shown.
-  keymap.bind("mod+z", () => {
-    if (s.editable() && !find.open()) s.undo();
-  }, { when: "always", overFocused: true });
-  keymap.bind("mod+shift+z", () => {
-    if (s.editable() && !find.open()) s.redo();
-  }, { when: "always", overFocused: true });
   if (markdown) {
     // An annotation chosen in the panel shows in the source.
     effect(() => {
@@ -963,6 +1015,8 @@ function FileView(props: {
                     find={find}
                     selection={s.selection()}
                     onSelection={(selection) => s.setSelection(selection)}
+                    onUndo={() => s.undo()}
+                    onRedo={() => s.redo()}
                     topLine={s.topLine()}
                     onTopLine={(line) => {
                       s.setTopLine(line);

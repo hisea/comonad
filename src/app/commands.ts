@@ -2,7 +2,7 @@
 // and the View menu. A command says what it does, the keys that run it and
 // when it applies; the palette only shows those that apply now.
 
-import { keymap, type KeyBindingOptions, platform, signal } from "nsh";
+import { type KeyBindingOptions, platform, signal } from "nsh";
 import { fuzzyMatch } from "../search/fuzzy";
 import { resetZoom, zoomIn, zoomOut } from "./zoom";
 
@@ -47,6 +47,8 @@ export interface AppCommand {
   run: () => void | Promise<void>;
   /** How the key is bound (the app needs "always" in the editor, and overFocused for some keys). */
   keyOptions?: KeyBindingOptions;
+  /** `"editor"`: bound only while the code view has the keyboard focus, so its keys never take over a field. */
+  scope?: "editor";
 }
 
 /** A command that matched a query, and where it matched its title. */
@@ -70,6 +72,13 @@ export class CommandRegistry {
     return this.entries().filter((command) => command.when?.() ?? true);
   }
 
+  /** Every command once, by id: the last registration of an id is the one (a view mounts over another). */
+  unique(): AppCommand[] {
+    const byId = new Map<string, AppCommand>();
+    for (const command of this.entries()) byId.set(command.id, command);
+    return [...byId.values()];
+  }
+
   /** The ids of the commands run lately, most recent first. */
   recentIds(): readonly string[] {
     return this.recent();
@@ -86,8 +95,14 @@ export class CommandRegistry {
   /** Runs `id` when it applies now; says whether it did. */
   run(id: string): boolean {
     const command = this.entries().find((entry) => entry.id === id);
-    if (!command || !(command.when?.() ?? true)) return false;
-    if (command.remember !== false) this.remember(id);
+    if (!command) return false;
+    return this.runCommand(command);
+  }
+
+  /** Runs `command` when it applies now; says whether it did. */
+  runCommand(command: AppCommand): boolean {
+    if (!(command.when?.() ?? true)) return false;
+    if (command.remember !== false) this.remember(command.id);
     void command.run();
     return true;
   }
@@ -102,18 +117,13 @@ export class CommandRegistry {
 export const commands = new CommandRegistry();
 
 /**
- * Registers `list` and binds its keys. The key runs the command only while it
- * applies. The returned function removes both.
+ * Registers `list`. Their keys are bound by the keybindings layer in `App`,
+ * which applies the user's keybindings.json over the defaults and only binds
+ * the editor's keys while the code view has the keyboard focus. The returned
+ * function removes the commands.
  */
 export function bindCommands(list: readonly AppCommand[]): () => void {
-  const unregister = commands.register(list);
-  const unbinds = list.flatMap((command) =>
-    command.key ? [keymap.bind(command.key, () => void commands.run(command.id), command.keyOptions)] : [],
-  );
-  return () => {
-    for (const unbind of unbinds) unbind();
-    unregister();
-  };
+  return commands.register(list);
 }
 
 function better(a: CommandMatch, b: CommandMatch): boolean {
