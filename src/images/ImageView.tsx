@@ -23,6 +23,7 @@ import {
   Text,
   View,
   type ViewRef,
+  type WheelEvent,
 } from "nsh";
 import { Button } from "nsh/base";
 import path from "path";
@@ -176,6 +177,11 @@ export function ImageView(props: {
     const next = Math.max(0.02, Math.min(16, scale() * factor));
     setZoom(next);
   };
+  const wheelZoom = (e: WheelEvent) => {
+    if (!e.modifiers.control) return;
+    const change = e.deltaMode === "lines" ? e.delta.y * 0.12 : e.delta.y * 0.004;
+    zoomAt(Math.exp(-change));
+  };
 
   // Dragging pans the picture when it is larger than the window.
   let dragging = false;
@@ -195,11 +201,7 @@ export function ImageView(props: {
       onFocus={() => focused.set(true)}
       onBlur={() => focused.set(false)}
       onLayout={(e) => viewport.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onWheel={(e) => {
-        if (!(e.modifiers.control)) return;
-        const change = e.deltaMode === "lines" ? e.delta.y * 0.12 : e.delta.y * 0.004;
-        zoomAt(Math.exp(-change));
-      }}
+      onWheel={wheelZoom}
       onPinch={(e) => zoomAt(1 + e.delta)}
       onPressDown={(e) => {
         dragging = true;
@@ -301,6 +303,7 @@ export function ImageView(props: {
           horizontal
           class="flex-1"
           centerContent
+          onWheel={wheelZoom}
           onScroll={(e) => offset.update((o) => ({ ...o, x: e.offset.x }))}
         >
           <View style={{ width: content().width, height: "100%" }}>
@@ -309,6 +312,7 @@ export function ImageView(props: {
               ref={(r) => (scrollerY = r)}
               class="flex-1"
               centerContent
+              onWheel={wheelZoom}
               onScroll={(e) => offset.update((o) => ({ ...o, y: e.offset.y }))}
             >
               <View testID="image-box" style={{ width: content().width, height: content().height }}>

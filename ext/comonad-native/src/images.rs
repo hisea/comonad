@@ -287,7 +287,9 @@ pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option
     let head = blob_head(folder, id).unwrap_or_default();
     let head_format = format_of(Path::new(""), &head);
     let (head_width, head_height) = dimensions(&head, &head_format);
-    if !allow_large && (size > BLOB_LIMIT || head_width * head_height > MAX_PIXELS) {
+    let head_known = head_width > 0.0 && head_height > 0.0;
+    // Without dimensions the image cannot be shown to be under the limit: ask first.
+    if !allow_large && (size > BLOB_LIMIT || !head_known || head_width * head_height > MAX_PIXELS) {
         return Ok(Some(GitImage {
             data: String::new(),
             format: head_format,
@@ -477,6 +479,50 @@ mod tests {
         assert_eq!(got.format, "bmp");
         assert_eq!((got.width, got.height), (20_000.0, 6_000.0));
         assert!(got.data.is_empty(), "a large base image is not decoded before Open anyway");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_jpeg_beyond_the_header_probe_is_not_buffered_before_asking() {
+        let dir = std::env::temp_dir().join(format!(
+            "comonad-image-jpeg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A large metadata segment pushes SOF0 past the 64 KiB header probe.
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe1, 0xff, 0xfe];
+        jpeg.resize(65_538, 0);
+        jpeg.extend_from_slice(&[0xff, 0xc0, 0x00, 0x11, 0x08]);
+        jpeg.extend_from_slice(&6_000u16.to_be_bytes());
+        jpeg.extend_from_slice(&20_000u16.to_be_bytes());
+        jpeg.extend_from_slice(&[0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
+        std::fs::write(dir.join("large.jpg"), &jpeg).unwrap();
+
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        run(&["add", "large.jpg"]);
+        run(&["commit", "-qm", "large"]);
+        let id = run(&["rev-parse", "HEAD:large.jpg"]).trim().to_string();
+
+        let got = blob(dir.to_str().unwrap(), &id, false).unwrap().unwrap();
+        assert_eq!(got.format, "jpeg");
+        assert!(got.data.is_empty(), "an unmeasured blob is not buffered before Open anyway");
+        assert_eq!(got.size, jpeg.len() as f64);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
