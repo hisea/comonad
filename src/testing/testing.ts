@@ -28,6 +28,9 @@ async function copyDir(from: string, to: string): Promise<void> {
 /** The Markdown fixture folder, as an absolute path. */
 export const MARKDOWN_FIXTURE = decodeURIComponent(new URL("../../fixtures/markdown", import.meta.url).pathname);
 
+/** The Obsidian vault fixture, as an absolute path. */
+export const OBSIDIAN_FIXTURE = decodeURIComponent(new URL("../../fixtures/obsidian", import.meta.url).pathname);
+
 /** A fresh copy of the fixture folder (or of `from`) for one test: its absolute path. */
 export async function copyFixture(name: string, from: string = FIXTURE): Promise<string> {
   const dir = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);

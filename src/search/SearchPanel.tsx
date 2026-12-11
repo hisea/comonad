@@ -3,7 +3,7 @@
 // its file at its line with the match selected. The search reads the folder
 // and never writes it.
 
-import { batch, cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { absoluteIn } from "../annotations/paths";
 import type { Git } from "../diff/git";
@@ -102,12 +102,14 @@ export function SearchPanel(props: {
   root: string;
   files: FileIndex;
   git: Git | null;
+  /** What the query starts as (a #tag pressed in a note), or null. */
+  initialQuery?: string | null;
   onOpen: (file: string, line: number, selection: SearchSelection) => void;
   onClose: () => void;
   /** What is searched instead of the folder on disk (a branch's files). */
   source?: SearchSource;
 }) {
-  const query = signal("");
+  const query = signal(props.initialQuery ?? "");
   const matchCase = signal(false);
   const wholeWord = signal(false);
   const regex = signal(false);
@@ -183,6 +185,15 @@ export function SearchPanel(props: {
     const asked = request();
     timer = setTimeout(() => void run(mine, asked), SEARCH_DEBOUNCE_MS);
   };
+
+  // A tag pressed in a note while the panel is open asks for it.
+  effect(() => {
+    const start = props.initialQuery;
+    if (start === null || start === undefined || start === "" || start === query()) return;
+    query.set(start);
+    schedule();
+    refocus();
+  });
 
   const groups = (): Group[] => {
     if (fuzzy()) return [];

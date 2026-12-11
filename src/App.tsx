@@ -421,6 +421,8 @@ function FolderView(props: {
   });
   const showChanges = signal(false);
   const showSearch = signal(false);
+  // What Search in Files starts with (a #tag pressed in a note), or null.
+  const searchQuery = signal<string | null>(null);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
 
@@ -1289,6 +1291,10 @@ function FolderView(props: {
               goTo={goTo()}
               anchor={anchor()}
               onOpenFile={openLinked}
+              onOpenTag={(tag) => {
+                searchQuery.set(`#${tag}`);
+                showSearch.set(true);
+              }}
               onAnchorLine={anchorLine}
               filter={filter()}
               branch={browsing()?.name ?? null}
@@ -1350,8 +1356,12 @@ function FolderView(props: {
               files={activeFiles()}
               git={git}
               source={branchSearch()}
+              initialQuery={searchQuery()}
               onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
-              onClose={() => showSearch.set(false)}
+              onClose={() => {
+                showSearch.set(false);
+                searchQuery.set(null);
+              }}
             />
           </View>
         </If>
