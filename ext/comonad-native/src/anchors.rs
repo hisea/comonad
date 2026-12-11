@@ -160,16 +160,22 @@ impl<'a> Finder<'a> {
     }
 
     fn best_point(&mut self, input: &AnchorInput) -> Option<usize> {
-        let mut b = input.before.len();
-        let mut f = input.after.len();
+        // Context is counted in characters, not UTF-8 bytes: shortening it must
+        // stay on character boundaries for non-ASCII text.
+        let before: Vec<char> = input.before.chars().collect();
+        let after: Vec<char> = input.after.chars().collect();
+        let mut b = before.len();
+        let mut f = after.len();
         let min = MIN_POINT_CONTEXT.min(b + f);
         while b + f >= min {
-            let mut needle = input.before[input.before.len() - b..].to_owned();
-            needle.push_str(&input.after[..f]);
+            let left: String = before[before.len() - b..].iter().collect();
+            let right: String = after[..f].iter().collect();
+            let left_len = left.len();
+            let needle = format!("{left}{right}");
             let offsets: Vec<usize> = self
                 .text
                 .match_indices(&needle)
-                .map(|(at, _)| at + b)
+                .map(|(at, _)| at + left_len)
                 .collect();
             if !offsets.is_empty() {
                 return self.pick(input, &offsets);

@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { anchor, anchorAll } from "./anchor";
-import { type Content, type Range, createAnnotation } from "./model";
+import { type Content, type Range, createAnnotation, createRemovedComment } from "./model";
 
 const FILE = [
   "use std::fmt;", // 0
@@ -164,4 +164,29 @@ test("100 annotations are re-anchored in a 26,000-line file in under 100 ms", as
   console.log(`anchorAll: 100 annotations in 26,000 lines in ${elapsed.toFixed(1)} ms`);
   expect(found.every((r) => !r.stale)).toBe(true);
   expect(elapsed).toBeLessThan(100);
+});
+
+test("an insertion and a removed comment with non-ASCII context do not panic when the full context is gone", async () => {
+  const original = "é".repeat(40);
+  const changed = "é".repeat(39) + "à";
+  const at = { line: 0, column: original.length };
+  const insertion = createAnnotation({
+    path: "x.md",
+    text: original,
+    range: { start: at, end: at },
+    content: { kind: "insertion", text: "?" },
+    id: "i",
+    now: new Date(0),
+  });
+  const removed = createRemovedComment({
+    path: "x.md",
+    text: original,
+    at,
+    removed: "old",
+    comment: "?",
+    id: "r",
+    now: new Date(0),
+  });
+  const found = await anchorAll([insertion, removed], changed);
+  expect(found.length).toBe(2);
 });

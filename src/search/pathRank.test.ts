@@ -31,3 +31,12 @@ test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => 
     ranker.dispose();
   }
 }, 120_000);
+
+test("an empty file index ranks nothing instead of panicking", async () => {
+  const ranker = await openPathRanker([]);
+  try {
+    expect(await ranker.rank("a", 50)).toEqual([]);
+  } finally {
+    ranker.dispose();
+  }
+});

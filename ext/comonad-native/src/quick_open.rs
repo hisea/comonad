@@ -67,6 +67,9 @@ fn rank(id: &str, query: &str, limit: usize) -> Vec<RankedPath> {
     let Some(paths) = sessions.get(id) else {
         return Vec::new();
     };
+    if paths.is_empty() {
+        return Vec::new();
+    }
     let pattern = nucleo_matcher::pattern::Pattern::new(
         query,
         CaseMatching::Ignore,
