@@ -167,7 +167,11 @@ fn begin(
         recent_branches,
         recent_remotes,
     };
-    session.fill_displayed_dirty(agent_open);
+    // A small repository's worktrees were all read already; a huge one read
+    // only the current one, so read the rows the picker draws.
+    if session.overview.worktrees.len() > 50 {
+        session.fill_displayed_dirty(agent_open);
+    }
     let listing = PickerListing {
         rows: session.rows("", agent_open, 0),
         ..listing

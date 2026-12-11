@@ -143,10 +143,7 @@ test("the empty picker caps 2,000 worktrees, and a query finds the last one", as
   const found = await Picker.query(id, "agent-1499", true, 50);
   expect(found.some((row) => row.kind === "worktree" && row.name === "agent-1499")).toBe(true);
   Picker.finish(id);
-  const name = path.basename(root);
   await GitRepo.fixtureCleanup(root);
-  await GitRepo.fixtureCleanup(path.join(path.dirname(root), `${name}-wt`));
-  await GitRepo.fixtureCleanup(path.join(path.dirname(root), ".operad-worktrees", `${name}-agents`));
 });
 
 test("a branch with 100,000 files lists in under a second, off the UI thread", async () => {

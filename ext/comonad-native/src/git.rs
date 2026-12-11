@@ -536,14 +536,23 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
         list.push(w);
     }
     let mut current_dirty = 0;
+    let count = list.len();
     for w in &mut list {
         w.missing = !Path::new(&w.path).is_dir();
     }
-    // Only the worktree the reader is in is read here. The picker asks for the
-    // dirty count of each worktree it draws, so a repository with thousands of
-    // agent worktrees does not run `git status` thousands of times.
+    // A normal repository has a handful of worktrees: read each one's dirty
+    // state. Thousands (agents at work) would mean thousands of `git status`
+    // processes, so only the current one is read; the picker asks for the
+    // dirty count of each worktree it draws.
+    if count <= 50 {
+        for w in &mut list {
+            if !w.missing && !w.bare {
+                w.dirty = worktree_dirty(&w.path);
+            }
+        }
+    }
     if let Some(w) = list.iter_mut().find(|w| same_path(&w.path, root)) {
-        if !w.missing && !w.bare {
+        if count > 50 && !w.missing && !w.bare {
             w.dirty = worktree_dirty(&w.path);
         }
         current_dirty = w.dirty;
@@ -1052,7 +1061,8 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
 
 /// A repository with `normal` worktrees beside it and `agent` under
 /// `.operad-worktrees`, registered the way `git worktree add` registers them.
-/// No files are checked out: the picker only needs the list.
+/// Their folders are not created: the picker lists them as missing, so no
+/// files are checked out and no dirty state is read.
 fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, String> {
     let dir = Path::new(path);
     let _ = std::fs::remove_dir_all(dir);
@@ -1094,8 +1104,6 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
         .join(format!("{name}-agents"));
     let _ = std::fs::remove_dir_all(&normal_base);
     let _ = std::fs::remove_dir_all(&agent_base);
-    std::fs::create_dir_all(&normal_base).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&agent_base).map_err(|e| e.to_string())?;
     let admin = dir.join(".git").join("worktrees");
     std::fs::create_dir_all(&admin).map_err(|e| e.to_string())?;
 
@@ -1103,19 +1111,14 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
         for index in 0..count {
             let worktree = base.join(format!("{prefix}-{index}"));
             let admin_dir = admin.join(format!("{prefix}-{index}"));
-            std::fs::create_dir_all(&worktree).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&admin_dir).map_err(|e| e.to_string())?;
-            std::fs::write(
-                worktree.join(".git"),
-                format!("gitdir: {}\n", admin_dir.display()),
-            )
-            .map_err(|e| e.to_string())?;
+            // The folder itself does not exist: the picker still lists and
+            // ranks the worktree, marked as missing, and reads no dirty state.
             std::fs::write(
                 admin_dir.join("gitdir"),
                 format!("{}\n", worktree.join(".git").display()),
             )
             .map_err(|e| e.to_string())?;
-            std::fs::write(admin_dir.join("commondir"), "../..\n").map_err(|e| e.to_string())?;
             std::fs::write(admin_dir.join("HEAD"), "ref: refs/heads/main\n")
                 .map_err(|e| e.to_string())?;
         }
