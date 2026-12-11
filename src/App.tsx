@@ -1101,7 +1101,7 @@ function FolderView(props: {
         id: "backlinks.show",
         title: "Show Backlinks",
         category: "Backlinks",
-        key: "mod+shift+b",
+        key: "mod+shift+l",
         keyOptions: { when: "always" },
         when: () => openFile() !== null,
         run: () => showBacklinks.update((v) => !v),
