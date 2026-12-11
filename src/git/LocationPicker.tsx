@@ -56,9 +56,25 @@ function detailOf(row: Row): string {
   return row.key;
 }
 
+/** The section a row belongs to; the picker draws one header per change. */
+function groupOf(row: Row): string {
+  if (row.kind === "branch" || (row.kind === "more" && row.key === "branches")) return "BRANCHES";
+  if (row.kind === "remote" || (row.kind === "more" && row.key === "remotes")) return "REMOTE";
+  return "WORKTREES";
+}
+
+/** The test id of a truncated group's summary row. */
+function moreTestID(row: Row): string {
+  if (row.key === "branches") return "location-branch-more";
+  if (row.key === "remotes") return "location-remote-more";
+  if (row.key === "agent") return "location-agent-more";
+  return "location-worktree-more";
+}
+
 /** The footer keys of a row, as the owner described them. */
 export function footerFor(row: Row | null): string[] {
   if (!row) return [];
+  if (row.kind === "more") return [];
   if (row.kind === "agent") return [`↵ ${row.open ? "Collapse" : "Expand"} agent worktrees`];
   if (row.kind === "worktree") {
     return row.key.startsWith(path.sep) || row.key.includes("/")
@@ -98,6 +114,7 @@ export function LocationPicker(props: {
     recentPlacesOf("remote"),
   ).then(
     (result) => {
+      agentOpen.set(result.agentOpen);
       listing.set(result);
       rows.set(result.rows);
       message.set(result.message);
@@ -130,15 +147,6 @@ export function LocationPicker(props: {
 
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
 
-  const branchMore = computed(() => {
-    const shown = rows().filter((row) => row.kind === "branch").length;
-    return Math.max(0, (listing()?.branchTotal ?? 0) - shown);
-  });
-  const remoteMore = computed(() => {
-    const shown = rows().filter((row) => row.kind === "remote").length;
-    return Math.max(0, (listing()?.remoteTotal ?? 0) - shown);
-  });
-
   const move = (step: 1 | -1) => {
     const count = rows().length;
     if (count === 0) return;
@@ -147,7 +155,7 @@ export function LocationPicker(props: {
 
   const choose = (index = at(), options: { newWindow?: boolean; compare?: boolean; checkout?: boolean } = {}) => {
     const row = rows()[index];
-    if (!row) return;
+    if (!row || row.kind === "more") return;
     if (row.kind === "agent") {
       agentOpen.update((v) => !v);
       selected.set(0);
@@ -179,12 +187,6 @@ export function LocationPicker(props: {
     { when: "always", overFocused: true },
   );
 
-  const section = (label: string, shown: boolean) => (
-    <If when={shown}>
-      <Text class="px-3 pb-0.5 pt-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{label}</Text>
-    </If>
-  );
-
   return (
     <View testID="location-picker" class="absolute inset-0 items-center bg-black/20 pt-14">
       <View class="w-[620px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
@@ -214,74 +216,61 @@ export function LocationPicker(props: {
           >
             <Scroll class="max-h-[380px]">
               <View testID="location-results" class="py-1">
-                {section("WORKTREES", rows().some((row) => row.kind === "worktree" || row.kind === "agent"))}
                 <Each of={rows()}>
                   {(row, i) => {
                     const isSelected = () => i() === at();
-                    return (
-                      <If when={row().kind === "worktree" || row().kind === "agent"}>
-                        <If when={row().kind === "agent"}>
-                          {() => (
-                            <Button
-                              testID="location-agent-worktrees"
-                              accessibilityLabel="Agent worktrees"
-                              accessibilityState={{ selected: isSelected(), expanded: row().open }}
-                              onPress={() => choose(i())}
-                              class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
-                            >
-                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
-                              <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
-                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(row().count)}</Text>
-                            </Button>
-                          )}
-                        </If>
-                        <If when={row().kind === "worktree"}>
-                          {() => (
-                            <Button
-                              testID={`location-worktree:${row().key}`}
-                              accessibilityLabel={`${row().name}${row().missing ? " (missing)" : ""}`}
-                              accessibilityState={{ selected: isSelected(), disabled: row().missing }}
-                              disabled={row().missing}
-                              onPress={() => choose(i())}
-                              class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""} ${row().missing ? "opacity-50" : ""}`}
-                            >
-                              <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
-                              <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${row().missing ? "text-muted-foreground" : "text-foreground"}`}>
-                                {row().name}
-                              </Text>
-                              <If when={!row().missing && row().dirty > 0}>
-                                <Text testID={`location-dirty:${row().key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {`${row().dirty} uncommitted`}
-                                </Text>
-                              </If>
-                              <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                {row().missing ? detailOf(row()) : row().key}
-                              </Text>
-                              <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                {row().missing ? "" : row().subject || (row().branch ?? `detached at ${row().short}`)}
-                              </Text>
-                              <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                {row().missing ? "" : row().date}
-                              </Text>
-                              <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                {row().missing ? "" : row().author}
-                              </Text>
-                            </Button>
-                          )}
-                        </If>
-                      </If>
-                    );
-                  }}
-                </Each>
-                {section(
-                  "BRANCHES",
-                  rows().some((row) => row.kind === "branch"),
-                )}
-                <Each of={rows()}>
-                  {(row, i) => {
-                    const isSelected = () => i() === at();
-                    return (
-                      <If when={row().kind === "branch"}>
+                    const group = () => groupOf(row());
+                    const first = () => i() === 0 || groupOf(rows()[i() - 1]) !== group();
+                    return [
+                      first() ? (
+                        <Text class="px-3 pb-0.5 pt-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{group()}</Text>
+                      ) : null,
+                      row().kind === "agent" ? (
+                        <Button
+                          testID="location-agent-worktrees"
+                          accessibilityLabel="Agent worktrees"
+                          accessibilityState={{ selected: isSelected(), expanded: row().open }}
+                          onPress={() => choose(i())}
+                          class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
+                        >
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
+                          <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(row().count)}</Text>
+                        </Button>
+                      ) : null,
+                      row().kind === "worktree" ? (
+                        <Button
+                          testID={`location-worktree:${row().key}`}
+                          accessibilityLabel={`${row().name}${row().missing ? " (missing)" : ""}`}
+                          accessibilityState={{ selected: isSelected(), disabled: row().missing }}
+                          disabled={row().missing}
+                          onPress={() => choose(i())}
+                          class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""} ${row().missing ? "opacity-50" : ""}`}
+                        >
+                          <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
+                          <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${row().missing ? "text-muted-foreground" : "text-foreground"}`}>
+                            {row().name}
+                          </Text>
+                          <If when={!row().missing && row().dirty > 0}>
+                            <Text testID={`location-dirty:${row().key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                              {`${row().dirty} uncommitted`}
+                            </Text>
+                          </If>
+                          <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                            {row().missing ? detailOf(row()) : row().key}
+                          </Text>
+                          <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                            {row().missing ? "" : row().subject || (row().branch ?? `detached at ${row().short}`)}
+                          </Text>
+                          <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                            {row().missing ? "" : row().date}
+                          </Text>
+                          <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                            {row().missing ? "" : row().author}
+                          </Text>
+                        </Button>
+                      ) : null,
+                      row().kind === "branch" ? (
                         <Button
                           testID={`location-branch:${row().key}`}
                           accessibilityLabel={row().key}
@@ -295,24 +284,8 @@ export function LocationPicker(props: {
                           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
                           <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
                         </Button>
-                      </If>
-                    );
-                  }}
-                </Each>
-                <If when={query().trim() === "" && branchMore() > 0}>
-                  <Text testID="location-branch-more" class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                    {`${branchMore().toLocaleString("en-US")} more · type to filter`}
-                  </Text>
-                </If>
-                {section(
-                  "REMOTE",
-                  rows().some((row) => row.kind === "remote") || (listing()?.remoteTotal ?? 0) > 0,
-                )}
-                <Each of={rows()}>
-                  {(row, i) => {
-                    const isSelected = () => i() === at();
-                    return (
-                      <If when={row().kind === "remote"}>
+                      ) : null,
+                      row().kind === "remote" ? (
                         <Button
                           testID={`location-remote:${row().key}`}
                           accessibilityLabel={row().key}
@@ -326,15 +299,15 @@ export function LocationPicker(props: {
                           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
                           <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
                         </Button>
-                      </If>
-                    );
+                      ) : null,
+                      row().kind === "more" ? (
+                        <Text testID={moreTestID(row())} class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                          {`${row().count.toLocaleString("en-US")} more · type to filter`}
+                        </Text>
+                      ) : null,
+                    ];
                   }}
                 </Each>
-                <If when={query().trim() === "" && remoteMore() > 0}>
-                  <Text testID="location-remote-more" class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                    {`${remoteMore().toLocaleString("en-US")} more · type to filter`}
-                  </Text>
-                </If>
                 <If when={loaded() && rows().length === 0}>
                   <Text testID="location-empty" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                     {query().trim() ? "No matching branches or worktrees" : "No branches or worktrees"}

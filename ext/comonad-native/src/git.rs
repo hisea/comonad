@@ -361,6 +361,33 @@ impl GitRepo {
             Ok::<_, String>(root)
         })
     }
+
+    /// Builds a repository with `normal` worktrees beside it and `agent` under
+    /// `.operad-worktrees`, for the picker's cap test. The worktrees are
+    /// registered the way `git worktree add` registers them, without checking
+    /// out files. Resolves with the repository's path.
+    pub fn fixture_worktrees(path: String, normal: u32, agent: u32) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || {
+                fixture_worktrees(&path, normal as usize, agent as usize)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
+
+    /// Removes a test fixture's folder tree, for the tests. `true` when it is
+    /// gone (including when it never existed).
+    pub fn fixture_cleanup(path: String) -> Later<bool> {
+        Later::new(async move {
+            blocking(move || {
+                std::fs::remove_dir_all(&path).is_ok() || !Path::new(&path).exists()
+            })
+            .await
+            .map_err(|e| e.to_string())
+        })
+    }
 }
 
 fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
@@ -511,19 +538,26 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
     let mut current_dirty = 0;
     for w in &mut list {
         w.missing = !Path::new(&w.path).is_dir();
-        if w.missing || w.bare {
-            continue;
+    }
+    // Only the worktree the reader is in is read here. The picker asks for the
+    // dirty count of each worktree it draws, so a repository with thousands of
+    // agent worktrees does not run `git status` thousands of times.
+    if let Some(w) = list.iter_mut().find(|w| same_path(&w.path, root)) {
+        if !w.missing && !w.bare {
+            w.dirty = worktree_dirty(&w.path);
         }
-        w.dirty = match run(&w.path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]) {
-            Ok(out) if out.status.success() => status_count(&out.stdout),
-            _ => 0,
-        };
-        if same_path(&w.path, root) {
-            current_dirty = w.dirty;
-        }
+        current_dirty = w.dirty;
     }
     list.sort_by(|a, b| a.path.cmp(&b.path));
     Ok((list, current_dirty))
+}
+
+/// The uncommitted files in a worktree, for the picker's dirty tag.
+pub(crate) fn worktree_dirty(path: &str) -> u32 {
+    match run(path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]) {
+        Ok(out) if out.status.success() => status_count(&out.stdout),
+        _ => 0,
+    }
 }
 
 fn status_count(out: &[u8]) -> u32 {
@@ -982,6 +1016,7 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
         }
     };
     git(&["init", "-q", "-b", "main"])?;
+    git(&["config", "core.logAllRefUpdates", "false"])?;
     git(&["config", "user.email", "test@example.com"])?;
     git(&["config", "user.name", "Test User"])?;
     std::fs::write(dir.join("readme.txt"), "one\n").map_err(|e| e.to_string())?;
@@ -1012,6 +1047,82 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
     if !out.status.success() {
         return Err(first_error(&out.stderr, "git update-ref failed"));
     }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// A repository with `normal` worktrees beside it and `agent` under
+/// `.operad-worktrees`, registered the way `git worktree add` registers them.
+/// No files are checked out: the picker only needs the list.
+fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, String> {
+    let dir = Path::new(path);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "Test User"])?;
+    std::fs::write(dir.join("readme.txt"), "one\n").map_err(|e| e.to_string())?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "First commit"])?;
+
+    let name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let parent = dir.parent().unwrap_or_else(|| Path::new("."));
+    let normal_base = parent.join(format!("{name}-wt"));
+    let agent_base = parent
+        .join(".operad-worktrees")
+        .join(format!("{name}-agents"));
+    let _ = std::fs::remove_dir_all(&normal_base);
+    let _ = std::fs::remove_dir_all(&agent_base);
+    std::fs::create_dir_all(&normal_base).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&agent_base).map_err(|e| e.to_string())?;
+    let admin = dir.join(".git").join("worktrees");
+    std::fs::create_dir_all(&admin).map_err(|e| e.to_string())?;
+
+    let add = |base: &Path, prefix: &str, count: usize| -> Result<(), String> {
+        for index in 0..count {
+            let worktree = base.join(format!("{prefix}-{index}"));
+            let admin_dir = admin.join(format!("{prefix}-{index}"));
+            std::fs::create_dir_all(&worktree).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&admin_dir).map_err(|e| e.to_string())?;
+            std::fs::write(
+                worktree.join(".git"),
+                format!("gitdir: {}\n", admin_dir.display()),
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::write(
+                admin_dir.join("gitdir"),
+                format!("{}\n", worktree.join(".git").display()),
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::write(admin_dir.join("commondir"), "../..\n").map_err(|e| e.to_string())?;
+            std::fs::write(admin_dir.join("HEAD"), "ref: refs/heads/main\n")
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    };
+    add(&normal_base, "wt", normal)?;
+    add(&agent_base, "agent", agent)?;
     Ok(dir.to_string_lossy().into_owned())
 }
 

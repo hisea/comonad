@@ -18,13 +18,18 @@ const REMOTE_SHOWN: usize = 6;
 /// The local branches the empty picker shows before "type to filter". The
 /// current and recently chosen ones come first, so the useful rows stay.
 const BRANCH_SHOWN: usize = 50;
+/// The worktrees the empty picker shows, most recently used first.
+const WORKTREE_SHOWN: usize = 20;
+/// The agent worktrees an expanded agent group shows.
+const AGENT_SHOWN: usize = 10;
 
 /// One row of the picker, with everything its line draws.
 #[derive(Clone, Debug, JsObject)]
 pub struct PickerRow {
-    /// `worktree`, `agent`, `branch` or `remote`.
+    /// `worktree`, `agent`, `branch`, `remote` or `more`.
     pub kind: String,
-    /// The worktree's path or the branch's name; empty for the agent row.
+    /// The worktree's path, the branch's name, or the truncated group
+    /// (`worktrees`, `agent`, `branches`, `remotes`); empty for the agent row.
     pub key: String,
     /// What the row shows in bold: the worktree's folder name or the branch's name.
     pub name: String,
@@ -44,7 +49,7 @@ pub struct PickerRow {
     pub author: String,
     pub date: String,
     pub sha: String,
-    /// The agent row's number of worktrees.
+    /// The agent row's number of worktrees, or a summary row's hidden count.
     pub count: u32,
     /// The agent row is expanded.
     pub open: bool,
@@ -64,6 +69,9 @@ pub struct PickerListing {
     pub root: String,
     /// The rows the empty search field shows.
     pub rows: Vec<PickerRow>,
+    /// The agent worktrees start expanded; a group of more than [`AGENT_SHOWN`]
+    /// starts collapsed.
+    pub agent_open: bool,
     /// Every local branch, for "N more · type to filter".
     pub branch_total: u32,
     /// Every remote branch, for "N more · type to filter".
@@ -137,23 +145,31 @@ fn begin(
     recent_remotes: Vec<String>,
 ) -> Result<PickerListing, String> {
     let overview = git::overview(folder)?;
+    let agent_open = overview
+        .worktrees
+        .iter()
+        .filter(|w| is_agent_worktree(&w.path))
+        .count()
+        <= AGENT_SHOWN;
     let listing = PickerListing {
         state: overview.state.clone(),
         message: overview.message.clone(),
         not_repo: overview.state == "not-repo",
         root: overview.root.clone(),
         rows: Vec::new(),
+        agent_open,
         branch_total: overview.branches.len() as u32,
         remote_total: overview.remotes.len() as u32,
     };
-    let session = Session {
+    let mut session = Session {
         overview,
         recent_worktrees,
         recent_branches,
         recent_remotes,
     };
+    session.fill_displayed_dirty(agent_open);
     let listing = PickerListing {
-        rows: session.rows("", true, 0),
+        rows: session.rows("", agent_open, 0),
         ..listing
     };
     sessions()
@@ -185,30 +201,77 @@ impl Session {
     }
 
     /// Worktrees, then branches, then remote branches, at the scale the
-    /// popover draws: the current and recent rows first.
+    /// popover draws: the current and recent rows first, and one summary row
+    /// per group that was cut short. Typing searches every row.
     fn empty_rows(&self, agent_open: bool) -> Vec<PickerRow> {
         let ordered = self.ordered_worktrees();
         let (normal, agent): (Vec<&GitWorktree>, Vec<&GitWorktree>) =
             ordered.into_iter().partition(|w| !is_agent_worktree(&w.path));
         let mut rows: Vec<PickerRow> = Vec::new();
-        for worktree in normal {
+        let normal_shown = normal.len().min(WORKTREE_SHOWN);
+        for worktree in normal.iter().take(normal_shown) {
             rows.push(self.worktree_row(worktree));
+        }
+        if normal.len() > normal_shown {
+            rows.push(self.more_row("worktrees", normal.len() - normal_shown));
         }
         if !agent.is_empty() {
             rows.push(self.agent_row(agent.len(), agent_open));
             if agent_open {
-                for worktree in &agent {
+                let shown = agent.len().min(AGENT_SHOWN);
+                for worktree in agent.iter().take(shown) {
                     rows.push(self.worktree_row(worktree));
+                }
+                if agent.len() > shown {
+                    rows.push(self.more_row("agent", agent.len() - shown));
                 }
             }
         }
-        for branch in self.ordered_branches().iter().take(BRANCH_SHOWN) {
+        let branches = self.ordered_branches();
+        let shown = branches.len().min(BRANCH_SHOWN);
+        for branch in branches.iter().take(shown) {
             rows.push(self.branch_row(branch, "branch"));
         }
-        for branch in self.ordered_remotes().iter().take(REMOTE_SHOWN) {
+        if branches.len() > shown {
+            rows.push(self.more_row("branches", branches.len() - shown));
+        }
+        let remotes = self.ordered_remotes();
+        let shown = remotes.len().min(REMOTE_SHOWN);
+        for branch in remotes.iter().take(shown) {
             rows.push(self.branch_row(branch, "remote"));
         }
+        if remotes.len() > shown {
+            rows.push(self.more_row("remotes", remotes.len() - shown));
+        }
         rows
+    }
+
+    /// The dirty counts of the worktrees the empty picker draws, read only
+    /// for those rows: a repository with thousands of agent worktrees does not
+    /// run `git status` thousands of times just to open the popover.
+    fn fill_displayed_dirty(&mut self, agent_open: bool) {
+        let ordered: Vec<(String, bool)> = self
+            .ordered_worktrees()
+            .into_iter()
+            .map(|w| (w.path.clone(), is_agent_worktree(&w.path)))
+            .collect();
+        let (normal, agent): (Vec<(String, bool)>, Vec<(String, bool)>) =
+            ordered.into_iter().partition(|(_, agent)| !*agent);
+        let mut shown: Vec<&String> = normal
+            .iter()
+            .take(WORKTREE_SHOWN)
+            .map(|(path, _)| path)
+            .collect();
+        if agent_open {
+            shown.extend(agent.iter().take(AGENT_SHOWN).map(|(path, _)| path));
+        }
+        for path in shown {
+            if let Some(worktree) = self.overview.worktrees.iter_mut().find(|w| &w.path == path) {
+                if !worktree.missing && !worktree.bare {
+                    worktree.dirty = git::worktree_dirty(&worktree.path);
+                }
+            }
+        }
     }
 
     /// The best `limit` rows for `query`, best first.
@@ -257,8 +320,9 @@ impl Session {
                 others.push(branch.clone());
             }
         }
-        // Stable: equal recency keeps git's own committer-date order.
-        others.sort_by(|a, b| self.branch_rank(&b.name).cmp(&self.branch_rank(&a.name)));
+        // Stable: equal recency keeps git's own committer-date order. A rank
+        // of 0 means most recently chosen, so ascending puts it first.
+        others.sort_by(|a, b| self.branch_rank(&a.name).cmp(&self.branch_rank(&b.name)));
         let mut list: Vec<GitBranch> = Vec::new();
         if let Some(current) = current {
             list.push(current);
@@ -269,7 +333,7 @@ impl Session {
 
     fn ordered_remotes(&self) -> Vec<GitBranch> {
         let mut list: Vec<GitBranch> = self.overview.remotes.clone();
-        list.sort_by(|a, b| self.remote_rank(&b.name).cmp(&self.remote_rank(&a.name)));
+        list.sort_by(|a, b| self.remote_rank(&a.name).cmp(&self.remote_rank(&b.name)));
         list
     }
 
@@ -356,6 +420,32 @@ impl Session {
                 "{} {} {}",
                 branch.name, branch.commit.subject, branch.commit.author
             ),
+            positions: Vec::new(),
+        }
+    }
+
+    fn more_row(&self, group: &str, count: usize) -> PickerRow {
+        PickerRow {
+            kind: "more".to_owned(),
+            key: group.to_owned(),
+            name: String::new(),
+            branch: None,
+            detached: false,
+            bare: false,
+            head: String::new(),
+            short: String::new(),
+            missing: false,
+            prunable: String::new(),
+            dirty: 0,
+            remote: false,
+            current: false,
+            subject: String::new(),
+            author: String::new(),
+            date: String::new(),
+            sha: String::new(),
+            count: count as u32,
+            open: false,
+            text: String::new(),
             positions: Vec::new(),
         }
     }
