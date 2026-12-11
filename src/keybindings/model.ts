@@ -67,10 +67,11 @@ export function parseKeybindings(text: string): ParsedKeybindings | null {
   return { entries };
 }
 
-/** The last entry for `commandId`, if the file has one. */
+/** The last entry for `commandId` or its removal (`-commandId`), if the file has one. */
 export function entryFor(entries: readonly KeybindingEntry[], commandId: string): KeybindingEntry | null {
+  const removal = `-${commandId}`;
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].command === commandId) return entries[i];
+    if (entries[i].command === commandId || entries[i].command === removal) return entries[i];
   }
   return null;
 }

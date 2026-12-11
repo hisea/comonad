@@ -34,10 +34,13 @@ export function bindingsFor(
   list: readonly AppCommand[],
   entries: readonly KeybindingEntry[],
   editorActive: boolean,
+  applies: (command: AppCommand) => boolean = () => true,
 ): Map<string, AppCommand[]> {
   const order = new Map<string, number>();
   list.forEach((command, i) => order.set(command.id, i));
-  const eligible = list.filter((command) => command.scope !== "editor" || editorActive);
+  const eligible = list.filter(
+    (command) => (command.scope !== "editor" || editorActive) && applies(command),
+  );
   const groups = groupByKey(eligible, entries);
   for (const group of groups.values()) {
     group.sort((a, b) => {
@@ -56,7 +59,12 @@ export function bindingsFor(
  * keybindings file and the editor's focus rebind it.
  */
 export function bindAppKeys(): () => void {
-  const groups = bindingsFor(commands.unique(), keybindings(), editorKeysActive());
+  const groups = bindingsFor(
+    commands.unique(),
+    keybindings(),
+    editorKeysActive(),
+    (command) => command.when?.() ?? true,
+  );
   const unbinds: (() => void)[] = [];
   for (const [key, group] of groups) {
     const first = group[0];
