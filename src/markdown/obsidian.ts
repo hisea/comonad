@@ -223,73 +223,84 @@ export function taskStatusSource(source: string): string {
 }
 
 /** Replaces `from` to `to` (not included) with spaces, keeping line breaks. */
-function blank(out: string[], from: number, to: number) {
-  for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+/** Replaces `from` to `to` (not included) of one line with spaces. */
+function blankLine(out: string[], from: number, to: number) {
+  for (let k = from; k < to; k++) out[k] = " ";
 }
+
+/** A block-id marker: the last thing on its line, after white space. */
+const BLOCK_ID_LINE = /(?:^|[ \t]+)\^[A-Za-z0-9_-]+[ \t]*$/;
+/** Any line that may hold a block id (for the fast path). */
+const BLOCK_ID_ANYWHERE = /(?:^|[ \t]+)\^[A-Za-z0-9_-]+[ \t]*$/m;
 
 /**
  * `text` with comments and block-id markers hidden: `%%…%%` (across lines,
  * outside code and inline code) and ` ^block-id` at a line's end become
- * spaces, so every offset and line stays where it was.
+ * spaces, so every offset and line stays where it was. A text with neither
+ * is returned as it is, so a very large fence costs nothing here.
  */
 export function stripObsidian(text: string): string {
   const normalized = text.replace(/\r\n|\r/g, "\n");
-  const out = normalized.split("");
+  if (!normalized.includes("%%") && !BLOCK_ID_ANYWHERE.test(normalized)) return normalized;
   let fence: { char: string; length: number } | null = null;
   let comment = false;
-  const lines = sourceLines(normalized);
-  let at = 0;
-  for (const line of lines) {
-    const lineEnd = at + line.length;
+  const out: string[] = [];
+  for (const line of sourceLines(normalized)) {
     if (fence) {
+      out.push(line);
       if (closesFence(line, fence)) fence = null;
-      at = lineEnd + 1;
       continue;
     }
-    const open = fenceOpen(line);
-    if (!comment && open) {
-      fence = open;
-      at = lineEnd + 1;
-      continue;
+    if (!comment) {
+      const open = fenceOpen(line);
+      if (open) {
+        fence = open;
+        out.push(line);
+        continue;
+      }
+      if (!line.includes("%%") && !BLOCK_ID_LINE.test(line)) {
+        out.push(line);
+        continue;
+      }
     }
-    let k = at;
-    while (k < lineEnd) {
+    const chars = line.split("");
+    let k = 0;
+    while (k < line.length) {
       if (comment) {
-        const close = normalized.indexOf("%%", k);
-        if (close < 0 || close >= lineEnd) {
-          blank(out, k, lineEnd);
-          k = lineEnd;
+        const close = line.indexOf("%%", k);
+        if (close < 0) {
+          blankLine(chars, k, line.length);
+          k = line.length;
           break;
         }
-        blank(out, k, close + 2);
+        blankLine(chars, k, close + 2);
         k = close + 2;
         comment = false;
         continue;
       }
-      if (normalized.startsWith("%%", k)) {
-        blank(out, k, k + 2);
+      if (line.startsWith("%%", k)) {
+        blankLine(chars, k, k + 2);
         k += 2;
         comment = true;
         continue;
       }
-      if (normalized[k] === "`") {
+      if (line[k] === "`") {
         // Inline code keeps its text: no comment starts inside it.
         let n = 1;
-        while (normalized[k + n] === "`") n++;
-        const close = normalized.indexOf("`".repeat(n), k + n);
-        k = close < 0 || close >= lineEnd ? lineEnd : close + n;
+        while (line[k + n] === "`") n++;
+        const close = line.indexOf("`".repeat(n), k + n);
+        k = close < 0 ? line.length : close + n;
         continue;
       }
       k++;
     }
     if (!comment) {
-      // A block id is the last thing on its line, after white space.
-      const m = /(?:^|[ \t]+)\^[A-Za-z0-9_-]+[ \t]*$/.exec(normalized.slice(at, lineEnd));
-      if (m) blank(out, at + m.index, lineEnd);
+      const m = BLOCK_ID_LINE.exec(line);
+      if (m) blankLine(chars, m.index, line.length);
     }
-    at = lineEnd + 1;
+    out.push(chars.join(""));
   }
-  return out.join("");
+  return out.join("\n");
 }
 
 /** The text of `inline` nodes, without markup. */
