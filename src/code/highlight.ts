@@ -1,12 +1,12 @@
-// The highlighting spike's TSX side (`docs/highlight-spike.md`): calls the
-// native highlighter, and turns the runs of the visible lines into
-// `EditorDecoration`s. The file's text and the file on disk stay the app's:
-// the decorations only color what is already there.
+// The code view's side of giallo: calls the native highlighter, and turns
+// the runs of the visible lines into `EditorDecoration`s. The file's text and
+// the file on disk stay the app's: the decorations only color what is already
+// there.
 
 import { colorScheme } from "nsh";
 import type { EditorDecoration } from "nsh/base";
 import { Highlight } from "comonad-native";
-import type { Highlighter } from "../app/settings";
+import type { SyntaxTheme } from "../app/theme";
 
 /** A token style the native highlighter gives, for both appearances. */
 export interface HighlightStyle {
@@ -24,6 +24,12 @@ export interface HighlightRun {
   start: number;
   end: number;
   style: number;
+}
+
+/** The giallo themes a session parses with. */
+export interface HighlightThemes {
+  light: SyntaxTheme;
+  dark: SyntaxTheme;
 }
 
 /** What a parse reports: its grammar, line count and the theme's text colors. */
@@ -46,9 +52,9 @@ export interface HighlightSlice {
 }
 
 /**
- * Above this size the experimental highlighter leaves the file to nsh's own
- * colors: a full parse and all its runs would cost more than a reading app
- * should spend on one file. The 26,000-line spike fixture is about 1.3 MB.
+ * Above this size giallo leaves the file to nsh's own colors: a full parse
+ * and all its runs would cost more than a reading app should spend on one
+ * file. The 26,000-line fixture is about 1.3 MB.
  *
  * TSX can only count UTF-16 code units; this is a cheap upper-bound filter.
  * The native `begin` also checks the exact UTF-8 byte length before it parses,
@@ -57,7 +63,7 @@ export interface HighlightSlice {
  */
 export const MAX_HIGHLIGHT_BYTES = 4 * 1024 * 1024;
 
-/** Whether `text` is too large to hand to the experimental highlighter. */
+/** Whether `text` is too large to hand to giallo. */
 export function highlightTooLarge(text: string): boolean {
   return text.length > MAX_HIGHLIGHT_BYTES;
 }
@@ -72,13 +78,13 @@ export interface HighlightSession {
 
 let nextSession = 0;
 
-/** A session for one file and one highlighter; `begin` may be called again after an edit. */
-export function openHighlight(engine: Exclude<Highlighter, "nsh">): HighlightSession {
+/** A session for one file; `begin` may be called again after an edit or theme change. */
+export function openHighlight(themes: HighlightThemes): HighlightSession {
   const id = `highlight-${Date.now()}-${nextSession++}`;
   let finished = false;
   return {
     id,
-    begin: (path, text) => Highlight.begin(id, engine, path, text),
+    begin: (path, text) => Highlight.begin(id, path, text, themes.light.name, themes.dark.name),
     slice: (startLine, endLine) => Highlight.slice(id, startLine, endLine),
     finish() {
       if (finished) return;

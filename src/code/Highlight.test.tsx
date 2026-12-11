@@ -3,11 +3,12 @@ import fs from "fs/promises";
 import path from "path";
 import { Highlight } from "comonad-native";
 import { highlightTooLarge, MAX_HIGHLIGHT_BYTES } from "./highlight";
-import type { Highlighter } from "../app/settings";
-import { removeCopy } from "../testing/testing";
+import { removeCopy, WORK } from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/highlight", import.meta.url).pathname);
-const SHOTS = "/tmp/comonad-tests/highlight-shots";
+
+const LIGHT = "comonad-vscode-light-plus";
+const DARK = "comonad-vscode-dark-plus";
 
 const LANGUAGES = [
   ["tsx", "showcase.tsx"],
@@ -23,20 +24,28 @@ const LANGUAGES = [
 
 type App = Awaited<ReturnType<typeof open>>;
 
-function native(args: string[]) {
+/** A native module stand-in: a folder to open, and a data directory whose `annotations` is the store. */
+function native(folder: string, data: string | null = null) {
   return {
     "comonad-native": {
       "Folders.pick": () => null,
-      "Launch.args": () => args,
+      "Launch.args": () => [folder],
       "Launch.cwd": () => "/",
+      "Launch.storeDirForTests": () => (data ? `${data}/annotations` : null),
     },
   };
 }
 
+async function tempData(name: string): Promise<string> {
+  const dir = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  await fs.mkdir(dir, { recursive: true });
+  return dir;
+}
+
 /** The native highlighter's answer for a file, with its parse time. */
-async function parsed(engine: Exclude<Highlighter, "nsh">, file: string, text: string) {
-  const id = `test-${engine}-${file}-${crypto.randomUUID()}`;
-  const info = await Highlight.begin(id, engine, file, text);
+async function parsed(file: string, text: string) {
+  const id = `test-${file}-${crypto.randomUUID()}`;
+  const info = await Highlight.begin(id, file, text, LIGHT, DARK);
   const slice = await Highlight.slice(id, 0, Math.min(info.lines - 1, 80));
   Highlight.finish(id);
   return { info, slice };
@@ -45,7 +54,7 @@ async function parsed(engine: Exclude<Highlighter, "nsh">, file: string, text: s
 test("giallo highlights every fixture language with VS Code colors", async () => {
   for (const [language, name] of LANGUAGES) {
     const text = await fs.readFile(path.join(FIXTURE, name), "utf8");
-    const { info, slice } = await parsed("giallo", name, text);
+    const { info, slice } = await parsed(name, text);
     expect(info.language).toBe(language === "shell" ? "shellscript" : language);
     expect(info.styles.length).toBeGreaterThan(0);
     // Markdown's first visible lines are a heading and prose, so it may have
@@ -54,80 +63,125 @@ test("giallo highlights every fixture language with VS Code colors", async () =>
   }
 });
 
-test("arborium highlights every fixture language with Zed colors", async () => {
-  for (const [language, name] of LANGUAGES) {
-    const text = await fs.readFile(path.join(FIXTURE, name), "utf8");
-    const { info, slice } = await parsed("arborium", name, text);
-    expect(info.language).toBe(language === "shell" ? "bash" : language);
-    expect(info.styles.length).toBeGreaterThan(0);
-    if (language !== "markdown") expect(slice.runs.length).toBeGreaterThan(0);
-  }
-});
-
-test("a 26,000-line file highlights off the UI thread, and again after a one-line edit", async () => {
+test("a 26,000-line file highlights off the UI thread", async () => {
   const sample = await fs.readFile(path.join(FIXTURE, "showcase.rs"), "utf8");
   const many = sample.repeat(1600);
   const lines = many.split("\n").length;
   expect(lines).toBeGreaterThan(26_000);
-  for (const engine of ["giallo", "arborium"] as const) {
-    const first = await parsed(engine, "big.rs", many);
-    const edited = many.replace("pub retries: u32,", "pub retries: u64,");
-    const second = await parsed(engine, "big.rs", edited);
-    console.log(
-      `${engine}: ${lines} lines, first ${first.info.parseMs.toFixed(1)} ms, after an edit ${second.info.parseMs.toFixed(1)} ms`,
-    );
-    expect(first.info.parseMs).toBeLessThan(30_000);
-    expect(second.info.parseMs).toBeLessThan(30_000);
-    expect(first.slice.runs.length).toBeGreaterThan(100);
-  }
+  const first = await parsed("big.rs", many);
+  console.log(`giallo: ${lines} lines, first ${first.info.parseMs.toFixed(1)} ms, ${first.info.runCount} runs`);
+  // The parse is native and does not block the engine thread; this generous
+  // budget catches an accidental synchronous parse in QuickJS, not a slow machine.
+  expect(first.info.parseMs).toBeLessThan(30_000);
+  expect(first.slice.runs.length).toBeGreaterThan(100);
 });
 
-test("the code view uses the experimental highlighter, and opening stays fast", async () => {
+test("slices of a 26,000-line file stay small and quick", async () => {
+  const sample = await fs.readFile(path.join(FIXTURE, "showcase.rs"), "utf8");
+  const many = sample.repeat(1600);
+  const id = `slices-${crypto.randomUUID()}`;
+  await Highlight.begin(id, "big.rs", many, LIGHT, DARK);
+  const started = performance.now();
+  let runs = 0;
+  for (let i = 0; i < 200; i++) {
+    const top = (i * 137) % 26_000;
+    runs += (await Highlight.slice(id, top, top + 80)).runs.length;
+  }
+  const elapsed = performance.now() - started;
+  Highlight.finish(id);
+  console.log(`200 window slices over 26k lines: ${elapsed.toFixed(1)} ms (${runs} runs)`);
+  // A scroll asks for one window: this must stay well under a frame's budget
+  // even in the headless build. The native release bench is in highlight.rs.
+  expect(elapsed).toBeLessThan(1_000);
+});
+
+test("the code view uses giallo by default and nsh when the setting says so", async () => {
   const colors: Record<string, string> = {};
-  for (const engine of ["nsh", "giallo", "arborium"] as const) {
+  for (const highlighter of ["giallo", "nsh"] as const) {
+    const data = await tempData(`highlight-${highlighter}`);
+    await fs.writeFile(
+      `${data}/settings.json`,
+      JSON.stringify({ theme: "comonad", appearance: "light", highlighter }, null, 2) + "\n",
+    );
     const app = await open("../App.tsx", {
       platform: "macos",
       width: 1000,
       height: 700,
-      storage: { "experimental.highlighter": engine },
-      modules: native([FIXTURE]),
+      modules: native(FIXTURE, data),
     });
     await app.waitFor("id:file-tree");
-    const start = performance.now();
     await app.press("text:showcase.rs");
     await app.waitFor("id:code-editor");
-    const elapsed = performance.now() - start;
-    // The token itself is colored: `pub` is a keyword in Rust. Wait past the
-    // parse after the opening time `elapsed`: this checks integration, not speed.
     await app.wait(500);
-    const keyword = "id:code-editor >> text:pub >> nth=0";
-    colors[engine] = app.spanStyle(keyword).color;
-    expect(elapsed).toBeLessThan(500);
-    console.log(`open with ${engine}: ${elapsed.toFixed(0)} ms to the text, keyword color ${colors[engine]}`);
+    colors[highlighter] = app.spanStyle("id:code-editor >> text:pub >> nth=0").color;
+    console.log(`code view with ${highlighter}: keyword color ${colors[highlighter]}`);
     app.dispose();
+    await removeCopy(data);
   }
-  // The two experimental highlighters color `fn` as their themes do, and
-  // differently from nsh's own palette.
+  expect(colors.giallo).toBeTruthy();
+  expect(colors.nsh).toBeTruthy();
   expect(colors.giallo).not.toBe(colors.nsh);
-  expect(colors.arborium).not.toBe(colors.nsh);
-  expect(colors.giallo).not.toBe(colors.arborium);
 }, 60_000);
 
-test("the Markdown harness gives code blocks the native colors", async () => {
-  for (const engine of ["giallo", "arborium"] as const) {
-    const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
-      platform: "macos",
-      width: 1000,
-      height: 700,
-      host: { params: { file: `${FIXTURE}/showcase.md`, root: FIXTURE, engine } },
-    });
-    await app.waitFor("id:markdown-view");
-    await app.waitFor("text:fn");
-    const color = app.spanStyle("text:fn").color;
-    console.log(`harness Markdown with ${engine}: ${color}`);
-    expect(color).toBeTruthy();
-    app.dispose();
-  }
+test("a built-in theme's code colors come from its giallo syntax theme", async () => {
+  const id = `theme-${crypto.randomUUID()}`;
+  const text = "fn main() {}\n";
+  const info = await Highlight.begin(id, "x.rs", text, "github-light", "github-dark");
+  const run = (await Highlight.slice(id, 0, 0)).runs.find((r) => r.start === 0 && r.end === 2);
+  Highlight.finish(id);
+  const expected = info.styles[run!.style].dark.toLowerCase();
+  const data = await tempData("highlight-theme");
+  await fs.writeFile(
+    `${data}/settings.json`,
+    JSON.stringify({ theme: "github", appearance: "dark", highlighter: "giallo" }, null, 2) + "\n",
+  );
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    colorScheme: "dark",
+    modules: native(FIXTURE, data),
+  });
+  await app.waitFor("id:file-tree");
+  await app.press("text:showcase.rs");
+  await app.waitFor("id:code-editor");
+  await app.wait(1000);
+  const actual = app.spanStyle("id:code-editor >> text:fn >> nth=0").color;
+  expect(actual.slice(0, 7)).toBe(expected.slice(0, 7));
+  app.dispose();
+  await removeCopy(data);
+}, 60_000);
+
+test("the Settings switch changes the highlighter and keeps it in settings.json", async () => {
+  const data = await tempData("highlight-switch");
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: native(FIXTURE, data),
+  });
+  await app.waitFor("id:file-tree");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-view");
+  await app.press("id:settings-highlighter:nsh");
+  await app.wait(300);
+  expect(JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8")).highlighter).toBe("nsh");
+  app.dispose();
+  await removeCopy(data);
+});
+
+test("the Markdown harness gives code blocks giallo's colors", async () => {
+  const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    host: { params: { file: `${FIXTURE}/showcase.md`, root: FIXTURE, engine: "giallo" } },
+  });
+  await app.waitFor("id:markdown-view");
+  const code = 'fn main() {\n    let answer = 42;\n    println!("The answer is {answer}");\n}';
+  await app.waitUntil(() => app.spanStyle(`text:${code}`).color === "#0000ffff", { timeout: 3000 });
+  expect(app.spanStyle(`text:${code}`).color).toBe("#0000ffff");
+  app.dispose();
 });
 
 test("an annotated rendered code block keeps its inline annotation marks", async () => {
@@ -136,7 +190,7 @@ test("an annotated rendered code block keeps its inline annotation marks", async
     width: 800,
     height: 400,
   });
-  await app.waitFor("text:fn");
+  await app.waitUntil(() => app.spanStyle("text:fn").color === "#ff0000ff", { timeout: 3000 });
   const style = app.spanStyle("text:fn");
   expect(style.color).toBe("#ff0000ff");
   expect(style.lineThrough).toBe(true);
@@ -145,33 +199,24 @@ test("an annotated rendered code block keeps its inline annotation marks", async
 });
 
 test("unstyled rendered Markdown code uses the highlighter theme's foreground", async () => {
-  const dir = `/tmp/comonad-tests/highlight-foreground-${Date.now()}`;
+  const dir = path.join(WORK, `highlight-foreground-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, "plain.md"), "```text\nplain identifier\n```\n");
-  await fs.writeFile(path.join(dir, "unlabelled.md"), "```\nplain identifier\n```\n");
-  const expected: Record<"giallo" | "arborium", string> = {
-    giallo: "#000000ff",
-    arborium: "#242529ff",
-  };
-  for (const engine of ["giallo", "arborium"] as const) {
-    for (const file of ["plain.md", "unlabelled.md"]) {
-      const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
-        platform: "macos",
-        width: 800,
-        height: 500,
-        host: { params: { file: path.join(dir, file), root: dir, engine } },
-      });
-      await app.waitFor("text:plain identifier");
-      await app.waitUntil(() => app.spanStyle("text:plain identifier").color === expected[engine], { timeout: 3000 });
-      expect(app.spanStyle("text:plain identifier").color).toBe(expected[engine]);
-      app.dispose();
-    }
-  }
+  const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 500,
+    host: { params: { file: path.join(dir, "plain.md"), root: dir, engine: "giallo" } },
+  });
+  await app.waitFor("text:plain identifier");
+  await app.waitUntil(() => app.spanStyle("text:plain identifier").color === "#000000ff", { timeout: 3000 });
+  expect(app.spanStyle("text:plain identifier").color).toBe("#000000ff");
+  app.dispose();
   await removeCopy(dir);
 });
 
 test("a Markdown fence over the byte budget is not parsed", async () => {
-  const dir = `/tmp/comonad-tests/highlight-big-fence-${Date.now()}`;
+  const dir = path.join(WORK, `highlight-big-fence-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
   const code = "z".repeat(MAX_HIGHLIGHT_BYTES + 1024);
   await fs.writeFile(path.join(dir, "big.md"), "```text\n" + code + "\n```\n");
@@ -182,27 +227,33 @@ test("a Markdown fence over the byte budget is not parsed", async () => {
     host: { params: { file: path.join(dir, "big.md"), root: dir, engine: "giallo" } },
   });
   await app.waitFor("id:markdown-view");
-  // The point is that this returns without a full parse or a session: the
-  // text can be plain while it is far over the budget.
   await app.wait(100);
   app.dispose();
   await removeCopy(dir);
 });
 
-test("a Markdown fence over the line limit renders plain", async () => {
-  const dir = `/tmp/comonad-tests/highlight-long-fence-${Date.now()}`;
+test("a long Markdown fence renders only its visible window", async () => {
+  const dir = path.join(WORK, `highlight-long-fence-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
-  const code = Array.from({ length: 2001 }, () => "fn").join("\n");
-  await fs.writeFile(path.join(dir, "long.md"), "```rust\n" + code + "\n```\n");
+  const lines = Array.from({ length: 2001 }, (_, i) => `let value${String(i).padStart(4, "0")} = ${i};`);
+  await fs.writeFile(path.join(dir, "long.md"), "```rust\n" + lines.join("\n") + "\n```\n");
   const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
     platform: "macos",
     width: 800,
     height: 500,
     host: { params: { file: path.join(dir, "long.md"), root: dir, engine: "giallo" } },
   });
-  await app.waitFor("text:fn");
-  await app.wait(300);
-  expect(app.spanStyle("text:fn >> nth=0").color).not.toBe("#0000ffff");
+  await app.waitFor("text:let value0000 = 0;");
+  // The fence has 2,001 lines; only its viewport (and a little beyond) is in
+  // QuickJS, so the rendered rows are far fewer than 2,001.
+  const rows = () => app.texts().filter((text) => text.startsWith("let value"));
+  expect(rows().length).toBeGreaterThan(0);
+  expect(rows().length).toBeLessThan(100);
+  const before = rows().join(" ");
+  await app.scroll("id:markdown-code-scroll", 900);
+  await app.wait(150);
+  expect(rows().join(" ")).not.toBe(before);
+  expect(rows().length).toBeLessThan(100);
   app.dispose();
   await removeCopy(dir);
 });
@@ -211,7 +262,7 @@ test("text over the highlighter budget is left to nsh", async () => {
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES))).toBe(false);
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES + 1))).toBe(true);
 
-  const dir = `/tmp/comonad-tests/highlight-huge-${Date.now()}`;
+  const dir = path.join(WORK, `highlight-huge-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
   const line = "fn f() {}\n";
   const text = line.repeat(Math.ceil((MAX_HIGHLIGHT_BYTES + 1024) / line.length));
@@ -220,139 +271,37 @@ test("text over the highlighter budget is left to nsh", async () => {
     platform: "macos",
     width: 1000,
     height: 700,
-    storage: { "experimental.highlighter": "giallo" },
-    modules: native([dir]),
+    modules: native(dir),
   });
   await app.waitFor("id:file-tree");
   const start = performance.now();
   await app.press("text:huge.rs");
   await app.waitFor("id:code-editor");
   const elapsed = performance.now() - start;
-  console.log(`open over-budget file with giallo: ${elapsed.toFixed(0)} ms to the text`);
-  expect(elapsed).toBeLessThan(1000);
+  console.log(`open over-budget file: ${elapsed.toFixed(0)} ms to the text`);
+  expect(elapsed).toBeLessThan(1_000);
   app.dispose();
   await removeCopy(dir);
 }, 60_000);
 
-test("rendered Markdown code blocks take the experimental highlighter's colors", async () => {
-  const colors: Record<string, string> = {};
-  for (const engine of ["giallo", "arborium"] as const) {
-    const app = await open("../App.tsx", {
-      platform: "macos",
-      width: 1000,
-      height: 700,
-      storage: { "experimental.highlighter": engine },
-      modules: native([FIXTURE]),
-    });
-    await app.waitFor("id:file-tree");
-    // The setting is read from storage on a promise; let it reach the signal.
-    await app.wait(200);
-    await app.press("text:showcase.md");
-    await app.waitFor("text:fn");
-    await app.wait(500);
-    colors[engine] = app.spanStyle("text:fn").color;
-    console.log(`rendered Markdown code block with ${engine}: keyword color ${colors[engine]}`);
-    app.dispose();
-  }
-  expect(colors.giallo).not.toBe(colors.arborium);
-});
-
 test("opening a 26,000-line file still shows its text within today's time", async () => {
-  const dir = `/tmp/comonad-tests/highlight-big-${Date.now()}`;
+  const dir = path.join(WORK, `highlight-big-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
   const sample = await fs.readFile(path.join(FIXTURE, "showcase.rs"), "utf8");
   await fs.writeFile(path.join(dir, "big.rs"), sample.repeat(1600));
-  for (const engine of ["nsh", "giallo", "arborium"] as const) {
-    const app = await open("../App.tsx", {
-      platform: "macos",
-      width: 1000,
-      height: 700,
-      storage: { "experimental.highlighter": engine },
-      modules: native([dir]),
-    });
-    await app.waitFor("id:file-tree");
-    const start = performance.now();
-    await app.press("text:big.rs");
-    await app.waitFor("id:code-editor");
-    const elapsed = performance.now() - start;
-    console.log(`open 32,001 lines with ${engine}: ${elapsed.toFixed(0)} ms to the text`);
-    expect(elapsed).toBeLessThan(500);
-    app.dispose();
-  }
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: native(dir),
+  });
+  await app.waitFor("id:file-tree");
+  const start = performance.now();
+  await app.press("text:big.rs");
+  await app.waitFor("id:code-editor");
+  const elapsed = performance.now() - start;
+  console.log(`open 32,001 lines with giallo: ${elapsed.toFixed(0)} ms to the text`);
+  expect(elapsed).toBeLessThan(500);
+  app.dispose();
   await removeCopy(dir);
 }, 60_000);
-
-/** Opens the screenshot harness for `file`, or `null` headless (which draws nothing). */
-async function openShot(engine: Highlighter, scheme: "light" | "dark", file: string): Promise<App | null> {
-  const app = await open("../../fixtures/highlight/Harness.tsx", {
-    platform: "macos",
-    width: 1000,
-    height: 700,
-    colorScheme: scheme,
-    host: { params: { file: path.join(FIXTURE, file), root: FIXTURE, engine } },
-  });
-  await app.waitFor("id:code-editor");
-  try {
-    await app.screenshot();
-    return app;
-  } catch {
-    app.dispose();
-    return null;
-  }
-}
-
-/** Opens the rendered Markdown screenshot harness, or `null` headless. */
-async function openMarkdownShot(engine: Highlighter, scheme: "light" | "dark"): Promise<App | null> {
-  const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {
-    platform: "macos",
-    width: 1000,
-    height: 700,
-    colorScheme: scheme,
-    host: { params: { file: path.join(FIXTURE, "showcase.md"), root: FIXTURE, engine } },
-  });
-  await app.waitFor("id:markdown-view");
-  await app.waitFor("text:fn");
-  try {
-    await app.screenshot();
-    return app;
-  } catch {
-    app.dispose();
-    return null;
-  }
-}
-
-test("on screen: rendered Markdown code blocks with the experimental highlighters", async () => {
-  await fs.mkdir(SHOTS, { recursive: true });
-  const probe = await openMarkdownShot("giallo", "light");
-  if (!probe) return;
-  probe.dispose();
-  for (const engine of ["giallo", "arborium"] as const) {
-    for (const scheme of ["light", "dark"] as const) {
-      const app = await openMarkdownShot(engine, scheme);
-      if (!app) return;
-      await app.wait(350);
-      await app.screenshot(`${SHOTS}/rendered-markdown-${engine}-${scheme}.png`);
-      app.dispose();
-    }
-  }
-}, 120_000);
-
-test("on screen: screenshots of every language with each highlighter, light and dark", async () => {
-  await fs.mkdir(SHOTS, { recursive: true });
-  const probe = await openShot("nsh", "light", "showcase.rs");
-  if (!probe) return;
-  probe.dispose();
-  for (const engine of ["nsh", "giallo", "arborium"] as const) {
-    for (const scheme of ["light", "dark"] as const) {
-      for (const [language, file] of LANGUAGES) {
-        const app = await openShot(engine, scheme, file);
-        if (!app) return;
-        // A parse that arrives after the first frame needs no more than the
-        // next frames; the wait makes the screenshot include its colors.
-        await app.wait(350);
-        await app.screenshot(`${SHOTS}/${engine}-${language}-${scheme}.png`);
-        app.dispose();
-      }
-    }
-  }
-}, 300_000);

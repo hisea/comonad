@@ -8,7 +8,7 @@ import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
 import { activeThemeId, setThemeId } from "../app/settings";
-import { COLOR_THEMES } from "../app/theme";
+import { themes } from "../app/theme";
 import { RESULT_LIMIT, type RankedPath } from "./fuzzy";
 import { openPathRanker, type PathRanker } from "./pathRank";
 import { type FileIndex, parseQuickQuery } from "./fileIndex";
@@ -133,7 +133,7 @@ export function QuickOpen(props: {
   const query = signal(props.request.mode === "commands" ? ">" : "");
   const selected = signal(
     props.request.mode === "themes"
-      ? Math.max(0, COLOR_THEMES.findIndex((theme) => theme.id === activeThemeId()))
+      ? Math.max(0, themes().findIndex((theme) => theme.id === activeThemeId()))
       : 0,
   );
   const results = signal<readonly RankedPath[]>([]);
@@ -154,7 +154,7 @@ export function QuickOpen(props: {
     commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
   );
   const count = computed(() =>
-    themeMode() ? COLOR_THEMES.length : commandMode() ? shownCommands().length : recentFiles().length,
+    themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
   );
   const at = computed(() => (count() === 0 ? 0 : Math.min(selected(), count() - 1)));
   const showFileSearch = computed(() => !commandMode() && parsed().text.length > 0);
@@ -273,7 +273,7 @@ export function QuickOpen(props: {
         previewFrom = activeThemeId();
         themeMode.set(true);
         query.set("");
-        selected.set(COLOR_THEMES.findIndex((theme) => theme.id === activeThemeId()));
+        selected.set(themes().findIndex((theme) => theme.id === activeThemeId()));
         if (selected() < 0) selected.set(0);
         previewed = null;
       }
@@ -292,7 +292,7 @@ export function QuickOpen(props: {
   // Preview the selected theme as the list moves; Enter or a press keeps it.
   effect(() => {
     if (!themeMode()) return;
-    const theme = COLOR_THEMES[at()];
+    const theme = themes()[at()];
     if (!theme || theme.id === previewed) return;
     previewed = theme.id;
     setThemeId(theme.id, { persist: false });
@@ -305,7 +305,7 @@ export function QuickOpen(props: {
   };
 
   const chooseTheme = (index: number) => {
-    const theme = COLOR_THEMES[index];
+    const theme = themes()[index];
     if (!theme) return;
     themeKept = true;
     previewFrom = null;
@@ -359,7 +359,7 @@ export function QuickOpen(props: {
             <View class="border-b border-border px-3 py-2">
               <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Color theme</Text>
             </View>
-            <Each of={COLOR_THEMES}>
+            <Each of={themes()}>
               {(theme, i) => (
                 <Button
                   testID={`theme:${theme().id}`}

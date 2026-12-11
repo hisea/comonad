@@ -1,8 +1,13 @@
-// A rendered Markdown code block colored by the experimental highlighter.
-// `TextView`'s `renderCodeBlock` replaces its own syntect rendering for TSX
-// apps; this uses the same native parse and style runs as the code view.
+// A rendered Markdown code block colored by giallo. `TextView`'s
+// `renderCodeBlock` replaces its own syntect rendering for TSX apps; this
+// uses the same native parse and style runs as the code view.
+//
+// A long fence is windowed: the parse stays in Rust and only the rows in the
+// fence's own viewport (plus some) cross into QuickJS. A short one asks for
+// all its runs once. Either way the session is finished when the block
+// unmounts or its text or theme changes.
 
-import { cleanup, colorScheme, computed, effect, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
 import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
@@ -13,16 +18,16 @@ import {
   openHighlight,
   type HighlightSession,
 } from "../code/highlight";
-import { highlighter } from "../app/settings";
-import { codeInputStyle } from "../app/fonts";
+import { activeThemeId, highlighter } from "../app/settings";
+import { themeById } from "../app/theme";
+import { codeInputStyle, codeFontLine } from "../app/fonts";
 
-/** Larger fences render plain: a Markdown block has no scroll window of its own. */
-const MAX_MARKDOWN_FENCE_LINES = 2_000;
-
-/** Whether `text` has more than `max` lines, without splitting all of it. */
-function exceedsLines(text: string, max: number): boolean {
-  return text.split("\n", max + 1).length > max;
-}
+/** Fences up to this many lines ask for all their runs at once; longer ones window. */
+const SHORT_FENCE_LINES = 120;
+/** Lines kept beyond each edge of a long fence's viewport. */
+const OVERSCAN = 20;
+/** The tallest a long fence grows before it scrolls on its own (points). */
+const MAX_FENCE_HEIGHT = 420;
 
 /** One styled piece of a code block line. */
 type StyledSpan = { text: string; style: Record<string, unknown> };
@@ -99,42 +104,113 @@ function styledLines(spans: readonly StyledSpan[]): StyledSpan[][] {
   return lines;
 }
 
+/** The runs of `runs` by line, in one pass. */
+function runsByLine(runs: readonly HighlightRun[]): HighlightRun[][] {
+  const byLine: HighlightRun[][] = [];
+  for (const run of runs) {
+    const line = byLine[run.line];
+    if (line) line.push(run);
+    else byLine[run.line] = [run];
+  }
+  return byLine;
+}
+
+/** One line of code split into its styled pieces. */
+function lineSpans(
+  text: string,
+  runs: readonly HighlightRun[],
+  styles: readonly HighlightInfo["styles"][number][],
+  dark: boolean,
+  fallback: Record<string, unknown>,
+): StyledSpan[] {
+  const out: StyledSpan[] = [];
+  let at = 0;
+  for (const run of runs) {
+    if (run.start > at) out.push({ text: text.slice(at, run.start), style: fallback });
+    const token = styles[run.style];
+    out.push({ text: text.slice(run.start, run.end), style: token ? highlightRunStyle(token, dark) : fallback });
+    at = run.end;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), style: fallback });
+  return out.length > 0 ? out : [{ text: "", style: fallback }];
+}
+
 /** The code block with each token in its theme's color, built from the runs. */
 export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: string }) {
   const runs = signal<HighlightRun[]>([]);
   const info = signal<HighlightInfo | null>(null);
+  const top = signal(0);
+  const viewport = signal(MAX_FENCE_HEIGHT);
   let session: HighlightSession | null = null;
   let generation = 0;
   let slices = 0;
+
+  const code = () => props.block.code;
+  const language = () => props.block.language ?? "";
+  const annotated = () => (props.block.content?.length ?? 0) > 0;
+  const themeOnly = () => annotated() || language() === "";
+  const codeLines = computed(() => code().split("\n"));
+  const windowed = () => !themeOnly() && codeLines().length > SHORT_FENCE_LINES;
+  const rowHeight = () => Math.max(1, codeFontLine());
+
   cleanup(() => {
     generation++;
     session?.finish();
     session = null;
   });
+
+  /** The line window a long fence asks for; short fences and theme-only blocks get all. */
+  const window = (): [number, number] => {
+    const total = codeLines().length;
+    if (!windowed()) return [0, Math.max(0, total - 1)];
+    const height = Math.max(rowHeight(), viewport());
+    const first = Math.max(0, Math.floor(top() / rowHeight()) - OVERSCAN);
+    const last = Math.min(total - 1, Math.ceil((top() + height) / rowHeight()) + OVERSCAN);
+    return [first, Math.max(first, last)];
+  };
+
+  const requestSlice = () => {
+    const parsed = info();
+    const active = session;
+    if (!parsed || !active) return;
+    const [first, last] = window();
+    const mine = ++slices;
+    void active
+      .slice(first, last)
+      .then((part) => {
+        if (mine !== slices || session !== active) return;
+        runs.set(part.runs);
+        // A short fence has all it needs; a long one keeps its session for the next window.
+        if (!windowed()) {
+          active.finish();
+          if (session === active) session = null;
+        }
+      })
+      .catch((e) => console.warn("highlight", e));
+  };
+
   effect(() => {
     const engine = highlighter();
-    const code = props.block.code;
-    const language = props.block.language ?? "";
-    const annotated = (props.block.content?.length ?? 0) > 0;
-    // Annotated content and an unlabelled fence have no code parse: an empty
-    // text is enough to read the theme's foreground, while the content (or
-    // the plain code) supplies the text.
-    const themeOnly = annotated || language === "";
-    // A new source or setting replaces everything this block knew.
+    const theme = themeById(activeThemeId()).syntax;
+    const source = code();
+    const lang = language();
+    const themeOnlyBlock = annotated() || lang === "";
+    // A new source, theme or setting replaces everything this block knew.
     info.set(null);
     runs.set([]);
+    top.set(0);
     generation++;
+    slices++;
     session?.finish();
     session = null;
     if (engine === "nsh") return;
-    if (!themeOnly && (highlightTooLarge(code) || exceedsLines(code, MAX_MARKDOWN_FENCE_LINES))) return;
+    if (!themeOnlyBlock && highlightTooLarge(source)) return;
     const mine = generation;
-    const path = `block.${language || "txt"}`;
     const timer = setTimeout(() => {
-      const next = openHighlight(engine);
+      const next = openHighlight(theme);
       session = next;
       void next
-        .begin(path, themeOnly ? "" : code)
+        .begin(`block.${lang || "txt"}`, themeOnlyBlock ? "" : source)
         .then((parsed) => {
           if (mine !== generation) {
             next.finish();
@@ -146,21 +222,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
             return;
           }
           info.set(parsed);
-          if (themeOnly) {
-            next.finish();
-            if (session === next) session = null;
-            return;
-          }
-          const request = ++slices;
-          void next
-            .slice(0, Math.max(0, parsed.lines - 1))
-            .then((part) => {
-              if (mine !== generation || request !== slices) return;
-              runs.set(part.runs);
-              next.finish();
-              if (session === next) session = null;
-            })
-            .catch((e) => console.warn("highlight", e));
+          requestSlice();
         })
         .catch((e) => {
           next.finish();
@@ -168,58 +230,101 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
           console.warn("highlight", e);
         });
     }, 30);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      generation++;
+      session?.finish();
+      session = null;
+    };
   });
 
-  const lines = computed((): StyledSpan[][] => {
-    const content = props.block.content;
+  const dark = computed(() => colorScheme() === "dark");
+  const fallback = computed((): Record<string, unknown> => {
     const parsed = info();
-    const dark = colorScheme() === "dark";
-    const fallback: Record<string, unknown> = parsed ? { color: highlightTextColor(parsed, dark) } : {};
-    if (content?.length) return styledLines(inlineSpans(content, fallback));
-    const code = props.block.code.split("\n");
-    if (!parsed) return code.map((text) => [{ text, style: {} }]);
-    // One pass over the runs: a filter per source line is quadratic.
-    const byLine: HighlightRun[][] = [];
-    for (const run of runs()) {
-      const line = byLine[run.line];
-      if (line) line.push(run);
-      else byLine[run.line] = [run];
-    }
-    return code.map((text, line) => {
-      const here = byLine[line] ?? [];
-      const out: StyledSpan[] = [];
-      let at = 0;
-      for (const run of here) {
-        const start = run.start;
-        const end = run.end;
-        if (start > at) out.push({ text: text.slice(at, start), style: fallback });
-        const token = parsed.styles[run.style];
-        out.push({ text: text.slice(start, end), style: token ? highlightRunStyle(token, dark) : fallback });
-        at = end;
-      }
-      if (at < text.length) out.push({ text: text.slice(at), style: fallback });
-      return out.length > 0 ? out : [{ text: "", style: fallback }];
-    });
+    return parsed ? { color: highlightTextColor(parsed, dark()) } : {};
   });
+  const annotatedLines = computed(() => {
+    const content = props.block.content;
+    if (!content?.length) return null;
+    return styledLines(inlineSpans(content, fallback()));
+  });
+  const rows = computed((): StyledSpan[][] => {
+    const content = annotatedLines();
+    if (content) return content;
+    const all = codeLines();
+    const parsed = info();
+    const [first, last] = window();
+    if (!parsed) return all.slice(first, last + 1).map((text) => [{ text, style: {} }]);
+    const byLine = runsByLine(runs());
+    const out: StyledSpan[][] = [];
+    for (let line = first; line <= last; line++) {
+      out.push(lineSpans(all[line] ?? "", byLine[line] ?? [], parsed.styles, dark(), fallback()));
+    }
+    return out;
+  });
+  const first = computed(() => (annotatedLines() || !windowed() ? 0 : window()[0]));
+
+  // A short fence is one selectable Text, as TextView's own code block was:
+  // its newlines and annotation marks stay together. A long one draws only
+  // its visible rows, each a line of its own.
+  const shortContent = () => (
+    <Text class="font-mono whitespace-nowrap text-foreground" style={codeInputStyle()}>
+      <Each of={rows()}>
+        {(line, i) => (
+          <>
+            <If when={i() > 0}>
+              <Text>{"\n"}</Text>
+            </If>
+            <Each of={line()}>{(span) => <Text style={span().style}>{span().text}</Text>}</Each>
+          </>
+        )}
+      </Each>
+    </Text>
+  );
+
+  const longContent = () => (
+    <>
+      <If when={first() > 0}>
+        <View style={{ height: first() * rowHeight() }} />
+      </If>
+      <Each of={rows()}>
+        {(line) => (
+          <View class="flex-row" style={{ height: rowHeight() }}>
+            <Text class="font-mono whitespace-nowrap text-foreground" style={codeInputStyle()}>
+              <Each of={line()}>{(span) => <Text style={span().style}>{span().text}</Text>}</Each>
+            </Text>
+          </View>
+        )}
+      </Each>
+      <If when={first() + rows().length < codeLines().length}>
+        <View style={{ height: (codeLines().length - first() - rows().length) * rowHeight() }} />
+      </If>
+    </>
+  );
 
   return (
     <View class="rounded-md border border-border bg-muted/50 px-3 py-2">
-      <View class="flex-col">
-        <Each of={lines()}>
-          {(line) => (
-            <View class="flex-row">
-              <Each of={line()}>
-                {(span) => (
-                  <Text class="font-mono text-foreground" style={{ ...codeInputStyle(), ...span().style }}>
-                    {span().text}
-                  </Text>
-                )}
-              </Each>
-            </View>
-          )}
-        </Each>
-      </View>
+      <If when={windowed()}>
+        <Scroll
+          testID="markdown-code-scroll"
+          class="flex-col"
+          style={{ maxHeight: MAX_FENCE_HEIGHT }}
+          scrollEventThrottle={16}
+          onScroll={(e) => {
+            top.set(e.offset.y);
+            viewport.set(e.size.height);
+            requestSlice();
+          }}
+        >
+          {longContent()}
+        </Scroll>
+      </If>
+      <If when={!windowed() && annotatedLines() !== null}>
+        <View class="flex-col">{longContent()}</View>
+      </If>
+      <If when={!windowed() && annotatedLines() === null}>
+        <View class="flex-col">{shortContent()}</View>
+      </If>
     </View>
   );
 }

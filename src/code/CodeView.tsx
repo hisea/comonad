@@ -34,7 +34,8 @@ import {
   type HighlightSession,
 } from "./highlight";
 import type { FileSession } from "../files/session";
-import { highlighter } from "../app/settings";
+import { highlighter, activeThemeId } from "../app/settings";
+import { themeById } from "../app/theme";
 import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
 
 /** A plain message in place of the editor. */
@@ -171,8 +172,8 @@ function TextView(props: {
   const lines = computed(() => props.text.split("\n"));
   const { live, stale } = fileAnnotations(props);
 
-  // The experimental highlighter: the visible lines' runs, colored by the
-  // session's parse. `nsh` leaves the editor's own colors on, today's behavior.
+  // giallo: the visible lines' runs, colored by the session's parse. `nsh`
+  // leaves the editor's own colors on, the fallback behavior.
   const visibleTop = signal(0);
   const visibleBottom = signal(80);
   const runs = signal<HighlightRun[]>([]);
@@ -190,6 +191,7 @@ function TextView(props: {
     const engine = highlighter();
     const value = props.value;
     const file = props.file;
+    const syntax = themeById(activeThemeId()).syntax;
     // A new parse clears the old colors at once: they belong to other text.
     parse.set(null);
     runs.set([]);
@@ -203,7 +205,7 @@ function TextView(props: {
     }
     const mine = ++generation;
     const timer = setTimeout(() => {
-      const next = openHighlight(engine);
+      const next = openHighlight(syntax);
       session?.finish();
       session = next;
       void next

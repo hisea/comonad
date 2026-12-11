@@ -48,7 +48,7 @@ import type { FindSession } from "../code/FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./marks";
 import { placeSelection, type RenderedSelection } from "./selection";
 import { type BlockMap, blockMap, markDocument } from "./sourceMap";
-import { highlighter, refreshHighlighter } from "../app/settings";
+import { highlighter } from "../app/settings";
 import { zoomLevel } from "../app/zoom";
 import { codeFontLine, readingColumnWidth, readingFontLine, readingTextStyles } from "../app/fonts";
 
@@ -155,7 +155,6 @@ export function MarkdownView(props: {
   const docs = blockDocuments(props.file, props.root);
   // `open`'s test storage can be seeded after this module loaded: read the
   // setting again as the view appears.
-  effect(() => void refreshHighlighter());
   const blocks = computed(() => {
     const next = splitMarkdown(props.text);
     docs.update(next);

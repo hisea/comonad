@@ -1,0 +1,42 @@
+{
+  "themes": [
+    {
+      "name": "Fixture Zed Light",
+      "appearance": "light",
+      "style": {
+        "background": "#fafafa",
+        "text": "#2e3440",
+        "editor.background": "#ffffff",
+        "editor.foreground": "#2e3440",
+        "border": "#d8dee9",
+        "button.background": "#35608d",
+        "syntax": {
+          "text": "#2e3440",
+          "keyword": { "color": "#aa0000", "font_style": "italic" },
+          "string": "#008800",
+          "comment": { "color": "#888888", "font_style": "italic" },
+          "title": { "color": "#0000aa", "font_weight": 700 }
+        }
+      }
+    },
+    {
+      "name": "Fixture Zed Dark",
+      "appearance": "dark",
+      "style": {
+        "background": "#1b1f24",
+        "text": "#d8dee9",
+        "editor.background": "#101418",
+        "editor.foreground": "#d8dee9",
+        "border": "#3b4252",
+        "button.background": "#88c0d0",
+        "syntax": {
+          "text": "#d8dee9",
+          "keyword": { "color": "#ff5555", "font_style": "italic" },
+          "string": "#a3be8c",
+          "comment": { "color": "#8f8f8f", "font_style": "italic" },
+          "title": { "color": "#88c0d0", "font_weight": 700 }
+        }
+      }
+    }
+  ]
+}
