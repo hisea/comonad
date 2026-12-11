@@ -4,6 +4,16 @@
 
 import fs from "fs/promises";
 import process from "process";
+import { Images } from "comonad-native";
+
+/** An image blob from git: a data URI and its details (the Rust module reads the header). */
+export interface GitBlob {
+  data: string;
+  format: string;
+  width: number;
+  height: number;
+  size: number;
+}
 
 /** What a git command gave. */
 export interface GitOutput {
@@ -31,6 +41,8 @@ export interface GitStream {
 
 /** Runs git with `args` in one folder. Rejects only when git could not be run at all. */
 export type Git = ((args: readonly string[]) => Promise<GitOutput>) & {
+  /** The bytes of blob `id`, for formats text cannot carry; `null` when it cannot be read. `allowLarge`: the user chose Open anyway. */
+  blob?: (id: string, allowLarge?: boolean) => Promise<GitBlob | null>;
   /** Runs git and streams its output; when it is absent, callers fall back to `Git`. */
   stream?: (args: readonly string[], handlers: GitStreamHandlers) => Promise<GitStream>;
 };
@@ -64,6 +76,7 @@ export function gitIn(folder: string, cwd: string = gitCwd()): Git {
     const out = await process.run("git", [...line, ...args], { cwd, timeoutMs: 20_000 });
     return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };
   }) as Git;
+  git.blob = async (id: string, allowLarge = false) => Images.gitBlob(folder, id, allowLarge);
   git.stream = async (args, handlers) => {
     await start();
     const child = process.spawn("git", [...line, ...args], { cwd, timeoutMs: 20_000 });

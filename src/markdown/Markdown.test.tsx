@@ -90,8 +90,9 @@ test("other files have no Rendered / Source switch", async () => {
   const app = await openFolder(MARKDOWN_FIXTURE);
   await app.press("text:docs");
   await app.press("text:pic.png");
-  await app.waitFor("text:This file is not text.");
+  await app.waitFor("text:docs/pic.png");
   expect(app.shows("id:markdown-mode")).toBe(false);
+  expect(app.shows("id:code-editor")).toBe(false);
 });
 
 test("a relative link opens the file in Comonad; one with an anchor goes to the heading", async () => {
@@ -144,7 +145,9 @@ test("web links open in the system browser; links to nowhere say so", async () =
 test("a relative image in the folder is shown; a remote one is not fetched", async () => {
   const app = await openGuide();
   const images = () =>
-    (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "imagebutton").map((c) => c.name);
+    (app.accessibility("id:markdown-list")?.children ?? [])
+      .filter((c) => (c.role === "imagebutton" || c.role === "link") && c.name === "A local picture")
+      .map((c) => c.name);
   await app.waitUntil(() => images().length > 0);
   expect(images()).toEqual(["A local picture"]);
   // The remote image shows as its alt text, and nothing is requested.

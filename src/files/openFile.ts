@@ -181,6 +181,20 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       });
       return;
     }
+    if (before.kind === "image" && next.kind === "image") {
+      // A replaced image, even one of the same size: its URL changes with its mtime.
+      clearNotice();
+      batch(() => {
+        content.set(next);
+        changes.set([]);
+        state.set("changed");
+      });
+      noticeTimer = setTimeout(() => {
+        noticeTimer = undefined;
+        if (!closed && state() === "changed") state.set("inStep");
+      }, noticeMs);
+      return;
+    }
     if (before.kind !== "text" && before.kind === next.kind && newText === null) {
       // Still not text: nothing to show differently.
       if (wasGone) state.set("inStep");

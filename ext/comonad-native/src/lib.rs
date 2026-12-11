@@ -15,6 +15,7 @@ pub mod changed_lines;
 pub mod fonts;
 pub mod git_parse;
 pub mod highlight;
+pub mod images;
 pub mod mcp;
 pub mod quick_open;
 pub mod search;
@@ -32,6 +33,7 @@ fn native(registry: &mut Registry) {
         .module::<Dirs>()
         .module::<Files>()
         .module::<Mcp>()
+        .module::<images::Images>()
         .module::<fonts::Fonts>()
         .module::<highlight::Highlight>()
         .module::<search::Search>()

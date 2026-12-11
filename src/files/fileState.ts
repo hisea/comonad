@@ -28,12 +28,16 @@ export function fileState(disk: DiskState, unsaved: boolean, diskMoved: boolean)
 }
 
 /** What the status line says of `state`; `gone`: the file is deleted or renamed. */
-export function stateText(state: FileState, gone: boolean): string {
+export function stateText(state: FileState, gone: boolean, kind: "text" | "image" = "text"): string {
   switch (state) {
     case "inStep":
       return "In step with the disk";
     case "changed":
-      return gone ? "Deleted or renamed on disk: showing the last text read" : "Changed on disk: reloaded";
+      return gone
+        ? kind === "image"
+          ? "Deleted or renamed on disk: this image is gone"
+          : "Deleted or renamed on disk: showing the last text read"
+        : "Changed on disk: reloaded";
     case "unsaved":
       return "Unsaved changes";
     case "conflict":

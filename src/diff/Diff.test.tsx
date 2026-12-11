@@ -233,13 +233,14 @@ test("a byte order mark is not a change of the first line; one added or removed 
 test("a binary file and a file too large show a note; a 10,000-line change shows", async () => {
   const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i}`).join("\n") + "\n";
   const { app, dir } = await openChanged("diff-large", {
-    status: untracked("image.png") + untracked("huge.txt") + modified("big.txt"),
+    status: untracked("data.bin") + untracked("huge.txt") + modified("big.txt"),
     answers: blob("big.txt", "ddd1", lines(10_000, "old")),
   });
+  await fs.writeFile(path.join(dir, "data.bin"), new Uint8Array([0, 1, 2, 255]));
   await fs.writeFile(path.join(dir, "huge.txt"), lines(100_001, "x"));
   await fs.writeFile(path.join(dir, "big.txt"), lines(10_000, "new"));
 
-  await app.press("id:change:image.png");
+  await app.press("id:change:data.bin");
   await app.waitFor("text:This file is not text: there is no diff to show.");
   expect(app.shows("id:diff-view")).toBe(false);
 

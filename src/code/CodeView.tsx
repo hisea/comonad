@@ -20,6 +20,8 @@ import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { editorText } from "../files/edit";
 import { type FileContent, READ_LIMIT } from "../files/file";
+import { ImageView } from "../images/ImageView";
+import { isImage, isSvg } from "../images/image";
 import { type FileState, STATE_CLASS, stateText } from "../files/fileState";
 import { bindCommands } from "../app/commands";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
@@ -585,12 +587,12 @@ function FileHeader(props: {
 }
 
 /** The open file's status line: one of the four states, in words, in its color. */
-function StatusLine(props: { state: FileState; gone: boolean }) {
+function StatusLine(props: { state: FileState; gone: boolean; kind?: "text" | "image" }) {
   return (
     <View class="flex-row items-center gap-1.5 border-t border-border px-3 py-1">
       <Text class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>●</Text>
       <Text testID={`status:${props.state}`} class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>
-        {stateText(props.state, props.gone)}
+        {stateText(props.state, props.gone, props.kind ?? "text")}
       </Text>
     </View>
   );
@@ -697,6 +699,13 @@ function FileView(props: {
   // The editor stays while there are edits, even when the file on disk is no longer text.
   const isText = computed(() => open.content()?.kind === "text");
   const showsText = computed(() => isText() || s.unsaved());
+  const svg = isSvg(file);
+  const image = computed(() => {
+    const c = open.content();
+    return c?.kind === "image" ? c : null;
+  });
+  /** Shown by the image viewer: a bitmap, or an SVG in its rendered mode. */
+  const showsImage = computed(() => image() !== null || (svg && isText() && s.mode() === "rendered"));
 
   // Resolving a conflict, each way after the user confirms it.
   const name = path.basename(file);
@@ -804,7 +813,7 @@ function FileView(props: {
         category: "View",
         key: MARKDOWN_TOGGLE_KEY,
         keyOptions: { when: "always" },
-        when: () => markdown && showsText(),
+        when: () => markdown || svg,
         run: () => void setMode(s.mode() === "rendered" ? "source" : "rendered"),
       },
     ]),
@@ -855,97 +864,119 @@ function FileView(props: {
           onToggle: toggle,
           onSave: () => void s.save(),
         }}
-        mode={markdown && showsText() ? s.mode() : null}
+        mode={markdown || svg ? (showsText() ? s.mode() : null) : null}
         onMode={(m) => void setMode(m)}
       />
       <If when={open.content()}>
         {(content) => (
           // The editor stays while the text changes, so a reload keeps the scroll position.
-          <If when={content().kind === "text" || s.unsaved()} else={<Message text={describe(content())} />}>
-            <If when={s.conflict()}>
-              <ConflictBar
+          <If
+            when={showsImage()}
+            else={
+              <If when={content().kind === "text" || s.unsaved()} else={<Message text={describe(content())} />}>
+                <If when={s.conflict()}>
+                  <ConflictBar
+                    gone={s.gone()}
+                    comparing={comparing()}
+                    onKeepMine={() => void keepMine()}
+                    onTakeDisk={() => void takeDisk()}
+                    onCompare={() => comparing.update((v) => !v)}
+                  />
+                </If>
+                <If when={find.open() && !comparing()}>
+                  <FindBar find={find} />
+                </If>
+                {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
+                <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>
+                  <TextView
+                    file={file}
+                    path={relative}
+                    value={s.value()}
+                    text={s.text()}
+                    editable={s.editable()}
+                    onEdit={(next) => s.edit(next)}
+                    decorations={decorations()}
+                    notes={props.notes}
+                    reveal={props.reveal}
+                    filter={props.filter}
+                    onEditor={(e) => (editor = e)}
+                    goTo={props.goTo}
+                    active={!rendered(s.mode(), markdown, showsText()) && !comparing()}
+                    find={find}
+                    selection={s.selection()}
+                    onSelection={(selection) => s.setSelection(selection)}
+                    topLine={s.topLine()}
+                    onTopLine={(line) => {
+                      s.setTopLine(line);
+                      props.onTopLine?.(file, line);
+                    }}
+                  />
+                </View>
+                <If when={comparing()}>
+                  {/* The disk's version on the left, mine on the right. */}
+                  <DiffView
+                    testID="compare-view"
+                    class="flex-1"
+                    oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
+                    newValue={s.value()}
+                    language={name}
+                    fontFamily={codeFontFamily()}
+                    fontSize={codeFontSize()}
+                    lineHeight={codeFontLine()}
+                    styles={{
+                      content: { fontFeatureSettings: codeFontFeatures() },
+                      line: { fontFeatureSettings: codeFontFeatures() },
+                    }}
+                  />
+                </If>
+                <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>
+                  <MarkdownView
+                    file={file}
+                    root={props.root}
+                    text={s.text()}
+                    changedLines={open.changedLines()}
+                    startLine={untracked(s.topLine)}
+                    goToLine={props.goTo}
+                    anchor={props.anchor}
+                    onAnchorLine={(line) => {
+                      if (line !== null) s.setTopLine(line);
+                      props.onAnchorLine?.(file, line);
+                    }}
+                    onOpenFile={props.onOpenFile}
+                    onTopLine={(line) => {
+                      s.setTopLine(line);
+                      props.onTopLine?.(file, line);
+                    }}
+                    path={relative}
+                    notes={props.notes}
+                    filter={props.filter}
+                    find={find}
+                    onOpenImage={(p) => props.onOpenFile?.(p, null)}
+                  />
+                </If>
+              </If>
+            }
+          >
+            {() => (
+              <ImageView
+                file={file}
+                content={
+                  image() ?? {
+                    size: content().kind === "text" ? (content() as { size?: number }).size ?? 0 : 0,
+                    mtimeMs: content().kind === "text" ? (content() as { mtimeMs?: number }).mtimeMs ?? 0 : 0,
+                    format: "svg",
+                  }
+                }
                 gone={s.gone()}
-                comparing={comparing()}
-                onKeepMine={() => void keepMine()}
-                onTakeDisk={() => void takeDisk()}
-                onCompare={() => comparing.update((v) => !v)}
+                zoom={s.imageZoom()}
+                onZoom={(z) => s.setImageZoom(z)}
               />
-            </If>
-            <If when={find.open() && !comparing()}>
-              <FindBar find={find} />
-            </If>
-            {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
-            <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>
-              <TextView
-                file={file}
-                path={relative}
-                value={s.value()}
-                text={s.text()}
-                editable={s.editable()}
-                onEdit={(next) => s.edit(next)}
-                decorations={decorations()}
-                notes={props.notes}
-                reveal={props.reveal}
-                filter={props.filter}
-                onEditor={(e) => (editor = e)}
-                goTo={props.goTo}
-                active={!rendered(s.mode(), markdown, showsText()) && !comparing()}
-                find={find}
-                selection={s.selection()}
-                onSelection={(selection) => s.setSelection(selection)}
-                topLine={s.topLine()}
-                onTopLine={(line) => {
-                  s.setTopLine(line);
-                  props.onTopLine?.(file, line);
-                }}
-              />
-            </View>
-            <If when={comparing()}>
-              {/* The disk's version on the left, mine on the right. */}
-              <DiffView
-                testID="compare-view"
-                class="flex-1"
-                oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
-                newValue={s.value()}
-                language={name}
-                fontFamily={codeFontFamily()}
-                fontSize={codeFontSize()}
-                lineHeight={codeFontLine()}
-                styles={{
-                  content: { fontFeatureSettings: codeFontFeatures() },
-                  line: { fontFeatureSettings: codeFontFeatures() },
-                }}
-              />
-            </If>
-            <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>
-              <MarkdownView
-                file={file}
-                root={props.root}
-                text={s.text()}
-                changedLines={open.changedLines()}
-                startLine={untracked(s.topLine)}
-                goToLine={props.goTo}
-                anchor={props.anchor}
-                onAnchorLine={(line) => {
-                  if (line !== null) s.setTopLine(line);
-                  props.onAnchorLine?.(file, line);
-                }}
-                onOpenFile={props.onOpenFile}
-                onTopLine={(line) => {
-                  s.setTopLine(line);
-                  props.onTopLine?.(file, line);
-                }}
-                path={relative}
-                notes={props.notes}
-                filter={props.filter}
-                find={find}
-              />
-            </If>
+            )}
           </If>
         )}
       </If>
-      <If when={showsText()}>
-        <StatusLine state={s.state()} gone={s.gone()} />
+      <If when={showsText() || showsImage()}>
+        <StatusLine state={s.state()} gone={s.gone()} kind={showsImage() ? "image" : "text"} />
       </If>
     </View>
   );
