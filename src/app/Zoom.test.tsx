@@ -102,12 +102,14 @@ test("rendered Markdown follows the level, its prose and its line heights too", 
   await app.waitUntil(() => app.spanStyle(prose).fontSize > 0);
   closeTo(app.spanStyle(prose).fontSize, 16);
   closeTo(app.spanStyle(prose).lineHeight ?? 0, 27);
+  closeTo(app.layout("id:markdown-column >> nth=0")!.width, 760);
 
   await app.keyboard.press("mod+plus");
   await app.waitFor("text:110%");
   await app.waitUntil(() => app.spanStyle(prose).fontSize > 16);
   closeTo(app.spanStyle(prose).fontSize, 17.6);
   closeTo(app.spanStyle(prose).lineHeight ?? 0, 29.7);
+  closeTo(app.layout("id:markdown-column >> nth=0")!.width, 836);
 });
 
 test("the command palette lists the zoom commands and runs the chosen one", async () => {

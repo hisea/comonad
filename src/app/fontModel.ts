@@ -132,6 +132,57 @@ export function sameFonts(a: FontSettings, b: FontSettings): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The families of a CSS font-family list, most preferred first, unquoted. */
+export function fontFamilies(value: string): string[] {
+  const out: string[] = [];
+  let rest = value;
+  while (rest.length > 0) {
+    rest = rest.trimStart();
+    if (rest.length === 0) break;
+    const quote = rest[0] === '"' || rest[0] === "'" ? rest[0] : null;
+    let family: string;
+    if (quote) {
+      const body = rest.slice(1);
+      let end = body.length;
+      let backslash = false;
+      for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (backslash) backslash = false;
+        else if (c === "\\") backslash = true;
+        else if (c === quote) {
+          end = i;
+          break;
+        }
+      }
+      family = unescapeFamily(body.slice(0, end)).trim();
+      const after = body.slice(end < body.length ? end + 1 : end);
+      const comma = after.indexOf(",");
+      rest = comma >= 0 ? after.slice(comma + 1) : "";
+    } else {
+      const comma = rest.indexOf(",");
+      family = unescapeFamily(rest.slice(0, comma >= 0 ? comma : undefined)).trim();
+      rest = comma >= 0 ? rest.slice(comma + 1) : "";
+    }
+    if (family.length > 0) out.push(family);
+  }
+  return out;
+}
+
+/** A family name with CSS backslash escapes decoded. */
+function unescapeFamily(value: string): string {
+  let out = "";
+  let escaped = false;
+  for (const c of value) {
+    if (escaped) {
+      out += c;
+      escaped = false;
+    } else if (c === "\\") escaped = true;
+    else out += c;
+  }
+  if (escaped) out += "\\";
+  return out;
+}
+
 /** The code font size at `zoom`. */
 export function scaledCodeSize(fonts: FontSettings, zoom: number): number {
   return scaledSize(fonts.code.size, zoom);
@@ -168,6 +219,11 @@ export function readingHeading(
 /** The width of rendered Markdown's column, in points. */
 export function readingWidth(width: ReadingWidth): number {
   return READING_WIDTHS.find((w) => w.id === width)?.width ?? 760;
+}
+
+/** The reading column's width at `zoom`. */
+export function scaledReadingWidth(width: ReadingWidth, zoom: number): number {
+  return scaledSize(readingWidth(width), zoom);
 }
 
 /** The OpenType feature settings for code: ligatures on or off. */
