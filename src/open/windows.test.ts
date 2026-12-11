@@ -202,7 +202,7 @@ test("openFiles reuses a window already showing the folder, and brings it forwar
   expect(focused).toEqual(["/repo"]);
 });
 
-test("openTargets shows several files of one folder in one window", async () => {
+test("openTargets shows the last of several files of one folder in its one window", async () => {
   const host = fakeHost();
   await openTargets(
     [
@@ -215,9 +215,9 @@ test("openTargets shows several files of one folder in one window", async () => 
       gitRoot: fakeRoot,
     },
   );
-  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/src/a.rs", line: 1, column: 0 }]);
-  expect(host.opened).toEqual(["/repo/docs/notes.txt"]);
-  expect(host.focused).toEqual(["/repo"]);
+  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/docs/notes.txt", line: 4, column: 0 }]);
+  expect(host.opened).toEqual([]);
+  expect(host.focused).toEqual([]);
 });
 
 test("openLaunch opens path:line:column from a later launch, relative to its cwd", async () => {

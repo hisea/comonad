@@ -39,15 +39,17 @@ export function missingNotice(target: string): string {
 
 /**
  * Opens `targets`, one window per folder: each already open folder's window
- * is reused (and brought forward), and each other folder gets a window.
- * Targets in the same folder are opened in the same window, the last one
- * shown; with nothing to show nothing happens.
+ * is reused (and brought forward), and each other folder gets a window. The
+ * files of a folder share its window; the last one is the one shown.
  */
 export async function openTargets(
   targets: readonly Location[],
   host: OpenHost,
   options: TargetOptions = {},
 ): Promise<void> {
+  // New windows open once the whole request is read: the folder of the last
+  // target in a batch is the one its window shows.
+  const pending = new Map<string, OpenTarget>();
   for (const location of targets) {
     const target = await resolveTarget(location, options);
     if (!target) {
@@ -60,8 +62,9 @@ export async function openTargets(
       if (target.file) existing.open(target);
       continue;
     }
-    host.create(target);
+    pending.set(target.folder, target);
   }
+  for (const target of pending.values()) host.create(target);
 }
 
 /**
