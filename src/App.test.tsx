@@ -158,6 +158,14 @@ test("a file link opens its folder and shows the file at its line", async () => 
   expect(app.accessibility("role:treeitem[main.rs]")?.selected).toBe(true);
 });
 
+test("a Markdown link with line 1 opens the source, not the rendered view", async () => {
+  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  await app.waitFor("text:No folder open");
+  await app.openWithUrl(openLink(`${FIXTURE}/README.md:1:1`));
+  await app.waitFor("id:code-editor");
+  await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("# Sample"));
+});
+
 test("a link to a missing path shows a quiet notice", async () => {
   const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
   await app.waitFor("text:No folder open");

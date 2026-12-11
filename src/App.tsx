@@ -465,9 +465,9 @@ function FolderView(props: {
         showFile(request.file, {
           line: request.line,
           column: request.column,
-          // A line names a place in the source; a file opened without one keeps
-          // Markdown rendered.
-          source: request.line > 0 || request.column > 0,
+          // A line or column names a place in the source; a file opened
+          // without one keeps Markdown rendered.
+          source: request.explicit === true,
         });
         revealFile.update((r) => ({ file: request.file!, n: (r?.n ?? 0) + 1 }));
       }

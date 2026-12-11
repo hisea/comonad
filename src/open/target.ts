@@ -6,6 +6,7 @@
 import fs from "fs/promises";
 import process from "process";
 import path from "path";
+import { Files } from "comonad-native";
 import { gitCwd } from "../diff/git";
 
 /** A file or folder to show, and the window folder it belongs to. */
@@ -17,6 +18,8 @@ export interface OpenTarget {
   /** Its line and column, from 0. */
   line: number;
   column: number;
+  /** A line or column was named, even the first line or column: show the source there. */
+  explicit?: true;
 }
 
 /** The file's repository root; `null` when it is not in a repository the program can see. */
@@ -53,6 +56,8 @@ export interface PathInfo {
 /** How a target's path is checked and its folder found, for tests to stand in for. */
 export interface TargetOptions {
   stat?(path: string): Promise<PathInfo>;
+  /** Whether the file or folder can be read; the app asks the Rust module, which opens or lists it as the user. */
+  readable?(path: string): Promise<boolean>;
   gitRoot?(folder: string): Promise<string | null>;
 }
 
@@ -72,13 +77,16 @@ export function folderForFile(file: string, root: string | null): string {
  * exist or cannot be read.
  */
 export async function resolveTarget(
-  target: { path: string; line: number; column: number },
+  target: { path: string; line: number; column: number; explicit?: true },
   options: TargetOptions = {},
 ): Promise<OpenTarget | null> {
   const stat = options.stat ?? (async (p: string) => {
     const stats = await fs.stat(p);
     return { isDirectory: stats.isDirectory(), isFile: stats.isFile(), mode: stats.mode };
   });
+  // Tests that stand in for `stat` need not stand in for the disk: the path
+  // they say exists is taken as readable unless they say otherwise.
+  const readable = options.readable ?? (options.stat ? async () => true : (p: string) => Files.readable(p));
   let info: PathInfo;
   try {
     info = await stat(target.path);
@@ -86,11 +94,18 @@ export async function resolveTarget(
     return null;
   }
   const absolute = path.resolve(target.path);
-  if (info.isDirectory) return { folder: absolute, file: null, line: 0, column: 0 };
+  if (info.isDirectory) {
+    // A folder needs read permission to be listed; the mode bits catch the
+    // common case before the read, and `readable` checks the user's rights.
+    if (info.mode !== undefined && (info.mode & 0o444) === 0) return null;
+    if (!(await readable(absolute).catch(() => false))) return null;
+    return { folder: absolute, file: null, line: 0, column: 0 };
+  }
   if (!info.isFile) return null;
   // No read permission bits: the file cannot be read (an ACL could still
-  // allow it, but that is not visible here; the view says so if it opens).
+  // allow it, but the view would show an error rather than open it).
   if (info.mode !== undefined && (info.mode & 0o444) === 0) return null;
+  if (!(await readable(absolute).catch(() => false))) return null;
   const gitRoot = options.gitRoot ?? ((folder: string) => gitRootOf(folder, gitInFolder));
   const root = await gitRoot(path.dirname(absolute)).catch(() => null);
   return {
@@ -98,6 +113,7 @@ export async function resolveTarget(
     file: absolute,
     line: target.line,
     column: target.column,
+    ...(target.explicit ? { explicit: true as const } : {}),
   };
 }
 
@@ -107,8 +123,12 @@ export async function resolveTarget(
  * (which nsh requires for a child) and no index writes.
  */
 async function gitInFolder(args: readonly string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const cwd = gitCwd();
+  // nsh rejects a child whose working directory is missing, as the app's
+  // data directory is on a first launch until something makes it.
+  await fs.mkdir(cwd, { recursive: true }).catch(() => undefined);
   const out = await process.run("git", ["--no-optional-locks", ...args], {
-    cwd: gitCwd(),
+    cwd,
     timeoutMs: 10_000,
   });
   return { code: out.code ?? null, stdout: out.stdout, stderr: out.stderr };

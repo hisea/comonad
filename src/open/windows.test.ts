@@ -63,10 +63,10 @@ function windowFor(folder: string, opened: string[], focused: string[]): OpenWin
 
 test("parseTarget reads a path, a line and a column, 1-based on input", () => {
   expect(parseTarget("/repo/src/a.rs")).toEqual({ path: "/repo/src/a.rs", line: 0, column: 0 });
-  expect(parseTarget("/repo/src/a.rs:12")).toEqual({ path: "/repo/src/a.rs", line: 11, column: 0 });
-  expect(parseTarget("/repo/src/a.rs:12:3")).toEqual({ path: "/repo/src/a.rs", line: 11, column: 2 });
+  expect(parseTarget("/repo/src/a.rs:12")).toEqual({ path: "/repo/src/a.rs", line: 11, column: 0, explicit: true });
+  expect(parseTarget("/repo/src/a.rs:12:3")).toEqual({ path: "/repo/src/a.rs", line: 11, column: 2, explicit: true });
   // A Windows drive letter's colon stays part of the path.
-  expect(parseTarget("C:\\repo\\a.rs:4:5")).toEqual({ path: "C:\\repo\\a.rs", line: 3, column: 4 });
+  expect(parseTarget("C:\\repo\\a.rs:4:5")).toEqual({ path: "C:\\repo\\a.rs", line: 3, column: 4, explicit: true });
   // A folder keeps its name.
   expect(parseTarget("/repo")).toEqual({ path: "/repo", line: 0, column: 0 });
 });
@@ -78,7 +78,7 @@ test("parseTarget refuses an empty or path-less target", () => {
 });
 
 test("parseTarget treats a line 0 as the first line", () => {
-  expect(parseTarget("/a.rs:0:0")).toEqual({ path: "/a.rs", line: 0, column: 0 });
+  expect(parseTarget("/a.rs:0:0")).toEqual({ path: "/a.rs", line: 0, column: 0, explicit: true });
 });
 
 test("resolved makes a relative target absolute against the start directory", () => {
@@ -99,7 +99,7 @@ test("targetsFromArgs skips flags and their values, as the development host pass
 
 test("locationsFromArgs resolves a later launch's relative path against its working directory", () => {
   expect(locationsFromArgs(["src/main.rs:12:3"], "/work/repo")).toEqual([
-    { path: "/work/repo/src/main.rs", line: 11, column: 2 },
+    { path: "/work/repo/src/main.rs", line: 11, column: 2, explicit: true },
   ]);
   expect(locationsFromArgs(["../notes.md"], "/work/repo")).toEqual([
     { path: "/work/notes.md", line: 0, column: 0 },
@@ -129,11 +129,12 @@ test("resolveTarget gives a folder for a directory and the repository root for a
     line: 0,
     column: 0,
   });
-  expect(await resolveTarget({ path: "/repo/src/a.rs", line: 11, column: 2 }, { stat, gitRoot: fakeRoot })).toEqual({
+  expect(await resolveTarget({ path: "/repo/src/a.rs", line: 11, column: 2, explicit: true }, { stat, gitRoot: fakeRoot })).toEqual({
     folder: "/repo",
     file: "/repo/src/a.rs",
     line: 11,
     column: 2,
+    explicit: true,
   });
 });
 
@@ -155,6 +156,18 @@ test("resolveTarget refuses a path", async () => {
 test("resolveTarget refuses a file with no read permission", async () => {
   const stat = async () => ({ isDirectory: false, isFile: true, mode: 0o200 });
   expect(await resolveTarget({ path: "/repo/secret", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
+});
+
+test("resolveTarget refuses a directory without read permission", async () => {
+  const stat = async () => ({ isDirectory: true, isFile: false, mode: 0o111 });
+  expect(await resolveTarget({ path: "/repo/locked", line: 0, column: 0 }, { stat, gitRoot: fakeRoot })).toBe(null);
+});
+
+test("resolveTarget refuses a path the current user cannot read, even with read bits", async () => {
+  const stat = fakeStat({ "/repo/a.rs": "file", "/repo/private": "dir" });
+  const unreadable = async () => false;
+  expect(await resolveTarget({ path: "/repo/a.rs", line: 0, column: 0 }, { stat, readable: unreadable, gitRoot: fakeRoot })).toBe(null);
+  expect(await resolveTarget({ path: "/repo/private", line: 0, column: 0 }, { stat, readable: unreadable, gitRoot: fakeRoot })).toBe(null);
 });
 
 test("openFiles opens a file in its repository window, with the file selected", async () => {
@@ -226,7 +239,7 @@ test("openLaunch opens path:line:column from a later launch, relative to its cwd
     stat: fakeStat({ "/repo/src/main.rs": "file" }),
     gitRoot: fakeRoot,
   });
-  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/src/main.rs", line: 11, column: 2 }]);
+  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/src/main.rs", line: 11, column: 2, explicit: true }]);
 });
 
 test("openLaunch opens a folder named on the command line, and ignores flags", async () => {
@@ -244,7 +257,7 @@ test("openLink opens the target of a comonad://open link", async () => {
     stat: fakeStat({ "/repo/src/a.rs": "file" }),
     gitRoot: fakeRoot,
   });
-  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/src/a.rs", line: 2, column: 1 }]);
+  expect(host.created).toEqual([{ folder: "/repo", file: "/repo/src/a.rs", line: 2, column: 1, explicit: true }]);
   await openLink("comonad://open?target=/missing", host, { stat: fakeStat({}), gitRoot: fakeRoot });
   expect(host.notices).toEqual(["Cannot open /missing"]);
 });

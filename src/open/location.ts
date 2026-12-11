@@ -13,6 +13,8 @@ export interface Location {
   line: number;
   /** The column on that line, from 0. */
   column: number;
+  /** A line or column was named, even the first one: show the source at it. */
+  explicit?: true;
 }
 
 /**
@@ -40,6 +42,7 @@ export function parseTarget(target: string): Location | null {
     path: location.path,
     line: Math.max(0, location.line - 1),
     column: Math.max(0, location.column - 1),
+    ...(trailing ? { explicit: true as const } : {}),
   };
 }
 
