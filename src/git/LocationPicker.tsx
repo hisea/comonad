@@ -71,6 +71,11 @@ function groupOf(row: Row): string {
   return "WORKTREES";
 }
 
+/** A worktree whose folder is gone, or whose git link is broken: choosing it would not reach a usable worktree. */
+function unusableWorktree(row: Row): boolean {
+  return row.missing || row.prunable !== "";
+}
+
 /** The test id of a truncated group's summary row. */
 function moreTestID(row: Row): string {
   if (row.key === "branches") return "location-branch-more";
@@ -85,6 +90,7 @@ export function footerFor(row: Row | null): string[] {
   if (row.kind === "more") return [];
   if (row.kind === "agent") return [`↵ ${row.open ? "Collapse" : "Expand"} agent worktrees`];
   if (row.kind === "worktree") {
+    if (unusableWorktree(row)) return [];
     return row.key.startsWith(path.sep) || row.key.includes("/")
       ? ["↵ Switch here", "⌘↵ New window"]
       : ["↵ Switch here"];
@@ -112,26 +118,27 @@ function RowView(props: { row: Row; selected: () => boolean; onPress: () => void
     );
   }
   if (props.row.kind === "worktree") {
+    const unusable = unusableWorktree(props.row);
     return (
       <Button
         testID={`location-worktree:${props.row.key}`}
-        accessibilityLabel={`${props.row.name}${props.row.missing ? " (missing)" : ""}`}
-        accessibilityState={{ selected: selected(), disabled: props.row.missing }}
-        disabled={props.row.missing}
+        accessibilityLabel={`${props.row.name}${props.row.missing ? " (missing)" : props.row.prunable ? " (prunable)" : ""}`}
+        accessibilityState={{ selected: selected(), disabled: unusable }}
+        disabled={unusable}
         onPress={props.onPress}
-        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""} ${props.row.missing ? "opacity-50" : ""}`}
+        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""} ${unusable ? "opacity-50" : ""}`}
       >
         <Text class="w-3 text-(length:--text-xs) text-foreground">{props.row.current ? "✓" : ""}</Text>
-        <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${props.row.missing ? "text-muted-foreground" : "text-foreground"}`}>
+        <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${unusable ? "text-muted-foreground" : "text-foreground"}`}>
           {props.row.name}
         </Text>
-        <If when={!props.row.missing && props.row.dirty > 0}>
+        <If when={!unusable && props.row.dirty > 0}>
           <Text testID={`location-dirty:${props.row.key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             {`${props.row.dirty} uncommitted`}
           </Text>
         </If>
         <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {props.row.missing ? detailOf(props.row) : props.row.key}
+          {detailOf(props.row)}
         </Text>
         <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {props.row.missing ? "" : props.row.subject || (props.row.branch ?? `detached at ${props.row.short}`)}
@@ -256,6 +263,16 @@ export function LocationPicker(props: {
   });
 
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
+  // Why there is nothing to draw: the folder is not a repository, or reading
+  // it failed. Without this, a non-repository folder would say it has no
+  // branches instead of saying why.
+  const failure = computed(() => {
+    const current = listing();
+    if (!current) return message() || "This folder is not in a git repository.";
+    if (current.state === "ok") return "";
+    if (current.notRepo) return current.message || "This folder is not in a git repository.";
+    return current.message || "Cannot read this repository.";
+  });
   // One pass over the rows the native picker returned; a section header is
   // inserted whenever the group changes.
   const display = computed(() => {
@@ -287,7 +304,7 @@ export function LocationPicker(props: {
       return;
     }
     if (row.kind === "worktree") {
-      if (row.missing) return;
+      if (unusableWorktree(row)) return;
       props.onClose();
       props.onWorktree(worktreeOf(row), options.newWindow === true);
       return;
@@ -336,8 +353,8 @@ export function LocationPicker(props: {
         </View>
         <If when={loaded()} else={<Text class="px-3 py-4 text-(length:--text-sm) text-muted-foreground">Reading branches…</Text>}>
           <If
-            when={listing() !== null}
-            else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{message() || "This folder is not in a git repository."}</Text>}
+            when={failure() === ""}
+            else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{failure()}</Text>}
           >
             <Scroll class="max-h-[380px]">
               <View testID="location-results" class="py-1">
