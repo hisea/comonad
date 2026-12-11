@@ -28,6 +28,9 @@ log = "0.4"
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
 nucleo-matcher = "0.3.1"
 imara-diff = "0.2.0"
+# Filesystem events for the vault index (FSEvents, ReadDirectoryChangesW,
+# inotify): a refresh follows only the paths that changed.
+notify = "9.0.0"
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]

@@ -1,0 +1,223 @@
+// The Backlinks panel: the notes that link to the open note, each link with
+// its line, and the notes that mention the note's name as plain text. Reading
+// only: a press opens the note at the link or the mention. The rows are in
+// virtualized lists, so a note with tens of thousands of backlinks makes only
+// the rows in view.
+
+import { computed, List, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import type { VaultBacklink, VaultMention } from "comonad-native";
+import type { BacklinksState } from "./backlinks";
+
+const MARKDOWN = /\.(md|markdown)$/i;
+
+/** A line with its match picked out: the link's syntax, or the name's words. */
+function Excerpt(props: { text: string; start: number; end: number; testID?: string }) {
+  const before = () => props.text.slice(0, props.start);
+  const match = () => props.text.slice(props.start, props.end);
+  const after = () => props.text.slice(props.end);
+  return (
+    <Text testID={props.testID} class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+      {before()}
+      <Text class="font-medium text-blue-600 dark:text-blue-400">{match()}</Text>
+      {after()}
+    </Text>
+  );
+}
+
+function LinkRow(props: { link: VaultBacklink; onOpen: (file: string, line: number) => void }) {
+  return (
+    <Button
+      testID={`backlink:${props.link.rel}:${props.link.line}:${props.link.matchStart}`}
+      accessibilityLabel={`${props.link.rel}, line ${props.link.line + 1}`}
+      onPress={() => props.onOpen(props.link.path, props.link.line)}
+      class="mx-1 flex-row items-start gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+    >
+      <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+        {`${props.link.line + 1}`}
+      </Text>
+      <Excerpt text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
+    </Button>
+  );
+}
+
+function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line: number) => void }) {
+  return (
+    <Button
+      testID={`mention:${props.mention.rel}:${props.mention.line}:${props.mention.matchStart}`}
+      accessibilityLabel={`${props.mention.rel}, line ${props.mention.line + 1}`}
+      onPress={() => props.onOpen(props.mention.path, props.mention.line)}
+      class="mx-1 flex-row items-start gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+    >
+      <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+        {`${props.mention.line + 1}`}
+      </Text>
+      <Excerpt text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
+    </Button>
+  );
+}
+
+/** The note a group is in: its name, then its folder. */
+function GroupHeader(props: { rel: string; testIDPrefix: string }) {
+  const slash = props.rel.lastIndexOf("/");
+  const name = slash < 0 ? props.rel : props.rel.slice(slash + 1);
+  const folder = slash < 0 ? "" : props.rel.slice(0, slash);
+  return (
+    <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
+      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
+      <If when={folder !== ""}>
+        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
+      </If>
+    </View>
+  );
+}
+
+type BacklinkRow =
+  | { kind: "group"; key: string; rel: string }
+  | { kind: "link"; key: string; link: VaultBacklink };
+
+type MentionRowItem =
+  | { kind: "group"; key: string; rel: string }
+  | { kind: "mention"; key: string; mention: VaultMention };
+
+function BacklinkListRow(props: { row: BacklinkRow; onOpen: (file: string, line: number) => void }) {
+  if (props.row.kind === "group") return <GroupHeader rel={props.row.rel} testIDPrefix="backlink-group" />;
+  return <LinkRow link={props.row.link} onOpen={props.onOpen} />;
+}
+
+function MentionListRow(props: { row: MentionRowItem; onOpen: (file: string, line: number) => void }) {
+  if (props.row.kind === "group") return <GroupHeader rel={props.row.rel} testIDPrefix="unlinked-group" />;
+  return <MentionRow mention={props.row.mention} onOpen={props.onOpen} />;
+}
+
+/**
+ * The open note's backlinks, and its unlinked mentions (collapsed, and found
+ * only when the section is opened). `onOpen` opens a linking note at a line.
+ */
+export function BacklinksPanel(props: {
+  file: string | null;
+  state: BacklinksState;
+  onOpen: (file: string, line: number) => void;
+}) {
+  const note = () => props.file !== null && MARKDOWN.test(props.file);
+  const backlinkRows = computed(() =>
+    props.state.groups().flatMap((group) => [
+      { kind: "group" as const, key: `group:${group.rel}`, rel: group.rel },
+      ...group.links.map((link) => ({
+        kind: "link" as const,
+        key: `link:${link.rel}:${link.line}:${link.matchStart}:${link.matchEnd}`,
+        link,
+      })),
+    ]),
+  );
+  const mentionRows = computed(() =>
+    props.state.mentions().flatMap((group) => [
+      { kind: "group" as const, key: `group:${group.rel}`, rel: group.rel },
+      ...group.mentions.map((mention) => ({
+        kind: "mention" as const,
+        key: `mention:${mention.rel}:${mention.line}:${mention.matchStart}:${mention.matchEnd}`,
+        mention,
+      })),
+    ]),
+  );
+  const unlinkedText = () => {
+    if (!props.state.unlinkedOpen()) return "Unlinked mentions";
+    return props.state.mentionCount() > 0
+      ? `Unlinked mentions · ${props.state.mentionCount()}`
+      : "Unlinked mentions";
+  };
+  return (
+    <View testID="backlinks-panel" class="flex-1">
+      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Backlinks</Text>
+        <If when={note() && props.state.count() > 0}>
+          <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {props.state.count() === 1 ? "1 link" : `${props.state.count()} links`}
+          </Text>
+        </If>
+      </View>
+      <If
+        when={note()}
+        else={
+          <Text testID="backlinks-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+            Open a Markdown note to see its backlinks.
+          </Text>
+        }
+      >
+        <If
+          when={!props.state.loading()}
+          else={
+            <Text class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+              Finding backlinks…
+            </Text>
+          }
+        >
+          <If
+            when={backlinkRows().length > 0}
+            else={
+              <Text testID="no-backlinks" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                No backlinks
+              </Text>
+            }
+          >
+            <List
+              testID="backlinks-list"
+              each={backlinkRows()}
+              keyExtractor={(row) => row.key}
+              class="flex-1"
+              contentClass="py-1"
+            >
+              {(row) => <BacklinkListRow row={row()} onOpen={props.onOpen} />}
+            </List>
+          </If>
+        </If>
+        <View class={`border-t border-border ${props.state.unlinkedOpen() ? "flex-1" : ""}`}>
+          <Button
+            testID="unlinked-toggle"
+            accessibilityLabel={unlinkedText()}
+            accessibilityState={{ expanded: props.state.unlinkedOpen() }}
+            onPress={() => props.state.toggleUnlinked()}
+            class="w-full flex-row items-center gap-1.5 px-3 py-1.5 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+              {props.state.unlinkedOpen() ? "▾" : "▸"}
+            </Text>
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
+          </Button>
+          <If when={props.state.unlinkedOpen()}>
+            <If
+              when={!props.state.mentionsLoading()}
+              else={
+                <Text class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                  Finding mentions…
+                </Text>
+              }
+            >
+              <If
+                when={mentionRows().length > 0}
+                else={
+                  <Text
+                    testID="no-unlinked-mentions"
+                    class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground"
+                  >
+                    No unlinked mentions
+                  </Text>
+                }
+              >
+                <List
+                  testID="unlinked-list"
+                  each={mentionRows()}
+                  keyExtractor={(row) => row.key}
+                  class="flex-1"
+                  contentClass="py-1"
+                >
+                  {(row) => <MentionListRow row={row()} onOpen={props.onOpen} />}
+                </List>
+              </If>
+            </If>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
