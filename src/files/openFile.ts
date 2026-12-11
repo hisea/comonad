@@ -8,8 +8,8 @@
 
 import { batch, signal } from "nsh";
 import fs from "fs/promises";
-import { Files } from "comonad-native";
-import { changedLines, type LineChange } from "../diff/diff";
+import nodePath from "path";
+import { Files } from "comonad-native";import { changedLines, type LineChange } from "../diff/diff";
 import { type FileContent, readFileContent } from "./file";
 
 /**
@@ -343,6 +343,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       if (closed || !isMissingFile()) return { kind: "error", message: "The file is not missing." };
       let result: Awaited<ReturnType<FileCreator>>;
       try {
+        await fs.mkdir(nodePath.dirname(path), { recursive: true });
         result = await create(path, text);
       } catch (e) {
         return { kind: "error", message: messageOf(e) };

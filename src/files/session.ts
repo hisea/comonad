@@ -182,9 +182,10 @@ export function fileSession(file: string): FileSession {
       diskMoved.set(false);
       return;
     }
-    // Replaced on disk by a file that is not text (binary, too large).
+    // Replaced on disk by a file that is not text (binary, too large); a
+    // missing file with a new file's text is simply unsaved.
     if (disk === null) {
-      diskMoved.set(open.content() !== null);
+      diskMoved.set(!open.missing() && open.content() !== null);
       return;
     }
     if (open.state() !== "gone" && editorText(disk) === b) {
