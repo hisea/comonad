@@ -24,7 +24,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
   mention its name or aliases as plain text; reading only, never creating or changing a note.
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
-- **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, so they never conflict with the agent's edits.
+- **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
 - **Edit when needed**: manual save only, with clear and timely status when the file on disk differs from what you see.
 
@@ -168,15 +168,15 @@ claude mcp add --scope user comonad -- comonad-mcp
 command = "comonad-mcp"
 ```
 
-Tools (paths are relative to the folder; `folder` is the absolute path of the folder you opened in Comonad):
+Tools (paths are relative to the folder; `folder` is the absolute path of the folder you opened in Comonad). A folder resolves to the annotation set of the branch checked out there (or of the commit, on a detached HEAD); the tools never return another branch's annotations.
 
-- `list_folders`: the folders that have annotations, with pending and handled counts.
-- `list_annotations(folder, file?, status?)`: `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). A comment made on removed lines in the diff has `removed` set: its quote is the removed code, and its lines are where that code was. One made in the diff also has the `base` the changes were measured against. The result also has the same Markdown text that "Copy for agent" gives. Pending annotations listed here show as sent in the app.
+- `list_folders`: the folders that have annotations, with the branch and commit each set belongs to, and pending and handled counts.
+- `list_annotations(folder, file?, status?)`: the current branch's annotations; `pending` (default), `handled` or `all`. Each annotation has its id, kind, file, current lines, quote, comment or suggestion, and a `stale` flag (its quoted code is gone). A comment made on removed lines in the diff has `removed` set: its quote is the removed code, and its lines are where that code was. One made in the diff also has the `base` the changes were measured against. The result also has the same Markdown text that "Copy for agent" gives, naming the branch and commit at the top. Pending annotations listed here show as sent in the app.
 - `get_annotation(folder, id)`.
 - `mark_handled(folder, id, reply)`: the annotation shows as handled in the app, muted, with the reply under it; it can be reopened or deleted there. The Annotations panel filters pending, handled or all annotations.
 - `reopen(folder, id)`.
 
-The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows), and only there: the app has no option for another place. `comonad-mcp` reads it there by default; its `--data-dir DIR` option is for tests, and must otherwise point at that same directory, or the server does not see the app's annotations. Configure agents without it. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
+The store is in the app's data directory (`~/Library/Application Support/app.comonad` on macOS, `~/.local/share/app.comonad` on Linux, `%APPDATA%\app.comonad` on Windows), and only there: the app has no option for another place. It holds one file per scope, naming the repository's common git directory, the branch or commit, and the worktrees it was seen in. `comonad-mcp` reads it there by default; its `--data-dir DIR` option is for tests, and must otherwise point at that same directory, or the server does not see the app's annotations. Configure agents without it. The app and the server take a lock on the store for each change and merge what the other one wrote, and the app picks up the server's changes within a second.
 
 "Connect an agent", in the app's Annotations panel, shows a `.mcp.json` for the open folder, with a button that copies it; the app never writes it. It starts `comonad-mcp` with no `--data-dir`.
 

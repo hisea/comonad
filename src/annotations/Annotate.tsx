@@ -9,6 +9,7 @@ import { COPY_HINT } from "./copy";
 import { anchor, anchorAll } from "./anchor";
 import type { FolderAnnotations } from "./folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./draw";
+import { scopeKey, scopeLabel } from "./scope";
 import {
   type Annotation,
   type Filter,
@@ -558,12 +559,90 @@ export function AnnotationsPanel(props: {
   const handled = computed(() => props.notes.all().filter(isHandled).length);
   // Pending: neither sent nor handled, what "Copy for agent" copies.
   const pending = computed(() => props.notes.all().filter((a) => a.status === "pending").length);
+  const scopeMenu = signal(false);
+  const shownScope = computed(() => props.notes.scope());
+  const currentName = computed(() => {
+    const s = props.notes.currentScope();
+    return s ? scopeLabel(s) : "the folder";
+  });
   return (
     <View testID="annotations-panel" class="flex-1">
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Annotations</Text>
         <Text testID="pending-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${pending()} pending`}</Text>
+        <Button
+          testID="scope-pill"
+          accessibilityLabel={`Annotations of ${shownScope() ? scopeLabel(shownScope()!) : "the folder"}`}
+          onPress={() => {
+            const open = !scopeMenu();
+            scopeMenu.set(open);
+            if (open) void props.notes.loadScopes();
+          }}
+          class="max-w-[240px] flex-row items-center gap-1 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">◆</Text>
+          <Text testID="scope-name" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+            {shownScope() ? scopeLabel(shownScope()!) : "…"}
+          </Text>
+          <If when={!props.notes.viewingCurrent()}>
+            <Text testID="scope-older" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">older</Text>
+          </If>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
+        </Button>
       </View>
+      <If when={scopeMenu()}>
+        <View testID="scope-menu" class="border-b border-border bg-muted/30 px-2 py-1">
+          <Button
+            testID="scope-current"
+            onPress={() => {
+              scopeMenu.set(false);
+              void props.notes.showCurrent();
+            }}
+            class="flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Now</Text>
+            <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{currentName()}</Text>
+          </Button>
+          <Each of={props.notes.scopes()}>
+            {(s) => (
+              <View class="flex-row items-center rounded-sm">
+                <Button
+                  testID={`scope-entry:${scopeLabel(s().scope)}`}
+                  onPress={() => {
+                    if (shownScope() && scopeKey(shownScope()!) === scopeKey(s().scope)) return;
+                    void props.notes.viewScope(s().scope);
+                  }}
+                  class={`flex-1 flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent ${
+                    shownScope() && scopeKey(shownScope()!) === scopeKey(s().scope) ? "bg-accent" : ""
+                  }`}
+                >
+                  <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{scopeLabel(s().scope)}</Text>
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                    {`${s().scope.short} · ${s().pending} pending`}
+                  </Text>
+                </Button>
+                <SmallButton
+                  testID={`scope-remove:${scopeLabel(s().scope)}`}
+                  label="Remove"
+                  accessibilityLabel={`Remove the annotations of ${scopeLabel(s().scope)}`}
+                  onPress={() => void props.notes.removeStoredScope(s().scope)}
+                />
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={props.notes.renameOffer()}>
+        {(offered) => (
+          <View testID="rename-offer" class="flex-row items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
+            <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+              {`This worktree was on ${scopeLabel(offered().scope)}; use its annotations for ${currentName()}?`}
+            </Text>
+            <SmallButton testID="rename-use" label="Use" accessibilityLabel="Use these annotations" onPress={() => void props.notes.acceptRename()} />
+            <SmallButton testID="rename-dismiss" label="Not now" accessibilityLabel="Keep them where they are" onPress={() => props.notes.dismissRename()} />
+          </View>
+        )}
+      </If>
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
         <Button
           testID="copy-for-agent"

@@ -21,6 +21,7 @@ pub mod images;
 pub mod mcp;
 pub mod picker;
 pub mod quick_open;
+pub mod scope;
 pub mod search;
 pub mod themes;
 pub mod tree_watch;

@@ -4,10 +4,13 @@
 // reading the file expects.
 
 import { type Annotation, type Insertion, type Range, CONTEXT_LENGTH, comparePositions } from "./model";
+import type { Scope } from "./scope";
 
 export interface ExportOptions {
   /** Ids of the annotations whose quote is no longer in the file (see `anchor`). */
   stale?: ReadonlySet<string>;
+  /** The branch and commit the annotations belong to, named at the top. */
+  scope?: Scope;
 }
 
 /**
@@ -27,11 +30,13 @@ export function exportMarkdown(annotations: readonly Annotation[], options: Expo
   }
   const fileCount = new Set(annotations.map((a) => a.path)).size;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const parts = [
-    "# Review notes",
+  const parts = ["# Review notes"];
+  const scopeLine = options.scope ? scopeName(options.scope) : null;
+  if (scopeLine) parts.push(scopeLine);
+  parts.push(
     `${count(annotations.length, "note")} on ${count(fileCount, "file")}. ` +
       "Line numbers are 1-based and refer to the files as they were when the notes were made.",
-  ];
+  );
   // What the notes made in the diff view reviewed.
   const bases = [...new Set(annotations.flatMap((a) => (a.base === undefined ? [] : [a.base])))].sort();
   if (bases.length > 0) parts.push(`Base: the changes against ${bases.map(inlineCode).join(" and against ")}.`);
@@ -62,10 +67,20 @@ export function exportMarkdown(annotations: readonly Annotation[], options: Expo
 export function exportPending(
   annotations: readonly Annotation[],
   stale: ReadonlySet<string>,
+  scope?: Scope,
 ): { text: string; ids: string[] } | null {
   const pending = annotations.filter((a) => a.status === "pending");
   if (pending.length === 0) return null;
-  return { text: exportMarkdown(pending, { stale }), ids: pending.map((a) => a.id) };
+  return { text: exportMarkdown(pending, { stale, scope }), ids: pending.map((a) => a.id) };
+}
+
+/** The branch and commit the notes belong to; nothing for a folder outside a repository. */
+function scopeName(scope: Scope): string | null {
+  if (scope.kind !== "repo") return null;
+  const at = scope.short || scope.commit.slice(0, 8);
+  return scope.branch !== null
+    ? `Branch ${inlineCode(scope.branch)}, commit ${inlineCode(at)}.`
+    : `Detached HEAD at commit ${inlineCode(at)}.`;
 }
 
 function section(n: number, a: Annotation): string {

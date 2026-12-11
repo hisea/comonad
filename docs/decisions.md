@@ -5,6 +5,7 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-11
 
+- **Annotations per branch.** One annotation set per repository and branch, identified by the repository's common git directory, so a branch has the same set in its own worktree and when browsed read-only from another. A detached HEAD keeps one set per commit; a folder outside a repository keeps one per folder. A checkout, seen when HEAD changes, switches the panel, the tree marks, the code view and "Copy for agent" to the new branch's set, and nothing is moved or deleted. A branch renamed outside Comonad offers its old set for the new name once; a deleted branch's set stays readable from the panel's scope menu until the user removes it. The panel's header names the scope, and "Copy for agent" names the branch and commit at the top. Existing per-folder store files are assigned, on first load, to the branch checked out then, with the old file kept as a backup; `comonad-mcp` resolves a folder's scope the same way, in `ext/comonad-native/src/scope.rs`, and sees only that branch's annotations.
 - **Worktrees and branches.** Choosing a worktree switches the current window's folder in place,
   with Back returning to the previous one; Command+Enter in the picker opens it in a new window.
   Choosing a branch browses it read-only from git objects: no checkout, no change on disk, the tree

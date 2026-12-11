@@ -15,8 +15,10 @@ use sha2::{Digest, Sha256};
 
 use super::anchor::Annotation;
 use super::json::{self, Json};
+use crate::scope::{self, Scope};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
+const LEGACY_VERSION: i64 = 1;
 /// A lock older than this was left by a process that ended while holding it.
 const STALE_LOCK: Duration = Duration::from_secs(10);
 /// How long a change waits for the lock.
@@ -56,9 +58,10 @@ pub fn store_file_name(folder: &str) -> String {
     format!("{}-{hash}.json", if readable.is_empty() { "root" } else { readable })
 }
 
-/// A store file: its folder and its annotations, kept as read.
+/// A store file: the scope it belongs to and its annotations, kept as read.
 pub struct Store {
-    pub folder: String,
+    pub scope: Scope,
+    pub worktrees: Vec<String>,
     /// The file's whole content, to write back with only some fields changed.
     raw: Json,
 }
@@ -87,7 +90,12 @@ impl Json {
     }
 }
 
-/// Reads a store file's text; says what is wrong when it is not a store file.
+/// The version a store file's text names, when it names one.
+pub fn store_version(text: &str) -> Option<i64> {
+    json::parse(text).ok()?.get("version").and_then(Json::as_i64)
+}
+
+/// Reads a store file's text; says what is wrong when it is not one.
 pub fn parse_store(text: &str) -> Result<Store, String> {
     let raw = json::parse(text).map_err(|e| format!("not JSON: {e}"))?;
     if !raw.is_object() {
@@ -96,12 +104,65 @@ pub fn parse_store(text: &str) -> Result<Store, String> {
     if raw.get("version").and_then(Json::as_i64) != Some(VERSION) {
         return Err(format!("unknown version {}", raw.get("version").map(Json::compact).unwrap_or("undefined".into())));
     }
-    let folder = raw.get("folder").and_then(Json::as_string).ok_or("no folder")?;
+    let string = |key: &str| raw.get(key).and_then(Json::as_string).ok_or(format!("no {key}"));
+    let kind = string("kind")?;
+    if kind != "repo" && kind != "folder" {
+        return Err(format!("unknown kind {kind:?}"));
+    }
+    let branch = match raw.get("branch") {
+        None | Some(Json::Null) => None,
+        Some(v) => Some(v.as_string().ok_or("a branch that is not text")?),
+    };
+    let worktrees = raw
+        .get("worktrees")
+        .and_then(Json::as_array)
+        .ok_or("no worktrees")?
+        .iter()
+        .map(|w| w.as_string().ok_or("a worktree that is not text"))
+        .collect::<Result<Vec<String>, _>>()?;
     let list = raw.get("annotations").and_then(Json::as_array).ok_or("no list of annotations")?;
     for (i, a) in list.iter().enumerate() {
         Annotation::from_json(a).map_err(|e| format!("annotation {i}: {e}"))?;
     }
-    Ok(Store { folder, raw })
+    let scope = Scope {
+        state: "ok".into(),
+        message: String::new(),
+        kind,
+        repo: string("repo")?,
+        folder: string("folder")?,
+        root: string("root")?,
+        detached: branch.is_none(),
+        branch,
+        commit: string("commit")?,
+        short: string("short")?,
+    };
+    Ok(Store { scope, worktrees, raw })
+}
+
+/// The folder an old (version 1) store file names, when it is one.
+pub fn parse_legacy_folder(text: &str) -> Result<String, String> {
+    let raw = json::parse(text).map_err(|e| format!("not JSON: {e}"))?;
+    if raw.get("version").and_then(Json::as_i64) != Some(LEGACY_VERSION) {
+        return Err("not a version 1 store file".into());
+    }
+    raw.get("folder").and_then(Json::as_string).ok_or_else(|| "no folder".into())
+}
+
+/// Whether `store` is the set `scope` names. A branch's set is taken over as
+/// its commit moves; a detached HEAD's is not.
+pub fn same_scope(store: &Scope, scope: &Scope) -> bool {
+    if store.kind != scope.kind {
+        return false;
+    }
+    if scope.kind != "repo" {
+        return store.folder == scope.folder;
+    }
+    store.repo == scope.repo
+        && (match (&scope.branch, &store.branch) {
+            (Some(b), Some(s)) => b == s,
+            (None, None) => scope.commit == store.commit,
+            _ => false,
+        })
 }
 
 /// The annotation store in a data directory.
@@ -123,55 +184,182 @@ impl StoreDir {
         StoreDir { dir: data_dir.join("annotations") }
     }
 
-    pub fn file(&self, folder: &str) -> PathBuf {
-        self.dir.join(store_file_name(folder))
+    /// The store file of `scope`.
+    pub fn file(&self, scope: &Scope) -> PathBuf {
+        self.dir.join(store_file_name(&scope::key(scope)))
     }
 
-    /// The store of the folder at absolute path `folder`; `None` when it has none.
-    pub fn read(&self, folder: &str) -> Result<Option<Store>, StoreError> {
-        let file = self.file(folder);
+    /// The store of `scope`; `None` when it has none. An old store file of the
+    /// folder (one per folder, before scopes) is moved to this branch's set
+    /// on first read, with the old file kept beside it as a backup.
+    pub fn read(&self, scope: &Scope) -> Result<Option<Store>, StoreError> {
+        let file = self.file(scope);
+        if !file.exists() {
+            self.migrate_legacy(scope)?;
+        }
         let text = match fs::read_to_string(&file) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(StoreError(format!("cannot read the annotation store {}: {e}", file.display()))),
         };
+        if store_version(&text) == Some(LEGACY_VERSION) {
+            if scope.is_repo() {
+                return Err(StoreError(format!(
+                    "the annotation store {} is still one per folder; open the folder in Comonad to move it to its branch",
+                    file.display()
+                )));
+            }
+            let folder = parse_legacy_folder(&text)
+                .map_err(|e| StoreError(format!("the annotation store {} cannot be read ({e})", file.display())))?;
+            if folder != scope.folder {
+                return Err(StoreError(format!(
+                    "the store file {} belongs to another folder or branch ({}), not {}",
+                    file.display(),
+                    folder,
+                    scope::label(scope)
+                )));
+            }
+            let raw = json::parse(&text)
+                .map_err(|e| StoreError(format!("the annotation store {} cannot be read ({e})", file.display())))?;
+            return Ok(Some(Store { scope: scope.clone(), worktrees: vec![scope.root.clone()], raw }));
+        }
         let store = parse_store(&text).map_err(|e| {
             StoreError(format!(
                 "the annotation store {} cannot be read ({e}); open the folder in Comonad, which keeps it aside and starts a new one",
                 file.display()
             ))
         })?;
-        if store.folder != folder {
-            return Err(StoreError(format!("the store file {} belongs to {}, not {folder}", file.display(), store.folder)));
+        if !same_scope(&store.scope, scope) {
+            return Err(StoreError(format!(
+                "the store file {} belongs to another folder or branch ({}), not {}",
+                file.display(),
+                scope::label(&store.scope),
+                scope::label(scope)
+            )));
         }
         Ok(Some(store))
     }
 
-    /// Every store file that can be read, with its folder.
+    /// Moves a version 1 store file of `scope`'s folder to `scope`'s set. The
+    /// old file is renamed out of the way first, so only one branch can claim
+    /// it, and kept as `<file>.migrated-<stamp>`; no annotation is lost.
+    fn migrate_legacy(&self, scope: &Scope) -> Result<(), StoreError> {
+        if !scope.is_repo() {
+            return Ok(());
+        }
+        let legacy = self.dir.join(store_file_name(&scope.folder));
+        let file = self.file(scope);
+        if legacy == file || !legacy.exists() {
+            return Ok(());
+        }
+        let mut staging = legacy.file_name().unwrap_or_default().to_os_string();
+        staging.push(format!(".migrating-{}", unique()));
+        let staging = legacy.with_file_name(staging);
+        match fs::rename(&legacy, &staging) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(StoreError(format!("cannot move the old annotation store {}: {e}", legacy.display()))),
+        }
+        let text = match fs::read_to_string(&staging) {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = fs::rename(&staging, &legacy);
+                return Err(StoreError(format!("cannot read the old annotation store {}: {e}", staging.display())));
+            }
+        };
+        let folder = match parse_legacy_folder(&text) {
+            Ok(folder) if folder == scope.folder => folder,
+            Ok(_) => {
+                let _ = fs::rename(&staging, &legacy);
+                return Ok(());
+            }
+            Err(e) => {
+                let _ = fs::rename(&staging, &legacy);
+                return Err(StoreError(format!("the old annotation store {} cannot be read ({e})", legacy.display())));
+            }
+        };
+        let mut raw = json::parse(&text).map_err(|e| StoreError(format!("the old annotation store {} cannot be read ({e})", legacy.display())))?;
+        raw.set("version", Json::int(VERSION));
+        raw.set("kind", Json::str("repo"));
+        raw.set("repo", Json::str(&scope.repo));
+        raw.set("folder", Json::str(&folder));
+        raw.set("root", Json::str(&scope.root));
+        raw.set("branch", scope.branch.as_ref().map_or(Json::Null, |b| Json::str(b)));
+        raw.set("commit", Json::str(&scope.commit));
+        raw.set("short", Json::str(&scope.short));
+        raw.set("worktrees", Json::Arr(vec![Json::str(&scope.root)]));
+        if let Err(e) = write_atomically(&file, &(raw.pretty() + "\n")) {
+            let _ = fs::rename(&staging, &legacy);
+            return Err(StoreError(format!("cannot write the annotation store {}: {e}", file.display())));
+        }
+        let backup = legacy.with_file_name(format!(
+            "{}.migrated-{}",
+            legacy.file_name().unwrap_or_default().to_string_lossy(),
+            unique()
+        ));
+        let _ = fs::rename(&staging, &backup);
+        Ok(())
+    }
+
+    /// Every store file that can be read, with its scope. An old file of a
+    /// folder is moved to the branch checked out there on first read.
     pub fn all(&self) -> Vec<Store> {
         let Ok(entries) = fs::read_dir(&self.dir) else { return Vec::new() };
-        let mut stores: Vec<Store> = entries
-            .filter_map(Result::ok)
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
-            .filter_map(|e| fs::read_to_string(e.path()).ok())
-            .filter_map(|text| parse_store(&text).ok())
-            .collect();
-        stores.sort_by(|a, b| a.folder.cmp(&b.folder));
+        let mut stores: Vec<Store> = Vec::new();
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if !path.to_string_lossy().ends_with(".json") {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else { continue };
+            match store_version(&text) {
+                Some(VERSION) => {
+                    if let Ok(store) = parse_store(&text) {
+                        stores.push(store);
+                    }
+                }
+                Some(LEGACY_VERSION) => {
+                    if let Ok(folder) = parse_legacy_folder(&text) {
+                        if let Ok(scope) = scope::resolve(&folder) {
+                            if let Ok(Some(store)) = self.read(&scope) {
+                                stores.push(store);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        stores.sort_by(|a, b| scope::key(&a.scope).cmp(&scope::key(&b.scope)));
+        stores.dedup_by(|a, b| scope::key(&a.scope) == scope::key(&b.scope));
         stores
     }
 
-    /// Changes the store of `folder` under its lock: `change` gets it as it is
+    /// Changes the store of `scope` under its lock: `change` gets it as it is
     /// on disk now and says whether it changed it; only then is it written.
     pub fn update<T>(
         &self,
-        folder: &str,
+        scope: &Scope,
         change: impl FnOnce(&mut Store) -> Result<(T, bool), StoreError>,
     ) -> Result<T, StoreError> {
-        let file = self.file(folder);
+        let file = self.file(scope);
         let _lock = Lock::take(&file)?;
-        let mut store = self.read(folder)?.ok_or_else(|| StoreError(format!("{folder} has no annotations")))?;
+        let mut store = self.read(scope)?.ok_or_else(|| StoreError(format!("{} has no annotations", scope.folder)))?;
         let (result, changed) = change(&mut store)?;
         if changed {
+            let mut worktrees = store.worktrees.clone();
+            if !worktrees.iter().any(|w| w == &scope.root) {
+                worktrees.push(scope.root.clone());
+            }
+            store.raw.set("version", Json::int(VERSION));
+            store.raw.set("kind", Json::str(&scope.kind));
+            store.raw.set("repo", Json::str(&scope.repo));
+            store.raw.set("folder", Json::str(&scope.folder));
+            store.raw.set("root", Json::str(&scope.root));
+            store.raw.set("commit", Json::str(&scope.commit));
+            store.raw.set("short", Json::str(&scope.short));
+            store.raw.set("branch", scope.branch.as_ref().map_or(Json::Null, |b| Json::str(b)));
+            store.raw.set("worktrees", Json::Arr(worktrees.iter().map(|w| Json::str(w)).collect()));
             write_atomically(&file, &(store.raw.pretty() + "\n"))
                 .map_err(|e| StoreError(format!("cannot write the annotation store {}: {e}", file.display())))?;
         }
@@ -179,15 +367,8 @@ impl StoreDir {
     }
 }
 
-/// A unique name for a temporary file.
-fn unique() -> String {
-    static COUNT: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{}-{nanos}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
-}
-
-/// Writes `text` to a temporary file beside `file`, then renames it over `file`.
-fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
+/// Writes a new store file atomically: a temporary file beside it, renamed over it.
+pub fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
     let mut name = file.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", unique()));
     let temporary = file.with_file_name(name);
@@ -200,6 +381,14 @@ fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
     }
     result
 }
+
+/// A unique name for a temporary file.
+fn unique() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{}-{nanos}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
+}
+
 
 /// Moves `from` over `to`, replacing `to` when it exists.
 ///
@@ -267,6 +456,7 @@ impl Drop for Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
 
     #[test]
     fn names_store_files_as_the_app_does() {
@@ -312,10 +502,56 @@ mod tests {
 
     #[test]
     fn refuses_what_is_not_a_store() {
-        for bad in ["[]", "{}", r#"{"version":2,"folder":"/a","annotations":[]}"#, r#"{"version":1,"annotations":[]}"#,
-            r#"{"version":1,"folder":"/a","annotations":[{"id":"x"}]}"#] {
+        for bad in [
+            "[]",
+            "{}",
+            r#"{"version":3,"folder":"/a","annotations":[]}"#,
+            r#"{"version":2,"annotations":[]}"#,
+            r#"{"version":2,"kind":"repo","repo":"/r","folder":"/a","root":"/a","branch":null,"commit":"c","short":"c","worktrees":[],"annotations":[{"id":"x"}]}"#,
+        ] {
             assert!(parse_store(bad).is_err(), "{bad}");
         }
-        assert!(parse_store(r#"{"version":1,"folder":"/a","annotations":[]}"#).is_ok());
+        let ok = r#"{"version":2,"kind":"folder","repo":"","folder":"/a","root":"/a","branch":null,"commit":"","short":"","worktrees":["/a"],"annotations":[]}"#;
+        assert!(parse_store(ok).is_ok());
+        assert_eq!(parse_legacy_folder(r#"{"version":1,"folder":"/a","annotations":[]}"#).unwrap(), "/a");
+    }
+
+    #[test]
+    fn an_old_folder_store_is_moved_to_the_branch_and_kept_as_a_backup() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-migrate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            assert!(Command::new("git").arg("-C").arg(&repo).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "T"]);
+        fs::write(repo.join("a.txt"), "a\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "one"]);
+        let folder = repo.to_string_lossy().into_owned();
+        let scope = crate::scope::resolve(&folder).unwrap();
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let legacy = dir.dir.join(store_file_name(&folder));
+        fs::write(
+            &legacy,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&folder).compact()),
+        )
+        .unwrap();
+        let store = dir.read(&scope).unwrap().unwrap();
+        assert!(store.annotations().is_empty());
+        assert!(dir.file(&scope).exists());
+        assert!(!legacy.exists());
+        let backups: Vec<_> = fs::read_dir(&dir.dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".migrated-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let _ = fs::remove_dir_all(&root);
     }
 }

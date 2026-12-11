@@ -24,6 +24,7 @@ import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
+import { branchScope, resolveScope } from "./annotations/scope";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
 import { agentConfig } from "./annotations/connect";
@@ -401,9 +402,6 @@ function FolderView(props: {
     const branch = branchSessionsSignal();
     return branch ? branch.get(file) : sessions.get(file);
   });
-  // The store is polled: what an agent changes over MCP shows without a restart.
-  const notes = folderAnnotations(props.path, { dir: storeDir() });
-  cleanup(() => notes.dispose());
   const agent = agentConfig(props.path);
   // Which annotations the panel, the code view and the tree show.
   const filter = signal<Filter>("all");
@@ -462,6 +460,24 @@ function FolderView(props: {
   const branchSearch = computed(() => {
     const b = branchFilesSignal();
     return b ? branchSearchSource(b) : undefined;
+  });
+
+  // The annotations of the scope shown: the branch checked out, or the branch
+  // being browsed read-only (from another worktree, say). The store is polled,
+  // so a checkout, and what an agent changes over MCP, show without a restart.
+  const notes = folderAnnotations(props.path, {
+    dir: storeDir(),
+    resolve: async (folder) => {
+      const b = browsing();
+      const base = await resolveScope(folder);
+      return b ? branchScope(base, props.path, b.name, b.sha, b.short) : base;
+    },
+  });
+  cleanup(() => notes.dispose());
+  // Browsing a branch, or going back to the worktree, switches the set at once.
+  effect(() => {
+    browsing();
+    void notes.refreshScope();
   });
 
   const branchChanges = {
@@ -834,6 +850,8 @@ function FolderView(props: {
     }
     if (browsing()) leaveBranch();
     await readRepositoryNow();
+    // The checkout is noticed at once, not at the next poll.
+    await notes.refreshScope();
   };
 
   /** The picker chose a branch: remember it and browse it read-only. */

@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import { Mcp } from "comonad-native";
 import { loadAnnotations } from "./store";
+import { folderScope } from "./scope";
 import { copyFixture, removeCopy } from "../testing/testing";
 
 // Agent replies: an agent marks annotations handled over MCP while the app is
@@ -63,7 +64,7 @@ async function eventually(app: App, check: () => Promise<boolean>): Promise<void
 async function stored(app: App, data: string, folder: string, count: number) {
   let list: Awaited<ReturnType<typeof loadAnnotations>>["annotations"] = [];
   await eventually(app, async () => {
-    list = (await loadAnnotations(`${data}/annotations`, folder)).annotations;
+    list = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations;
     return list.length === count;
   });
   return list;
@@ -155,7 +156,7 @@ test("a handled annotation is reopened or deleted, in the store too", async () =
   expect(app.texts()).toContain("Annotations · 1");
   expect(app.shows("id:edit:3")).toBe(true);
   await eventually(app, async () => {
-    const a = (await loadAnnotations(`${data}/annotations`, folder)).annotations.find((x) => x.id === first.id);
+    const a = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations.find((x) => x.id === first.id);
     return a?.status === "pending" && a.reply === undefined;
   });
 

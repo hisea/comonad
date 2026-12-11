@@ -40,7 +40,7 @@ export async function copyForAgent(
   const stale = new Set(notes.stale());
   for (const a of all) if (unreadable.has(a.path)) stale.add(a.id);
 
-  const out = exportPending(all, stale);
+  const out = exportPending(all, stale, notes.scope?.() ?? undefined);
   if (!out) return { copied: 0 };
   let written: string;
   try {

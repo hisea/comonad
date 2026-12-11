@@ -6,16 +6,18 @@
 import { expect, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { Mcp } from "comonad-native";
+import { GitRepo, Mcp } from "comonad-native";
 import { exportPending } from "./export";
 import { folderAnnotations } from "./folder";
 import { type Annotation, createAnnotation } from "./model";
-import { loadAnnotations, saveAnnotations, storeFileName } from "./store";
+import { folderScope, resolveScope, type Scope } from "./scope";
+import { loadAnnotations, saveAnnotations, scopeFileName } from "./store";
+import { readRepository } from "../git/repository";
 
 const MAIN = "fn main() {\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n}\n";
 
 /** A folder with `src/main.rs` and a data directory whose store the app wrote. */
-async function setUp(): Promise<{ folder: string; data: string; dir: string; annotations: Annotation[] }> {
+async function setUp(): Promise<{ folder: string; data: string; dir: string; scope: Scope; annotations: Annotation[] }> {
   const root = `/tmp/comonad-tests/mcp-${crypto.randomUUID()}`;
   const folder = `${root}/project`;
   await fs.mkdir(`${folder}/src`, { recursive: true });
@@ -36,8 +38,9 @@ async function setUp(): Promise<{ folder: string; data: string; dir: string; ann
   ];
   const data = `${root}/data`;
   const dir = `${data}/annotations`;
-  await saveAnnotations(dir, folder, annotations);
-  return { folder, data, dir, annotations };
+  const scope = folderScope(folder);
+  await saveAnnotations(dir, scope, annotations);
+  return { folder, data, dir, scope, annotations };
 }
 
 let nextId = 0;
@@ -68,9 +71,9 @@ test("the server lists the tools an agent needs, with descriptions", async () =>
 });
 
 test("list_folders and list_annotations read the app's store; the text is the app's export", async () => {
-  const { folder, data, dir, annotations } = await setUp();
+  const { folder, data, dir, scope, annotations } = await setUp();
   const folders = await call(data, "list_folders", {});
-  expect(folders.value).toEqual({ folders: [{ folder, pending: 2, handled: 1 }] });
+  expect(folders.value).toEqual({ folders: [{ folder, branch: null, commit: "", pending: 2, handled: 1 }] });
 
   const listed = await call(data, "list_annotations", { folder });
   expect(listed.ok).toBe(true);
@@ -91,10 +94,10 @@ test("list_folders and list_annotations read the app's store; the text is the ap
   expect(d1.suggestion).toEqual({ action: "delete" });
   expect(d1.body).toBe("Debug output.");
   // The same text "Copy for agent" gives for these.
-  expect(listed.value.text).toBe(exportPending(annotations, new Set())!.text);
+  expect(listed.value.text).toBe(exportPending(annotations, new Set(), scope)!.text);
 
   // Listed: sent to the agent, as a copy marks them.
-  const stored = (await loadAnnotations(dir, folder)).annotations;
+  const stored = (await loadAnnotations(dir, scope)).annotations;
   expect(stored.map((a) => a.status)).toEqual(["sent", "sent", "resolved"]);
 
   const handled = await call(data, "list_annotations", { folder, status: "handled" });
@@ -113,7 +116,7 @@ test("an annotation whose quote is gone is stale, with no lines", async () => {
 });
 
 test("mark_handled and reopen change the store; the open folder sees it", async () => {
-  const { folder, data, dir } = await setUp();
+  const { folder, data, dir, scope } = await setUp();
   const notes = folderAnnotations(folder, { dir, pollMs: 0 });
   try {
     for (let i = 0; i < 100 && !notes.loaded(); i++) await new Promise((r) => setTimeout(r, 5));
@@ -151,8 +154,8 @@ test("paths are relative to the folder, and ids of another folder are refused", 
 });
 
 test("the server waits for the app's lock on the store", async () => {
-  const { folder, data, dir } = await setUp();
-  const lock = `${dir}/${storeFileName(folder)}.lock`;
+  const { folder, data, dir, scope } = await setUp();
+  const lock = `${dir}/${scopeFileName(scope)}.lock`;
   await fs.mkdir(lock);
   let done = false;
   const marking = call(data, "mark_handled", { folder, id: "d1", reply: "Removed." }).then((r) => {
@@ -163,5 +166,45 @@ test("the server waits for the app's lock on the store", async () => {
   expect(done).toBe(false);
   await fs.rmdir(lock);
   expect((await marking).ok).toBe(true);
-  expect((await loadAnnotations(dir, folder)).annotations.find((a) => a.id === "d1")?.status).toBe("resolved");
+  expect((await loadAnnotations(dir, scope)).annotations.find((a) => a.id === "d1")?.status).toBe("resolved");
+});
+
+test("an agent sees only the annotations of the branch checked out in the folder", async () => {
+  const base = `/tmp/comonad-tests/mcp-branches-${crypto.randomUUID()}`;
+  await fs.mkdir(base, { recursive: true });
+  const root = await GitRepo.fixture(base);
+  try {
+    const overview = (await readRepository(root)).overview!;
+    const agent = overview.worktrees.find((w) => w.branch === "agent")!.path;
+    await fs.writeFile(path.join(root, "readme.txt"), "main\n");
+    const data = `${base}/data`;
+    const dir = `${data}/annotations`;
+    const mainScope = await resolveScope(root);
+    const main = createAnnotation({
+      id: "only-main",
+      path: "readme.txt",
+      text: "main\n",
+      range: { start: { line: 0, column: 0 }, end: { line: 0, column: 1 } },
+      content: { kind: "comment", text: "On main only." },
+    });
+    await saveAnnotations(dir, mainScope, [main]);
+
+    // The main worktree sees its branch's set.
+    const onMain = await call(data, "list_annotations", { folder: root });
+    expect(onMain.value.annotations.map((a: { id: string }) => a.id)).toEqual(["only-main"]);
+    expect(onMain.value.branch).toBe("main");
+    expect(onMain.value.text).toContain("Branch `main`, commit");
+
+    // The agent worktree is on another branch: nothing of main's set.
+    const onAgent = await call(data, "list_annotations", { folder: agent });
+    expect(onAgent.value.annotations).toEqual([]);
+    expect(onAgent.value.branch).toBe("agent");
+    expect((await call(data, "mark_handled", { folder: agent, id: "only-main", reply: "x" })).ok).toBe(false);
+
+    // list_folders names the branch each set belongs to.
+    const folders = (await call(data, "list_folders", {})).value.folders;
+    expect(folders).toEqual([{ folder: root, branch: "main", commit: mainScope.short, pending: 1, handled: 0 }]);
+  } finally {
+    await GitRepo.fixtureCleanup(base);
+  }
 });

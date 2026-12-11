@@ -1,8 +1,12 @@
-// The annotation store: one JSON file per open folder, in the app's data
-// directory, never inside the folder itself. Writes go to a temporary file that
-// is then renamed over the store file, so a crash leaves the old file or the
-// new one, never half of one. A store file that cannot be read as annotations
-// is moved aside, under another name, and reported; it is never overwritten.
+// The annotation store: one JSON file per scope, in the app's data directory,
+// never inside the folder itself. A scope is a repository and a branch (or a
+// commit, on a detached HEAD); a folder outside a git repository is a scope of
+// its own. Worktrees of a branch share its set, and branches never mix.
+//
+// Writes go to a temporary file that is then renamed over the store file, so a
+// crash leaves the old file or the new one, never half of one. A store file
+// that cannot be read as annotations is moved aside, under another name, and
+// reported; it is never overwritten.
 //
 // The app is not the only writer: the MCP server (`comonad-mcp`, in
 // `ext/comonad-native`) changes the same files. A change takes the store's
@@ -13,6 +17,7 @@ import fs from "fs/promises";
 import path from "path";
 import process from "process";
 import { type Annotation, type Position, type Range, STATUSES } from "./model";
+import { type Scope, scopeKey, scopeLabel } from "./scope";
 
 /** The file operations the store needs: `fs/promises` has them. */
 export interface StoreFs {
@@ -22,6 +27,9 @@ export interface StoreFs {
   /** Without `recursive`, fails with `EEXIST` when the directory is there. */
   mkdir(path: string, options?: { recursive: true }): Promise<unknown>;
   rmdir(path: string): Promise<void>;
+  /** The names in `dir`, without `.` and `..`. */
+  readdir(dir: string): Promise<string[]>;
+  unlink(path: string): Promise<void>;
   stat(path: string): Promise<{ mtimeMs: number; size: number }>;
 }
 
@@ -31,27 +39,43 @@ export function defaultStoreDir(dataDir: string | null | undefined = process.dat
 }
 
 /**
- * The store file's name for the folder at absolute path `folder`: the end of
- * the path made readable as a name, then the SHA-256 of the exact path, so that
- * two folders do not share a file (as "/a/b-c" and "/a-b/c", or two long paths
- * with the same end, would without it). The file also records its folder, and
- * the store refuses a file that names another one.
+ * The store file's name for `key`: the end of the key made readable as a name,
+ * then the SHA-256 of the exact key, so that two keys do not share a file (as
+ * "/a/b-c" and "/a-b/c", or two long keys with the same end, would without
+ * it). A folder scope's key is its path, so its file keeps the name folder
+ * stores always had.
  */
-export function storeFileName(folder: string): string {
-  const readable = folder
+export function storeFileName(key: string): string {
+  const readable = key
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(-80);
-  const hash = crypto.createHash("sha256").update(folder).digest("hex");
+  const hash = crypto.createHash("sha256").update(key).digest("hex");
   return `${readable || "root"}-${hash}.json`;
 }
 
-const VERSION = 1;
+/** The store file's name for `scope`. */
+export function scopeFileName(scope: Scope): string {
+  return storeFileName(scopeKey(scope));
+}
+
+const VERSION = 2;
+const LEGACY_VERSION = 1;
 
 export interface StoreFile {
   version: number;
-  /** The folder the annotations belong to, to tell which file is which by reading it. */
+  kind: "repo" | "folder";
+  /** The repository's common git directory; empty for a folder. */
+  repo: string;
+  /** The folder the annotations were seen in. */
   folder: string;
+  /** The worktree root they belong to. */
+  root: string;
+  branch: string | null;
+  commit: string;
+  short: string;
+  /** The worktrees this set was seen in, so a renamed branch can be offered them. */
+  worktrees: string[];
   annotations: Annotation[];
 }
 
@@ -61,18 +85,50 @@ export interface Loaded {
   corrupt?: { keptAs: string; reason: string };
 }
 
+/** What the panel's scope menu lists: a stored set and how far it got. */
+export interface ScopeSummary {
+  scope: Scope;
+  pending: number;
+  handled: number;
+  /** The worktrees this set was seen in. */
+  worktrees: string[];
+}
+
+/** Whether `file` is the set `scope` names. A branch's set is taken over as its commit moves. */
+export function sameScope(file: StoreFile, scope: Scope): boolean {
+  if (file.kind !== scope.kind) return false;
+  if (scope.kind !== "repo") return file.folder === scope.folder;
+  if (file.repo !== scope.repo) return false;
+  return scope.branch !== null ? file.branch === scope.branch : file.branch === null && file.commit === scope.commit;
+}
+
+/** The store file of `scope`. */
+function fileOf(dir: string, scope: Scope): string {
+  return path.join(dir, scopeFileName(scope));
+}
+
 /**
- * Reads the annotations of the folder at absolute path `folder`: none when it
- * has no store file yet, and none, with `corrupt` set, when its store file
- * could not be read as annotations and was moved aside.
+ * Reads the annotations of `scope`: none when it has no store file yet, and
+ * none, with `corrupt` set, when its store file could not be read as
+ * annotations and was moved aside. An old per-folder store file is moved to
+ * the scope on first load, with the old file kept as a backup.
  */
-export async function loadAnnotations(dir: string, folder: string, files: StoreFs = fs): Promise<Loaded> {
-  const file = path.join(dir, storeFileName(folder));
+export async function loadAnnotations(dir: string, scope: Scope, files: StoreFs = fs): Promise<Loaded> {
+  const { file, corrupt } = await readStore(dir, scope, files);
+  return corrupt ? { annotations: file?.annotations ?? [], corrupt } : { annotations: file?.annotations ?? [] };
+}
+
+async function readStore(
+  dir: string,
+  scope: Scope,
+  files: StoreFs,
+): Promise<{ file: StoreFile | null; corrupt?: Loaded["corrupt"] }> {
+  const file = fileOf(dir, scope);
   let raw: string;
   try {
     raw = await files.readFile(file, "utf8");
   } catch (e) {
-    if ((e as { code?: string }).code === "ENOENT") return { annotations: [] };
+    if ((e as { code?: string }).code === "ENOENT") return { file: await migrateLegacy(dir, scope, files) };
     throw e;
   }
   let stored: StoreFile | null = null;
@@ -83,56 +139,153 @@ export async function loadAnnotations(dir: string, folder: string, files: StoreF
     reason = e instanceof Error ? e.message : String(e);
   }
   if (stored) {
-    // Another folder's file under this name: neither read nor replace it.
-    if (stored.folder !== folder) {
-      throw new Error(`the store file ${file} belongs to ${stored.folder}, not ${folder}`);
+    if (!sameScope(stored, scope)) {
+      throw new Error(
+        `the store file ${file} belongs to ${storeLabel(stored)}, not ${scopeLabel(scope)}`,
+      );
     }
-    return { annotations: stored.annotations };
+    return { file: stored };
   }
   const keptAs = `${file}.corrupt-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`;
   await files.rename(file, keptAs);
-  return { annotations: [], corrupt: { keptAs, reason } };
+  return { file: null, corrupt: { keptAs, reason } };
+}
+
+/** The branch or folder a store file belongs to, for an error. */
+function storeLabel(file: StoreFile): string {
+  return scopeLabel({
+    state: "ok",
+    message: "",
+    kind: file.kind,
+    repo: file.repo,
+    folder: file.folder,
+    root: file.root,
+    branch: file.branch,
+    detached: file.branch === null,
+    commit: file.commit,
+    short: file.short,
+  });
 }
 
 /**
- * Replaces the stored annotations of the folder at absolute path `folder` with
- * `annotations`. A store file there that cannot be read as annotations is
- * first moved aside, as `loadAnnotations` does, and reported.
+ * Moves the old one-per-folder store file of `scope`'s folder to `scope`'s
+ * set, on the first load of a folder inside a repository. The old file is
+ * renamed out of the way first, so only one branch can claim it; it is kept
+ * as `<file>.migrated-<stamp>` once the new file is written. An annotation is
+ * never lost: a file that cannot be read is left where it is.
+ */
+async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise<StoreFile | null> {
+  if (scope.kind !== "repo") return null;
+  const legacy = path.join(dir, storeFileName(scope.folder));
+  const target = fileOf(dir, scope);
+  if (legacy === target) return null;
+  let raw: string;
+  try {
+    raw = await files.readFile(legacy, "utf8");
+  } catch (e) {
+    if ((e as { code?: string }).code === "ENOENT") return null;
+    throw e;
+  }
+  let old: StoreFile;
+  try {
+    old = parseStoreFile(raw);
+  } catch {
+    return null; // Left for the user to look at; never moved aside here.
+  }
+  if (old.version !== LEGACY_VERSION || old.folder !== scope.folder) return null;
+  const staging = `${legacy}.migrating-${crypto.randomUUID()}`;
+  try {
+    await files.rename(legacy, staging);
+  } catch (e) {
+    if ((e as { code?: string }).code === "ENOENT") return null;
+    throw e;
+  }
+  const migrated: StoreFile = {
+    version: VERSION,
+    kind: scope.kind,
+    repo: scope.repo,
+    folder: scope.folder,
+    root: scope.root,
+    branch: scope.branch,
+    commit: scope.commit,
+    short: scope.short,
+    worktrees: [scope.root],
+    annotations: old.annotations,
+  };
+  try {
+    // A writer may have made the set meanwhile: keep its annotations too.
+    try {
+      const existing = parseStoreFile(await files.readFile(target, "utf8"));
+      if (sameScope(existing, scope)) {
+        const ids = new Set(existing.annotations.map((a) => a.id));
+        migrated.annotations = [...existing.annotations, ...migrated.annotations.filter((a) => !ids.has(a.id))];
+        migrated.worktrees = [...new Set([...existing.worktrees, ...migrated.worktrees])];
+      }
+    } catch {
+      // No file there yet, or not one to merge with.
+    }
+    await files.mkdir(dir, { recursive: true });
+    const temporary = `${target}.${crypto.randomUUID()}.tmp`;
+    await files.writeFile(temporary, JSON.stringify(migrated, null, 2) + "\n");
+    await files.rename(temporary, target);
+  } catch (e) {
+    await files.rename(staging, legacy).catch(() => {});
+    throw e;
+  }
+  await files.rename(staging, `${legacy}.migrated-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`).catch(() => {});
+  return migrated;
+}
+
+/**
+ * Replaces the stored annotations of `scope` with `annotations`. A store file
+ * there that cannot be read as annotations is first moved aside, as
+ * `loadAnnotations` does, and reported.
  */
 export async function saveAnnotations(
   dir: string,
-  folder: string,
+  scope: Scope,
   annotations: readonly Annotation[],
   files: StoreFs = fs,
 ): Promise<{ corrupt?: Loaded["corrupt"] }> {
-  const { corrupt } = await updateAnnotations(dir, folder, () => annotations, files);
+  const { corrupt } = await updateAnnotations(dir, scope, () => annotations, files);
   return corrupt ? { corrupt } : {};
 }
 
 /**
- * Changes the stored annotations of the folder at absolute path `folder`
- * under the store's lock: `update` gets them as they are on disk now and gives
- * the ones to store. Resolves with what was stored. A store file that cannot
- * be read as annotations is first moved aside, as `loadAnnotations` does.
+ * Changes the stored annotations of `scope` under the store's lock: `update`
+ * gets them as they are on disk now and gives the ones to store. Resolves with
+ * what was stored. A store file that cannot be read as annotations is first
+ * moved aside, as `loadAnnotations` does.
  */
 export async function updateAnnotations(
   dir: string,
-  folder: string,
+  scope: Scope,
   update: (stored: readonly Annotation[]) => readonly Annotation[],
   files: StoreFs = fs,
 ): Promise<{ annotations: readonly Annotation[]; version: StoreVersion | null; corrupt?: Loaded["corrupt"] }> {
   await files.mkdir(dir, { recursive: true });
-  const release = await lockStore(dir, folder, files);
+  const release = await lockStore(dir, scope, files);
   try {
-    const { annotations: stored, corrupt } = await loadAnnotations(dir, folder, files);
-    const annotations = update(stored);
-    const file = path.join(dir, storeFileName(folder));
+    const { file: stored, corrupt } = await readStore(dir, scope, files);
+    const annotations = update(stored?.annotations ?? []);
+    const file = fileOf(dir, scope);
     const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-    const content: StoreFile = { version: VERSION, folder, annotations: [...annotations] };
+    const content: StoreFile = {
+      version: VERSION,
+      kind: scope.kind,
+      repo: scope.repo,
+      folder: scope.folder,
+      root: scope.root,
+      branch: scope.branch,
+      commit: scope.commit,
+      short: scope.short,
+      worktrees: [...new Set([...(stored?.worktrees ?? []), scope.root, scope.folder])],
+      annotations: [...annotations],
+    };
     await files.writeFile(temporary, JSON.stringify(content, null, 2) + "\n");
     await files.rename(temporary, file);
     // Taken under the lock: a later change by anyone else gives another one.
-    const version = await storeVersion(dir, folder, files);
+    const version = await storeVersion(dir, scope, files);
     return corrupt ? { annotations, version, corrupt } : { annotations, version };
   } finally {
     await release();
@@ -149,14 +302,76 @@ export function sameVersion(a: StoreVersion | null, b: StoreVersion | null): boo
   return a === b || (a !== null && b !== null && a.mtimeMs === b.mtimeMs && a.size === b.size);
 }
 
-/** The version of the store file of `folder`; null when there is none. */
-export async function storeVersion(dir: string, folder: string, files: StoreFs = fs): Promise<StoreVersion | null> {
+/** The version of the store file of `scope`; null when there is none. */
+export async function storeVersion(dir: string, scope: Scope, files: StoreFs = fs): Promise<StoreVersion | null> {
   try {
-    const { mtimeMs, size } = await files.stat(path.join(dir, storeFileName(folder)));
+    const { mtimeMs, size } = await files.stat(fileOf(dir, scope));
     return { mtimeMs, size };
   } catch (e) {
     if ((e as { code?: string }).code === "ENOENT") return null;
     throw e;
+  }
+}
+
+/**
+ * The stored sets that belong with `scope`: the other branches of its
+ * repository, or the sets of its folder. A branch deleted outside Comonad
+ * stays here, readable, until the user removes it.
+ */
+export async function listScopes(dir: string, scope: Scope, files: StoreFs = fs): Promise<ScopeSummary[]> {
+  let names: string[];
+  try {
+    names = await files.readdir(dir);
+  } catch (e) {
+    if ((e as { code?: string }).code === "ENOENT") return [];
+    throw e;
+  }
+  const found: ScopeSummary[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    let stored: StoreFile;
+    try {
+      stored = parseStoreFile(await files.readFile(path.join(dir, name), "utf8"));
+    } catch {
+      continue;
+    }
+    if (stored.version === LEGACY_VERSION) {
+      if (scope.kind !== "folder" || stored.folder !== scope.folder) continue;
+    }
+    const matches =
+      scope.kind === "repo"
+        ? stored.kind === "repo" && stored.repo === scope.repo
+        : stored.kind === "folder" && stored.folder === scope.folder;
+    if (!matches) continue;
+    const handled = stored.annotations.filter((a) => a.status === "resolved").length;
+    found.push({
+      scope: {
+        state: "ok",
+        message: "",
+        kind: stored.kind,
+        repo: stored.repo,
+        folder: stored.folder,
+        root: stored.root,
+        branch: stored.branch,
+        detached: stored.branch === null,
+        commit: stored.commit,
+        short: stored.short,
+      },
+      pending: stored.annotations.length - handled,
+      handled,
+      worktrees: stored.worktrees,
+    });
+  }
+  found.sort((a, b) => scopeLabel(a.scope).localeCompare(scopeLabel(b.scope)));
+  return found;
+}
+
+/** Removes `scope`'s stored set, as the panel's scope menu's Remove does. */
+export async function removeScope(dir: string, scope: Scope, files: StoreFs = fs): Promise<void> {
+  try {
+    await files.unlink(fileOf(dir, scope));
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
 }
 
@@ -166,12 +381,12 @@ const STALE_LOCK_MS = 10_000;
 const LOCK_WAIT_MS = 5_000;
 
 /**
- * Takes the lock of the store of `folder`, the directory `<store file>.lock`
+ * Takes the lock of the store of `scope`, the directory `<store file>.lock`
  * (`comonad-mcp` takes the same), and resolves with the function that gives it
  * back. Making a directory either succeeds or finds one there, on every system.
  */
-async function lockStore(dir: string, folder: string, files: StoreFs): Promise<() => Promise<void>> {
-  const lock = path.join(dir, storeFileName(folder)) + ".lock";
+async function lockStore(dir: string, scope: Scope, files: StoreFs): Promise<() => Promise<void>> {
+  const lock = fileOf(dir, scope) + ".lock";
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
@@ -197,7 +412,11 @@ async function lockStore(dir: string, folder: string, files: StoreFs): Promise<(
   }
 }
 
-/** The content of a store file's text; throws, saying what is wrong, when it is not one. */
+/**
+ * The content of a store file's text; throws, saying what is wrong, when it is
+ * not one. A version 1 file (one per folder, from before scopes) is read as
+ * the folder's set.
+ */
 export function parseStoreFile(raw: string): StoreFile {
   let data: unknown;
   try {
@@ -206,15 +425,52 @@ export function parseStoreFile(raw: string): StoreFile {
     throw new Error(`not JSON: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!isObject(data)) throw new Error("not a JSON object");
+  if (data.version === LEGACY_VERSION) {
+    if (typeof data.folder !== "string") throw new Error("no folder");
+    if (!Array.isArray(data.annotations)) throw new Error("no list of annotations");
+    return {
+      version: LEGACY_VERSION,
+      kind: "folder",
+      repo: "",
+      folder: data.folder,
+      root: data.folder,
+      branch: null,
+      commit: "",
+      short: "",
+      worktrees: [data.folder],
+      annotations: parseAnnotations(data.annotations),
+    };
+  }
   if (data.version !== VERSION) throw new Error(`unknown version ${JSON.stringify(data.version)}`);
-  if (typeof data.folder !== "string") throw new Error("no folder");
+  if (data.kind !== "repo" && data.kind !== "folder") throw new Error("no kind");
+  for (const key of ["repo", "folder", "root", "commit", "short"]) {
+    if (typeof data[key] !== "string") throw new Error(`no ${key}`);
+  }
+  if (data.branch !== null && typeof data.branch !== "string") throw new Error("a branch that is not text");
+  if (!Array.isArray(data.worktrees) || data.worktrees.some((w) => typeof w !== "string")) {
+    throw new Error("no list of worktrees");
+  }
   if (!Array.isArray(data.annotations)) throw new Error("no list of annotations");
-  const annotations = data.annotations.map((a, i) => {
+  return {
+    version: VERSION,
+    kind: data.kind,
+    repo: data.repo,
+    folder: data.folder,
+    root: data.root,
+    branch: data.branch ?? null,
+    commit: data.commit,
+    short: data.short,
+    worktrees: data.worktrees as string[],
+    annotations: parseAnnotations(data.annotations),
+  };
+}
+
+function parseAnnotations(list: unknown[]): Annotation[] {
+  return list.map((a, i) => {
     const problem = annotationProblem(a);
     if (problem) throw new Error(`annotation ${i}: ${problem}`);
     return a as Annotation;
   });
-  return { version: VERSION, folder: data.folder, annotations };
 }
 
 /** What is wrong with `a` as an annotation, or null when nothing is. */
@@ -242,7 +498,7 @@ function annotationProblem(a: unknown): string | null {
   }
 }
 
-function isObject(v: unknown): v is Record<string, unknown> {
+function isObject(v: unknown): v is Record<string, any> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 

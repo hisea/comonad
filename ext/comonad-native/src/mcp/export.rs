@@ -5,10 +5,12 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::anchor::{Annotation, CONTEXT_LENGTH, Kind, Range};
+use crate::scope::Scope;
 
 /// The Markdown text of `annotations`, as `exportMarkdown` gives it; and the
-/// number each annotation has in it, in the order of `annotations`.
-pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (String, Vec<usize>) {
+/// number each annotation has in it, in the order of `annotations`. `scope`
+/// names the branch and commit at the top, as "Copy for agent" does.
+pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>, scope: Option<&Scope>) -> (String, Vec<usize>) {
     let mut numbers = vec![0; annotations.len()];
     if annotations.is_empty() {
         return ("# Review notes\n\nNo annotations.\n".into(), numbers);
@@ -21,14 +23,27 @@ pub fn export_markdown(annotations: &[Annotation], stale: &HashSet<String>) -> (
         }
     }
     let file_count = annotations.iter().map(|a| a.path.as_str()).collect::<HashSet<_>>().len();
-    let mut parts = vec![
-        "# Review notes".to_string(),
-        format!(
+    let mut parts = vec![ "# Review notes".to_string() ];
+    if let Some(scope) = scope {
+        if scope.is_repo() {
+            parts.push(match &scope.branch {
+                Some(branch) => format!(
+                    "Branch {}, commit {}.",
+                    inline_code(branch),
+                    inline_code(if scope.short.is_empty() { &scope.commit } else { &scope.short })
+                ),
+                None => format!(
+                    "Detached HEAD at commit {}.",
+                    inline_code(if scope.short.is_empty() { &scope.commit } else { &scope.short })
+                ),
+            });
+        }
+    }
+    parts.push(format!(
             "{} on {}. Line numbers are 1-based and refer to the files as they were when the notes were made.",
             count(annotations.len(), "note"),
             count(file_count, "file")
-        ),
-    ];
+        ));
     // What the notes made in the diff view reviewed.
     let mut bases: Vec<&str> = annotations.iter().filter_map(|a| a.base.as_deref()).collect();
     bases.sort_by(|a, b| compare_text(a, b));
@@ -407,7 +422,7 @@ mod tests {
                 .map(|id| id.as_string().unwrap())
                 .collect();
             let expected = case.get("expected").and_then(Json::as_string).unwrap();
-            let (text, numbers) = export_markdown(&annotations, &stale);
+            let (text, numbers) = export_markdown(&annotations, &stale, None);
             assert_eq!(text, expected, "case {name}");
             // Each annotation's number is the one its heading has.
             for (a, n) in annotations.iter().zip(numbers) {
