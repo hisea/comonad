@@ -42,8 +42,8 @@ export interface DiagramEngine {
 }
 
 export interface DiagramQueue {
-  /** The diagram of `source` in the light or dark theme: drawn once, then from the cache. */
-  draw(source: string, dark: boolean): Promise<DrawResult>;
+  /** The diagram of `source` in the light or dark theme, for the color theme `key`: drawn once, then from the cache. */
+  draw(source: string, dark: boolean, key?: string): Promise<DrawResult>;
   /** How many diagrams the engine was asked to draw (for tests). */
   draws(): number;
 }
@@ -63,8 +63,8 @@ export function diagramQueue(engine: DiagramEngine): DiagramQueue {
   let draws = 0;
 
   return {
-    draw(source, dark) {
-      const key = `${dark ? "d" : "l"}\u0000${source}`;
+    draw(source, dark, theme = "") {
+      const key = `${dark ? "d" : "l"}\u0000${theme}\u0000${source}`;
       const hit = cache.get(key);
       if (hit) {
         // Most recently used last.
