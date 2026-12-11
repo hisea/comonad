@@ -13,7 +13,10 @@
 
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
@@ -158,9 +161,12 @@ impl Highlight {
     }
 }
 
-/// A session's parsed text: its runs.
+/// A session's place in the map: its parse still running, or its runs.
 struct Session {
-    runs: Vec<HighlightRun>,
+    /// Tells this reservation from an earlier or later one for the same id.
+    generation: u64,
+    /// The runs once parsed; `None` while the parse is running.
+    runs: Option<Vec<HighlightRun>>,
 }
 
 /// The most UTF-8 bytes `begin` parses. The TSX side only has UTF-16 code
@@ -180,6 +186,48 @@ fn sessions() -> &'static Mutex<HashMap<String, Session>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Makes `session` this parse's, or refuses it when the map is full. A
+/// reservation counts against the bound before parsing starts, so concurrent
+/// parses cannot all pass the check and insert beyond it. Replacing an id's
+/// earlier reservation makes that parse's result stale.
+fn reserve(session: &str) -> Option<u64> {
+    static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+    let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let mut all = sessions().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !all.contains_key(session) && all.len() >= MAX_SESSIONS {
+        return None;
+    }
+    all.insert(
+        session.to_owned(),
+        Session {
+            generation,
+            runs: None,
+        },
+    );
+    Some(generation)
+}
+
+/// Keeps `runs` if the reservation is still current, and reports whether it
+/// did. A finished or replaced session is left alone, so a parse that returns
+/// after its owner closed it leaves no entry behind.
+fn commit(session: &str, generation: u64, runs: Vec<HighlightRun>) -> bool {
+    let mut all = sessions().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(current) = all.get(session) else {
+        return false;
+    };
+    if current.generation != generation || current.runs.is_some() {
+        return false;
+    }
+    all.insert(
+        session.to_owned(),
+        Session {
+            generation,
+            runs: Some(runs),
+        },
+    );
+    true
+}
+
 fn begin(
     session: &str,
     path: &str,
@@ -192,20 +240,36 @@ fn begin(
         remove_session(session);
         return Ok(skipped(started));
     }
-    {
-        let all = sessions().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !all.contains_key(session) && all.len() >= MAX_SESSIONS {
-            return Ok(skipped(started));
+    let Some(generation) = reserve(session) else {
+        return Ok(skipped(started));
+    };
+    let parsed = parse(path, text, light_theme, dark_theme);
+    let (info, runs) = match parsed {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            discard(session, generation);
+            return Err(error);
         }
-    }
-    let (info, runs) = parse(path, text, light_theme, dark_theme)?;
+    };
     let info = BeginResult {
         parse_ms: started.elapsed().as_secs_f64() * 1000.0,
         ..info
     };
+    // The owner can finish the session while its parse runs; then this result
+    // belongs to nobody, and the reservation must not come back.
+    if commit(session, generation, runs) {
+        Ok(info)
+    } else {
+        Ok(skipped(started))
+    }
+}
+
+/// Drops a reservation whose parse failed, without touching a newer one.
+fn discard(session: &str, generation: u64) {
     let mut all = sessions().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    all.insert(session.to_owned(), Session { runs });
-    Ok(info)
+    if all.get(session).is_some_and(|current| current.generation == generation) {
+        all.remove(session);
+    }
 }
 
 fn skipped(started: Instant) -> BeginResult {
@@ -240,10 +304,13 @@ fn slice(session: &str, start_line: u32, end_line: u32) -> SliceResult {
     let Some(session) = all.get(session) else {
         return SliceResult { runs: Vec::new() };
     };
-    let from = session.runs.partition_point(|r| r.line < start_line);
-    let to = session.runs.partition_point(|r| r.line <= end_line);
+    let Some(runs) = &session.runs else {
+        return SliceResult { runs: Vec::new() };
+    };
+    let from = runs.partition_point(|r| r.line < start_line);
+    let to = runs.partition_point(|r| r.line <= end_line);
     SliceResult {
-        runs: session.runs[from..to].to_vec(),
+        runs: runs[from..to].to_vec(),
     }
 }
 
@@ -529,6 +596,44 @@ mod tests {
         assert!(!slice("many-0", 0, 1).runs.is_empty());
         assert!(slice("one-too-many", 0, 1).runs.is_empty());
         sessions().lock().unwrap().clear();
+    }
+
+    #[test]
+    fn concurrent_parses_cannot_exceed_the_session_bound() {
+        use std::sync::{Arc, Barrier};
+
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        sessions().lock().unwrap().clear();
+        let count = MAX_SESSIONS + 10;
+        let barrier = Arc::new(Barrier::new(count));
+        let handles: Vec<_> = (0..count)
+            .map(|i| {
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    begin(&format!("concurrent-{i}"), "x.rs", "fn main() {}\n", light(), dark())
+                        .unwrap()
+                        .skipped
+                })
+            })
+            .collect();
+        let skipped: Vec<bool> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+        assert_eq!(skipped.iter().filter(|skipped| !**skipped).count(), MAX_SESSIONS);
+        assert_eq!(sessions().lock().unwrap().len(), MAX_SESSIONS);
+        sessions().lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_session_finished_while_its_parse_runs_is_not_inserted_afterwards() {
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        sessions().lock().unwrap().clear();
+        let generation = reserve("finished-early").unwrap();
+        assert_eq!(sessions().lock().unwrap().len(), 1);
+        // The owner closes the view while the blocking parse is still running.
+        Highlight::finish("finished-early".into());
+        assert!(!commit("finished-early", generation, Vec::new()));
+        assert!(sessions().lock().unwrap().is_empty());
+        assert!(slice("finished-early", 0, 1).runs.is_empty());
     }
 
     #[test]
