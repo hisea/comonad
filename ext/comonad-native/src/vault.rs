@@ -305,13 +305,60 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64) {
 }
 
 fn scan(root: &Path) -> HashMap<String, StoredEntry> {
+    scan_with(root, None)
+}
+
+/// Walks `root`; an entry whose mtime and size match `previous` is kept without
+/// reading the note again, so a refresh after a small change reads little.
+fn scan_with(root: &Path, previous: Option<&HashMap<String, StoredEntry>>) -> HashMap<String, StoredEntry> {
     let mut files = Vec::new();
     walk(root, root, &mut files);
+    // Reading each note's front matter is the cost: split it across threads, so
+    // a vault of 20,000 notes stays under a second.
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
+    let chunk = files.len().div_ceil(threads).max(1);
     let mut out = HashMap::with_capacity(files.len());
-    for path in files {
-        let (entry, mtime_ms, size) = entry_of(root, &path);
-        out.insert(entry.rel.clone(), StoredEntry { entry, mtime_ms, size });
-    }
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|path| {
+                            let rel = path
+                                .strip_prefix(root)
+                                .unwrap_or(path)
+                                .to_string_lossy()
+                                .replace('\\', "/");
+                            if let Some(old) = previous.and_then(|p| p.get(&rel)) {
+                                if let Ok(meta) = std::fs::metadata(path) {
+                                    let mtime_ms = meta
+                                        .modified()
+                                        .ok()
+                                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                                        .map(|d| d.as_secs_f64() * 1000.0)
+                                        .unwrap_or(0.0);
+                                    if old.mtime_ms == mtime_ms && old.size == meta.len() as f64 {
+                                        return (rel, old.clone());
+                                    }
+                                }
+                            }
+                            let (entry, mtime_ms, size) = entry_of(root, path);
+                            (rel, StoredEntry { entry, mtime_ms, size })
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for handle in handles {
+            for (rel, stored) in handle.join().expect("vault scan thread") {
+                out.insert(rel, stored);
+            }
+        }
+    });
     out
 }
 
@@ -364,7 +411,7 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
     if !root.is_dir() {
         return Ok(VaultRefresh { entries: Vec::new(), removed: Vec::new(), missing: true });
     }
-    let fresh = scan(&root);
+    let fresh = scan_with(&root, Some(&state.entries));
     let mut changed = Vec::new();
     for (rel, next) in &fresh {
         match state.entries.get(rel) {

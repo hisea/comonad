@@ -206,6 +206,22 @@ export function calloutSource(source: string): string {
   return calloutLines(lines).join("\n");
 }
 
+/** A task item with a status other than checked or empty (Obsidian's `[/]`, `[>]`, `[-]`, ...). */
+const TASK_STATUS = /^([ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+)\[([^ \]xX])\]([ \t]+)/;
+
+/**
+ * `source` with Obsidian's other task statuses made unchecked tasks whose
+ * status character stays visible (`- [ ] / partial`): `TextView` knows `[ ]`
+ * and `[x]` only.
+ */
+export function taskStatusSource(source: string): string {
+  return sourceLines(source)
+    .map((line) =>
+      line.replace(TASK_STATUS, (_, marker: string, status: string, space: string) => `${marker}[ ]${space}${status} `),
+    )
+    .join("\n");
+}
+
 /** Replaces `from` to `to` (not included) with spaces, keeping line breaks. */
 function blank(out: string[], from: number, to: number) {
   for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";

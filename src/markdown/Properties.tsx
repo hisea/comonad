@@ -5,9 +5,7 @@
 
 import { signal, Text, View, type JSX } from "nsh";
 import { TextView } from "nsh/base";
-import type { TextViewInline } from "nsh/base";
 import type { VaultState } from "./vault";
-import { NOTE_SCHEME } from "./obsidian";
 
 /** What a property's value is. */
 type ValueKind = "text" | "list" | "bool" | "tags" | "links" | "date";
@@ -54,13 +52,15 @@ export function parseProperties(source: string): Property[] | null {
         const item = lines[j];
         if (item.trim() === close) break;
         if (item.trim() === "") continue;
+        // A key without indentation ends the list, and the outer loop reads it.
+        if (!/^[ \t]/.test(item) && !/^-(?:[ \t]|$)/.test(item)) break;
         const m = /^[ \t]*-[ \t]+(.*)$/.exec(item);
         if (!m) return null;
         const value = scalar(m[1]);
         if (value === null) return null;
         values.push(value);
       }
-      if (values.length) props.push({ key, kind: "list", values });
+      if (values.length) props.push({ key, kind: listKind(key), values });
       else props.push({ key, kind: "text", values: [""] });
       i = j;
       continue;
@@ -129,6 +129,11 @@ function splitList(text: string): string[] | null {
   if (value === null) return null;
   if (value !== "" || out.length > 0) out.push(value);
   return out;
+}
+
+/** A list's kind: tags when the key is `tags` or `tag`. */
+function listKind(key: string): ValueKind {
+  return key.toLowerCase() === "tags" || key.toLowerCase() === "tag" ? "tags" : "list";
 }
 
 /** How a property's value reads: tags, a checkbox, links, a date, or text. */
@@ -277,17 +282,4 @@ function LinkValue(props: {
     );
   }
   return <Text class="text-(length:--text-sm) text-foreground">{props.value}</Text>;
-}
-
-/** The URL a resolved property link would open, or `null`: for tests. */
-export function propertyLinkUrl(value: string, vault: VaultState, file: string): string | null {
-  const wiki = /^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/.exec(value);
-  if (!wiki) return null;
-  const target = vault.resolve(wiki[1], wiki[2] ?? null, file);
-  return target.path ? `${NOTE_SCHEME}${encodeURIComponent(target.path)}` : null;
-}
-
-/** The inline nodes of a property value: for tests. */
-export function propertyText(property: Property): TextViewInline[] {
-  return property.values.map((text) => ({ type: "text", text }));
 }

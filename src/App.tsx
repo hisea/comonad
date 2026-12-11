@@ -892,7 +892,10 @@ function FolderView(props: {
               git={git}
               initialQuery={searchQuery()}
               onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
-              onClose={() => showSearch.set(false)}
+              onClose={() => {
+                showSearch.set(false);
+                searchQuery.set(null);
+              }}
             />
           </View>
         </If>

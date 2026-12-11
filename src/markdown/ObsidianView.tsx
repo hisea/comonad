@@ -3,7 +3,7 @@
 // `renderCustom`. Reading only: an embed reads the note it shows and never
 // writes it.
 
-import { Image, computed, signal, Text, View, type JSX } from "nsh";
+import { computed, signal, Text, token, View, type JSX } from "nsh";
 import { TextView } from "nsh/base";
 import type {
   TextViewClasses,
@@ -50,20 +50,20 @@ export interface ObsidianUi {
 }
 
 /** The color of a callout's side and label, from the theme's tokens. */
-const CALLOUT_COLORS: Record<CalloutKind, string> = {
-  note: "var(--chart-1)",
-  abstract: "var(--chart-2)",
-  info: "var(--chart-2)",
-  todo: "var(--chart-3)",
-  tip: "var(--chart-3)",
-  success: "var(--diff-added-strong)",
-  question: "var(--chart-2)",
-  warning: "var(--chart-4)",
-  failure: "var(--destructive)",
-  danger: "var(--destructive)",
-  bug: "var(--destructive)",
-  example: "var(--chart-2)",
-  quote: "var(--muted-foreground)",
+const CALLOUT_COLORS: Record<CalloutKind, "chart-1" | "chart-2" | "chart-3" | "chart-4" | "destructive" | "muted-foreground"> = {
+  note: "chart-1",
+  abstract: "chart-2",
+  info: "chart-2",
+  todo: "chart-3",
+  tip: "chart-3",
+  success: "chart-2",
+  question: "chart-2",
+  warning: "chart-4",
+  failure: "destructive",
+  danger: "destructive",
+  bug: "destructive",
+  example: "chart-2",
+  quote: "muted-foreground",
 };
 
 /** The glyph a callout shows before its name. */
@@ -135,7 +135,7 @@ function Callout(props: { node: TextViewCustomNode; ui: ObsidianUi }) {
   const title = hasTitle ? children[0] : null;
   const body = hasTitle ? children.slice(1) : children;
   const label = calloutLabel(type);
-  const color = CALLOUT_COLORS[kind];
+  const color = token(CALLOUT_COLORS[kind]);
   return (
     <View
       testID="obsidian-callout"
@@ -236,7 +236,7 @@ function MissingEmbed(props: { node: TextViewCustomNode; ui: ObsidianUi }) {
 function embedDocument(text: string, file: string, anchor: string | null, ui: ObsidianUi): TextViewDocument {
   const stripped = stripObsidian(text);
   const blocks = splitMarkdown(stripped);
-  const chosen = anchor ? section(blocks, text, anchor) : blocks;
+  const chosen = (anchor ? section(blocks, text, anchor) : blocks).filter((b) => b.kind !== "frontMatter");
   if (chosen.length === 0) return { blocks: [] };
   const source = chosen.map((b) => b.source).join("\n\n");
   const parsed = TextView.parse(source, { math: true }, [MERMAID_EXTENSION, ...OBSIDIAN_EXTENSIONS]);
@@ -290,17 +290,6 @@ function normalizeHeading(text: string): string {
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** A note embedded as an image or another file (not used by the current transform). */
-export function EmbeddedFile(props: { path: string; shown: string; ui: ObsidianUi }) {
-  return (
-    <Image
-      src={props.path}
-      onPress={() => props.ui.onImagePress({ src: props.path, alt: props.shown })}
-      class="rounded-sm"
-    />
-  );
 }
 
 /** Re-exported for the view: the inline text of a node. */

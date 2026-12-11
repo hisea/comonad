@@ -65,7 +65,7 @@ function folderOf(rel: string): string {
 
 /** The name part of a note link (`Note`, `folder/Note.md`) without its extension. */
 function noteStem(name: string): string {
-  return name.toLowerCase().replace(/\.md$/, "");
+  return name.toLowerCase().replace(/\.(md|markdown)$/, "");
 }
 
 /** The folder of an absolute path, for comparing with a vault entry's. */
@@ -88,8 +88,8 @@ function choose(candidates: readonly VaultEntry[], folder: string): VaultEntry |
   return pool.reduce((best, e) => nearer(e, best));
 }
 
-/** A vault's maps, built from one index snapshot. */
-interface Lookup {
+/** The maps one index snapshot resolves names from. */
+export interface VaultLookup {
   notesByStem: Map<string, VaultEntry[]>;
   notesByAlias: Map<string, VaultEntry[]>;
   notesByRel: Map<string, VaultEntry>;
@@ -103,8 +103,9 @@ function push<K>(map: Map<K, VaultEntry[]>, key: K, entry: VaultEntry) {
   else map.set(key, [entry]);
 }
 
-function buildLookup(entries: readonly VaultEntry[]): Lookup {
-  const lookup: Lookup = {
+/** Builds the name maps of `entries`. */
+export function lookupFor(entries: readonly VaultEntry[]): VaultLookup {
+  const lookup: VaultLookup = {
     notesByStem: new Map(),
     notesByAlias: new Map(),
     notesByRel: new Map(),
@@ -117,7 +118,7 @@ function buildLookup(entries: readonly VaultEntry[]): Lookup {
     push(lookup.filesByName, entry.name.toLowerCase(), entry);
     if (entry.note) {
       lookup.notesByRel.set(rel, entry);
-      lookup.notesByRel.set(rel.replace(/\.md$/, ""), entry);
+      lookup.notesByRel.set(rel.replace(/\.(md|markdown)$/, ""), entry);
       push(lookup.notesByStem, entry.base.toLowerCase(), entry);
       for (const alias of entry.aliases) push(lookup.notesByAlias, alias.toLowerCase(), entry);
     }
@@ -126,7 +127,7 @@ function buildLookup(entries: readonly VaultEntry[]): Lookup {
 }
 
 /** Resolves a path inside a vault: an explicit vault path first, else by name. */
-function resolveIn(lookup: Lookup, name: string, from: string, notesOnly: boolean): VaultEntry | null {
+export function resolveEntry(lookup: VaultLookup, name: string, from: string, notesOnly: boolean): VaultEntry | null {
   const clean = name.trim().replace(/^\/+/, "").replace(/\\/g, "/");
   if (clean === "") return null;
   const folder = folderOf(from);
@@ -161,7 +162,7 @@ function resolveIn(lookup: Lookup, name: string, from: string, notesOnly: boolea
 interface Session {
   state: VaultState;
   id: string | null;
-  lookup: Lookup;
+  lookup: VaultLookup;
   entries: VaultEntry[];
   texts: Map<string, string | null>;
   loading: Map<string, Promise<string | null>>;
@@ -176,7 +177,7 @@ interface Session {
 const sessions = new Map<string, Session>();
 
 function apply(session: Session, index: VaultIndex) {
-  session.lookup = buildLookup(index.entries);
+  session.lookup = lookupFor(index.entries);
   session.entries = index.entries;
   session.state.root = index.root;
   session.state.vault = index.vault;
@@ -218,7 +219,7 @@ function refreshOf(session: Session) {
         byRel.delete(rel);
       }
       const entries = [...byRel.values()];
-      session.lookup = buildLookup(entries);
+      session.lookup = lookupFor(entries);
       session.entries = entries;
       session.version.update((n) => n + 1);
     })
@@ -242,7 +243,7 @@ export function vaultFor(root: string | null, file: string): VaultState {
   const version = signal(0);
   const current: Session = {
     id: null,
-    lookup: buildLookup([]),
+    lookup: lookupFor([]),
     entries: [],
     texts: new Map(),
     loading: new Map(),
@@ -260,11 +261,17 @@ export function vaultFor(root: string | null, file: string): VaultState {
         if (name.trim() === "") {
           return { path: from, anchor, name, note: true };
         }
-        const entry = resolveIn(current.lookup, name, relativeToRoot(start, from), true);
+        const entry = resolveEntry(current.lookup, name, relativeToRoot(current.state.root, from), true);
         return { path: entry?.path ?? null, anchor, name, note: true };
       },
       resolveAttachment(name, from) {
-        const entry = resolveIn(current.lookup, name, relativeToRoot(start, from), false);
+        const folder = current.state.attachmentFolder;
+        if (folder && !name.includes("/")) {
+          const rel = `${folder}/${name}`.toLowerCase();
+          const preferred = current.lookup.filesByRel.get(rel) ?? current.lookup.filesByRel.get(`${rel}.md`);
+          if (preferred) return { path: preferred.path, anchor: null, name, note: preferred.note };
+        }
+        const entry = resolveEntry(current.lookup, name, relativeToRoot(current.state.root, from), false);
         return { path: entry?.path ?? null, anchor: null, name, note: entry?.note === true };
       },
       text(path) {

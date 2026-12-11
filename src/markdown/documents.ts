@@ -11,7 +11,7 @@ import { TextView, type TextViewDocument } from "nsh/base";
 import type { MdBlock } from "./blocks";
 import { MERMAID_EXTENSION } from "./diagrams";
 import { headingAnchors, referenceDefinitions, resolveImages, uniqueAnchors } from "./links";
-import { calloutSource, OBSIDIAN_EXTENSIONS, obsidianDocument, stripObsidian, type ObsidianContext } from "./obsidian";
+import { calloutSource, OBSIDIAN_EXTENSIONS, obsidianDocument, stripObsidian, taskStatusSource, type ObsidianContext } from "./obsidian";
 import type { VaultState } from "./vault";
 
 export interface BlockDocuments {
@@ -46,7 +46,7 @@ export function blockDocuments(file: string, root: string | null, vault: VaultSt
   /** What a block is parsed from: its source, and the file's link definitions if it may use one. */
   const input = (b: MdBlock) => {
     if (b.kind === "frontMatter") return "";
-    const source = b.kind === "code" ? b.source : calloutSource(stripObsidian(b.source));
+    const source = b.kind === "code" ? b.source : taskStatusSource(calloutSource(stripObsidian(b.source)));
     return definitions && b.kind !== "code" && b.source.includes("[") ? `${source}\n\n${definitions}` : source;
   };
 

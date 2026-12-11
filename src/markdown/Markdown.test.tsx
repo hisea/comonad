@@ -38,8 +38,12 @@ test("a Markdown file opens rendered, not as code", async () => {
   const app = await openGuide();
   expect(app.shows("id:code-editor")).toBe(false);
   const texts = app.texts();
-  // Front matter, headings, inline markup, lists, tables and code, as a document.
-  expect(texts).toContain("title: Guide\nstatus: draft");
+  // Front matter is the properties table now; headings, inline markup, lists, tables and code as a document.
+  expect(texts).toContain("PROPERTIES");
+  expect(texts).toContain("title");
+  expect(texts).toContain("Guide");
+  expect(texts).toContain("status");
+  expect(texts).toContain("draft");
   expect(texts).toContain("A short guide with emphasis, strong text and inline code.");
   expect(texts).toContain("Other document");
   expect(texts).toContain("Markdown");
