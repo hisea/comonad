@@ -9,7 +9,8 @@
 import { batch, signal } from "nsh";
 import fs from "fs/promises";
 import nodePath from "path";
-import { Files } from "comonad-native";import { changedLines, type LineChange } from "../diff/diff";
+import { Files } from "comonad-native";
+import { changedLines, type LineChange } from "../diff/diff";
 import { type FileContent, readFileContent } from "./file";
 
 /**
