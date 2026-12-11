@@ -256,7 +256,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     let calls = Vault.metadataCalls(index.id);
     console.log(`backlinks refresh: edited one note in ${next.elapsed} ms, ${calls} calls`);
     expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBeLessThanOrEqual(2);
+    expect(calls).toBe(1);
 
     const added = path.join(dir, "d0", "Added.md");
     await fs.writeFile(added, "# Added\n\n[[Note 0]]\n");
@@ -267,7 +267,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     calls = Vault.metadataCalls(index.id);
     console.log(`backlinks refresh: added one note in ${next.elapsed} ms, ${calls} calls`);
     expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBeLessThanOrEqual(2);
+    expect(calls).toBe(1);
 
     const renamed = path.join(dir, "d0", "Renamed.md");
     await fs.rename(added, renamed);
@@ -281,7 +281,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     calls = Vault.metadataCalls(index.id);
     console.log(`backlinks refresh: renamed one note in ${next.elapsed} ms, ${calls} calls`);
     expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBeLessThanOrEqual(3);
+    expect(calls).toBe(2);
 
     await fs.unlink(renamed);
     Vault.resetMetadataCalls(index.id);
@@ -289,7 +289,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     const removedCalls = Vault.metadataCalls(index.id);
     console.log(`backlinks refresh: removed one note in ${next.elapsed} ms, ${removedCalls} calls`);
     expect(next.elapsed).toBeLessThan(1000);
-    expect(removedCalls).toBeLessThanOrEqual(2);
+    expect(removedCalls).toBe(1);
     Vault.close(index.id);
   } finally {
     await rm(dir);
