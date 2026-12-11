@@ -8,6 +8,7 @@ import { Folders, Launch } from "comonad-native";
 import { defaultStoreDir } from "../annotations/store";
 import { confirmUnsaved } from "../files/edit";
 import { prepareFolderNavigation } from "./recent";
+import { openLaunch, type OpenHost } from "../open/windows";
 
 const current = signal<string | null>(null);
 
@@ -74,9 +75,8 @@ export function storeDir(): string | null {
   return testStoreDir ?? defaultStoreDir();
 }
 
-/** Opens the folder given on the command line, if any and if it is a directory. */
-export async function openLaunchFolder(): Promise<void> {
+/** Opens the folder or file given on the command line, if any. */
+export async function openLaunchFolder(host: OpenHost): Promise<void> {
   testStoreDir = (await Launch.storeDirForTests()) ?? null;
-  const dir = folderArgument(await Launch.args(), await Launch.cwd());
-  if (dir) await setOpenFolder(dir);
+  await openLaunch({ args: await Launch.args(), cwd: await Launch.cwd() }, host);
 }

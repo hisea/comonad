@@ -1,4 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import { copyFixture, removeCopy } from "./testing/testing";
+import path from "path";
 
 // The fixture folder, as an absolute path: the folder dialog gives absolute paths.
 const FIXTURE = decodeURIComponent(new URL("../fixtures/sample", import.meta.url).pathname);
@@ -43,14 +45,15 @@ test("opens the folder given on the command line", async () => {
   expect(app.texts()).toContain(FIXTURE);
 });
 
-test("ignores a command-line argument that is not a folder", async () => {
+test("opens a file given on the command line in its folder", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",
     modules: native(null, [`${FIXTURE}/README.md`]),
   });
-  await app.wait(200);
-  expect(app.texts()).toContain("No folder open");
-  expect(app.texts()).not.toContain(`${FIXTURE}/README.md`);
+  await app.waitFor("id:folder-path");
+  // The file is in this repository: the window shows the repository root.
+  expect(app.texts()).toContain(path.resolve(FIXTURE, "../.."));
+  await app.waitFor("text:A fixture folder for the tests.");
 });
 
 async function openFixture() {
@@ -136,4 +139,63 @@ test("find reports the match count, and escape closes it", async () => {
   await app.waitFor("text:No matches");
   await app.keyboard.press("escape");
   await app.waitFor("id:find-bar", { state: "gone" });
+});
+
+
+/** A link the installed command-line tool opens. */
+function openLink(target: string): string {
+  return `comonad://open?target=${encodeURIComponent(target)}`;
+}
+
+test("a file link opens its folder and shows the file at its line", async () => {
+  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  await app.waitFor("text:No folder open");
+  await app.openWithUrl(openLink(`${FIXTURE}/src/main.rs:2:3`));
+  await app.waitFor("id:code-editor");
+  expect(app.texts()).toContain(path.resolve(FIXTURE, "../.."));
+  await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("fn greet"));
+  // The file is selected in the tree, with the folders above it open.
+  expect(app.accessibility("role:treeitem[main.rs]")?.selected).toBe(true);
+});
+
+test("a link to a missing path shows a quiet notice", async () => {
+  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  await app.waitFor("text:No folder open");
+  await app.openWithUrl(openLink("/definitely/not/here.md"));
+  await app.waitFor("id:open-notice");
+  expect(app.texts()).toContain("Cannot open /definitely/not/here.md");
+  expect(app.texts()).toContain("No folder open");
+});
+
+test("links to two folders open one window per folder", async () => {
+  const first = await copyFixture("open-first");
+  const second = await copyFixture("open-second");
+  try {
+    const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+    await app.waitFor("text:No folder open");
+    await app.openWithUrl(openLink(`${first}/docs/notes.txt`));
+    await app.waitFor("id:code-editor");
+    await app.openWithUrl(openLink(`${second}/README.md`));
+    await app.waitUntil(() => app.windowIds().length === 2);
+    expect(app.windowIds()).toEqual(["main", "folder-1"]);
+    expect(app.window("folder-1").state()?.visible).toBe(true);
+  } finally {
+    await removeCopy(first);
+    await removeCopy(second);
+  }
+});
+
+test("links to files in the folder open no second window", async () => {
+  const dir = await copyFixture("open-reuse");
+  try {
+    const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+    await app.waitFor("text:No folder open");
+    await app.openWithUrl(openLink(`${dir}/README.md`));
+    await app.waitFor("text:A fixture folder for the tests.");
+    await app.openWithUrl(openLink(`${dir}/Zeta.toml`));
+    await app.waitUntil(() => app.value("id:code-editor") === 'name = "zeta"\n');
+    expect(app.windowIds()).toEqual(["main"]);
+  } finally {
+    await removeCopy(dir);
+  }
 });

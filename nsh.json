@@ -5,18 +5,61 @@
   "build": 1,
   "entry": "src/App.tsx",
   "theme": "theme.json",
+  "singleInstance": true,
+  "schemes": ["comonad"],
+  "fileTypes": [
+    {
+      "name": "Markdown",
+      "extensions": ["md", "markdown", "mdx"],
+      "mimeTypes": ["text/markdown"]
+    },
+    {
+      "name": "Source code",
+      "extensions": [
+        "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs", "py", "pyi", "go",
+        "sh", "bash", "zsh", "css", "html", "htm", "c", "h", "cc", "cpp", "cxx", "hpp",
+        "java", "rb", "ruby", "php", "swift", "kt", "kts", "lua", "sql"
+      ],
+      "mimeTypes": ["text/plain"]
+    },
+    {
+      "name": "Plain text",
+      "extensions": ["txt", "log"],
+      "mimeTypes": ["text/plain"]
+    },
+    {
+      "name": "Data and configuration",
+      "extensions": ["json", "jsonc", "yaml", "yml", "toml"],
+      "mimeTypes": ["application/json", "application/yaml", "application/toml"]
+    },
+    {
+      "name": "Image",
+      "extensions": ["png", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "ico", "svg"],
+      "mimeTypes": [
+        "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/x-icon",
+        "image/svg+xml"
+      ]
+    }
+  ],
   "dependencies": {
     "comonad-native": {
       "path": "ext/comonad-native"
     }
   },
   "capabilities": {
+    "homeDir": true,
     "fs": {
       "read": ["/"],
-      "write": ["${dataDir}", "/tmp/comonad-tests"]
+      "write": [
+        "${dataDir}",
+        "/tmp/comonad-tests",
+        "${homeDir}/.local/bin",
+        "/usr/local/bin"
+      ]
     },
     "process": {
-      "execute": ["git"]
+      "execute": ["git", "chmod"],
+      "env": ["PATH"]
     },
     "windows": {
       "kinds": ["normal"]

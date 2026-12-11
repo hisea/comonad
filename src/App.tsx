@@ -1,4 +1,4 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
@@ -47,13 +47,77 @@ import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS } from "./files/fileState";
-import { chooseFolder, openFolder, openLaunchFolder, storeDir } from "./app/folder";
+import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
 import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { FolderMemory, folderNavigation } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
 import { loadZoom, zoomLevel, zoomNotice } from "./app/zoom";
+import { type OpenTarget } from "./open/target";
+import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
+import { installCli } from "./open/cli";
+
+// A file the system, a link or the command line asked the main window to
+// show; the folder's view takes it, opens the file at its line, and clears it.
+const mainRequest = signal<OpenTarget | null>(null);
+// A quiet note about a path that could not be opened, or the command-line
+// tool; it goes by itself.
+const openNotice = signal<string | null>(null);
+let openNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+function showOpenNotice(message: string | null): void {
+  clearTimeout(openNoticeTimer);
+  openNotice.set(message);
+  if (message !== null) {
+    openNoticeTimer = setTimeout(() => openNotice.set(null), 4000);
+  }
+}
+
+/** A window opened for a folder of its own; the main window is not in this list. */
+interface ExtraWindow {
+  id: string;
+  folder: string;
+  request: ReturnType<typeof signal<OpenTarget | null>>;
+}
+const extraWindows = signal<readonly ExtraWindow[]>([]);
+let nextExtraWindow = 0;
+
+// The windows opening requests may reuse, registered by each folder view.
+const openWindows = signal<readonly OpenWindow[]>([]);
+function registerOpenWindow(window: OpenWindow): () => void {
+  openWindows.update((list) => [...list, window]);
+  return () => openWindows.update((list) => list.filter((w) => w !== window));
+}
+
+/** Opens a window for `target`'s folder, or shows it in the main window when none is open. */
+const openHost: OpenHost = {
+  windows: () => openWindows(),
+  create(target) {
+    if (openFolder() === target.folder) {
+      if (target.file) mainRequest.set(target);
+      return;
+    }
+    if (openFolder() === null) {
+      void setOpenFolder(target.folder).then((opened) => {
+        if (!opened) {
+          showOpenNotice(`Cannot open ${target.folder}`);
+          return;
+        }
+        if (target.file) mainRequest.set(target);
+      });
+      return;
+    }
+    const id = `folder-${++nextExtraWindow}`;
+    const request = signal<OpenTarget | null>(target.file ? target : null);
+    extraWindows.update((list) => [...list, { id, folder: target.folder, request }]);
+  },
+  notice: showOpenNotice,
+};
+
+/** Closes an extra window: its folder view goes with it. */
+function closeExtraWindow(id: string): void {
+  extraWindows.update((list) => list.filter((w) => w.id !== id));
+}
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
@@ -68,6 +132,21 @@ const APP_COMMANDS: readonly AppCommand[] = [
     key: OPEN_FOLDER_KEY,
     keyOptions: { when: "always", overFocused: true },
     run: () => void chooseFolder(),
+  },
+  {
+    id: "cli.install",
+    title: "Install command-line tool",
+    category: "File",
+    run: async () => {
+      const result = await installCli();
+      showOpenNotice(
+        result.kind === "installed"
+          ? `Installed comonad in ${path.dirname(result.file)}`
+          : result.kind === "declined"
+            ? "Command-line tool not changed."
+            : result.message,
+      );
+    },
   },
   {
     id: "palette.commands",
@@ -209,7 +288,14 @@ function RecentSwitcher(props: {
   );
 }
 
-function FolderView(props: { path: string }) {
+function FolderView(props: {
+  path: string;
+  /** A file to show, from the system, a link or the command line; cleared once shown. */
+  request: () => OpenTarget | null | undefined;
+  onRequest: (target: OpenTarget | null) => void;
+  /** The window it renders in, for bringing it to the front. */
+  windowId: string;
+}) {
   // One file is shown at a time; there are no tabs. The sessions keep each
   // file's state while the folder is open.
   const sessions = fileSessions();
@@ -319,6 +405,7 @@ function FolderView(props: { path: string }) {
     file: string,
     options: {
       line?: number;
+      column?: number;
       source?: boolean;
       anchor?: string | null;
       history?: boolean;
@@ -341,7 +428,11 @@ function FolderView(props: { path: string }) {
               line: options.line,
               n: (goTo()?.n ?? 0) + 1,
               source: options.source,
-              selection: options.selection,
+              selection:
+                options.selection ??
+                (options.column !== undefined
+                  ? { start: options.column, end: options.column }
+                  : undefined),
             }
           : null,
       );
@@ -349,6 +440,40 @@ function FolderView(props: { path: string }) {
     if (options.history === false) memory.touch(file);
     else memory.visit(file, line);
   };
+
+  // A path the system or the command line handed the app: its folder is
+  // open here, so show the file at its line and select it in the tree.
+  let handledRequest: OpenTarget | null = null;
+  effect(() => {
+    const request = props.request();
+    if (!request || request === handledRequest) return;
+    handledRequest = request;
+    // After the views are mounted: showing a file inside the render pass that
+    // starts them leaves the editor without its text.
+    setTimeout(() => {
+      if (props.request() !== request) return;
+      if (request.file) {
+        showFile(request.file, {
+          line: request.line,
+          column: request.column,
+          // A line names a place in the source; a file opened without one keeps
+          // Markdown rendered.
+          source: request.line > 0 || request.column > 0,
+        });
+        revealFile.update((r) => ({ file: request.file!, n: (r?.n ?? 0) + 1 }));
+      }
+      props.onRequest(null);
+    }, 0);
+  });
+
+  // Opening requests reuse a window by its folder, and bring it forward.
+  cleanup(
+    registerOpenWindow({
+      folder: () => props.path,
+      open: (target) => props.onRequest(target),
+      focus: () => Window.get(props.windowId)?.focus(),
+    }),
+  );
 
   /** Opens `file` (a press in the tree); says whether it did. */
   const open = async (file: string): Promise<boolean> => {
@@ -766,7 +891,14 @@ function App() {
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
-        {(path) => <FolderView path={path()} />}
+        {(path) => (
+          <FolderView
+            path={path()}
+            request={mainRequest}
+            onRequest={(target) => mainRequest.set(target)}
+            windowId="main"
+          />
+        )}
       </If>
       <If when={!openFolder()}>
         <If when={paletteRequest()}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
@@ -779,6 +911,18 @@ function App() {
               class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-sm) leading-[1.4286] text-foreground shadow-sm"
             >
               {level()}
+            </Text>
+          </View>
+        )}
+      </If>
+      <If when={openNotice()}>
+        {(message) => (
+          <View class="absolute left-0 right-0 top-10 items-center">
+            <Text
+              testID="open-notice"
+              class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-sm) leading-[1.4286] text-foreground shadow-sm"
+            >
+              {message()}
             </Text>
           </View>
         )}
@@ -803,7 +947,7 @@ function App() {
 }
 
 void (async () => {
-  await openLaunchFolder();
+  await openLaunchFolder(openHost);
   await loadSettings();
   void loadInstalledFonts();
 })();
@@ -832,10 +976,23 @@ const closeWindow = async () => {
   if (await confirmUnsaved()) Window.get("main")?.close();
 };
 Application.on("quitRequest", async () => {
-  folderNavigation(openFolder() ?? "")?.save();
+  for (const window of openWindows()) {
+    const folder = window.folder();
+    if (folder) folderNavigation(folder)?.save();
+  }
   if (await confirmUnsaved()) Application.quit();
   else Application.cancelQuitRequest();
 });
+
+// Files the system opens the app with, a later launch's path:line:column, and
+// the `comonad://` links the command-line tool opens. One window per folder;
+// the app's `openHost` decides which one.
+if (isAvailable) {
+  Application.on("openFiles", ({ paths }) => openFiles(paths, openHost));
+  Application.on("secondInstance", (launch) => openLaunch(launch, openHost));
+  Application.on("reopen", () => Window.get("main")?.focus());
+}
+UrlScheme.on("open", ({ url }) => openLink(url, openHost));
 
 // A conflict that appears while the app is not in front is told with a
 // system notification, once per file while it lasts.
@@ -861,10 +1018,39 @@ function title(): string {
 // The diagram engine sits behind the app: it draws the Markdown files'
 // diagrams, once one is shown.
 mount(() => (
-  <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
-    <View class="flex-1 text-(length:--text-base)">
-      <DiagramEngineView />
-      <App />
-    </View>
-  </Window>
+  <View class="flex-1">
+    <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
+      <View class="flex-1 text-(length:--text-base)">
+        <DiagramEngineView />
+        <App />
+      </View>
+    </Window>
+    <Each of={extraWindows()}>
+      {(window) => (
+        <Window
+          id={window().id}
+          title="Comonad"
+          closeOnPress={false}
+          onClosePress={() => {
+            void (async () => {
+              if (await confirmUnsaved()) Window.get(window().id)?.close();
+            })();
+          }}
+          onOpenChange={(event) => {
+            if (!event.open) closeExtraWindow(window().id);
+          }}
+        >
+          <View class="flex-1 text-(length:--text-base)">
+            <DiagramEngineView />
+            <FolderView
+              path={window().folder}
+              request={window().request}
+              onRequest={(target) => window().request.set(target)}
+              windowId={window().id}
+            />
+          </View>
+        </Window>
+      )}
+    </Each>
+  </View>
 ));

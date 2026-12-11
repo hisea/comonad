@@ -73,7 +73,10 @@ export async function resolveTarget(
   target: { path: string; line: number; column: number },
   options: TargetOptions = {},
 ): Promise<OpenTarget | null> {
-  const stat = options.stat ?? ((p: string) => fs.stat(p));
+  const stat = options.stat ?? (async (p: string) => {
+    const stats = await fs.stat(p);
+    return { isDirectory: stats.isDirectory(), isFile: stats.isFile() };
+  });
   let info: PathInfo;
   try {
     info = await stat(target.path);
