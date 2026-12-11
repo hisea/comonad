@@ -201,6 +201,8 @@ struct Index {
     dirty: Arc<Mutex<WatchDirty>>,
     /// How many file metadata calls a refresh made; a test hook for idle refreshes.
     metadata_calls: Arc<AtomicU64>,
+    /// Wait for the watcher after the index is built, and after each change.
+    wait_for_events: bool,
 }
 
 /// The vault index.
@@ -703,6 +705,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             watcher,
             dirty,
             metadata_calls: Arc::new(AtomicU64::new(0)),
+            wait_for_events: true,
         },
     );
     Ok(snapshot)
@@ -752,10 +755,11 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         (paths, rescan)
     };
     // A write made just before this call may still be on its way from the
-    // watcher. Give it a short, quiet moment; an idle refresh still makes no
-    // filesystem call.
-    if !rescan && state.watcher.is_some() && paths.is_empty() {
-        let deadline = Instant::now() + Duration::from_millis(300);
+    // watcher. After the index is built, and after each change, give it a
+    // quiet moment; an idle refresh still makes no filesystem call.
+    let wait = state.wait_for_events;
+    if wait && !rescan && state.watcher.is_some() && paths.is_empty() {
+        let deadline = Instant::now() + Duration::from_millis(900);
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(2));
             let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
@@ -767,6 +771,7 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
             }
         }
     }
+    state.wait_for_events = !paths.is_empty() || rescan;
     if rescan || state.watcher.is_none() {
         let result = full_refresh(state, &root);
         // Events during the scan are already part of the new index.
