@@ -81,7 +81,7 @@ interface Loaded {
 /** An image file: fitted by default, zoomed and panned; large ones ask first. */
 export function ImageView(props: {
   file: string;
-  content: { size: number; mtimeMs: number; format: string };
+  content: { size: number; mtimeMs: number; format: string; data?: string; width?: number; height?: number };
   /** The file was deleted or renamed on disk. */
   gone: boolean;
   zoom: ImageZoom;
@@ -141,6 +141,20 @@ export function ImageView(props: {
     failure.set(null);
     fallback.set(null);
     confirmed.set(false);
+    // A file read from git objects comes with its bytes and size: the disk is not read for it.
+    if (props.content.data) {
+      loaded.set({
+        info: {
+          format: props.content.format,
+          width: props.content.width ?? 0,
+          height: props.content.height ?? 0,
+          size: props.content.size,
+          mtimeMs: props.content.mtimeMs,
+        },
+        format: format(),
+      });
+      return;
+    }
     void imageInfo(props.file)
       .then((info) => {
         if (mine !== generation) return;
@@ -319,7 +333,7 @@ export function ImageView(props: {
                 <If when={shows()}>
                   <Image
                     testID="image"
-                    src={fallback() ?? imageSource(props.file, props.content.mtimeMs)}
+                    src={fallback() ?? props.content.data ?? imageSource(props.file, props.content.mtimeMs)}
                     accessibilityLabel={path.basename(props.file)}
                     style={{ width: content().width, height: content().height, objectFit: "contain" }}
                     onLoad={(e) => {
@@ -332,7 +346,7 @@ export function ImageView(props: {
                       }
                     }}
                     onError={(e) => {
-                      if ((format() === "bmp" || format() === "ico") && fallback() === null) {
+                      if ((format() === "bmp" || format() === "ico") && fallback() === null && !props.content.data) {
                         void imageFallback(props.file)
                           .then((uri) => fallback.set(uri))
                           .catch((error) => failure.set(String((error as { message?: string })?.message ?? error)));

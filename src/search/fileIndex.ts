@@ -139,6 +139,14 @@ export class FileIndex {
     return this.loaded;
   }
 
+  /** Starts from `paths` as a read list, for a folder read from git objects rather than the disk. */
+  seed(paths: readonly string[]): void {
+    this.gitBacked = false;
+    this.setPaths(paths);
+    this.loaded = true;
+    this.listedAt = Date.now();
+  }
+
   /** Reads the file list once; with a list already read, resolves at once with it. */
   ensureLoaded(): Promise<void> {
     if (this.loaded) return Promise.resolve();

@@ -138,7 +138,7 @@ fn parse_status(out: &str, prefix: &str) -> Vec<Change> {
     sort_changes(recreated(changes))
 }
 
-fn parse_name_status(out: &str, prefix: &str) -> Vec<Change> {
+pub(crate) fn parse_name_status(out: &str, prefix: &str) -> Vec<Change> {
     let parts: Vec<&str> = out.split('\0').collect();
     let mut changes = Vec::new();
     let mut i = 0;

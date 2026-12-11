@@ -14,6 +14,7 @@ pub mod anchors;
 pub mod changed_lines;
 pub mod diff;
 pub mod fonts;
+pub mod git;
 pub mod git_parse;
 pub mod highlight;
 pub mod images;
@@ -45,6 +46,7 @@ fn native(registry: &mut Registry) {
         .module::<diff::Diffs>()
         .module::<anchors::Anchors>()
         .module::<git_parse::GitParse>()
+        .module::<git::GitRepo>()
         .module::<tree_watch::Tree>();
 }
 

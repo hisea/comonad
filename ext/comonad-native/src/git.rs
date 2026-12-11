@@ -1,0 +1,777 @@
+//! Reading git worktrees, branches and the files of a branch, for the
+//! worktree and branch UI. Git runs here, off the engine thread: listing a
+//! branch with 100,000 files, reading its blobs in one batch, and the
+//! comparisons behind "Compare with…" never run in QuickJS.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use base64::Engine as _;
+use nsh_core::prelude::*;
+
+/// A commit as the picker shows it: subject, author and relative date.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitCommit {
+    pub subject: String,
+    pub author: String,
+    pub date: String,
+    pub sha: String,
+    pub short: String,
+}
+
+/// A local or remote branch.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitBranch {
+    pub name: String,
+    /// `refs/heads/…` or `refs/remotes/…`.
+    pub remote: bool,
+    pub current: bool,
+    pub commit: GitCommit,
+}
+
+/// A worktree, as `git worktree list --porcelain` gives it.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitWorktree {
+    pub path: String,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub bare: bool,
+    pub head: String,
+    pub short: String,
+    /// The path is gone: a pruned worktree, or one whose folder was deleted.
+    pub missing: bool,
+    /// Why git considers it prunable, when it says so.
+    pub prunable: String,
+    /// Uncommitted files (staged, unstaged and untracked together).
+    pub dirty: u32,
+}
+
+/// Everything the picker needs about the folder's repository.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitOverview {
+    /// `ok`, `not-repo` or `error`.
+    pub state: String,
+    pub message: String,
+    /// The worktree root the folder is in.
+    pub root: String,
+    pub head: String,
+    pub short: String,
+    pub branch: Option<String>,
+    pub detached: bool,
+    /// Uncommitted files in the current worktree.
+    pub dirty: u32,
+    pub worktrees: Vec<GitWorktree>,
+    pub branches: Vec<GitBranch>,
+    pub remotes: Vec<GitBranch>,
+}
+
+/// One entry of a branch's tree, with an absolute path.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitTreeEntry {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    /// The blob id; empty for a directory.
+    pub id: String,
+    /// The blob's size in bytes; 0 for a directory.
+    pub size: f64,
+}
+
+/// One directory of a branch's tree.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitTreeDir {
+    pub path: String,
+    pub entries: Vec<GitTreeEntry>,
+}
+
+/// A branch's tree, every directory with its entries.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitTree {
+    pub dirs: Vec<GitTreeDir>,
+    /// The number of files in the tree.
+    pub files: u32,
+    /// How long listing it took, in milliseconds.
+    pub list_ms: f64,
+}
+
+/// A blob read from git.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitObject {
+    pub id: String,
+    /// The bytes, base64 encoded.
+    pub data: String,
+    pub size: f64,
+}
+
+/// A commit a branch points at now.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitHead {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub branch: Option<String>,
+    pub detached: bool,
+}
+
+/// A git command's answer, for the errors git gives.
+#[derive(Clone, Debug, JsObject)]
+pub struct GitRun {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[module]
+pub struct GitRepo;
+
+#[module]
+impl GitRepo {
+    /// The worktrees, local branches and remote branches of `folder`'s
+    /// repository, with their last commits and whether their worktrees are
+    /// dirty. `not-repo` when the folder is outside a repository.
+    pub fn overview(folder: String) -> Later<GitOverview> {
+        Later::new(async move {
+            let overview = blocking(move || overview(&folder))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(overview)
+        })
+    }
+
+    /// The tree of `rev` (a branch, tag or commit) as the directories it
+    /// holds. Paths are absolute under `root`.
+    pub fn tree(folder: String, root: String, rev: String) -> Later<GitTree> {
+        Later::new(async move {
+            let tree = blocking(move || tree(&folder, &root, &rev))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(tree)
+        })
+    }
+
+    /// Reads blobs `ids` from `folder`'s repository in one `cat-file --batch`.
+    pub fn blobs(folder: String, ids: Vec<String>) -> Later<Vec<GitObject>> {
+        Later::new(async move {
+            let blobs = blocking(move || blobs(&folder, &ids))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(blobs)
+        })
+    }
+
+    /// What `rev` points at now, for noticing that a branch moved.
+    pub fn head(folder: String, rev: String) -> Later<GitHead> {
+        Later::new(async move {
+            let head = blocking(move || head(&folder, &rev))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(head)
+        })
+    }
+
+    /// The files that differ between commits `from` and `to`, root paths.
+    pub fn compare(folder: String, from: String, to: String) -> Later<Vec<super::git_parse::Change>> {
+        Later::new(async move {
+            let changes = blocking(move || compare(&folder, &from, &to))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(changes)
+        })
+    }
+
+    /// How many commits `to` has that `from` does not.
+    pub fn ahead(folder: String, from: String, to: String) -> Later<u32> {
+        Later::new(async move {
+            let count = blocking(move || {
+                let out = run(&folder, &["rev-list", "--count", &format!("{from}..{to}")])?;
+                if !out.status.success() {
+                    return Err(first_error(&out.stderr, "git rev-list failed"));
+                }
+                Ok::<_, String>(text(&out.stdout).parse::<u32>().unwrap_or(0))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(count)
+        })
+    }
+
+    /// Resolves `rev` to a commit id, with git's words when it is not one.
+    pub fn resolve(folder: String, rev: String) -> Later<String> {
+        Later::new(async move {
+            let sha = blocking(move || {
+                let out = run(&folder, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])?;
+                if out.status.success() {
+                    Ok::<_, String>(text(&out.stdout))
+                } else {
+                    Err(format!("Not a commit: {rev}"))
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(sha)
+        })
+    }
+
+    /// The merge base of `a` and `b`, `null` when they have no common history.
+    pub fn merge_base(folder: String, a: String, b: String) -> Later<Option<String>> {
+        Later::new(async move {
+            let base = blocking(move || {
+                let out = run(&folder, &["merge-base", &a, &b])?;
+                Ok::<_, String>(if out.status.success() {
+                    Some(text(&out.stdout))
+                } else {
+                    None
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(base)
+        })
+    }
+
+    /// Builds the test repository the worktree and branch tests use: two
+    /// commits on `main`, a branch `agent` with a second commit, a second
+    /// worktree for `agent` under `agent-wt`, and an uncommitted change in
+    /// the main worktree. Resolves with the main worktree's path.
+    pub fn fixture(path: String) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || fixture(&path))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
+}
+
+fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
+    Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Cannot run git: {e}"))
+}
+
+fn text(out: &[u8]) -> String {
+    String::from_utf8_lossy(out).trim_end_matches('\n').to_owned()
+}
+
+fn first_error(stderr: &[u8], fallback: &str) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or(fallback);
+    line.trim_start_matches("fatal: ")
+        .trim_start_matches("error: ")
+        .to_owned()
+}
+
+fn not_repo(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("not a git repository")
+}
+
+fn overview(folder: &str) -> Result<GitOverview, String> {
+    let top = match run(folder, &["rev-parse", "--show-toplevel"]) {
+        Ok(out) if out.status.success() => text(&out.stdout),
+        Ok(out) => {
+            let message = first_error(&out.stderr, "git rev-parse failed");
+            return Ok(GitOverview {
+                state: if not_repo(&message) { "not-repo" } else { "error" }.to_owned(),
+                message,
+                root: String::new(),
+                head: String::new(),
+                short: String::new(),
+                branch: None,
+                detached: false,
+                dirty: 0,
+                worktrees: Vec::new(),
+                branches: Vec::new(),
+                remotes: Vec::new(),
+            });
+        }
+        Err(e) => return Err(e),
+    };
+    let root = top.trim_end_matches('/').to_owned();
+    let branch = run(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| text(&o.stdout));
+    let detached = branch.is_none();
+    let (head_sha, short) = head_ids(&root)?;
+    let (current_worktree, dirty) = worktrees(&root)?;
+    let current = current_worktree
+        .iter()
+        .find(|w| same_path(&w.path, &root))
+        .cloned();
+    let (branches, remotes) = branches(&root, branch.as_deref())?;
+    Ok(GitOverview {
+        state: "ok".to_owned(),
+        message: String::new(),
+        root,
+        head: head_sha,
+        short,
+        branch,
+        detached,
+        dirty: current.map(|w| w.dirty).unwrap_or(dirty),
+        worktrees: current_worktree,
+        branches,
+        remotes,
+    })
+}
+
+fn head_ids(folder: &str) -> Result<(String, String), String> {
+    let out = run(folder, &["rev-parse", "HEAD"])?;
+    let sha = if out.status.success() {
+        text(&out.stdout)
+    } else {
+        String::new()
+    };
+    let short = if sha.is_empty() {
+        String::new()
+    } else {
+        text(&run(folder, &["rev-parse", "--short", "HEAD"])?.stdout)
+    };
+    Ok((sha, short))
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    let clean = |p: &str| p.trim_end_matches('/').to_owned();
+    clean(a) == clean(b)
+}
+
+fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
+    let out = run(root, &["worktree", "list", "--porcelain"])?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git worktree list failed"));
+    }
+    let mut list: Vec<GitWorktree> = Vec::new();
+    let mut current: Option<GitWorktree> = None;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if line.is_empty() {
+            if let Some(w) = current.take() {
+                list.push(w);
+            }
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("worktree ") {
+            if let Some(w) = current.take() {
+                list.push(w);
+            }
+            current = Some(GitWorktree {
+                path: path.to_owned(),
+                branch: None,
+                detached: false,
+                bare: false,
+                head: String::new(),
+                short: String::new(),
+                missing: false,
+                prunable: String::new(),
+                dirty: 0,
+            });
+        } else if let Some(w) = current.as_mut() {
+            if let Some(head) = line.strip_prefix("HEAD ") {
+                w.head = head.to_owned();
+                w.short = head.chars().take(8).collect();
+            } else if let Some(branch) = line.strip_prefix("branch ") {
+                w.branch = Some(branch.trim_start_matches("refs/heads/").to_owned());
+            } else if line == "detached" {
+                w.detached = true;
+            } else if line == "bare" {
+                w.bare = true;
+            } else if let Some(reason) = line.strip_prefix("prunable ") {
+                w.prunable = reason.to_owned();
+            }
+        }
+    }
+    if let Some(w) = current.take() {
+        list.push(w);
+    }
+    let mut current_dirty = 0;
+    for w in &mut list {
+        w.missing = !Path::new(&w.path).is_dir();
+        if w.missing || w.bare {
+            continue;
+        }
+        w.dirty = match run(&w.path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]) {
+            Ok(out) if out.status.success() => status_count(&out.stdout),
+            _ => 0,
+        };
+        if same_path(&w.path, root) {
+            current_dirty = w.dirty;
+        }
+    }
+    list.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((list, current_dirty))
+}
+
+fn status_count(out: &[u8]) -> u32 {
+    let mut count = 0;
+    let mut skip = false;
+    for part in out.split(|b| *b == 0) {
+        if part.is_empty() {
+            continue;
+        }
+        if skip {
+            skip = false;
+            continue;
+        }
+        count += 1;
+        if part[0] == b'R' || part[0] == b'C' {
+            skip = true;
+        }
+    }
+    count
+}
+
+fn branches(root: &str, current: Option<&str>) -> Result<(Vec<GitBranch>, Vec<GitBranch>), String> {
+    let format = "%(HEAD)%00%(refname)%00%(objectname)%00%(objectname:short)%00%(subject)%00%(authorname)%00%(committerdate:relative)";
+    let out = run(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            &format!("--format={format}"),
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git for-each-ref failed"));
+    }
+    let mut local = Vec::new();
+    let mut remote = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let fields: Vec<&str> = line.split('\0').collect();
+        if fields.len() < 7 {
+            continue;
+        }
+        let refname = fields[1];
+        if refname.ends_with("/HEAD") {
+            continue;
+        }
+        let is_remote = refname.starts_with("refs/remotes/");
+        let name = if is_remote {
+            refname.trim_start_matches("refs/remotes/")
+        } else {
+            refname.trim_start_matches("refs/heads/")
+        };
+        let branch = GitBranch {
+            name: name.to_owned(),
+            remote: is_remote,
+            current: !is_remote && current.is_some_and(|c| c == name),
+            commit: GitCommit {
+                subject: fields[4].to_owned(),
+                author: fields[5].to_owned(),
+                date: fields[6].to_owned(),
+                sha: fields[2].to_owned(),
+                short: fields[3].to_owned(),
+            },
+        };
+        if is_remote {
+            remote.push(branch);
+        } else {
+            local.push(branch);
+        }
+    }
+    Ok((local, remote))
+}
+
+fn head(folder: &str, rev: &str) -> Result<GitHead, String> {
+    let branch = run(folder, &["symbolic-ref", "--quiet", "--short", rev])
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| text(&o.stdout));
+    let out = run(folder, &["rev-parse", rev])?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, &format!("Not a revision: {rev}")));
+    }
+    let sha = text(&out.stdout);
+    let short = text(&run(folder, &["rev-parse", "--short", rev])?.stdout);
+    let subject = text(&run(folder, &["log", "-1", "--format=%s", rev])?.stdout);
+    Ok(GitHead {
+        sha,
+        short,
+        subject,
+        detached: branch.is_none(),
+        branch,
+    })
+}
+
+fn tree(folder: &str, root: &str, rev: &str) -> Result<GitTree, String> {
+    let started = std::time::Instant::now();
+    let out = run(folder, &["ls-tree", "-r", "-l", "-z", "--full-tree", rev])?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, &format!("Cannot read {rev}")));
+    }
+    let mut dirs: BTreeMap<String, Vec<GitTreeEntry>> = BTreeMap::new();
+    let mut known: BTreeSet<String> = BTreeSet::new();
+    known.insert(String::new());
+    dirs.insert(String::new(), Vec::new());
+    let mut files = 0u32;
+    for record in out.stdout.split(|b| *b == 0) {
+        if record.is_empty() {
+            continue;
+        }
+        let Some(tab) = record.iter().position(|b| *b == b'\t') else {
+            continue;
+        };
+        let header = &record[..tab];
+        let header = String::from_utf8_lossy(&header);
+        let mut fields = header.split(' ');
+        let _mode = fields.next();
+        let kind = fields.next().unwrap_or_default();
+        let id = fields.next().unwrap_or_default().to_owned();
+        let size = fields.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+        let path = String::from_utf8_lossy(&record[tab + 1..]).replace('\\', "/");
+        if kind != "blob" || path.is_empty() {
+            continue;
+        }
+        files += 1;
+        let (parent, name) = match path.rfind('/') {
+            Some(at) => (&path[..at], &path[at + 1..]),
+            None => ("", path.as_str()),
+        };
+        add_parents(root, parent, &mut dirs, &mut known);
+        dirs.entry(parent.to_owned())
+            .or_default()
+            .push(GitTreeEntry {
+                path: absolute(root, &path),
+                name: name.to_owned(),
+                is_dir: false,
+                id,
+                size,
+            });
+    }
+    let mut list: Vec<GitTreeDir> = dirs
+        .into_iter()
+        .map(|(path, mut entries)| {
+            entries.sort_by(|a, b| {
+                let an = a.name.to_lowercase();
+                let bn = b.name.to_lowercase();
+                a.is_dir
+                    .cmp(&b.is_dir)
+                    .reverse()
+                    .then(an.cmp(&bn))
+                    .then(a.name.cmp(&b.name))
+            });
+            GitTreeDir {
+                path: absolute(root, &path),
+                entries,
+            }
+        })
+        .collect();
+    list.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(GitTree {
+        dirs: list,
+        files,
+        list_ms: started.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+fn absolute(root: &str, path: &str) -> String {
+    if path.is_empty() {
+        root.to_owned()
+    } else {
+        format!("{}/{}", root.trim_end_matches('/'), path)
+    }
+}
+
+fn add_parents(
+    root: &str,
+    parent: &str,
+    dirs: &mut BTreeMap<String, Vec<GitTreeEntry>>,
+    known: &mut BTreeSet<String>,
+) {
+    if parent.is_empty() || !known.insert(parent.to_owned()) {
+        return;
+    }
+    let (grand, name) = match parent.rfind('/') {
+        Some(at) => (&parent[..at], &parent[at + 1..]),
+        None => ("", parent),
+    };
+    add_parents(root, grand, dirs, known);
+    dirs.entry(grand.to_owned())
+        .or_default()
+        .push(GitTreeEntry {
+            path: absolute(root, parent),
+            name: name.to_owned(),
+            is_dir: true,
+            id: String::new(),
+            size: 0.0,
+        });
+    dirs.entry(parent.to_owned()).or_default();
+}
+
+fn blobs(folder: &str, ids: &[String]) -> Result<Vec<GitObject>, String> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(folder)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Cannot run git: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let mut input = String::new();
+        for id in ids {
+            input.push_str(id);
+            input.push('\n');
+        }
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|e| format!("Cannot write to git: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Cannot read git: {e}"))?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git cat-file failed"));
+    }
+    let mut objects = Vec::new();
+    let mut at = 0;
+    let bytes = &out.stdout;
+    while at < bytes.len() {
+        let Some(newline) = bytes[at..].iter().position(|b| *b == b'\n') else {
+            break;
+        };
+        let header_end = at + newline;
+        let header = String::from_utf8_lossy(&bytes[at..header_end]);
+        let mut fields = header.split(' ');
+        let id = fields.next().unwrap_or("").to_owned();
+        let kind = fields.next().unwrap_or("");
+        let size = fields.next().and_then(|s| s.parse::<usize>().ok());
+        at = header_end + 1;
+        let Some(size) = size else {
+            // Missing object: `<id> missing`.
+            objects.push(GitObject {
+                id,
+                data: String::new(),
+                size: 0.0,
+            });
+            continue;
+        };
+        if kind != "blob" || at + size > bytes.len() {
+            at = (at + size + 1).min(bytes.len());
+            continue;
+        }
+        let data = base64::engine::general_purpose::STANDARD.encode(&bytes[at..at + size]);
+        at += size + 1;
+        objects.push(GitObject {
+            id,
+            data,
+            size: size as f64,
+        });
+    }
+    Ok(objects)
+}
+
+fn compare(folder: &str, from: &str, to: &str) -> Result<Vec<super::git_parse::Change>, String> {
+    let out = run(folder, &["diff", "--name-status", "-z", "-M", from, to])?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git diff failed"));
+    }
+    Ok(super::git_parse::parse_name_status(&String::from_utf8_lossy(&out.stdout), ""))
+}
+
+fn fixture(path: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "Test User"])?;
+    std::fs::write(dir.join("readme.txt"), "one\n").map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("src/main.txt"), "main\n").map_err(|e| e.to_string())?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "First commit"])?;
+    git(&["branch", "agent"])?;
+    std::fs::write(dir.join("readme.txt"), "one\ntwo\n").map_err(|e| e.to_string())?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "Main moves"])?;
+    let agent = dir
+        .parent()
+        .ok_or("fixture has no parent")?
+        .join("agent-wt");
+    let _ = std::fs::remove_dir_all(&agent);
+    git(&[
+        "worktree",
+        "add",
+        "-q",
+        agent.to_str().unwrap_or_default(),
+        "agent",
+    ])?;
+    std::fs::write(agent.join("src/main.txt"), "main\nagent\n").map_err(|e| e.to_string())?;
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(&agent)
+        .args(["add", "."])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(&agent)
+        .args(["commit", "-q", "-m", "Agent changes"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    std::fs::write(dir.join("readme.txt"), "one\ntwo\ndirty\n").map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GitTreeEntry, add_parents, absolute, status_count};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn counts_status_records_without_rename_origins() {
+        let out = b"M  a.txt\0R  new.txt\0old.txt\0? untracked.txt\0";
+        assert_eq!(status_count(out), 3);
+    }
+
+    #[test]
+    fn adds_the_parent_directories_of_a_file() {
+        let mut dirs: BTreeMap<String, Vec<GitTreeEntry>> = BTreeMap::new();
+        let mut known = BTreeSet::new();
+        known.insert(String::new());
+        dirs.insert(String::new(), Vec::new());
+        add_parents("/r", "a/b/c", &mut dirs, &mut known);
+        assert!(dirs.contains_key("a/b/c"));
+        assert!(dirs.contains_key("a/b"));
+        assert!(dirs.contains_key("a"));
+        assert_eq!(absolute("/r", "a/b"), "/r/a/b");
+    }
+}

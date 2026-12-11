@@ -12,7 +12,7 @@ export type FileContent =
   /** `bom`: the file starts with a UTF-8 byte order mark, which `text` leaves out. */
   | { kind: "text"; text: string; bom?: true; size?: number; mtimeMs?: number }
   /** A bitmap image, which the image viewer shows; its header is read there. */
-  | { kind: "image"; size: number; mtimeMs: number; format: string }
+  | { kind: "image"; size: number; mtimeMs: number; format: string; data?: string; width?: number; height?: number }
   | { kind: "binary" }
   | { kind: "tooLarge"; size: number }
   | { kind: "error"; message: string };

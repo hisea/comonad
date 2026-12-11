@@ -47,6 +47,10 @@ export function FileTree(props: {
   reveal?: { file: string; n: number } | null;
   /** A directory was read (again), for the Quick Open file list. */
   onListing?: (dir: string, listing: Listing) => void;
+  /** How a directory is read; the disk by default (a branch's tree is read from git objects). */
+  list?: (dir: string) => Promise<Listing>;
+  /** Whether the tree follows the disk (default true; a branch's tree cannot move). */
+  watch?: boolean;
 }) {
   const listings = signal<ReadonlyMap<string, Listing>>(new Map());
   const failed = signal<ReadonlyMap<string, string>>(new Map());
@@ -64,7 +68,7 @@ export function FileTree(props: {
   /** Reads `dir` (again), keeping its listing when nothing in it changed. */
   const load = async (dir: string) => {
     try {
-      const listing = await listDirectory(dir);
+      const listing = props.list ? await props.list(dir) : await listDirectory(dir);
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
       const known = listings().get(dir);
       if (!known || !sameListing(known, listing)) {
@@ -111,13 +115,13 @@ export function FileTree(props: {
     if (update.recentChanged && !sameSet(new Set(update.recent), recent())) recent.set(new Set(update.recent));
   };
 
-  let stopped = false;
+  let stopped = props.watch === false;
   let timer: number | undefined;
   const loop = async () => {
     await refresh().catch((e) => console.warn("tree refresh", e));
     if (!stopped) timer = setTimeout(loop, REFRESH_MS);
   };
-  void loop();
+  if (!stopped) void loop();
   cleanup(() => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);

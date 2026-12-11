@@ -146,6 +146,9 @@ function TextView(props: {
   reveal: Reveal | null;
   /** Which annotations are drawn. */
   filter: Filter;
+  /** A branch view: annotations made here record this branch and commit. */
+  branch?: string | null;
+  commit?: string | null;
   /** The editor, once there is one. */
   onEditor?: (editor: EditorRef) => void;
   goTo: GoTo | null;
@@ -566,14 +569,33 @@ function FileHeader(props: {
   /** A Markdown file: how it is shown; `null` for other files. */
   mode: MarkdownMode | null;
   onMode: (mode: MarkdownMode) => void;
+  /** A read-only branch file: the line that says why it cannot be edited. */
+  readOnly?: string | null;
 }) {
   const shown = () => relativePath(props.root, props.file);
   return (
     <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
       <View class="flex-1 flex-row items-center gap-2" selectable>
-        <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
-          {shown()}
-        </Text>
+        <If when={props.readOnly}>
+          {(label) => (
+            <>
+              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+                🔒
+              </Text>
+              <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+                {shown()}
+              </Text>
+              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+                {label()}
+              </Text>
+            </>
+          )}
+        </If>
+        <If when={!props.readOnly}>
+          <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+            {shown()}
+          </Text>
+        </If>
       </View>
       <If when={props.edit.notice}>
         {(text) => (
@@ -708,6 +730,10 @@ function FileView(props: {
   goTo: GoTo | null;
   /** The line at the top of the view, as it scrolls: the folder's history follows it. */
   onTopLine?: (file: string, line: number) => void;
+  /** A branch view: what annotations record, and that editing is off. */
+  branch?: string | null;
+  commit?: string | null;
+  short?: string | null;
 }) {
   const s = props.session;
   const file = s.file;
@@ -894,6 +920,7 @@ function FileView(props: {
         }}
         mode={markdown || svg ? (showsText() ? s.mode() : null) : null}
         onMode={(m) => void setMode(m)}
+        readOnly={props.branch ? `at ${props.short ?? ""} · editing is off` : null}
       />
       <If when={open.content()}>
         {(content) => (
@@ -927,6 +954,8 @@ function FileView(props: {
                     notes={props.notes}
                     reveal={props.reveal}
                     filter={props.filter}
+                    branch={props.branch ?? undefined}
+                    commit={props.commit ?? undefined}
                     onEditor={(e) => (editor = e)}
                     goTo={props.goTo}
                     active={!rendered(s.mode(), markdown, showsText()) && !comparing()}
@@ -978,6 +1007,8 @@ function FileView(props: {
                     path={relative}
                     notes={props.notes}
                     filter={props.filter}
+                    branch={props.branch ?? undefined}
+                    commit={props.commit ?? undefined}
                     find={find}
                     onOpenImage={(p) => props.onOpenFile?.(p, null)}
                   />
@@ -1032,6 +1063,10 @@ export function CodeView(props: {
   goTo?: GoTo | null;
   /** The line at the top of the view, as it scrolls: the folder's history follows it. */
   onTopLine?: (file: string, line: number) => void;
+  /** A branch view: annotations record this branch and commit; editing is off. */
+  branch?: string | null;
+  commit?: string | null;
+  short?: string | null;
 }) {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
@@ -1051,6 +1086,9 @@ export function CodeView(props: {
                 onAnchorLine={props.onAnchorLine}
                 goTo={props.goTo ?? null}
                 onTopLine={props.onTopLine}
+                branch={props.branch}
+                commit={props.commit}
+                short={props.short}
               />
             )}
           </Each>

@@ -151,6 +151,9 @@ export function MarkdownView(props: {
   notes?: FolderAnnotations | null;
   /** Which annotations are drawn (default: all). */
   filter?: Filter;
+  /** A branch view: new annotations record this branch and commit. */
+  branch?: string;
+  commit?: string;
   /** The file's find: the rendered text is searched block by block. */
   find?: FindSession | null;
 }) {
@@ -176,6 +179,12 @@ export function MarkdownView(props: {
     },
     get filter() {
       return props.filter ?? "all";
+    },
+    get branch() {
+      return props.branch;
+    },
+    get commit() {
+      return props.commit;
     },
   };
   const { live, stale } = fileAnnotations(fileNotes);
