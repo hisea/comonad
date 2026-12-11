@@ -102,15 +102,17 @@ test("path:line opens at that line; opening from the palette stays at today's sp
   await fs.writeFile(`${dir}/long.txt`, lines.join("\n") + "\n");
   const app = await start(dir);
 
-  const started = performance.now();
   await openQuick(app);
   await app.type("id:quick-input", "long.txt:120");
   await app.waitFor("id:quick:long.txt");
+  // Time the open itself, as docs/performance.md's open-file figure does.
+  const opening = performance.now();
   await app.keyboard.press("enter");
   await app.waitUntil(() => editor(app).includes("line 120"));
-  const elapsed = performance.now() - started;
-  // About 0.1-0.2 s today headless; slower than this is a regression.
-  expect(elapsed).toBeLessThan(500);
+  const elapsed = performance.now() - opening;
+  console.log(`Quick Open opens line 120: ${elapsed.toFixed(0)} ms`);
+  // About 0.1-0.2 s headless (docs/performance.md): 250 ms is the budget.
+  expect(elapsed).toBeLessThan(250);
 
   await app.keyboard.press("mod+shift+e");
   await app.waitFor("text:Editing");

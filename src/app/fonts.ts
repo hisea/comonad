@@ -8,12 +8,13 @@ import { Fonts } from "comonad-native";
 import {
   codeFeatures,
   DEFAULT_FONTS,
+  fontFamilies,
   readingHeading,
-  readingWidth,
   scaledCodeLine,
   scaledCodeSize,
   scaledReadingLine,
   scaledReadingSize,
+  scaledReadingWidth,
   SUGGESTED_CODE_FONTS,
   SUGGESTED_READING_FONTS,
 } from "./fontModel";
@@ -46,10 +47,12 @@ export function installedFonts(): { families: readonly string[]; monospace: read
 export function fontExists(family: string): boolean {
   const name = family.trim();
   if (name.length === 0) return true;
-  if (/^(system|system-ui|monospace|serif|sans-serif|cursive|fantasy)$/i.test(name)) return true;
   const list = installed();
   if (!list) return true;
-  return list.families.some((known) => known.toLowerCase() === name.toLowerCase());
+  const generic = /^(system|system-ui|ui-sans-serif|-apple-system|blinkmacsystemfont|monospace|ui-monospace|serif|ui-serif|ui-rounded|sans-serif|cursive|fantasy)$/i;
+  return fontFamilies(name).some(
+    (part) => generic.test(part) || list.families.some((known) => known.toLowerCase() === part.toLowerCase()),
+  );
 }
 
 /** The code font family to use: `null` is the platform's monospaced font. */
@@ -137,9 +140,9 @@ export function readingTextStyles(): TextViewStyles {
   };
 }
 
-/** The width of rendered Markdown's column, in points. */
+/** The width of rendered Markdown's column, in points, with the zoom on top of the setting. */
 export function readingColumnWidth(): number {
-  return readingWidth(fontSettings().reading.width);
+  return scaledReadingWidth(fontSettings().reading.width, zoomLevel());
 }
 
 /** The code font suggestions: the system's monospaced families, else today's short list. */

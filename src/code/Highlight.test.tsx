@@ -113,6 +113,42 @@ test("the code view uses the experimental highlighter, and opening stays fast", 
   expect(colors.giallo).not.toBe(colors.arborium);
 }, 60_000);
 
+test("a deletion keeps its red text and strike over highlighted tokens", async () => {
+  const dir = `/tmp/comonad-tests/highlight-deletion-${Date.now()}`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "one.rs"), "pub fn main() {}\n");
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    storage: { "experimental.highlighter": "giallo" },
+    modules: native([dir]),
+  });
+  try {
+    await app.waitFor("id:file-tree");
+    await app.press("text:one.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("text:pub fn main() {}");
+    const keyword = "id:code-editor >> text:pub >> nth=0";
+    await app.wait(500);
+    const tokenColor = app.spanStyle(keyword).color;
+    expect(tokenColor).toBeTruthy();
+
+    await app.keyboard.press("mod+a");
+    await app.keyboard.press("mod+alt+d");
+    await app.waitFor("id:annotation-form");
+    await app.keyboard.press("mod+enter");
+    await app.waitFor("id:annotation-form", { state: "gone" });
+    await app.waitFor("id:annotated:one.rs");
+
+    await app.waitUntil(() => app.spanStyle(keyword).color !== tokenColor, { timeout: 3000 });
+    expect(app.spanStyle(keyword).lineThrough).toBe(true);
+  } finally {
+    app.dispose();
+    await removeCopy(dir);
+  }
+});
+
 test("the Markdown harness gives code blocks the native colors", async () => {
   for (const engine of ["giallo", "arborium"] as const) {
     const app = await open("../../fixtures/highlight/MarkdownHarness.tsx", {

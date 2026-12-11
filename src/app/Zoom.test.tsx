@@ -17,10 +17,15 @@ function native(args: string[]) {
   };
 }
 
-async function openApp(folder: string, storage?: Record<string, string>, platform: "macos" | "windows" = "macos"): Promise<App> {
+async function openApp(
+  folder: string,
+  storage?: Record<string, string>,
+  platform: "macos" | "windows" = "macos",
+  width = 1000,
+): Promise<App> {
   const app = await open("../App.tsx", {
     platform,
-    width: 1000,
+    width,
     height: 700,
     storage,
     modules: native([folder]),
@@ -70,6 +75,13 @@ test("the editor's font follows the steps, the level is shown, and reset returns
   await app.waitFor("id:zoom-notice", { state: "gone", timeout: 3000 });
 });
 
+test("a reset at 100% is saved too", async () => {
+  const app = await openApp(FIXTURE);
+  await app.keyboard.press("mod+0");
+  // An explicit reset is kept even when the level was already 100%, so a late saved level cannot win.
+  await app.waitUntil(() => app.storage().zoom === "1");
+});
+
 test("the saved level opens in another folder and at a larger size", async () => {
   const first = await openApp(FIXTURE);
   await openZeta(first);
@@ -101,6 +113,20 @@ test("rendered Markdown follows the level, its prose and its line heights too", 
   await app.waitUntil(() => app.spanStyle(prose).fontSize > 16);
   closeTo(app.spanStyle(prose).fontSize, 17.6);
   closeTo(app.spanStyle(prose).lineHeight ?? 0, 29.7);
+});
+
+test("the reading column width follows the level", async () => {
+  // Wide enough that the column's own measure, not the window, sets its width.
+  const app = await openApp(MARKDOWN_FIXTURE, undefined, "macos", 1600);
+  await app.press("text:guide.md");
+  await app.waitFor("id:markdown-view");
+  await app.waitUntil(() => app.spanStyle("text:A quote, with a reference link.").fontSize > 0);
+  closeTo(app.layout("id:markdown-column >> nth=0")!.width, 760);
+
+  await app.keyboard.press("mod+plus");
+  await app.waitFor("text:110%");
+  await app.waitUntil(() => app.spanStyle("text:A quote, with a reference link.").fontSize > 16);
+  closeTo(app.layout("id:markdown-column >> nth=0")!.width, 836);
 });
 
 test("the command palette lists the zoom commands and runs the chosen one", async () => {
