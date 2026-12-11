@@ -50,7 +50,10 @@ fn an_agent_lists_gets_handles_and_reopens_annotations_over_stdio() {
     assert_eq!(names, ["list_folders", "list_annotations", "get_annotation", "mark_handled", "reopen"]);
 
     let folders = agent.call("list_folders", "{}".into());
-    assert_eq!(folders.compact(), format!(r#"{{"folders":[{{"folder":{f},"pending":1,"handled":0}}]}}"#));
+    assert_eq!(
+        folders.compact(),
+        format!(r#"{{"folders":[{{"folder":{f},"branch":null,"commit":"","pending":1,"handled":0}}]}}"#)
+    );
 
     let list = agent.call("list_annotations", format!(r#"{{"folder":{f}}}"#));
     let n1 = &list.get("annotations").unwrap().as_array().unwrap()[0];

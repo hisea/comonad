@@ -11,6 +11,8 @@ use std::process::{Command, Stdio};
 use base64::Engine as _;
 use nsh_core::prelude::*;
 
+pub use super::scope::Scope;
+
 /// A commit as the picker shows it: subject, author and relative date.
 #[derive(Clone, Debug, JsObject)]
 pub struct GitCommit {
@@ -142,6 +144,18 @@ pub struct GitRepo;
 
 #[module]
 impl GitRepo {
+    /// Where the folder's annotations belong: its repository's common git
+    /// directory and the branch checked out (or the commit, on a detached
+    /// HEAD), or the folder itself outside a repository. `comonad-mcp`
+    /// resolves a folder the same way.
+    pub fn scope(folder: String) -> Later<Scope> {
+        Later::new(async move {
+            blocking(move || super::scope::resolve(&folder))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
     /// The worktrees, local branches and remote branches of `folder`'s
     /// repository, with their last commits and whether their worktrees are
     /// dirty. `not-repo` when the folder is outside a repository.

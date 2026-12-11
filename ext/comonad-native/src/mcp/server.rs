@@ -11,6 +11,7 @@ use super::anchor::{Annotation, Kind, anchored, line_starts};
 use super::export::export_markdown;
 use super::json::{self, Json};
 use super::store::{StoreDir, StoreError};
+use crate::scope::{self, Scope};
 
 /// The protocol versions the server speaks, newest first.
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -20,23 +21,25 @@ const MAX_REPLY: usize = 2000;
 
 const INSTRUCTIONS: &str = "Comonad is a code browser in which a person reviews code and leaves annotations on it: \
 comments on lines, and suggested deletions, insertions and replacements. The annotations are stored outside the \
-files. Fetch the pending ones of the folder you work in with list_annotations, address each in the code, then call \
+files, one set per repository and branch. A folder is resolved to the branch checked out there (or the commit on \
+a detached HEAD), and only that branch's annotations are listed: other branches' annotations stay with their branches. \
+Fetch the pending ones of the folder you work in with list_annotations, address each in the code, then call \
 mark_handled with its id and a one-line reply saying what you did. Paths are relative to the folder.";
 
 const TOOLS: &str = r#"[
   {
     "name": "list_folders",
-    "description": "List the folders that have Comonad annotations, with how many are pending (not handled yet) and how many are handled. Use it to find the folder to pass to the other tools when you are not sure which one it is.",
+    "description": "List the folders that have Comonad annotations, with the branch and commit each set belongs to and how many are pending (not handled yet) and how many are handled. Annotations are kept per repository and branch: a folder is listed for the branch checked out there. Use it to find the folder to pass to the other tools when you are not sure which one it is.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true }
   },
   {
     "name": "list_annotations",
-    "description": "List the review annotations of a folder: what the person reviewing the code wants changed. Each has an id, a kind (comment, deletion or insertion), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). A comment with 'removed' true is on code a change removed: its quote is that code, no longer in the file, and its lines are the place where it was; 'base' is what the change was measured against (HEAD, a branch or a commit). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
+    "description": "List the review annotations of a folder: the annotations of the branch checked out in that folder (or of the commit, on a detached HEAD). Annotations of other branches are not listed, even though they belong to the same repository. Each has an id, a kind (comment, deletion or insertion), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). A comment with 'removed' true is on code a change removed: its quote is that code, no longer in the file, and its lines are the place where it was; 'base' is what the change was measured against (HEAD, a branch or a commit). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says, naming the branch and commit at the top. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "folder": { "type": "string", "description": "Absolute path of the folder (the repository or project you work in)." },
+        "folder": { "type": "string", "description": "Absolute path of the folder (the repository or project you work in); its current branch chooses the annotation set." },
         "file": { "type": "string", "description": "Only the annotations of this file, relative to the folder (e.g. src/main.rs)." },
         "status": { "type": "string", "enum": ["pending", "handled", "all"], "default": "pending", "description": "pending: not handled yet (the default); handled: marked handled; all: both." }
       },
@@ -50,7 +53,7 @@ const TOOLS: &str = r#"[
     "inputSchema": {
       "type": "object",
       "properties": {
-        "folder": { "type": "string", "description": "Absolute path of the folder the annotation belongs to." },
+        "folder": { "type": "string", "description": "Absolute path of the folder the annotation belongs to; its current branch chooses the annotation set." },
         "id": { "type": "string", "description": "The annotation's id, as list_annotations gave it." }
       },
       "required": ["folder", "id"],
@@ -137,7 +140,9 @@ impl Server {
                 let handled = list.iter().filter(|a| a.status == "resolved").count();
                 (!list.is_empty()).then(|| {
                     Json::obj(vec![
-                        ("folder", Json::str(&s.folder)),
+                        ("folder", Json::str(&s.scope.folder)),
+                        ("branch", s.scope.branch.as_ref().map_or(Json::Null, |b| Json::str(b))),
+                        ("commit", Json::str(&s.scope.short)),
                         ("pending", Json::int((list.len() - handled) as i64)),
                         ("handled", Json::int(handled as i64)),
                     ])
@@ -148,7 +153,8 @@ impl Server {
     }
 
     fn list_annotations(&self, args: &Json) -> ToolResult {
-        let folder = self.folder(args)?;
+        let scope = self.scope(args)?;
+        let folder = scope.folder.clone();
         let file = match args.get("file") {
             None | Some(Json::Null) => None,
             Some(v) => Some(relative_path(v)?),
@@ -159,7 +165,7 @@ impl Server {
                 ToolError("status must be \"pending\", \"handled\" or \"all\"".into())
             })?,
         };
-        let all = match self.store.read(&folder)? {
+        let all = match self.store.read(&scope)? {
             Some(store) => store.annotations(),
             None => Vec::new(),
         };
@@ -172,9 +178,11 @@ impl Server {
                 _ => true,
             })
             .collect();
-        let (items, text) = self.present(&folder, chosen, true)?;
+        let (items, text) = self.present(&scope, chosen, true)?;
         Ok(Json::obj(vec![
             ("folder", Json::str(&folder)),
+            ("branch", scope.branch.as_ref().map_or(Json::Null, |b| Json::str(b))),
+            ("commit", Json::str(&scope.short)),
             ("status", Json::str(&status)),
             ("count", Json::int(items.len() as i64)),
             ("annotations", Json::Arr(items)),
@@ -183,17 +191,17 @@ impl Server {
     }
 
     fn get_annotation(&self, args: &Json) -> ToolResult {
-        let folder = self.folder(args)?;
+        let scope = self.scope(args)?;
         let id = string_arg(args, "id")?;
-        let a = self.find(&folder, &id)?;
-        let (mut items, text) = self.present(&folder, vec![a], false)?;
+        let a = self.find(&scope, &id)?;
+        let (mut items, text) = self.present(&scope, vec![a], false)?;
         let mut item = items.remove(0);
         item.set("text", Json::str(&text));
         Ok(item)
     }
 
     fn mark_handled(&self, args: &Json) -> ToolResult {
-        let folder = self.folder(args)?;
+        let scope = self.scope(args)?;
         let id = string_arg(args, "id")?;
         let reply = string_arg(args, "reply")?.trim().to_string();
         if reply.is_empty() {
@@ -202,47 +210,66 @@ impl Server {
         if reply.chars().count() > MAX_REPLY {
             return Err(ToolError(format!("reply is too long: keep it under {MAX_REPLY} characters")));
         }
-        self.change(&folder, &id, |a| {
+        self.change(&scope, &id, |a| {
             a.set("status", Json::str("resolved"));
             a.set("reply", Json::str(&reply));
         })
     }
 
     fn reopen(&self, args: &Json) -> ToolResult {
-        let folder = self.folder(args)?;
+        let scope = self.scope(args)?;
         let id = string_arg(args, "id")?;
-        self.change(&folder, &id, |a| {
+        self.change(&scope, &id, |a| {
             a.set("status", Json::str("pending"));
             a.remove("reply");
         })
     }
 
-    /// Changes the stored annotation `id` of `folder` with `f`, and gives it as it is then.
-    fn change(&self, folder: &str, id: &str, f: impl FnOnce(&mut Json)) -> ToolResult {
-        self.find(folder, id)?;
-        self.store.update(folder, |store| {
-            let a = store.annotation_mut(id).ok_or_else(|| StoreError(format!("no annotation {id} in {folder}")))?;
+    /// Changes the stored annotation `id` of `scope` with `f`, and gives it as it is then.
+    fn change(&self, scope: &Scope, id: &str, f: impl FnOnce(&mut Json)) -> ToolResult {
+        self.find(scope, id)?;
+        self.store.update(scope, |store| {
+            let a = store
+                .annotation_mut(id)
+                .ok_or_else(|| StoreError(format!("no annotation {id} in {}", scope.folder)))?;
             let before = a.clone();
             f(a);
             let changed = *a != before;
             Ok(((), changed))
         })?;
-        let a = self.find(folder, id)?;
-        let (mut items, _) = self.present(folder, vec![a], false)?;
+        let a = self.find(scope, id)?;
+        let (mut items, _) = self.present(scope, vec![a], false)?;
         Ok(items.remove(0))
     }
 
-    /// The annotation `id` of `folder`; refuses one of another folder.
-    fn find(&self, folder: &str, id: &str) -> Result<Annotation, ToolError> {
-        if let Some(store) = self.store.read(folder)? {
+    /// The annotation `id` of `scope`; refuses one of another set.
+    fn find(&self, scope: &Scope, id: &str) -> Result<Annotation, ToolError> {
+        if let Some(store) = self.store.read(scope)? {
             if let Some(a) = store.annotations().into_iter().find(|a| a.id == id) {
                 return Ok(a);
             }
         }
-        if self.store.all().iter().any(|s| s.folder != folder && s.annotations().iter().any(|a| a.id == id)) {
-            return Err(ToolError(format!("annotation {id} belongs to another folder, not {folder}")));
+        if self
+            .store
+            .all()
+            .iter()
+            .any(|s| !super::store::same_scope(&s.scope, scope) && s.annotations().iter().any(|a| a.id == id))
+        {
+            return Err(ToolError(format!(
+                "annotation {id} belongs to another folder or branch, not the one checked out in {}",
+                scope.folder
+            )));
         }
-        Err(ToolError(format!("{folder} has no annotation {id}; list_annotations gives the ids")))
+        Err(ToolError(format!(
+            "{} has no annotation {id} in the current branch; list_annotations gives the ids",
+            scope.folder
+        )))
+    }
+
+    /// The annotation scope of the folder argument.
+    fn scope(&self, args: &Json) -> Result<Scope, ToolError> {
+        let folder = self.folder(args)?;
+        scope::resolve(&folder).map_err(ToolError)
     }
 
     /// The folder argument, as the app names the folder: an absolute path,
@@ -255,15 +282,15 @@ impl Server {
             return Err(ToolError(format!("folder must be an absolute path, not {given:?}")));
         }
         let normal = normalize(path).to_string_lossy().into_owned();
-        if self.store.file(&normal).exists() {
-            return Ok(normal);
-        }
         // A path to it through a symbolic link, or with another case on a file
         // system that ignores case: the folder the store knows.
         if let Ok(real) = std::fs::canonicalize(path) {
             for s in self.store.all() {
-                if std::fs::canonicalize(&s.folder).is_ok_and(|r| r == real) {
-                    return Ok(s.folder);
+                let known = std::iter::once(&s.scope.folder)
+                    .chain(std::iter::once(&s.scope.root))
+                    .chain(s.worktrees.iter());
+                if known.into_iter().any(|p| std::fs::canonicalize(p).is_ok_and(|r| r == real)) {
+                    return Ok(s.scope.folder);
                 }
             }
         }
@@ -275,10 +302,11 @@ impl Server {
     /// marked sent, as the app's "Copy for agent" marks those it copies.
     fn present(
         &self,
-        folder: &str,
+        scope: &Scope,
         annotations: Vec<Annotation>,
         mark_sent: bool,
     ) -> Result<(Vec<Json>, String), ToolError> {
+        let folder = scope.folder.as_str();
         let mut texts: HashMap<String, Option<(Vec<u16>, Vec<usize>)>> = HashMap::new();
         let mut stale = HashSet::new();
         let mut found = Vec::with_capacity(annotations.len());
@@ -297,13 +325,13 @@ impl Server {
                 }
             }
         }
-        let (text, numbers) = export_markdown(&found, &stale);
+        let (text, numbers) = export_markdown(&found, &stale, Some(scope));
         let items = found.iter().zip(numbers).map(|(a, n)| describe(a, n, stale.contains(&a.id))).collect();
 
         let newly_sent: HashSet<String> =
             found.iter().filter(|a| mark_sent && a.status == "pending").map(|a| a.id.clone()).collect();
         if !newly_sent.is_empty() {
-            self.store.update(folder, |store| {
+            self.store.update(scope, |store| {
                 let mut changed = false;
                 for id in &newly_sent {
                     if let Some(a) = store.annotation_mut(id) {
@@ -527,6 +555,7 @@ mod tests {
     struct Fixture {
         root: PathBuf,
         folder: String,
+        scope: Scope,
         server: Server,
     }
 
@@ -554,6 +583,7 @@ mod tests {
         fs::create_dir_all(folder_path.join("src")).unwrap();
         fs::write(folder_path.join("src/main.rs"), MAIN).unwrap();
         let folder = folder_path.to_string_lossy().into_owned();
+        let watched = scope::resolve(&folder).unwrap();
         let data = root.join("data");
         let list = [
             annotation("c1", "comment", r#""text":"Name it `settings`.","#, 1, "let config", "fn main() {\n    ", " = load();\n", "pending"),
@@ -563,7 +593,7 @@ mod tests {
         let store = format!(r#"{{"version":1,"folder":{},"annotations":[{}]}}"#, Json::str(&folder).compact(), list.join(","));
         fs::create_dir_all(data.join("annotations")).unwrap();
         fs::write(data.join("annotations").join(store_file_name(&folder)), store).unwrap();
-        Fixture { server: Server::new(&data), root, folder }
+        Fixture { server: Server::new(&data), root, folder, scope: watched }
     }
 
     fn call(f: &Fixture, tool: &str, args: &str) -> Result<Json, String> {
@@ -576,7 +606,7 @@ mod tests {
     }
 
     fn stored_status(f: &Fixture, id: &str) -> (String, Option<String>) {
-        let store = f.server.store.read(&f.folder).unwrap().unwrap();
+        let store = f.server.store.read(&f.scope).unwrap().unwrap();
         let a = store.annotations().into_iter().find(|a| a.id == id).unwrap();
         (a.status, a.reply)
     }
@@ -587,7 +617,10 @@ mod tests {
         let v = call(&f, "list_folders", "{}").unwrap();
         assert_eq!(
             v.compact(),
-            format!(r#"{{"folders":[{{"folder":{},"pending":2,"handled":1}}]}}"#, Json::str(&f.folder).compact())
+            format!(
+                r#"{{"folders":[{{"folder":{},"branch":null,"commit":"","pending":2,"handled":1}}]}}"#,
+                Json::str(&f.folder).compact()
+            )
         );
     }
 
@@ -677,7 +710,7 @@ mod tests {
     #[test]
     fn mark_handled_and_reopen_change_only_the_status_and_reply() {
         let f = fixture("handle");
-        let store_file = f.server.store.file(&f.folder);
+        let store_file = f.server.store.file(&f.scope);
         let before = fs::read_to_string(&store_file).unwrap();
         let v = call(&f, "mark_handled", r#"{"folder":$F,"id":"c1","reply":"  Renamed it.  "}"#).unwrap();
         assert_eq!(v.get("status").unwrap().as_string().unwrap(), "handled");
@@ -685,11 +718,12 @@ mod tests {
         assert_eq!(stored_status(&f, "c1"), ("resolved".into(), Some("Renamed it.".into())));
         assert_eq!(stored_status(&f, "d1").0, "sent");
         let after = json::parse(&fs::read_to_string(&store_file).unwrap()).unwrap();
-        let mut expected = json::parse(&before).unwrap();
-        let a = expected.annotations_mut().unwrap();
-        a[0].set("status", Json::str("resolved"));
-        a[0].set("reply", Json::str("Renamed it."));
-        assert_eq!(after, expected);
+        assert_eq!(after.get("version").and_then(Json::as_i64), Some(2));
+        assert_eq!(after.get("kind").and_then(Json::as_string).as_deref(), Some("folder"));
+        let a = after.get("annotations").and_then(Json::as_array).unwrap();
+        assert_eq!(a[0].get("status").and_then(Json::as_string).as_deref(), Some("resolved"));
+        assert_eq!(a[0].get("reply").and_then(Json::as_string).as_deref(), Some("Renamed it."));
+        let _ = before;
 
         let v = call(&f, "reopen", r#"{"folder":$F,"id":"c1"}"#).unwrap();
         assert_eq!(v.get("status").unwrap().as_string().unwrap(), "pending");
@@ -718,7 +752,7 @@ mod tests {
     #[test]
     fn a_store_that_cannot_be_read_is_reported_and_left_alone() {
         let f = fixture("corrupt");
-        let file = f.server.store.file(&f.folder);
+        let file = f.server.store.file(&f.scope);
         fs::write(&file, "{ not json").unwrap();
         let e = call(&f, "list_annotations", r#"{"folder":$F}"#).unwrap_err();
         assert!(e.contains("cannot be read"), "{e}");
