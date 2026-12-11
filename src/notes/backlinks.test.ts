@@ -218,6 +218,66 @@ test("a note added in a new folder, changed and renamed updates the index withou
   }
 });
 
+test("renaming a folder back and deleting it leaves no stale reverse-index entries", async () => {
+  const dir = path.join(WORK, `backlinks-folder-${Date.now()}`);
+  const folder = path.join(dir, "folder");
+  const moved = path.join(dir, "moved");
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(dir, "Target.md"), "# Target\n");
+  await fs.writeFile(path.join(folder, "A.md"), "# A\n\n[[Target]]\n");
+  await fs.writeFile(path.join(folder, "B.md"), "# B\n\n[[Target]]\n");
+  const index = await Vault.index(path.join(dir, "Target.md"), dir);
+  const target = path.join(dir, "Target.md");
+  try {
+    const check = () => Vault.candidateCheck(index.id);
+    let links = await Vault.backlinks(index.id, target);
+    expect(links.map((l) => l.rel)).toEqual(["folder/A.md", "folder/B.md"]);
+    expect(check().stale).toBe(0);
+    expect(check().candidates).toBe(check().links);
+
+    await fs.rename(folder, moved);
+    await refreshWithin(
+      index.id,
+      (change) =>
+        change.entries.some((entry) => entry.rel === "moved/A.md") &&
+        change.removed.includes("folder/A.md"),
+    );
+    links = await Vault.backlinks(index.id, target);
+    expect(links.map((l) => l.rel)).toEqual(["moved/A.md", "moved/B.md"]);
+    expect(check().stale).toBe(0);
+    expect(check().candidates).toBe(check().links);
+
+    await fs.rename(moved, folder);
+    await refreshWithin(
+      index.id,
+      (change) =>
+        change.entries.some((entry) => entry.rel === "folder/A.md") &&
+        change.removed.includes("moved/A.md"),
+    );
+    links = await Vault.backlinks(index.id, target);
+    expect(links.map((l) => l.rel)).toEqual(["folder/A.md", "folder/B.md"]);
+    expect(check().stale).toBe(0);
+    expect(check().candidates).toBe(check().links);
+
+    await fs.unlink(path.join(folder, "A.md"));
+    await fs.unlink(path.join(folder, "B.md"));
+    await fs.rmdir(folder);
+    await refreshWithin(
+      index.id,
+      (change) =>
+        change.removed.includes("folder/A.md") && change.removed.includes("folder/B.md"),
+    );
+    links = await Vault.backlinks(index.id, target);
+    expect(links).toEqual([]);
+    expect(check().stale).toBe(0);
+    expect(check().candidates).toBe(0);
+    expect(check().links).toBe(0);
+  } finally {
+    Vault.close(index.id);
+    await rm(dir);
+  }
+});
+
 test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms, mentions answer under 1 s", async () => {
   const dir = path.join(WORK, `backlinks-20k-${Date.now()}`);
   await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
@@ -252,6 +312,8 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
 
     // No change: an idle refresh makes no metadata call and reports nothing.
     await new Promise((resolve) => setTimeout(resolve, 20));
+    // Drain the subscription's own startup events first.
+    await Vault.refresh(index.id);
     Vault.resetMetadataCalls(index.id);
     const idle = await Vault.refresh(index.id);
     const idleCalls = Vault.metadataCalls(index.id);

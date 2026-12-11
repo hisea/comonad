@@ -124,6 +124,15 @@ pub struct VaultMention {
     pub match_end: u32,
 }
 
+/// A test hook for the reverse index: its refs, the live links, and refs
+/// whose entry or link is gone.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultCandidateCheck {
+    pub candidates: u64,
+    pub links: u64,
+    pub stale: u64,
+}
+
 #[derive(Clone)]
 struct StoredEntry {
     entry: VaultEntry,
@@ -328,6 +337,43 @@ impl Vault {
         let state = all.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(index) = state.get(&id) {
             index.metadata_calls.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Checks that every reverse-index candidate points at a live entry and
+    /// link, for tests.
+    pub fn candidate_check(id: String) -> VaultCandidateCheck {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(&id) else {
+            return VaultCandidateCheck {
+                candidates: 0,
+                links: 0,
+                stale: 0,
+            };
+        };
+        let mut candidates = 0;
+        let mut stale = 0;
+        for list in index.candidates.values() {
+            candidates += list.len() as u64;
+            for candidate in list {
+                if index
+                    .entries
+                    .get(&candidate.rel)
+                    .is_none_or(|entry| candidate.index >= entry.links.len())
+                {
+                    stale += 1;
+                }
+            }
+        }
+        VaultCandidateCheck {
+            candidates,
+            links: index
+                .entries
+                .values()
+                .map(|entry| entry.links.len() as u64)
+                .sum(),
+            stale,
         }
     }
 
@@ -992,7 +1038,7 @@ fn process_watch_path(
                     .keys()
                     .any(|entry| entry.starts_with(&format!("{rel}/")))
             {
-                remove_dir_subtree(state, &rel, removed);
+                removed.extend(remove_dir_subtree(state, &rel));
             }
         }
     }
@@ -1026,7 +1072,7 @@ fn full_refresh(state: &mut Index, root: &Path) -> VaultRefresh {
     }
 }
 
-fn remove_dir_subtree(state: &mut Index, rel: &str, removed: &mut Vec<String>) {
+fn remove_dir_subtree(state: &mut Index, rel: &str) -> Vec<String> {
     let prefix = format!("{rel}/");
     let entries: Vec<String> = state
         .entries
@@ -1035,8 +1081,10 @@ fn remove_dir_subtree(state: &mut Index, rel: &str, removed: &mut Vec<String>) {
         .cloned()
         .collect();
     for entry in &entries {
-        state.entries.remove(entry);
-        removed.push(entry.clone());
+        if let Some(stored) = state.entries.remove(entry) {
+            // Its refs must leave the reverse index before the entry is gone.
+            remove_candidates(&mut state.candidates, entry, &stored.links);
+        }
     }
     let dirs: Vec<String> = state
         .dirs
@@ -1047,6 +1095,7 @@ fn remove_dir_subtree(state: &mut Index, rel: &str, removed: &mut Vec<String>) {
     for dir in dirs {
         state.dirs.remove(&dir);
     }
+    entries
 }
 
 fn push_entry(map: &mut HashMap<String, Vec<VaultEntry>>, key: String, entry: &VaultEntry) {
