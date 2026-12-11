@@ -273,8 +273,8 @@ test("a 5,000-line file stays responsive while a query is typed, and opens as fa
     await app.waitUntil(() => (app.value("id:code-editor") ?? "").length > 0);
     const opened = Date.now() - t0;
     console.log(`big.rs (5,002 lines): editor shown ${opened} ms after the press`);
-    // Opening used to take 0.1-0.2 s: a slower open than three times the upper bound fails, not only a second.
-    expect(opened).toBeLessThan(300);
+    // About 0.1-0.2 s headless (docs/performance.md): 250 ms is the budget.
+    expect(opened).toBeLessThan(250);
 
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-input");

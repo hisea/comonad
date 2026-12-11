@@ -77,10 +77,14 @@ function showLevel(level: number) {
 /** Goes to `level`, says so, and keeps it for the next launch. */
 export function setZoom(level: number, options: { announce?: boolean; persist?: boolean } = {}): void {
   const next = normalizeZoom(level);
+  const changed = next !== zoomLevel();
   userChanged = true;
-  if (next === zoomLevel()) return;
-  zoomLevel.set(next);
-  if (options.announce !== false) showLevel(next);
+  if (changed) {
+    zoomLevel.set(next);
+    if (options.announce !== false) showLevel(next);
+  }
+  // Persist even when the level is already `next`: a reset before the saved level has loaded must still
+  // keep the 100% the user asked for, or the next launch would bring the saved level back.
   if (options.persist !== false) {
     Storage.setItem(ZOOM_KEY, String(next)).catch((e) => console.warn("zoom", e));
   }
