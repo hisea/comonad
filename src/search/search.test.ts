@@ -1,9 +1,15 @@
 import { expect, test } from "nsh/test";
+import fs from "fs/promises";
 import { Search, type SearchOptions } from "comonad-native";
+import { copyFixture, removeCopy } from "../testing/testing";
+import { FileIndex } from "./fileIndex";
 import {
+  folderSearchSource,
   gitPathspecs,
   parseGlobs,
   SEARCH_HIT_LIMIT,
+  SEARCH_INDEX_MAX_AGE_MS,
+  SEARCH_MAX_FILE_BYTES,
   searchFolder,
   streamHits,
   type SearchRequest,
@@ -397,3 +403,38 @@ test("streaming parses each complete record once and equals a one-shot parse", a
   expect(fuzzyParsed.reduce((count, chunk) => count + chunk.split("\n").length - 1, 0)).toBe(records.length);
   expect(fuzzyStream.hits).toEqual(fuzzyOneShot);
 }, 10_000);
+
+
+test("a stale index refresh excludes a large untracked file", async () => {
+  const dir = await copyFixture("search-stale-large");
+  await fs.writeFile(`${dir}/small.txt`, "needle small\n");
+  let listed = "small.txt\0";
+  const calls: string[] = [];
+  const git = ((args: readonly string[]) => {
+    calls.push(args.join(" "));
+    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
+    if (args[0] === "ls-files") return Promise.resolve({ code: 0, stdout: listed, stderr: "" });
+    if (args.includes("-l")) return Promise.resolve({ code: 0, stdout: "small.txt\0", stderr: "" });
+    return Promise.resolve({ code: 0, stdout: record("small.txt", 1, 1, "needle small"), stderr: "" });
+  }) as Git;
+  const index = new FileIndex(dir, git);
+  await index.ensureLoaded();
+  expect(index.files()).toEqual(["small.txt"]);
+
+  // A file made now may still be searched until the list is five seconds old;
+  // that is accepted. This list is already stale, so the next search refreshes it.
+  await fs.writeFile(`${dir}/large.txt`, "x".repeat(SEARCH_MAX_FILE_BYTES + 1));
+  listed = "large.txt\0small.txt\0";
+  expect(await index.refreshIfOlderThan(SEARCH_INDEX_MAX_AGE_MS, Date.now() + SEARCH_INDEX_MAX_AGE_MS + 1)).toBe(true);
+  expect(index.files()).toContain("large.txt");
+
+  const source = folderSearchSource(dir, index, git);
+  const { hooks, updates } = hooksFor();
+  const outcome = await searchFolder(source, PLAIN_REQUEST, hooks);
+  expect(outcome.state).toBe("ok");
+  const greps = calls.filter((call) => call.startsWith("grep "));
+  expect(greps.length).toBeGreaterThan(0);
+  for (const call of greps) expect(call).toContain(":(exclude,literal)large.txt");
+  expect(updates[updates.length - 1].hits.map((hit) => hit.file)).toEqual(["small.txt"]);
+  await removeCopy(dir);
+});

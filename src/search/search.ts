@@ -20,6 +20,12 @@ export const SEARCH_MAX_FILE_BYTES = 1_000_000;
 export const SEARCH_DEBOUNCE_MS = 150;
 /** How long a streaming git search waits between result updates, in milliseconds. */
 const STREAM_UPDATE_MS = 50;
+/**
+ * A search reads the file list again when it is this old. The list may be up
+ * to five seconds behind: a large file made since the last read may still be
+ * searched until the next search refreshes it.
+ */
+export const SEARCH_INDEX_MAX_AGE_MS = 5_000;
 /** How often a streaming git search looks for a cancelled query, in milliseconds. */
 const CANCEL_POLL_MS = 25;
 
@@ -607,7 +613,7 @@ export function folderSearchSource(root: string, files: FileIndex, git: Git | nu
   return {
     git,
     files: async () => {
-      await files.ensureLoaded();
+      await files.refreshIfOlderThan(SEARCH_INDEX_MAX_AGE_MS);
       return files.files();
     },
     read: (relative) => readSearchText(absoluteIn(root, relative)),
