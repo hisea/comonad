@@ -126,6 +126,16 @@ function closeExtraWindow(id: string): void {
   extraWindows.update((list) => list.filter((w) => w.id !== id));
 }
 
+/** Opens settings.json in the main code view, or in a window of its own when no folder is open. */
+function openSettingsFile(file: string): void {
+  const folder = openFolder();
+  if (folder !== null) {
+    mainRequest.set({ folder, file, line: 0, column: 0 });
+  } else {
+    void openFiles([file], openHost);
+  }
+}
+
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
 
@@ -951,7 +961,7 @@ function App() {
         )}
       </If>
       <If when={settingsOpen()}>
-        <Settings />
+        <Settings onOpenFile={openSettingsFile} />
       </If>
       <If when={licensesOpen()}>
         <Licenses />

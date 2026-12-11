@@ -62,8 +62,6 @@ export interface FileSession {
   readonly find: FindSession;
   /** Changes the editor's text from a user edit. */
   edit(next: string): void;
-  /** Shows `text` as the unsaved edits of a file that does not exist yet, to be created on save. */
-  startWith(text: string): void;
   /** Takes one edit back, or does it again; says whether it did. */
   undo(): boolean;
   redo(): boolean;
@@ -182,10 +180,9 @@ export function fileSession(file: string): FileSession {
       diskMoved.set(false);
       return;
     }
-    // Replaced on disk by a file that is not text (binary, too large); a
-    // missing file with a new file's text is simply unsaved.
+    // Replaced on disk by a file that is not text (binary, too large).
     if (disk === null) {
-      diskMoved.set(!open.missing() && open.content() !== null);
+      diskMoved.set(open.content() !== null);
       return;
     }
     if (open.state() !== "gone" && editorText(disk) === b) {
@@ -228,9 +225,7 @@ export function fileSession(file: string): FileSession {
       const written = withLineEnding(b, lineEnding(base));
       const result =
         how === "save"
-          ? open.missing()
-            ? await open.create(written)
-            : await open.save(written, base)
+          ? await open.save(written, base)
           : how === "recreate"
             ? await open.recreate(written)
             : await open.save(written, open.text());
@@ -284,12 +279,6 @@ export function fileSession(file: string): FileSession {
     setImageZoom: (next) => (zoom = next),
     find,
     edit,
-    startWith(text: string) {
-      if (buffer() !== null) return;
-      base = "";
-      resetHistory(text);
-      buffer.set(text);
-    },
     undo,
     redo,
     save,

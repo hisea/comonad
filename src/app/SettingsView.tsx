@@ -3,22 +3,20 @@
 // Every setting is one row with its name, a line of description, its default
 // when it differs and a control of its kind; each change is written to
 // settings.json at once, and the file is followed so a hand edit reloads the
-// page. Escape or Close puts the window's folder view back as it was.
+// page. "Open settings.json" closes the page and shows the file in the main
+// code view as an ordinary file. Escape or Close puts the folder view back as
+// it was, touching no file.
 
 import { appInfo, computed, effect, type JSX, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { Themes } from "comonad-native";
 import path from "path";
-import { CodeView } from "../code/CodeView";
-import { confirmUnsaved } from "../files/edit";
-import { fileSession, type FileSession } from "../files/session";
 import { installCli, type InstallResult } from "../open/cli";
 import { FontField } from "./FontPicker";
 import { held, type ReadingWidth } from "./fontModel";
 import {
   activeThemeId,
   appearance,
-  DEFAULT_SETTINGS,
   fontSettings,
   highlighter,
   setAppearance,
@@ -91,39 +89,15 @@ function partTitle(id: SettingsPart): string {
 /** A quiet notice about an action on the page. */
 const pageNotice = signal<string | null>(null);
 
-/** The settings.json code view's session while the page is open. */
-let settingsSession: FileSession | null = null;
-
-/** The settings file to start from when there is none yet. */
-function defaultSettingsText(): string {
-  const d = DEFAULT_SETTINGS;
-  return JSON.stringify(
-    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
-    null,
-    2,
-  ) + "\n";
-}
-
-/** Opens settings.json in the page's code view, creating it on the first save when it does not exist. */
-async function openSettingsFile(showFile: (open: boolean) => void): Promise<void> {
+/** Closes the page and opens settings.json as an ordinary file in the window. */
+function openSettingsFile(onOpenFile: (file: string) => void): void {
   const file = settingsFile();
   if (file === null) {
     pageNotice.set("No settings file in this build.");
     return;
   }
-  let open = settingsSession;
-  if (open === null) {
-    open = fileSession(file);
-    settingsSession = open;
-  }
-  // A fresh install has no settings.json: show the defaults as a new file,
-  // so they can be edited and created (only by the user's save).
-  if (!open.unsaved() && open.open.text() === null) {
-    await open.open.check();
-    if (open.open.missing()) open.startWith(defaultSettingsText());
-  }
-  open.setEditable(true);
-  showFile(true);
+  closeSettings();
+  onOpenFile(file);
 }
 
 /** A number with a text field and step buttons; a typed value is held to its limits. */
@@ -628,8 +602,8 @@ function control(row: SettingRow): JSX.Element {
 }
 
 /** The Settings page, mounted while it is open. */
-export function Settings() {
-  keymap.bind("escape", () => void closeSettings(), { when: "always", overFocused: true });
+export function Settings(props: { onOpenFile: (file: string) => void }) {
+  keymap.bind("escape", closeSettings, { when: "always", overFocused: true });
   keymap.bind(
     {
       down: () => stepPart(1),
@@ -660,7 +634,6 @@ export function Settings() {
       rows: filtered().filter((row) => row.part === entry.id),
     })).filter((group) => group.rows.length > 0);
   });
-  const showFile = signal(false);
   return (
     <View testID="settings-view" class="absolute inset-0 bg-background">
       <View class="flex-row items-center gap-2 border-b border-border px-4 py-2">
@@ -690,7 +663,7 @@ export function Settings() {
         <Button
           testID="settings-open-file"
           accessibilityLabel="Open settings.json"
-          onPress={() => void openSettingsFile((open) => showFile.set(open))}
+          onPress={() => openSettingsFile(props.onOpenFile)}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open settings.json</Text>
@@ -698,7 +671,7 @@ export function Settings() {
         <Button
           testID="settings-close"
           accessibilityLabel="Close Settings"
-          onPress={() => void closeSettings()}
+          onPress={closeSettings}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Close</Text>
@@ -718,71 +691,49 @@ export function Settings() {
           </Text>
         )}
       </If>
-      <If
-        when={showFile()}
-        else={
-          <View class="flex-1 flex-row">
-            <View testID="settings-parts" class="w-56 gap-0.5 border-r border-border p-2">
-              <Each of={SETTINGS_PARTS}>
-                {(entry) => (
-                  <Button
-                    testID={`settings-part:${entry().id}`}
-                    accessibilityLabel={entry().title}
-                    accessibilityState={{ selected: part() === entry().id }}
-                    onPress={() => chooseSettingsPart(entry().id)}
-                    class={`w-full flex-row items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent ${
-                      part() === entry().id ? "bg-accent text-foreground" : ""
-                    }`}
-                  >
-                    <Text class="w-5 text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-                      {entry().icon}
-                    </Text>
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">{entry().title}</Text>
-                  </Button>
-                )}
-              </Each>
-            </View>
-            <Scroll class="flex-1">
-              <View class="gap-3 p-4">
-                <Each of={groups()}>
-                  {(group) => (
-                    <View class="gap-1.5">
-                      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">
-                        {partTitle(group().part)}
-                      </Text>
-                      <Each of={group().rows}>
-                        {(row) => <Row row={row()} />}
-                      </Each>
-                    </View>
-                  )}
-                </Each>
-                <If when={filtered().length === 0}>
-                  <Text testID="settings-no-results" class="p-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-                    No settings match.
-                  </Text>
-                </If>
-              </View>
-            </Scroll>
-          </View>
-        }
-      >
-        <View class="flex-1">
-          <View class="flex-row items-center gap-2 border-b border-border px-4 py-1.5">
-            <Button
-              testID="settings-file-back"
-              accessibilityLabel="Back to Settings"
-              onPress={() => showFile.set(false)}
-              class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-            >
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">← Settings</Text>
-            </Button>
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {settingsFile() ?? ""}
-            </Text>
-          </View>
-          <CodeView session={settingsSession} root={null} />
+      <View class="flex-1 flex-row">
+        <View testID="settings-parts" class="w-56 gap-0.5 border-r border-border p-2">
+          <Each of={SETTINGS_PARTS}>
+            {(entry) => (
+              <Button
+                testID={`settings-part:${entry().id}`}
+                accessibilityLabel={entry().title}
+                accessibilityState={{ selected: part() === entry().id }}
+                onPress={() => chooseSettingsPart(entry().id)}
+                class={`w-full flex-row items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent ${
+                  part() === entry().id ? "bg-accent text-foreground" : ""
+                }`}
+              >
+                <Text class="w-5 text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                  {entry().icon}
+                </Text>
+                <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">{entry().title}</Text>
+              </Button>
+            )}
+          </Each>
         </View>
-      </If>
+        <Scroll class="flex-1">
+          <View class="gap-3 p-4">
+            <Each of={groups()}>
+              {(group) => (
+                <View class="gap-1.5">
+                  <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">
+                    {partTitle(group().part)}
+                  </Text>
+                  <Each of={group().rows}>
+                    {(row) => <Row row={row()} />}
+                  </Each>
+                </View>
+              )}
+            </Each>
+            <If when={filtered().length === 0}>
+              <Text testID="settings-no-results" class="p-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                No settings match.
+              </Text>
+            </If>
+          </View>
+        </Scroll>
+      </View>
     </View>
   );
 }
@@ -793,18 +744,14 @@ export function openSettings(on?: SettingsPart): void {
   settingsOpen.set(true);
 }
 
-/** Closes the Settings page, asking first about unsaved edits to settings.json. */
-export async function closeSettings(): Promise<void> {
-  if (!settingsOpen()) return;
-  if (settingsSession?.unsaved() && !(await confirmUnsaved())) return;
-  settingsSession?.dispose();
-  settingsSession = null;
+/** Closes the Settings page. It never touches a file. */
+export function closeSettings(): void {
   settingsOpen.set(false);
   pageNotice.set(null);
 }
 
 /** Opens the Settings page, or closes it when it is open. */
 export function toggleSettings(): void {
-  if (settingsOpen()) void closeSettings();
+  if (settingsOpen()) closeSettings();
   else openSettings();
 }

@@ -407,111 +407,60 @@ test("a hand-edited settings.json reloads the page, and an invalid one shows the
   }
 });
 
-test("Open settings.json shows the file in the code view and comes back", async () => {
-  const folder = await copyFixture("settings-file-view");
-  const data = await tempData("settings-file-view-data");
-  await fs.writeFile(`${data}/settings.json`, JSON.stringify({ theme: "comonad" }, null, 2) + "\n");
+test("closing Settings with another file unsaved leaves it unsaved", async () => {
+  const folder = await copyFixture("settings-close-unsaved");
+  const data = await tempData("settings-close-unsaved-data");
   const app = await start(folder, data);
   try {
+    await app.press("text:Zeta.toml");
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
+    await app.keyboard.press("mod+down");
+    await app.type("id:code-editor", "x");
+    await app.waitFor("id:status:unsaved");
+
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
-    await app.press("id:settings-open-file");
-    await app.waitFor("id:code-editor");
-    expect(app.value("id:code-editor")).toContain('"theme": "comonad"');
-    await app.press("id:settings-file-back");
-    await app.waitFor("id:settings-row:general.recent");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+
+    // Closing Settings neither asked about the file nor changed it.
+    expect(app.dialogs()).toEqual([]);
+    expect(app.shows("id:status:unsaved")).toBe(true);
+    expect(app.value("id:code-editor")).toBe('name = "zeta"\nx');
   } finally {
     app.dispose();
     await removeCopy(folder);
   }
 });
 
-test("editing settings.json in the code view reloads the page and shows an invalid file", async () => {
-  const folder = await copyFixture("settings-file-edit");
-  const data = await tempData("settings-file-edit-data");
-  await fs.writeFile(`${data}/settings.json`, JSON.stringify({ theme: "comonad", appearance: "dark" }, null, 2) + "\n");
+test("Open settings.json then edit and save reloads settings", async () => {
+  const folder = await copyFixture("settings-open-main");
+  const data = await tempData("settings-open-main-data");
+  await fs.writeFile(
+    `${data}/settings.json`,
+    JSON.stringify({ theme: "comonad", appearance: "system" }, null, 2) + "\n",
+  );
   const app = await start(folder, data);
   try {
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
     await app.press("id:settings-open-file");
+    // The page closed, and settings.json opened in the main code view.
+    await app.waitFor("id:settings-view", { state: "gone" });
     await app.waitFor("id:code-editor");
-    expect(app.value("id:code-editor")).toContain('"appearance": "dark"');
+    expect(app.value("id:code-editor")).toContain('"appearance": "system"');
 
-    // The file was opened to be changed: edit it and save, as the code view does.
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
     await app.keyboard.press("mod+down");
     await app.type("id:code-editor", "\n{");
     await app.keyboard.press("mod+s");
-    await app.waitFor("id:settings-notice");
+
+    // The saved file reloads the settings, which no longer parse.
+    await app.waitFor("id:settings-invalid-notice");
     expect(await fs.readFile(`${data}/settings.json`, "utf8")).toContain("\n{");
-    // The page is back on the defaults while the file stays as it is.
-    await app.press("id:settings-file-back");
-    await app.waitFor("id:settings-row:general.recent");
-    await part(app, "appearance");
-    await app.waitFor("id:settings-appearance:system");
-    expect(app.accessibility("id:settings-appearance:system")?.selected).toBe(true);
-  } finally {
-    app.dispose();
-    await removeCopy(folder);
-  }
-});
-
-test("Open settings.json starts a missing file, and Save creates it", async () => {
-  const folder = await copyFixture("settings-file-missing");
-  const data = await tempData("settings-file-missing-data");
-  const app = await start(folder, data);
-  try {
-    await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
-    await app.keyboard.press("mod+,");
-    await app.waitFor("id:settings-view");
-    await app.press("id:settings-open-file");
-    await app.waitFor("id:code-editor");
-    // The defaults are shown as a new file, not a missing-file message.
-    expect(app.value("id:code-editor")).toContain('"theme": "comonad"');
-    expect(app.value("id:code-editor")).toContain('"fonts"');
-    // Nothing is written until the user saves.
-    await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
-
-    await app.keyboard.press("mod+s");
-    await untilSaved(app, data, (values) => values.theme === "comonad");
-  } finally {
-    app.dispose();
-    await removeCopy(folder);
-  }
-});
-
-test("closing Settings asks about unsaved edits to settings.json", async () => {
-  const folder = await copyFixture("settings-file-unsaved");
-  const data = await tempData("settings-file-unsaved-data");
-  const original = JSON.stringify({ theme: "comonad", appearance: "system" }, null, 2) + "\n";
-  await fs.writeFile(`${data}/settings.json`, original);
-  const app = await start(folder, data);
-  try {
-    await app.keyboard.press("mod+,");
-    await app.waitFor("id:settings-view");
-    await app.press("id:settings-open-file");
-    await app.waitFor("id:code-editor");
-    await app.keyboard.press("mod+down");
-    await app.type("id:code-editor", "\n");
-    await app.waitFor("id:status:unsaved");
-
-    let answer: string | null = "Cancel";
-    app.onDialog(() => answer);
-    await app.keyboard.press("escape");
-    await app.waitUntil(() => app.dialogs().length === 1);
-    expect(app.dialogs()[0]).toMatchObject({
-      title: "Save the changes to settings.json?",
-      buttons: ["Save all", "Discard all", "Cancel"],
-    });
-    // Cancel kept the page, and its edits, open.
-    await app.waitFor("id:settings-view");
-    expect(app.value("id:code-editor")).toContain('"appearance": "system"');
-
-    answer = "Discard all";
-    await app.keyboard.press("escape");
-    await app.waitFor("id:settings-view", { state: "gone" });
-    // Discarding wrote nothing.
-    expect(await fs.readFile(`${data}/settings.json`, "utf8")).toBe(original);
   } finally {
     app.dispose();
     await removeCopy(folder);
