@@ -248,6 +248,32 @@ test("an old per-folder store is moved to the branch checked out, kept as a back
   expect(await loadAnnotations(DIR, scope, files)).toEqual({ annotations: sample() });
 });
 
+test("an old store left under its staging name by a crash is recovered", async () => {
+  const files = new MemoryFs();
+  const legacy = JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() });
+  const staging = `${STORE}.migrating-crash`;
+  files.files.set(staging, legacy);
+  const scope = repoScope("main");
+  const loaded = await loadAnnotations(DIR, scope, files);
+  expect(loaded.annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
+  expect(files.files.has(staging)).toBe(false);
+  expect(files.files.has(STORE)).toBe(false);
+  const target = `${DIR}/${scopeFileName(scope)}`;
+  expect(JSON.parse(files.files.get(target)!).branch).toBe("main");
+  // The old file is kept as a backup once the scoped file is written.
+  expect([...files.files.keys()].some((p) => p.startsWith(`${STORE}.migrated-`))).toBe(true);
+});
+
+test("a folder's old store left under its staging name by a crash is recovered", async () => {
+  const files = new MemoryFs();
+  const legacy = JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() });
+  files.files.set(`${STORE}.migrating-crash`, legacy);
+  const loaded = await loadAnnotations(DIR, FOLDER_SCOPE, files);
+  expect(loaded.annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
+  expect(files.files.has(`${STORE}.migrating-crash`)).toBe(false);
+  expect(files.files.get(STORE)).toBe(legacy);
+});
+
 test("only one branch claims an old per-folder store", async () => {
   const files = new MemoryFs();
   const legacy = JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() });

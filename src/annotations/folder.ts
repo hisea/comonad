@@ -13,6 +13,8 @@
 import { batch, signal, untracked } from "nsh";
 import fs from "fs/promises";
 import { anchorAll } from "./anchor";
+import { absoluteIn } from "./paths";
+import { readFileContent } from "../files/file";
 import { mergeAnnotations } from "./merge";
 import type { Annotation, Status } from "./model";
 import {
@@ -33,6 +35,7 @@ import {
   folderScope,
   type Scope,
   scopeKey,
+  textAtCommit,
   resolveScope,
 } from "./scope";
 
@@ -81,6 +84,8 @@ export interface FolderAnnotations {
   reopen(id: string): void;
   /** Finds the annotations of the file at `path` (relative, "/") again in `text`, its current text. */
   anchorFile(path: string, text: string): Promise<void>;
+  /** The text of the file at `path` (relative, "/") in the shown scope; `null` when it is not text there. */
+  readText(path: string): Promise<string | null>;
   /** Resolves once every change so far is in the store. */
   saved(): Promise<void>;
   /** Takes in what others changed in the store now, without waiting for the next poll. */
@@ -99,6 +104,11 @@ export interface FolderAnnotationsOptions {
   resolve?: (folder: string) => Promise<Scope>;
   /** The branches that exist in the folder's repository (default: git's own list). */
   branches?: (folder: string) => Promise<string[]>;
+  /**
+   * Reads a file of the scope being shown, for a branch browsed read-only
+   * (`undefined`: read it as the kind of scope tells).
+   */
+  readText?: (relative: string) => Promise<string | null | undefined>;
 }
 
 /** The offers the user dismissed, by scope key and offered set: offered once only. */
@@ -438,6 +448,18 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
       const { reply: _, ...rest } = a;
       list.update((l) => l.map((x) => (x.id === id ? ({ ...rest, status: "pending" } as Annotation) : x)));
       save();
+    },
+    async readText(path) {
+      const scope = viewed;
+      if (options.readText) {
+        const text = await options.readText(path);
+        if (text !== undefined) return text;
+      }
+      if (scope && scope.kind === "repo" && scope.commit !== "" && head && scopeKey(scope) !== scopeKey(head)) {
+        return textAtCommit(folder, scope.commit, path);
+      }
+      const content = await readFileContent(absoluteIn(folder, path));
+      return content.kind === "text" ? content.text : null;
     },
     async anchorFile(path, text) {
       const n = (anchoring.get(path) ?? 0) + 1;

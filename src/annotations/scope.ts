@@ -5,6 +5,7 @@
 // never mix: the store keeps one file per scope.
 
 import { GitRepo } from "comonad-native";
+import { decodeText } from "../files/file";
 
 /** The folder's annotation scope, as the native resolver gives it. */
 export interface Scope {
@@ -114,5 +115,29 @@ export async function existingBranches(folder: string): Promise<string[]> {
     return o.state === "ok" ? o.branches.map((b) => b.name) : [];
   } catch {
     return [];
+  }
+}
+
+/** The base64 bytes a native git object carries. */
+function bytesOf(base64: string): Uint8Array {
+  if (base64.length === 0) return new Uint8Array(0);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * The text of `relative` at `commit` in `folder`'s repository, for an older
+ * branch's set whose files are not the worktree's; `null` when it is not text
+ * there.
+ */
+export async function textAtCommit(folder: string, commit: string, relative: string): Promise<string | null> {
+  try {
+    const [object] = await GitRepo.blobs(folder, [`${commit}:${relative}`]);
+    if (!object?.found) return null;
+    return decodeText(bytesOf(object.data));
+  } catch {
+    return null;
   }
 }

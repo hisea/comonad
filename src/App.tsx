@@ -68,7 +68,7 @@ import { installCli } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
 import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
-import { BranchFiles, branchSearchSource, readBranchTree } from "./git/branch";
+import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from "./git/branch";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
 import { folderTrail, type FolderTrail } from "./app/folderTrail";
 
@@ -471,6 +471,15 @@ function FolderView(props: {
       const b = browsing();
       const base = await resolveScope(folder);
       return b ? branchScope(base, props.path, b.name, b.sha, b.short) : base;
+    },
+    // A branch browsed read-only reads its files from git, not from the worktree.
+    readText: async (relative) => {
+      const b = browsing();
+      if (!b) return undefined;
+      const files = branchFilesSignal();
+      if (!files) return null;
+      const content = await readBranchFile(b.folder, relative, b.rev, files.blobs);
+      return content.kind === "text" ? content.text : null;
     },
   });
   cleanup(() => notes.dispose());

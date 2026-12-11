@@ -175,10 +175,23 @@ function storeLabel(file: StoreFile): string {
  * never lost: a file that cannot be read is left where it is.
  */
 async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise<StoreFile | null> {
-  if (scope.kind !== "repo") return null;
   const legacy = path.join(dir, storeFileName(scope.folder));
   const target = fileOf(dir, scope);
-  if (legacy === target) return null;
+  if (legacy === target) {
+    // A folder's set is its old file under its own name: a staging file left
+    // by a crash is put back and read as it is.
+    await recoverStaging(dir, legacy, files);
+    try {
+      return parseStoreFile(await files.readFile(legacy, "utf8"));
+    } catch (e) {
+      if ((e as { code?: string }).code === "ENOENT") return null;
+      return null; // Kept for the user to look at; never moved aside here.
+    }
+  }
+  if (scope.kind !== "repo") return null;
+  // A crash after the old file was renamed aside leaves it under a staging
+  // name; put it back, so its annotations are found and never lost.
+  await recoverStaging(dir, legacy, files);
   let raw: string;
   try {
     raw = await files.readFile(legacy, "utf8");
@@ -234,6 +247,34 @@ async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise
   }
   await files.rename(staging, `${legacy}.migrated-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`).catch(() => {});
   return migrated;
+}
+
+/**
+ * Moves an old file left as `<legacy>.migrating-*` back to `legacy`, when the
+ * process ended between taking it and writing the scoped file.
+ */
+async function recoverStaging(dir: string, legacy: string, files: StoreFs): Promise<void> {
+  try {
+    await files.readFile(legacy, "utf8");
+    return; // It is there, or another recovery took it first.
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ENOENT") throw e;
+  }
+  let names: string[];
+  try {
+    names = await files.readdir(dir);
+  } catch {
+    return;
+  }
+  const prefix = `${path.basename(legacy)}.migrating-`;
+  for (const name of names.filter((n) => n.startsWith(prefix)).sort()) {
+    try {
+      await files.rename(path.join(dir, name), legacy);
+      return;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "ENOENT") throw e;
+    }
+  }
 }
 
 /**

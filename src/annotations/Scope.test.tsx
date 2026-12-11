@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import path from "path";
 import { createAnnotation } from "./model";
 import { resolveScope } from "./scope";
-import { saveAnnotations } from "./store";
+import { loadAnnotations, saveAnnotations } from "./store";
 import { readRepository } from "../git/repository";
 import { WORK } from "../testing/testing";
 
@@ -52,6 +52,17 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     content: { kind: "comment", text: "On the main branch." },
   });
   await saveAnnotations(`${data}/annotations`, scope, [note]);
+  // The agent worktree's file differs from main's; its set is its own.
+  const agentScope = await resolveScope(agent);
+  const agentText = await fs.readFile(path.join(agent, "src/main.txt"), "utf8");
+  const agentNote = createAnnotation({
+    id: "on-agent",
+    path: "src/main.txt",
+    text: agentText,
+    range: { start: { line: 1, column: 0 }, end: { line: 1, column: 5 } },
+    content: { kind: "comment", text: "On the agent branch." },
+  });
+  await saveAnnotations(`${data}/annotations`, agentScope, [agentNote]);
   const app = await openApp(root, data);
   try {
     await app.press("id:toggle-annotations");
@@ -72,8 +83,21 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:location-branch:agent");
     await app.waitFor("id:branch-banner", { timeout: 15000 });
     await app.waitFor("label:Annotations of agent", { timeout: 5000 });
-    expect(app.texts()).toContain("0 pending");
+    expect(app.texts()).toContain("1 pending");
+    expect(app.texts()).toContain("On the agent branch.");
     expect(app.texts()).not.toContain("On the main branch.");
+
+    // Copy reads the browsed branch's file from git, not the worktree's, so the
+    // note keeps its place instead of turning stale against main's file.
+    await app.press("id:copy-for-agent");
+    await app.waitFor("id:copy-notice");
+    const onAgent = app.clipboard() ?? "";
+    expect(onAgent).toContain("Branch `agent`, commit `");
+    expect(onAgent).toContain("Comment on line 2");
+    expect(onAgent).toContain("On the agent branch.");
+    expect(onAgent).not.toContain("Notes on code that has changed");
+    const stored = (await loadAnnotations(`${data}/annotations`, agentScope)).annotations;
+    expect(stored.find((a) => a.id === "on-agent")!.range.start.line).toBe(1);
 
     // Back to the working tree: main's set again.
     await app.press("id:branch-back");

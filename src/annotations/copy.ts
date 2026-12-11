@@ -32,8 +32,10 @@ export async function copyForAgent(
   // A file that cannot be read as text (gone, binary, too large) no longer holds the quotes.
   const unreadable = new Set<string>();
   for (const p of paths) {
-    const content = await readFileContent(absoluteIn(notes.folder, p));
-    if (content.kind === "text") await notes.anchorFile(p, content.text);
+    const text = notes.readText
+      ? await notes.readText(p)
+      : await diskText(notes.folder, p);
+    if (text !== null) await notes.anchorFile(p, text);
     else unreadable.add(p);
   }
   const all = notes.all().filter((a) => ids.has(a.id));
@@ -51,6 +53,12 @@ export async function copyForAgent(
   if (written === "failed") return { error: "Cannot copy to the clipboard." };
   notes.setStatus(out.ids, "sent");
   return { copied: out.ids.length };
+}
+
+/** The app's own file, for a `FolderAnnotations` that stands in for the store in a test. */
+async function diskText(folder: string, path: string): Promise<string | null> {
+  const content = await readFileContent(absoluteIn(folder, path));
+  return content.kind === "text" ? content.text : null;
 }
 
 /** The confirmation after a copy. */

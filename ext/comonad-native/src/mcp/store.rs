@@ -244,12 +244,20 @@ impl StoreDir {
     /// old file is renamed out of the way first, so only one branch can claim
     /// it, and kept as `<file>.migrated-<stamp>`; no annotation is lost.
     fn migrate_legacy(&self, scope: &Scope) -> Result<(), StoreError> {
+        let legacy = self.dir.join(store_file_name(&scope.folder));
+        let file = self.file(scope);
+        if legacy == file {
+            // A folder's set is its old file under its own name: a staging
+            // file left by a crash is put back and read as it is.
+            return self.recover_staging(&legacy);
+        }
         if !scope.is_repo() {
             return Ok(());
         }
-        let legacy = self.dir.join(store_file_name(&scope.folder));
-        let file = self.file(scope);
-        if legacy == file || !legacy.exists() {
+        // A crash after the old file was renamed aside leaves it under a
+        // staging name; put it back, so its annotations are never lost.
+        self.recover_staging(&legacy)?;
+        if !legacy.exists() {
             return Ok(());
         }
         let mut staging = legacy.file_name().unwrap_or_default().to_os_string();
@@ -301,14 +309,55 @@ impl StoreDir {
         Ok(())
     }
 
+    /// Puts an old store file left as `<legacy>.migrating-*` back at `legacy`,
+    /// when a process ended between taking it and writing the scoped file.
+    fn recover_staging(&self, legacy: &Path) -> Result<(), StoreError> {
+        if legacy.exists() {
+            return Ok(());
+        }
+        let prefix = format!(
+            "{}.migrating-",
+            legacy.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let Ok(entries) = fs::read_dir(&self.dir) else { return Ok(()) };
+        let mut staged: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
+            })
+            .collect();
+        staged.sort();
+        for path in staged {
+            match fs::rename(&path, legacy) {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    return Err(StoreError(format!(
+                        "cannot recover the old annotation store {}: {e}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Every store file that can be read, with its scope. An old file of a
     /// folder is moved to the branch checked out there on first read.
     pub fn all(&self) -> Vec<Store> {
         let Ok(entries) = fs::read_dir(&self.dir) else { return Vec::new() };
         let mut stores: Vec<Store> = Vec::new();
+        let mut staging: Vec<PathBuf> = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
-            if !path.to_string_lossy().ends_with(".json") {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.contains(".migrating-") {
+                staging.push(path);
+                continue;
+            }
+            if !name.ends_with(".json") {
                 continue;
             }
             let Ok(text) = fs::read_to_string(&path) else { continue };
@@ -328,6 +377,16 @@ impl StoreDir {
                     }
                 }
                 _ => {}
+            }
+        }
+        // An old store a crash left under its staging name is put back and
+        // moved to the branch checked out there, so it is listed, not lost.
+        for path in staging {
+            let Ok(text) = fs::read_to_string(&path) else { continue };
+            let Ok(folder) = parse_legacy_folder(&text) else { continue };
+            let Ok(scope) = scope::resolve(&folder) else { continue };
+            if let Ok(Some(store)) = self.read(&scope) {
+                stores.push(store);
             }
         }
         stores.sort_by(|a, b| scope::key(&a.scope).cmp(&scope::key(&b.scope)));
@@ -501,6 +560,34 @@ mod tests {
     }
 
     #[test]
+    fn all_finds_an_old_store_left_under_its_staging_name() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-all-staging-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let folder = root.join("plain").to_string_lossy().into_owned();
+        fs::create_dir_all(&folder).unwrap();
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let legacy = dir.dir.join(store_file_name(&folder));
+        let staging = legacy.with_file_name(format!(
+            "{}.migrating-crash",
+            legacy.file_name().unwrap().to_string_lossy()
+        ));
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&folder).compact()),
+        )
+        .unwrap();
+
+        let stores = dir.all();
+        assert_eq!(stores.len(), 1);
+        assert_eq!(stores[0].scope.folder, folder);
+        assert!(!staging.exists());
+        assert!(legacy.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn refuses_what_is_not_a_store() {
         for bad in [
             "[]",
@@ -514,6 +601,51 @@ mod tests {
         let ok = r#"{"version":2,"kind":"folder","repo":"","folder":"/a","root":"/a","branch":null,"commit":"","short":"","worktrees":["/a"],"annotations":[]}"#;
         assert!(parse_store(ok).is_ok());
         assert_eq!(parse_legacy_folder(r#"{"version":1,"folder":"/a","annotations":[]}"#).unwrap(), "/a");
+    }
+
+    #[test]
+    fn an_old_store_left_under_its_staging_name_is_recovered() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-staging-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let folder = "/tmp/project".to_string();
+        let scope = Scope {
+            state: "ok".into(),
+            message: String::new(),
+            kind: "repo".into(),
+            repo: "/tmp/project/.git".into(),
+            folder: folder.clone(),
+            root: folder.clone(),
+            branch: Some("main".into()),
+            detached: false,
+            commit: "0123456789abcdef".into(),
+            short: "01234567".into(),
+        };
+        let legacy = dir.dir.join(store_file_name(&folder));
+        let staging = legacy.with_file_name(format!(
+            "{}.migrating-crash",
+            legacy.file_name().unwrap().to_string_lossy()
+        ));
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&folder).compact()),
+        )
+        .unwrap();
+
+        let store = dir.read(&scope).unwrap().unwrap();
+        assert!(store.annotations().is_empty());
+        assert!(!staging.exists());
+        assert!(!legacy.exists());
+        assert!(dir.file(&scope).exists());
+        let backups: Vec<_> = fs::read_dir(&dir.dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".migrated-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
