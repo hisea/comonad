@@ -202,9 +202,7 @@ fn looks_like_svg(text: &str) -> bool {
 /// `0 × 0` when it names neither.
 fn svg_size(head: &[u8]) -> (f64, f64) {
     let text = String::from_utf8_lossy(head);
-    let Some(start) = text.find("<svg") else { return (0.0, 0.0) };
-    let end = text[start..].find('>').map(|i| start + i).unwrap_or(text.len());
-    let tag = &text[start..end];
+    let Some(tag) = root_svg_tag(&text) else { return (0.0, 0.0) };
     let width = svg_length(tag, "width");
     let height = svg_length(tag, "height");
     if let (Some(w), Some(h)) = (width, height) {
@@ -222,6 +220,77 @@ fn svg_size(head: &[u8]) -> (f64, f64) {
         }
     }
     (width.unwrap_or(0.0), height.unwrap_or(0.0))
+}
+
+/// The document root's `<svg …>` tag: the XML declaration, comments and the
+/// doctype before it are skipped, so a commented-out `<svg>` is never the
+/// root. The tag ends at the `>` outside its quoted values.
+fn root_svg_tag(text: &str) -> Option<&str> {
+    let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text).trim_start();
+    loop {
+        if rest.starts_with("<?") {
+            let end = rest.find("?>")?;
+            rest = rest[end + 2..].trim_start();
+            continue;
+        }
+        if rest.starts_with("<!--") {
+            let end = rest.find("-->")?;
+            rest = rest[end + 3..].trim_start();
+            continue;
+        }
+        if rest.starts_with("<!") {
+            let mut quote: Option<char> = None;
+            let mut bracket = 0usize;
+            let mut end = None;
+            for (i, c) in rest.char_indices() {
+                if let Some(q) = quote {
+                    if c == q {
+                        quote = None;
+                    }
+                    continue;
+                }
+                match c {
+                    '"' | '\'' => quote = Some(c),
+                    '[' => bracket += 1,
+                    ']' => bracket = bracket.saturating_sub(1),
+                    '>' if bracket == 0 => {
+                        end = Some(i);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            rest = rest[end? + 1..].trim_start();
+            continue;
+        }
+        if !rest.starts_with('<') {
+            let at = rest.find('<')?;
+            rest = &rest[at..];
+            continue;
+        }
+        let name = &rest[1..];
+        let is_svg = name.len() >= 3
+            && name.as_bytes()[..3].eq_ignore_ascii_case(b"svg")
+            && matches!(name.as_bytes().get(3), None | Some(b'>') | Some(b'/') | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r'));
+        if !is_svg {
+            return None;
+        }
+        let mut quote: Option<char> = None;
+        for (i, c) in rest.char_indices() {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            if c == '"' || c == '\'' {
+                quote = Some(c);
+            } else if c == '>' {
+                return Some(&rest[..i + 1]);
+            }
+        }
+        return None;
+    }
 }
 
 /// The value of `name` in the tag `tag`, without quotes.
@@ -486,6 +555,19 @@ mod tests {
         assert_eq!(svg_size(br#"<svg stroke-width="1" width="12" height="8"></svg>"#), (12.0, 8.0));
         assert_eq!(svg_size(br#"<svg data-viewBox="0 0 2 1" viewBox="0 0 24 12"></svg>"#), (24.0, 12.0));
         assert_eq!(svg_size(br#"<svg title="a width=1" width="7" height="5"></svg>"#), (7.0, 5.0));
+    }
+
+    #[test]
+    fn svg_measurement_uses_the_document_root_not_a_comment() {
+        assert_eq!(
+            svg_size(br#"<!-- <svg width="1" height="1"> --><svg width="20000" height="6000"></svg>"#),
+            (20_000.0, 6_000.0)
+        );
+        assert_eq!(
+            svg_size(br#"<?xml version="1.0"?><!-- before --><svg viewBox="0 0 24 12"></svg>"#),
+            (24.0, 12.0)
+        );
+        assert_eq!(svg_size(br#"<!DOCTYPE svg><svg width="7" height="5"></svg>"#), (7.0, 5.0));
     }
 
     #[test]

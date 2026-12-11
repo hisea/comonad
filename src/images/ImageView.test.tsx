@@ -144,10 +144,11 @@ test("an image whose size cannot be measured asks before it is decoded", async (
   await app.waitFor("id:image");
 });
 
-test("SVG width and height are read from their exact attribute names", async () => {
+test("SVG width and height come from the root's exact attribute names", async () => {
   const dir = await copyFixture("image-svg-attributes", IMAGES);
   const dataWidth = path.join(dir, "data-width.svg");
   const strokeWidth = path.join(dir, "stroke-width.svg");
+  const commented = path.join(dir, "commented.svg");
   await fs.writeFile(
     dataWidth,
     '<svg xmlns="http://www.w3.org/2000/svg" data-width="1" width="20000" height="6000"></svg>',
@@ -156,8 +157,12 @@ test("SVG width and height are read from their exact attribute names", async () 
     strokeWidth,
     '<svg xmlns="http://www.w3.org/2000/svg" stroke-width="1" width="20000" height="6000"></svg>',
   );
+  await fs.writeFile(
+    commented,
+    '<!-- <svg width="1" height="1"> --><svg xmlns="http://www.w3.org/2000/svg" width="20000" height="6000"></svg>',
+  );
   const app = await openImages(dir);
-  for (const name of ["data-width.svg", "stroke-width.svg"]) {
+  for (const name of ["data-width.svg", "stroke-width.svg", "commented.svg"]) {
     await app.press(`text:${name}`);
     await app.waitFor("id:image-large");
     expect(app.texts()).toContain("20000 × 6000");
