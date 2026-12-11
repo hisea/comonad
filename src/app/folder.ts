@@ -48,20 +48,6 @@ export async function chooseFolder(): Promise<void> {
   if (picked) await setOpenFolder(picked);
 }
 
-/**
- * The folder named on the command line (`comonad path/to/repo`): the last
- * argument, resolved against `cwd`. It is none when the last argument is a flag
- * or follows one, as it then is the flag's value: the development host is
- * started with `--name Comonad … -ApplePersistenceIgnoreState YES`. Whether
- * the folder exists is checked when it is opened.
- */
-export function folderArgument(args: readonly string[], cwd: string): string | null {
-  const isFlag = (a: string | undefined) => a !== undefined && a.startsWith("-");
-  const arg = args[args.length - 1];
-  if (!arg || isFlag(arg) || isFlag(args[args.length - 2])) return null;
-  return cwd ? path.resolve(cwd, arg) : path.resolve(arg);
-}
-
 let testStoreDir: string | null = null;
 
 /**
