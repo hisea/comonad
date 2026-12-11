@@ -780,15 +780,19 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
             state.watcher.is_some(),
         )
     };
-    if wait && !rescan && watcher_present && paths.is_empty() {
-        let deadline = Instant::now() + Duration::from_millis(900);
+    if wait && !rescan && watcher_present {
+        // With no event yet, wait up to the refresh budget for one. With an
+        // event already queued, keep a short window open for a write made just
+        // before this call, so it is not missed by the next drain.
+        let empty = paths.is_empty();
+        let deadline = Instant::now() + Duration::from_millis(if empty { 900 } else { 300 });
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(2));
             let mut dirty = dirty.lock().unwrap_or_else(|e| e.into_inner());
             paths.extend(dirty.paths.drain());
             rescan |= dirty.rescan;
             dirty.rescan = false;
-            if !paths.is_empty() || rescan {
+            if rescan || (empty && !paths.is_empty()) {
                 break;
             }
         }
