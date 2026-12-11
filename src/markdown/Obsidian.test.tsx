@@ -129,6 +129,18 @@ test("a note shows its properties, callouts, highlights, tags, tasks, footnotes 
   expect(texts.some((t) => t.includes("Standard Markdown"))).toBe(true);
 });
 
+test("an inline tag list in the properties is chips, and one opens Search in Files", async () => {
+  const app = await openHome();
+  await app.press("text:an alias");
+  await app.waitFor("text:The note at the vault's top level.");
+  await app.waitUntil(() => app.shows("id:md-properties"));
+  expect(app.texts()).toContain("#note");
+  expect(app.texts()).toContain("#sample");
+  await app.press("text:#note");
+  await app.waitFor("id:search-files-panel");
+  expect(app.value("id:search-files-input")).toBe("#note");
+});
+
 test("a wikilink opens its note; a missing one is dimmed and says so", async () => {
   const app = await openHome();
   // The alias link to Note opens the note, rendered.
