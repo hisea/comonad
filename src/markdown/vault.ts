@@ -231,8 +231,13 @@ function refreshOf(session: Session) {
 
 /** The vault of the folder `root` (or of `file`'s folder when there is none). */
 export function vaultFor(root: string | null, file: string): VaultState {
-  const start = root ?? absoluteFolder(file);
-  let session = sessions.get(start);
+  const fallback = root ?? absoluteFolder(file);
+  // At or above the note, the nearest `.obsidian/` names its vault; outside
+  // one, the window's folder is the root. A few directory lookups, before the
+  // index loads, so the session is keyed by the vault the note belongs to.
+  const location = Vault.locate(file, fallback);
+  const key = location.root;
+  let session = sessions.get(key);
   if (session) {
     session.refs++;
     clearTimeout(session.disposeTimer);
@@ -253,8 +258,8 @@ export function vaultFor(root: string | null, file: string): VaultState {
     disposed: false,
     version,
     state: {
-      root: start,
-      vault: false,
+      root: location.root,
+      vault: location.vault,
       attachmentFolder: "",
       version,
       resolve(name, anchor, from) {
@@ -302,7 +307,7 @@ export function vaultFor(root: string | null, file: string): VaultState {
         clearInterval(current.timer);
         clearTimeout(current.disposeTimer);
         if (current.id) Vault.close(current.id);
-        sessions.delete(start);
+        sessions.delete(key);
       },
       release() {
         current.refs--;
@@ -314,8 +319,8 @@ export function vaultFor(root: string | null, file: string): VaultState {
       },
     },
   };
-  sessions.set(start, current);
-  void indexOf(current, file, start);
+  sessions.set(key, current);
+  void indexOf(current, file, location.root);
   // A vault may be edited while it is read: names and aliases follow.
   current.timer = setInterval(() => refreshOf(current), 2000);
   return current.state;

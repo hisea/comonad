@@ -58,6 +58,15 @@ pub struct VaultRefresh {
     pub missing: bool,
 }
 
+/// The folder a note's vault is rooted at, found before its index is read.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultLocation {
+    /// The vault root: the nearest folder with `.obsidian/`, else `fallback`.
+    pub root: String,
+    /// A vault was found.
+    pub vault: bool,
+}
+
 #[derive(Clone)]
 struct StoredEntry {
     entry: VaultEntry,
@@ -76,6 +85,14 @@ pub struct Vault;
 
 #[module]
 impl Vault {
+    /// Finds the vault that `start` (the open note, or a folder) is in: the
+    /// nearest folder at or above its own with `.obsidian/`, else `fallback`
+    /// (the open folder, or empty). A few directory lookups, so the app can
+    /// key its session by the root before the index is built.
+    pub fn locate(start: String, fallback: String) -> VaultLocation {
+        locate(&start, &fallback)
+    }
+
     /// Finds the vault that `start` (the open note, or a folder) is in,
     /// climbing from its folder, and indexes it. Outside a vault, `fallback`
     /// (the open folder, or empty) is indexed instead, so names still resolve
@@ -366,11 +383,8 @@ fn scan_with(root: &Path, previous: Option<&HashMap<String, StoredEntry>>) -> Ha
     out
 }
 
-fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
+fn locate(start: &str, fallback: &str) -> VaultLocation {
     let path = PathBuf::from(start);
-    if !path.exists() {
-        return Err(format!("no file or folder at {start}"));
-    }
     let (mut root, vault) = find_root(&path);
     if !vault && !fallback.is_empty() {
         let folder = PathBuf::from(fallback);
@@ -378,6 +392,20 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             root = folder;
         }
     }
+    VaultLocation {
+        root: root.to_string_lossy().into_owned(),
+        vault,
+    }
+}
+
+fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
+    let path = PathBuf::from(start);
+    if !path.exists() {
+        return Err(format!("no file or folder at {start}"));
+    }
+    let location = locate(start, fallback);
+    let root = PathBuf::from(&location.root);
+    let vault = location.vault;
     let entries = scan(&root);
     let id = next_id();
     let attachment = if vault { attachment_folder(&root) } else { String::new() };

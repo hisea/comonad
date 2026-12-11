@@ -58,6 +58,69 @@ test("a vault nested below the open folder is found from the opened note", async
   }
 });
 
+test("notes in different vaults under one window root get different sessions, also within the release window", async () => {
+  // A repository root with a vault below it: one note outside, two in the vault.
+  const dir = path.join(WORK, `two-roots-${Date.now()}`);
+  const vault = path.join(dir, "vault");
+  await fs.mkdir(path.join(vault, ".obsidian"), { recursive: true });
+  const outsideNote = path.join(dir, "Outside.md");
+  const vaultNote = path.join(vault, "Home.md");
+  const vaultOther = path.join(vault, "Other.md");
+  await fs.writeFile(outsideNote, "# Outside\n\n[[Other]]\n");
+  await fs.writeFile(path.join(dir, "Other.md"), "# Other\n");
+  await fs.writeFile(vaultNote, "# Vault home\n\n[[Note]]\n");
+  await fs.writeFile(path.join(vault, "Note.md"), "# Note\n");
+  await fs.writeFile(vaultOther, "# Other in the vault\n");
+  try {
+    // Outside first, released, then the vault before its 500 ms timer fires.
+    const outside = vaultFor(dir, outsideNote);
+    await until(() => outside.version() > 0);
+    expect(outside.root).toBe(dir);
+    expect(outside.resolve("Other", null, outsideNote).path).toBe(path.join(dir, "Other.md"));
+    outside.release();
+
+    const inside = vaultFor(dir, vaultNote);
+    expect(inside).not.toBe(outside);
+    expect(inside.root).toBe(vault);
+    await until(() => inside.version() > 0);
+    expect(inside.resolve("Note", null, vaultNote).path).toBe(path.join(vault, "Note.md"));
+
+    // A second note in the same vault shares the session.
+    const also = vaultFor(dir, vaultOther);
+    expect(also).toBe(inside);
+    also.release();
+    inside.release();
+
+    // The other order: the vault first, then the note outside it.
+    const dir2 = path.join(WORK, `two-roots-reverse-${Date.now()}`);
+    const vault2 = path.join(dir2, "vault");
+    await fs.mkdir(path.join(vault2, ".obsidian"), { recursive: true });
+    const vault2Note = path.join(vault2, "Home.md");
+    const outside2Note = path.join(dir2, "Outside.md");
+    await fs.writeFile(vault2Note, "# Vault home\n\n[[Note]]\n");
+    await fs.writeFile(path.join(vault2, "Note.md"), "# Note\n");
+    await fs.writeFile(outside2Note, "# Outside\n\n[[Other]]\n");
+    await fs.writeFile(path.join(dir2, "Other.md"), "# Other\n");
+    try {
+      const first = vaultFor(dir2, vault2Note);
+      await until(() => first.version() > 0);
+      expect(first.root).toBe(vault2);
+      first.release();
+
+      const second = vaultFor(dir2, outside2Note);
+      expect(second).not.toBe(first);
+      expect(second.root).toBe(dir2);
+      await until(() => second.version() > 0);
+      expect(second.resolve("Other", null, outside2Note).path).toBe(path.join(dir2, "Other.md"));
+      second.release();
+    } finally {
+      await rm(dir2);
+    }
+  } finally {
+    await rm(dir);
+  }
+});
+
 test("outside a vault, the open folder is indexed even when the note is in a subfolder", async () => {
   const dir = path.join(WORK, `plain-folder-${Date.now()}`);
   const notes = path.join(dir, "notes");
