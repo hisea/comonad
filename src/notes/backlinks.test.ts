@@ -23,6 +23,7 @@ async function refreshWithin(
   while (Date.now() - started < 1000) {
     const change = await Vault.refresh(id);
     if (done(change)) return { change, elapsed: Date.now() - started };
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error("the vault did not follow the change within a second");
 }
