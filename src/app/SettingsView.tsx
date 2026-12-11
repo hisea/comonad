@@ -5,11 +5,12 @@
 // settings.json at once, and the file is followed so a hand edit reloads the
 // page. Escape or Close puts the window's folder view back as it was.
 
-import { appInfo, cleanup, computed, effect, type JSX, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
+import { appInfo, computed, effect, type JSX, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { Themes } from "comonad-native";
 import path from "path";
 import { CodeView } from "../code/CodeView";
+import { confirmUnsaved } from "../files/edit";
 import { fileSession, type FileSession } from "../files/session";
 import { installCli, type InstallResult } from "../open/cli";
 import { FontField } from "./FontPicker";
@@ -17,6 +18,7 @@ import { held, type ReadingWidth } from "./fontModel";
 import {
   activeThemeId,
   appearance,
+  DEFAULT_SETTINGS,
   fontSettings,
   highlighter,
   setAppearance,
@@ -88,6 +90,41 @@ function partTitle(id: SettingsPart): string {
 
 /** A quiet notice about an action on the page. */
 const pageNotice = signal<string | null>(null);
+
+/** The settings.json code view's session while the page is open. */
+let settingsSession: FileSession | null = null;
+
+/** The settings file to start from when there is none yet. */
+function defaultSettingsText(): string {
+  const d = DEFAULT_SETTINGS;
+  return JSON.stringify(
+    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
+    null,
+    2,
+  ) + "\n";
+}
+
+/** Opens settings.json in the page's code view, creating it on the first save when it does not exist. */
+async function openSettingsFile(showFile: (open: boolean) => void): Promise<void> {
+  const file = settingsFile();
+  if (file === null) {
+    pageNotice.set("No settings file in this build.");
+    return;
+  }
+  let open = settingsSession;
+  if (open === null) {
+    open = fileSession(file);
+    settingsSession = open;
+  }
+  // A fresh install has no settings.json: show the defaults as a new file,
+  // so they can be edited and created (only by the user's save).
+  if (!open.unsaved() && open.open.text() === null) {
+    await open.open.check();
+    if (open.open.missing()) open.startWith(defaultSettingsText());
+  }
+  open.setEditable(true);
+  showFile(true);
+}
 
 /** A number with a text field and step buttons; a typed value is held to its limits. */
 function NumberField(props: {
@@ -592,7 +629,7 @@ function control(row: SettingRow): JSX.Element {
 
 /** The Settings page, mounted while it is open. */
 export function Settings() {
-  keymap.bind("escape", closeSettings, { when: "always", overFocused: true });
+  keymap.bind("escape", () => void closeSettings(), { when: "always", overFocused: true });
   keymap.bind(
     {
       down: () => stepPart(1),
@@ -624,23 +661,6 @@ export function Settings() {
     })).filter((group) => group.rows.length > 0);
   });
   const showFile = signal(false);
-  const session = signal<FileSession | null>(null);
-  cleanup(() => session()?.dispose());
-  const openSettingsFile = () => {
-    const file = settingsFile();
-    if (file === null) {
-      pageNotice.set("No settings file in this build.");
-      return;
-    }
-    let open = session();
-    if (open === null) {
-      open = fileSession(file);
-      session.set(open);
-    }
-    // The file was asked for to be changed: editing is on; nothing is written until Save.
-    open.setEditable(true);
-    showFile.set(true);
-  };
   return (
     <View testID="settings-view" class="absolute inset-0 bg-background">
       <View class="flex-row items-center gap-2 border-b border-border px-4 py-2">
@@ -670,7 +690,7 @@ export function Settings() {
         <Button
           testID="settings-open-file"
           accessibilityLabel="Open settings.json"
-          onPress={openSettingsFile}
+          onPress={() => void openSettingsFile((open) => showFile.set(open))}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open settings.json</Text>
@@ -678,7 +698,7 @@ export function Settings() {
         <Button
           testID="settings-close"
           accessibilityLabel="Close Settings"
-          onPress={closeSettings}
+          onPress={() => void closeSettings()}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Close</Text>
@@ -760,7 +780,7 @@ export function Settings() {
               {settingsFile() ?? ""}
             </Text>
           </View>
-          <CodeView session={session()} root={null} />
+          <CodeView session={settingsSession} root={null} />
         </View>
       </If>
     </View>
@@ -773,14 +793,18 @@ export function openSettings(on?: SettingsPart): void {
   settingsOpen.set(true);
 }
 
-/** Closes the Settings page. */
-export function closeSettings(): void {
+/** Closes the Settings page, asking first about unsaved edits to settings.json. */
+export async function closeSettings(): Promise<void> {
+  if (!settingsOpen()) return;
+  if (settingsSession?.unsaved() && !(await confirmUnsaved())) return;
+  settingsSession?.dispose();
+  settingsSession = null;
   settingsOpen.set(false);
   pageNotice.set(null);
 }
 
 /** Opens the Settings page, or closes it when it is open. */
 export function toggleSettings(): void {
-  if (settingsOpen()) closeSettings();
+  if (settingsOpen()) void closeSettings();
   else openSettings();
 }
