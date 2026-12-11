@@ -3,11 +3,8 @@
 // falls back to the defaults with a quiet notice; it is not overwritten until
 // the user changes a setting, so a hand-edited file is never lost by opening
 // the app.
-//
-// The older experimental highlighter setting stays on nsh's key-value storage:
-// it is not part of settings.json, and T-0034 replaces it.
 
-import { colorScheme, signal, Storage } from "nsh";
+import { colorScheme, signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { storeDir } from "./folder";
@@ -20,23 +17,31 @@ import {
   readFonts,
   sameFonts,
 } from "./fontModel";
-import { COLOR_THEMES, themeById, type ThemeId } from "./theme";
+import { themeById, themes } from "./theme";
+import { refreshThemes } from "./themeStore";
 
 /** How the app follows the system's appearance. */
 export type Appearance = "system" | "light" | "dark";
 
 /** What `settings.json` holds. */
 export interface AppSettings {
-  theme: ThemeId;
+  /** A built-in theme's id or an imported theme's (`imported:<file name>`). */
+  theme: string;
   appearance: Appearance;
+  /** The code highlighter. */
+  highlighter: Highlighter;
   /** The code, reading and UI fonts. */
   fonts: FontSettings;
 }
+
+/** The code highlighter: giallo (the default) or nsh's built-in palette. */
+export type Highlighter = "giallo" | "nsh";
 
 /** The defaults, also when no settings file exists or it cannot be read. */
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "comonad",
   appearance: "system",
+  highlighter: "giallo",
   fonts: DEFAULT_FONTS,
 };
 
@@ -58,8 +63,13 @@ export function settings(): AppSettings {
 }
 
 /** The color theme in use (reactive). */
-export function activeThemeId(): ThemeId {
+export function activeThemeId(): string {
   return current().theme;
+}
+
+/** The code highlighter in use (reactive). */
+export function highlighter(): Highlighter {
+  return current().highlighter;
 }
 
 /** The appearance mode in use (reactive). */
@@ -86,8 +96,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A theme id the app has, or null when the value is not one. */
-function readTheme(value: unknown): ThemeId | null {
-  return typeof value === "string" && COLOR_THEMES.some((theme) => theme.id === value) ? (value as ThemeId) : null;
+function readTheme(value: unknown): string | null {
+  return typeof value === "string" && themes().some((theme) => theme.id === value) ? value : null;
+}
+
+/** A highlighter the app has, or null when the value is not one. */
+function readHighlighter(value: unknown): Highlighter | null {
+  return value === "giallo" || value === "nsh" ? value : null;
 }
 
 /** An appearance mode, or null when the value is not one. */
@@ -104,6 +119,8 @@ export function readAppearance(value: unknown): Appearance | null {
 export async function loadSettings(): Promise<void> {
   if (loaded) return;
   loaded = true;
+  // Theme files must be known before a theme id in the file is checked.
+  await refreshThemes().catch((e) => console.warn("themes", e));
   const file = settingsFile();
   if (file === null) return;
   let text: string;
@@ -127,18 +144,19 @@ export async function loadSettings(): Promise<void> {
   }
   const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
   const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
-  if (theme === null || mode === null) {
+  const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
+  if (theme === null || mode === null || code === null) {
     settingsNotice.set(INVALID_SETTINGS_NOTICE);
     return;
   }
   raw = value;
-  current.set({ theme, appearance: mode, fonts: readFonts(value.fonts) });
+  current.set({ theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts) });
 }
 
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
   return JSON.stringify(
-    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, fonts: next.fonts },
+    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, highlighter: next.highlighter, fonts: next.fonts },
     null,
     2,
   ) + "\n";
@@ -165,6 +183,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     !force &&
     next.theme === current().theme &&
     next.appearance === current().appearance &&
+    next.highlighter === current().highlighter &&
     sameFonts(next.fonts, current().fonts)
   ) {
     return;
@@ -180,6 +199,11 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
 export function setThemeId(id: string, options: { persist?: boolean; force?: boolean } = {}): void {
   const theme = themeById(id);
   change({ theme: theme.id }, options.persist !== false, options.force === true);
+}
+
+/** Chooses the code highlighter; the code view reparses with it. */
+export function setHighlighter(value: Highlighter): void {
+  change({ highlighter: value }, true);
 }
 
 /** Chooses the appearance mode; `persist: false` previews it. */
@@ -210,46 +234,3 @@ export function setUiFontSize(size: number): void {
   const fonts = current().fonts;
   change({ fonts: { ...fonts, uiSize: size } }, true);
 }
-
-// The experimental highlighter of the highlighting spike. It stays in nsh's
-// storage for now; T-0034 wires the color themes into the code view.
-
-/** The code highlighter the experimental setting selects. */
-export type Highlighter = "nsh" | "giallo" | "arborium";
-
-/** The setting's name, as `docs/highlight-spike.md` names it. */
-export const HIGHLIGHTER_KEY = "experimental.highlighter";
-
-const highlighterSetting = signal<Highlighter>("nsh");
-
-/** The highlighter to use (reactive): `nsh` until the setting is read. */
-export function highlighter(): Highlighter {
-  return highlighterSetting();
-}
-
-/** Chooses a highlighter and remembers it. */
-export function setHighlighter(value: Highlighter): void {
-  highlighterSetting.set(value);
-  void Storage.setItem(HIGHLIGHTER_KEY, value).catch((e) => console.warn("highlighter setting", e));
-}
-
-function isHighlighter(value: string | null): value is Highlighter {
-  return value === "nsh" || value === "giallo" || value === "arborium";
-}
-
-/**
- * Reads the setting again. Module code can run before the host has seeded
- * storage (`open`'s `storage` in a test), so the app reads it once at start
- * and once after the first frames.
- */
-export async function refreshHighlighter(): Promise<void> {
-  try {
-    const value = await Storage.getItem(HIGHLIGHTER_KEY);
-    if (isHighlighter(value)) highlighterSetting.set(value);
-  } catch (e) {
-    console.warn("highlighter setting", e);
-  }
-}
-
-void refreshHighlighter();
-setTimeout(() => void refreshHighlighter(), 250);

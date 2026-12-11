@@ -25,6 +25,7 @@
     "openUrl": { "schemes": ["http", "https", "mailto"] },
     "notifications": true,
     "application": true,
+    "picker": true,
     "webview": { "hosts": [] }
   }
 }

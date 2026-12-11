@@ -38,9 +38,18 @@ regression.
 | Tree listing and poll | 12,000 entries in one directory | 67.8 to arrange 20,000 entries; every poll also listed and stat'ed in TSX | 25.6 to list and sort 12,000; 4.0 for an idle poll | under 200 first, under 50 idle |
 | Markdown splitting | 5,000 lines | 22.6 | not moved | under the 1,500 open budget |
 | Markdown source map | 5,000 lines, 1,293 blocks | 97.6 | not moved | under the 1,500 open budget |
+| Giallo parse | 32,001 lines of Rust | 354 in the headless build (debug) | 147.7 release | text first; colors off the UI thread |
+| Giallo visible slice | 80 lines, 1,000 scroll windows | — | 0.1 total (release) | under 1,000 for 200 windows in `nsh test` |
+| Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
 
 The Rust crate is built with `opt-level = 0` by `nsh test` (nsh's own development
 profile), so the Rust numbers above are deliberately the pessimistic ones.
+
+Highlighting is native too: `Highlight.begin` parses a whole text in Rust and keeps its runs
+there; the UI asks for the visible lines through `Highlight.slice`. The headless test opens a
+32,001-line Rust file in 119 ms to the text (within the 0.1–0.2 s headless budget), and 200
+80-line slices take 11.5 ms even in the debug build. A 2,001-line Markdown fence parses once,
+but only its viewport's rows cross into QuickJS; scrolling asks for the next window.
 
 ## UI times
 

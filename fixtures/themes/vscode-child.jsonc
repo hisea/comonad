@@ -1,0 +1,12 @@
+{
+  // A VS Code theme with a comment and a trailing comma, including a base theme.
+  "name": "Fixture VS Code Child",
+  "type": "dark",
+  "include": "./vscode-base.json",
+  "colors": {
+    "editor.background": "#14181c",
+  },
+  "tokenColors": [
+    { "scope": "string", "settings": { "foreground": "#a3be8c" } },
+  ],
+}

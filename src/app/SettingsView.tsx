@@ -8,16 +8,22 @@ import {
   activeThemeId,
   appearance,
   fontSettings,
+  highlighter,
   setAppearance,
   setCodeFont,
+  setHighlighter,
   setReadingFont,
   setThemeId,
   setUiFontSize,
   settingsNotice,
   settingsOpen,
   type Appearance,
+  type Highlighter,
 } from "./settings";
-import { COLOR_THEMES } from "./theme";
+import { themes } from "./theme";
+import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from "./themeStore";
+import { openAbout } from "./AboutView";
+import { openLicenses } from "./LicensesView";
 import {
   codeFontSuggestions,
   missingCodeFont,
@@ -30,6 +36,11 @@ const APPEARANCES: readonly { id: Appearance; label: string; detail: string }[] 
   { id: "system", label: "System", detail: "Follow the system" },
   { id: "light", label: "Light", detail: "Always light" },
   { id: "dark", label: "Dark", detail: "Always dark" },
+];
+
+const HIGHLIGHTERS: readonly { id: Highlighter; label: string; detail: string }[] = [
+  { id: "giallo", label: "Giallo", detail: "The theme's VS Code colors" },
+  { id: "nsh", label: "nsh", detail: "nsh's built-in palette" },
 ];
 
 function Choice(props: { testID: string; label: string; detail?: string; selected: boolean; onPress: () => void }) {
@@ -212,7 +223,7 @@ export function Settings() {
                 </View>
               </Section>
               <Section title="Color theme">
-                <Each of={COLOR_THEMES}>
+                <Each of={themes()}>
                   {(theme) => (
                     <Button
                       testID={`settings-theme:${theme().id}`}
@@ -230,6 +241,51 @@ export function Settings() {
                     </Button>
                   )}
                 </Each>
+                <View class="flex-row gap-1.5">
+                  <Button
+                    testID="settings-theme-install"
+                    accessibilityLabel="Install theme from file"
+                    onPress={() => void installThemeFromFile()}
+                    class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
+                  >
+                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
+                  </Button>
+                  <Button
+                    testID="settings-theme-folder"
+                    accessibilityLabel="Open themes folder"
+                    onPress={() => void openThemesFolder()}
+                    class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+                  >
+                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
+                  </Button>
+                </View>
+                <If when={themeNotice()}>
+                  {(text) => (
+                    <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{text()}</Text>
+                  )}
+                </If>
+                <Each of={themeIssues()}>
+                  {(issue) => (
+                    <Text testID={`settings-theme-error:${issue().file}`} class="text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
+                      {`${issue().file}: ${issue().reason}`}
+                    </Text>
+                  )}
+                </Each>
+              </Section>
+              <Section title="Highlighter">
+                <View class="flex-row gap-1.5">
+                  <Each of={HIGHLIGHTERS}>
+                    {(choice) => (
+                      <Choice
+                        testID={`settings-highlighter:${choice().id}`}
+                        label={choice().label}
+                        detail={choice().detail}
+                        selected={highlighter() === choice().id}
+                        onPress={() => setHighlighter(choice().id)}
+                      />
+                    )}
+                  </Each>
+                </View>
               </Section>
               <Section title="Interface">
                 <View class="flex-row items-center gap-2">
@@ -355,7 +411,15 @@ export function Settings() {
             </View>
           </View>
         </Scroll>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Esc closes · ⌘, toggles · ⌘= / ⌘− zoom everything</Text>
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Esc closes · ⌘, toggles · ⌘= / ⌘− zoom everything</Text>
+          <Button testID="settings-licenses" accessibilityLabel="Third-party licenses" onPress={openLicenses} class="rounded-sm border border-border px-2 py-1 hover:bg-accent">
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Third-party licenses</Text>
+          </Button>
+          <Button testID="settings-about" accessibilityLabel="About Comonad" onPress={openAbout} class="rounded-sm border border-border px-2 py-1 hover:bg-accent">
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">About</Text>
+          </Button>
+        </View>
       </View>
     </View>
   );
