@@ -218,3 +218,19 @@ test("a branch checked out in another worktree offers to switch there", async ()
   await app.waitUntil(() => app.texts().some((t) => t.includes(agent)), { timeout: 5000 });
   await cleanup(root, agent);
 });
+
+test("Option+Enter on a branch browses it and opens the comparison", async () => {
+  const { root, agent } = await fixture("compare-key");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  // WORKTREES: root, agent; BRANCHES: main, agent.
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.keyboard.press("alt+enter");
+  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:changes-panel");
+  await app.waitFor("id:change:src/main.txt");
+  await cleanup(root, agent);
+});
