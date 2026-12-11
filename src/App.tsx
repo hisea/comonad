@@ -1,5 +1,20 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
-import { Button } from "nsh/base";
+import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View, windowSize } from "nsh";
+import { Button, Tooltip } from "nsh/base";
+import { Icon } from "./app/Icon";
+import { IconButton } from "./app/IconButton";
+import { Sidebar } from "./app/SidebarFrame";
+import { SIDEBAR_VIEWS, type SidebarView } from "./app/sidebar";
+import {
+  clampWidth,
+  readSidebarView,
+  releaseWindowLayout,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  TREE_MAX,
+  TREE_MIN,
+  windowLayout,
+  writeSidebarView,
+} from "./app/layout";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
@@ -142,6 +157,7 @@ const openHost: OpenHost = {
 /** Closes an extra window: its folder view goes with it. */
 function closeExtraWindow(id: string): void {
   extraWindows.update((list) => list.filter((w) => w.id !== id));
+  releaseWindowLayout(id);
 }
 
 /** Opens `folder` in a window of its own, as Command+Enter in the picker does. */
@@ -394,9 +410,50 @@ function FolderView(props: {
     props.titleState.set(null);
   });
   const openFile = signal<string | null>(null);
+  // This window's reading layout: the tree and sidebar widths, whether they
+  // are open, and focus mode. Its folder remembers the sidebar's view.
+  const layout = windowLayout(props.windowId);
+  // In focus mode the toolbar hides; the top edge brings it back while the pointer rests there.
+  const toolbarRevealed = signal(false);
+  effect(() => {
+    if (!layout.focusMode()) toolbarRevealed.set(false);
+  });
+  const sidebarView = signal<SidebarView | null>(null);
+  const lastSidebarView = signal<SidebarView>("changes");
+  let sidebarTouched = false;
+  void readSidebarView(props.path, storeDir()).then((stored) => {
+    if (!sidebarTouched && stored) {
+      sidebarView.set(stored);
+      lastSidebarView.set(stored);
+    }
+  });
+  /** Opens `view`, or closes the sidebar when it is the open one (a toggling button). */
+  const toggleSidebarView = (view: SidebarView) => {
+    const next = sidebarView() === view ? null : view;
+    sidebarTouched = true;
+    sidebarView.set(next);
+    if (next) lastSidebarView.set(next);
+    writeSidebarView(props.path, storeDir(), next);
+  };
+  /** Opens `view`, keeping it open when it is already shown (a key or a command). */
+  const openSidebarView = (view: SidebarView) => {
+    sidebarTouched = true;
+    sidebarView.set(view);
+    lastSidebarView.set(view);
+    writeSidebarView(props.path, storeDir(), view);
+  };
+  const closeSidebar = () => {
+    sidebarTouched = true;
+    sidebarView.set(null);
+    writeSidebarView(props.path, storeDir(), null);
+  };
+  /** mod+alt+b: closes the sidebar, or opens the view it last showed. */
+  const toggleSidebar = () => {
+    if (sidebarView() !== null) closeSidebar();
+    else openSidebarView(lastSidebarView());
+  };
   // The open note's backlinks and unlinked mentions, kept in step with the vault.
   const backlinks = backlinksFor(() => openFile(), () => props.path);
-  const showBacklinks = signal(false);
   const activeSession = computed((): FileSession | null => {
     const file = openFile();
     if (!file) return null;
@@ -411,7 +468,6 @@ function FolderView(props: {
   const anchor = signal<(AnchorRequest & { file: string }) | null>(null);
   const goTo = signal<GoTo | null>(null);
   // The panel appears on demand; "Connect an agent" can open it with its instructions shown.
-  const showPanel = signal(false);
   const showConnect = signal(false);
   // A file opened from Quick Open or a link can be shown in the tree.
   const revealFile = signal<{ file: string; n: number } | null>(null);
@@ -423,9 +479,6 @@ function FolderView(props: {
     const r = changes.result();
     return r?.state === "ok" ? r.changes : [];
   });
-  const showChanges = signal(false);
-  const showSearch = signal(false);
-  // What Search in Files starts with (a #tag pressed in a note), or null.
   const searchQuery = signal<string | null>(null);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
@@ -595,6 +648,25 @@ function FolderView(props: {
     if (!o) return worktreeName(props.path);
     return o.branch ?? `detached at ${o.short}`;
   });
+  /** The folder's own name, the only part of its path the pill shows. */
+  const folderLabel = () => path.basename(props.path.replace(/\/+$/, "")) || props.path;
+  /** What the location pill's tooltip says: the full path, its worktree and the commit. */
+  const locationHint = () => {
+    const lines = [props.path];
+    const overview = repository()?.overview;
+    if (overview) lines.push(`Worktree: ${overview.root}`);
+    const branch = browsing();
+    if (branch) lines.push(`Commit: ${branch.short}`);
+    else if (overview) lines.push(`Commit: ${overview.short}`);
+    return lines.join("\n");
+  };
+  /** The count an icon's badge shows, or null for none. */
+  const viewBadge = (view: SidebarView): number | null => {
+    if (view === "changes") return activeChangeList().length || null;
+    if (view === "annotations") return pending() || null;
+    if (view === "backlinks") return backlinks.count() || null;
+    return null;
+  };
 
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
@@ -876,7 +948,7 @@ function FolderView(props: {
       const choice = await refuseDirty(branch, dirty.changes);
       if (choice === "changes") {
         if (browsing()) leaveBranch();
-        showChanges.set(true);
+        openSidebarView("changes");
       }
       return;
     }
@@ -900,7 +972,7 @@ function FolderView(props: {
       return;
     }
     void browseBranch(branch).then(() => {
-      if (options.compare && browsing()) showChanges.set(true);
+      if (options.compare && browsing()) openSidebarView("changes");
     });
   };
 
@@ -945,7 +1017,7 @@ function FolderView(props: {
             result.overview?.remotes.find((b) => b.name === request.branch);
           if (found) {
             await browseBranch(found);
-            if (request.compare && browsing()) showChanges.set(true);
+            if (request.compare && browsing()) openSidebarView("changes");
           } else showNotice(`Cannot browse ${request.branch}`);
           props.onRequest(null);
         })();
@@ -1137,19 +1209,42 @@ function FolderView(props: {
         run: () => void copy(),
       },
       {
+        id: "view.tree",
+        title: "Toggle File Tree",
+        category: "View",
+        key: "mod+b",
+        keyOptions: { when: "always", overFocused: true },
+        run: () => layout.treeOpen.update((open) => !open),
+      },
+      {
+        id: "view.sidebar",
+        title: "Toggle Right Sidebar",
+        category: "View",
+        key: "mod+alt+b",
+        keyOptions: { when: "always", overFocused: true },
+        run: toggleSidebar,
+      },
+      {
+        id: "view.focus",
+        title: "Toggle Focus Mode",
+        category: "View",
+        displayKey: `${keymap.label("mod+k")} Z`,
+        run: () => layout.focusMode.update((on) => !on),
+      },
+      {
         id: "annotations.show",
         title: "Show Annotations Panel",
         category: "Annotations",
         key: "mod+shift+a",
         keyOptions: { when: "always" },
-        run: () => showPanel.update((v) => !v),
+        run: () => openSidebarView("annotations"),
       },
       {
         id: "annotations.connect",
         title: "Connect an Agent",
         category: "Annotations",
         run: () => batch(() => {
-          showPanel.set(true);
+          openSidebarView("annotations");
           showConnect.set(true);
         }),
       },
@@ -1160,7 +1255,7 @@ function FolderView(props: {
         key: "mod+shift+l",
         keyOptions: { when: "always" },
         when: () => openFile() !== null,
-        run: () => showBacklinks.update((v) => !v),
+        run: () => openSidebarView("backlinks"),
       },
       {
         id: "changes.show",
@@ -1168,7 +1263,7 @@ function FolderView(props: {
         category: "Changes",
         key: "mod+shift+g",
         keyOptions: { when: "always" },
-        run: () => showChanges.update((v) => !v),
+        run: () => openSidebarView("changes"),
       },
       {
         id: "search.files",
@@ -1176,7 +1271,7 @@ function FolderView(props: {
         category: "Search",
         key: "mod+shift+f",
         keyOptions: { when: "always" },
-        run: () => showSearch.set(true),
+        run: () => openSidebarView("search"),
       },
       {
         id: "history.back",
@@ -1229,6 +1324,12 @@ function FolderView(props: {
     ]),
   );
 
+  // Escape leaves focus mode; the tree, the sidebar and the toolbar come back as they were.
+  effect(() => {
+    if (!layout.focusMode()) return;
+    return keymap.bind("escape", () => layout.focusMode.set(false), { when: "always", overFocused: true });
+  });
+
   return (
     <View
       class="flex-1 bg-background"
@@ -1240,85 +1341,112 @@ function FolderView(props: {
         switchTimer = undefined;
         if (!e.modifiers.control) chooseSwitch();
       }}
+      onMouseMove={(e) => {
+        const edge = layout.dragging();
+        if (!edge) return;
+        if (edge === "tree") layout.treeWidth.set(clampWidth(e.pagePosition.x, TREE_MIN, TREE_MAX));
+        else layout.sidebarWidth.set(clampWidth(windowSize().width - e.pagePosition.x, SIDEBAR_MIN, SIDEBAR_MAX));
+      }}
       onMouseUp={(e) => {
+        layout.dragging.set(null);
         if (e.button === "back") stepHistory(-1);
         else if (e.button === "forward") stepHistory(1);
       }}
     >
-      <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
-        <Button
-          testID="location-pill"
-          accessibilityLabel="Switch branch or worktree"
-          onPress={() => choosingLocation.set(true)}
-          class={`min-w-0 max-w-[520px] flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
-            browsing()
-              ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
-              : "border-border"
+      <If when={!layout.focusMode() || toolbarRevealed()}>
+        <View
+          testID="toolbar"
+          class={`h-9 flex-row items-center gap-1 border-b border-border px-2 ${
+            layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 bg-background shadow-sm" : ""
           }`}
+          onMouseLeave={() => layout.focusMode() && toolbarRevealed.set(false)}
         >
-          <Text class={`text-(length:--text-xs) leading-[1.3333] ${browsing() ? "text-slate-600 dark:text-slate-300" : "text-muted-foreground"}`}>
-            {browsing() ? "◉" : "⑂"}
-          </Text>
-          <Text testID="location-branch-name" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
-            {locationBranch()}
-          </Text>
-          <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
-          <Text testID="folder-path" class="line-clamp-1 max-w-[240px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{props.path}</Text>
-          </Text>
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
-        </Button>
-        <View class="flex-1" />
-        <If when={notice()}>
-          {(text) => (
-            <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
-              {text()}
-            </Text>
-          )}
-        </If>
-        <If when={unsaved().length > 0}>
+          <IconButton
+            testID="toggle-tree"
+            name="panel-left"
+            label="File tree"
+            shortcut="mod+b"
+            pressed={layout.treeOpen()}
+            onPress={() => layout.treeOpen.update((open) => !open)}
+          />
           <Button
-            testID="unsaved-count"
-            accessibilityLabel={`${unsaved().length} files with unsaved changes`}
-            onPress={() => showUnsaved.update((v) => !v)}
-            class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showUnsaved() ? "bg-accent" : ""}`}
+            testID="location-pill"
+            accessibilityLabel="Switch branch or worktree"
+            onPress={() => choosingLocation.set(true)}
+            tooltip={
+              <Tooltip delay={300}>
+                <View class="max-w-[560px] rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                  <Text testID="location-hint" class="text-(length:--text-xs) leading-[1.4286] text-popover-foreground">{locationHint()}</Text>
+                </View>
+              </Tooltip>
+            }
+            class={`min-w-0 flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
+              browsing()
+                ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
+                : "border-border"
+            }`}
           >
-            <Text testID="unsaved-count-text" class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-              {`${unsaved().length} unsaved`}
+            <Text class={`text-(length:--text-xs) leading-[1.3333] ${browsing() ? "text-slate-600 dark:text-slate-300" : "text-muted-foreground"}`}>
+              {browsing() ? "◉" : "⑂"}
             </Text>
+            <Text testID="location-branch-name" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+              {locationBranch()}
+            </Text>
+            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
+            <Text testID="folder-path" class="line-clamp-1 max-w-[200px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+              <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{folderLabel()}</Text>
+            </Text>
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
           </Button>
-        </If>
-        <Button
-          testID="toggle-changes"
-          accessibilityLabel="Changes"
-          onPress={() => showChanges.update((v) => !v)}
-          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showChanges() ? "bg-accent" : ""}`}
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-            {activeChangeList().length > 0 ? `Changes · ${activeChangeList().length}` : "Changes"}
-          </Text>
-        </Button>
-        <Button
-          testID="toggle-annotations"
-          accessibilityLabel="Annotations"
-          onPress={() => showPanel.update((v) => !v)}
-          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showPanel() ? "bg-accent" : ""}`}
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-            {pending() > 0 ? `Annotations · ${pending()}` : "Annotations"}
-          </Text>
-        </Button>
-        <Button
-          testID="toggle-backlinks"
-          accessibilityLabel="Backlinks"
-          onPress={() => showBacklinks.update((v) => !v)}
-          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showBacklinks() ? "bg-accent" : ""}`}
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-            {backlinks.count() > 0 ? `Backlinks · ${backlinks.count()}` : "Backlinks"}
-          </Text>
-        </Button>
-      </View>
+          <View class="flex-1" />
+          <If when={notice()}>
+            {(text) => (
+              <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
+                {text()}
+              </Text>
+            )}
+          </If>
+          <If when={unsaved().length > 0}>
+            <IconButton
+              testID="unsaved-count"
+              name="circle-dot"
+              label={unsaved().length === 1 ? "1 file with unsaved changes" : `${unsaved().length} files with unsaved changes`}
+              badge={unsaved().length}
+              pressed={showUnsaved()}
+              tone="foreground"
+              onPress={() => showUnsaved.update((v) => !v)}
+            />
+          </If>
+          <Each of={SIDEBAR_VIEWS.filter((view) => view.available())}>
+            {(view) => (
+              <IconButton
+                testID={view().toggleTestID}
+                name={view().icon}
+                label={view().title}
+                shortcut={view().key}
+                badge={viewBadge(view().id)}
+                pressed={sidebarView() === view().id}
+                onPress={() => toggleSidebarView(view().id)}
+              />
+            )}
+          </Each>
+          <IconButton
+            testID="toggle-focus"
+            name="maximize-2"
+            label="Focus mode"
+            shortcutLabel={`${keymap.label("mod+k")} Z`}
+            pressed={layout.focusMode()}
+            onPress={() => layout.focusMode.update((on) => !on)}
+          />
+        </View>
+      </If>
+      <If when={layout.focusMode() && !toolbarRevealed()}>
+        <View
+          testID="focus-edge"
+          class="absolute left-0 right-0 top-0 z-30 h-1.5"
+          onMouseEnter={() => toolbarRevealed.set(true)}
+        />
+      </If>
       <If when={browsing()}>
         {(b) => (
           <BranchBanner
@@ -1327,7 +1455,7 @@ function FolderView(props: {
             base={branchBaseLabel()}
             movedBy={branchMovedBy()}
             onBack={leaveBranch}
-            onCompare={() => showChanges.set(true)}
+            onCompare={() => openSidebarView("changes")}
             onCheckout={() => void performCheckout(b().name)}
             onRefresh={() => void refreshBranch()}
           />
@@ -1336,31 +1464,42 @@ function FolderView(props: {
       <If when={showUnsaved() && unsaved().length > 0}>
         <UnsavedPanel root={props.path} files={unsaved()} onOpen={(file) => void open(file)} />
       </If>
-      <View class="flex-1 flex-row">
-        <View class="w-64 border-r border-border">
-          <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
-            {() => (
-              <FileTree
-                root={branchRoot()}
-                onOpen={open}
-                annotated={annotated()}
-                unsaved={unsavedSet()}
-                conflict={conflictSet()}
-                changed={activeChanged()}
-                changedFolders={activeChangedFolders()}
-                current={openFile()}
-                reveal={revealFile()}
-                list={
-                  browsing()
-                    ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
-                    : undefined
-                }
-                watch={browsing() === null}
-                onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
-              />
-            )}
-          </Each>
-        </View>
+      <View class={`flex-1 flex-row ${layout.focusMode() ? "justify-center" : ""}`}>
+        <If when={!layout.focusMode() && layout.treeOpen()}>
+          <View testID="tree-pane" class="flex-row border-r border-border" style={{ width: layout.treeWidth() }}>
+            <View class="flex-1">
+              <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
+                {() => (
+                  <FileTree
+                    root={branchRoot()}
+                    onOpen={open}
+                    annotated={annotated()}
+                    unsaved={unsavedSet()}
+                    conflict={conflictSet()}
+                    changed={activeChanged()}
+                    changedFolders={activeChangedFolders()}
+                    current={openFile()}
+                    reveal={revealFile()}
+                    list={
+                      browsing()
+                        ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
+                        : undefined
+                    }
+                    watch={browsing() === null}
+                    onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
+                  />
+                )}
+              </Each>
+            </View>
+            <View
+              testID="tree-resize"
+              class="w-1 cursor-col-resize hover:bg-accent"
+              onPressDown={() => layout.dragging.set("tree")}
+            />
+          </View>
+        </If>
+        <View class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
+          <View class={layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1"}>
         <If
           when={diffPath()}
           else={
@@ -1374,13 +1513,14 @@ function FolderView(props: {
               onOpenFile={openLinked}
               onOpenTag={(tag) => {
                 searchQuery.set(`#${tag}`);
-                showSearch.set(true);
+                openSidebarView("search");
               }}
               onAnchorLine={anchorLine}
               filter={filter()}
               branch={browsing()?.name ?? null}
               commit={browsing()?.sha ?? null}
               short={browsing()?.short ?? null}
+              onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
                 if (awaitingAnchor !== file) memory.scroll(file, line);
@@ -1420,53 +1560,65 @@ function FolderView(props: {
             </If>
           )}
         </If>
-        <If when={showChanges()}>
-          <View class="w-72 border-l border-border">
-            <ChangesPanel
-              changes={browsing() ? branchChanges : changes}
-              git={git}
-              current={diffPath()}
-              onOpen={(p) => void showDiff(p)}
-            />
           </View>
-        </If>
-        <If when={showSearch()}>
-          <View class="w-72 border-l border-border">
-            <SearchPanel
-              root={branchRoot()}
-              files={activeFiles()}
-              git={git}
-              source={branchSearch()}
-              initialQuery={searchQuery()}
-              onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
-              onClose={() => {
-                showSearch.set(false);
-                searchQuery.set(null);
-              }}
+        </View>
+        <If when={!layout.focusMode() && sidebarView() !== null}>
+          <View
+            testID="sidebar-pane"
+            class="flex-row border-l border-border"
+            style={{ width: layout.sidebarWidth() }}
+          >
+            <View
+              testID="sidebar-resize"
+              class="w-1 cursor-col-resize hover:bg-accent"
+              onPressDown={() => layout.dragging.set("sidebar")}
             />
-          </View>
-        </If>
-        <If when={showBacklinks()}>
-          <View class="w-72 border-l border-border">
-            <BacklinksPanel
-              file={openFile()}
-              state={backlinks}
-              onOpen={(file, line) => showFile(file, { line })}
-            />
-          </View>
-        </If>
-        <If when={showPanel()}>
-          <View class="w-72 border-l border-border">
-            <AnnotationsPanel
-              notes={notes}
-              filter={filter()}
-              onFilter={(f) => filter.set(f)}
-              agent={agent}
-              showConnect={showConnect()}
-              onShowConnect={(open) => showConnect.set(open)}
-              onSelect={(a) => void select(a)}
-              onCopy={() => void copy()}
-            />
+            <Sidebar
+              view={sidebarView()!}
+              onView={(next) => (next === null ? closeSidebar() : toggleSidebarView(next))}
+            >
+              <If when={sidebarView() === "changes"}>
+                <ChangesPanel
+                  changes={browsing() ? branchChanges : changes}
+                  git={git}
+                  current={diffPath()}
+                  onOpen={(p) => void showDiff(p)}
+                />
+              </If>
+              <If when={sidebarView() === "search"}>
+                <SearchPanel
+                  root={branchRoot()}
+                  files={activeFiles()}
+                  git={git}
+                  source={branchSearch()}
+                  initialQuery={searchQuery()}
+                  onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
+                  onClose={() => {
+                    closeSidebar();
+                    searchQuery.set(null);
+                  }}
+                />
+              </If>
+              <If when={sidebarView() === "backlinks"}>
+                <BacklinksPanel
+                  file={openFile()}
+                  state={backlinks}
+                  onOpen={(file, line) => showFile(file, { line })}
+                />
+              </If>
+              <If when={sidebarView() === "annotations"}>
+                <AnnotationsPanel
+                  notes={notes}
+                  filter={filter()}
+                  onFilter={(f) => filter.set(f)}
+                  agent={agent}
+                  showConnect={showConnect()}
+                  onShowConnect={(open) => showConnect.set(open)}
+                  onSelect={(a) => void select(a)}
+                  onCopy={() => void copy()}
+                />
+              </If>
+            </Sidebar>
           </View>
         </If>
       </View>
@@ -1508,16 +1660,46 @@ function FolderView(props: {
 
 function App() {
   cleanup(bindCommands(APP_COMMANDS));
-  // The palette's former key stays an alias, and Command++ is Command+Shift+=.
+  // Command+K starts a chord: Command+K Z toggles focus mode; Command+K alone
+  // opens the palette, as its former alias did, after the chord's moment.
+  const paletteChord = signal(false);
+  let chordTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(chordTimer));
+  const startChord = () => {
+    clearTimeout(chordTimer);
+    paletteChord.set(true);
+    chordTimer = setTimeout(() => {
+      if (!untracked(paletteChord)) return;
+      paletteChord.set(false);
+      openPalette("commands");
+    }, 500);
+  };
   cleanup(
     keymap.bind(
       {
-        [PALETTE_ALIAS_KEY]: () => openPalette("commands"),
+        [PALETTE_ALIAS_KEY]: startChord,
         [ZOOM_IN_SHIFT_KEY]: () => void commands.run("zoom-in"),
       },
       { when: "always", overFocused: true },
     ),
   );
+  effect(() => {
+    if (!paletteChord()) return;
+    return keymap.bind(
+      {
+        z: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+          windowLayout("main").focusMode.update((on) => !on);
+        },
+        escape: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+        },
+      },
+      { when: "always", overFocused: true },
+    );
+  });
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>

@@ -38,6 +38,8 @@ export interface AppCommand {
   category: string;
   /** The keystroke that runs it, as keymap names it; none for a command with no shortcut. */
   key?: string | null;
+  /** The key as the palette and tooltips show it, when it is more than `key` (a chord such as `⌘K Z`). */
+  displayKey?: string | null;
   /** More words the palette's fuzzy query matches too. */
   keywords?: readonly string[];
   /** Whether the command applies now. Commands that do not are hidden, and their key does nothing. */

@@ -1,0 +1,76 @@
+// The app's icon button: an icon, its tooltip (the name, and the key when it
+// has one), its accessibility label, an optional count badge, and its on
+// state. Every toolbar, header, banner and image-view action uses it, so the
+// chrome stays quiet and one shape serves later tasks too.
+
+import { keymap, Text, View } from "nsh";
+import { Button, Tooltip } from "nsh/base";
+import { Icon, type IconTone } from "./Icon";
+import type { IconName } from "./iconNames";
+
+/** How a tooltip names a key: `Changes ⌘⇧G`, or the name alone. */
+export function iconHint(label: string, shortcut?: string | null, shortcutLabel?: string | null): string {
+  const key = shortcutLabel ?? (shortcut ? keymap.label(shortcut) : "");
+  return key ? `${label} ${key}` : label;
+}
+
+export function IconButton(props: {
+  name: IconName;
+  /** What the button is called: its accessibility label, and the start of its tooltip. */
+  label: string;
+  /** The keystroke that runs it, as keymap names it: the tooltip shows it. */
+  shortcut?: string | null;
+  /** A key as the app shows it (a chord such as `⌘K Z`), over `shortcut`. */
+  shortcutLabel?: string | null;
+  /** Overrides the tooltip; by default the label and the key. */
+  tooltip?: string;
+  /** A count shown on the icon; with `dot`, only a mark. */
+  badge?: number | string | null;
+  /** A small dot on the icon (unsaved changes). */
+  dot?: boolean;
+  /** It is on: the accent background, the accent foreground, and `pressed` for screen readers. */
+  pressed?: boolean;
+  disabled?: boolean;
+  tone?: IconTone;
+  size?: number;
+  testID?: string;
+  class?: string;
+  onPress: () => void;
+}) {
+  const hint = () => props.tooltip ?? iconHint(props.label, props.shortcut, props.shortcutLabel);
+  const badge = () => (props.badge === null || props.badge === undefined || props.badge === "" ? null : props.badge);
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      accessibilityState={props.pressed === undefined ? undefined : { pressed: props.pressed }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      tooltip={
+        <Tooltip delay={300}>
+          <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">{hint()}</Text>
+          </View>
+        </Tooltip>
+      }
+      class={`relative items-center justify-center rounded-md p-1 hover:bg-accent ${
+        props.pressed ? "bg-accent" : ""
+      } ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
+    >
+      <Icon
+        name={props.name}
+        tone={props.pressed ? "accent" : (props.tone ?? "muted")}
+        size={props.size}
+        testID={props.testID ? `${props.testID}-icon` : undefined}
+      />
+      <If when={badge() !== null}>
+        <View class="absolute -top-1 -right-1 min-w-3 items-center rounded-full bg-primary px-0.5">
+          <Text class="text-(length:--text-xs) leading-[1] font-medium text-primary-foreground">{`${badge()}`}</Text>
+        </View>
+      </If>
+      <If when={props.dot && badge() === null}>
+        <View class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-primary" />
+      </If>
+    </Button>
+  );
+}

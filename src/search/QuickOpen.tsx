@@ -113,7 +113,7 @@ function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: ()
         {props.entry.category}
       </Text>
       <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {props.entry.key ? keymap.label(props.entry.key) : ""}
+        {props.entry.displayKey ?? (props.entry.key ? keymap.label(props.entry.key) : "")}
       </Text>
     </Button>
   );

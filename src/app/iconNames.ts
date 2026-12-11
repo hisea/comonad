@@ -1,0 +1,33 @@
+// Every icon the app bundles, generated with the SVGs by
+// scripts/lucide-icons.ts. Do not edit.
+
+export type IconName =
+  | "arrow-down"
+  | "arrow-left"
+  | "arrow-up"
+  | "book-open"
+  | "check"
+  | "chevron-left"
+  | "chevron-right"
+  | "circle-dot"
+  | "clipboard-copy"
+  | "code"
+  | "columns-2"
+  | "copy"
+  | "external-link"
+  | "eye"
+  | "file-diff"
+  | "git-branch"
+  | "git-compare"
+  | "image"
+  | "link-2"
+  | "list-tree"
+  | "maximize-2"
+  | "message-square"
+  | "panel-left"
+  | "pencil"
+  | "plug"
+  | "refresh-cw"
+  | "save"
+  | "search"
+  | "x";
