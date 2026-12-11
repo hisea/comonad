@@ -328,6 +328,34 @@ test("a staging file whose target was not written is migrated once", async () =>
   expect((await loadAnnotations(DIR, scope, files)).annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
 });
 
+test("a staging file from another worktree's legacy store is finished with this target", async () => {
+  const files = new MemoryFs();
+  const scope = repoScope("main");
+  await saveAnnotations(DIR, scope, sample(), files);
+  const target = `${DIR}/${scopeFileName(scope)}`;
+  const before = files.files.get(target)!;
+  const otherLegacy = `${DIR}/${storeFileName("/Users/me/other-worktree")}`;
+  const hash = crypto.createHash("sha256").update(scopeFileName(scope)).digest("hex");
+  const staging = `${otherLegacy}.migrating-${hash}-crash`;
+  files.files.set(staging, JSON.stringify({ version: 1, folder: "/Users/me/other-worktree", annotations: sample() }));
+
+  expect((await loadAnnotations(DIR, scope, files)).annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
+  expect(files.files.get(target)).toBe(before);
+  expect(files.files.has(staging)).toBe(false);
+  expect([...files.files.keys()].some((p) => p.startsWith(`${otherLegacy}.migrated-`))).toBe(true);
+
+  // Removing the shared set finishes it too, so another worktree cannot revive it.
+  const scopeA = repoScope("main", { folder: "/Users/me/other-worktree", root: "/Users/me/other-worktree" });
+  const stagingAgain = `${otherLegacy}.migrating-${hash}-crash2`;
+  files.files.set(stagingAgain, JSON.stringify({ version: 1, folder: "/Users/me/other-worktree", annotations: sample() }));
+  await removeScope(DIR, scope, files);
+  expect(files.files.has(target)).toBe(false);
+  expect(files.files.has(stagingAgain)).toBe(false);
+  expect((await loadAnnotations(DIR, scopeA, files)).annotations).toEqual([]);
+  expect(files.files.has(target)).toBe(false);
+  expect(files.files.has(otherLegacy)).toBe(false);
+});
+
 test("only one branch claims an old per-folder store", async () => {
   const files = new MemoryFs();
   const legacy = JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() });

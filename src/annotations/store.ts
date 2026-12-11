@@ -127,6 +127,7 @@ async function readStore(
   const legacy = path.join(dir, storeFileName(scope.folder));
   // A staging file whose target is there belongs to a finished migration:
   // finish it, so a removed set can never come back from it.
+  await finishStaging(dir, file, files);
   await settleStaging(dir, legacy, file, files);
   let raw: string;
   try {
@@ -317,6 +318,33 @@ async function settleStaging(dir: string, legacy: string, target: string, files:
 }
 
 /**
+ * Finishes every staging file of `target`, whichever worktree's legacy file
+ * it came from, once `target` is there: it becomes a `.migrated` backup.
+ */
+async function finishStaging(dir: string, target: string, files: StoreFs): Promise<void> {
+  if (!(await exists(files, target))) return;
+  let names: string[];
+  try {
+    names = await files.readdir(dir);
+  } catch {
+    return;
+  }
+  const hash = targetHash(target);
+  const marker = ".migrating-";
+  for (const name of names) {
+    const at = name.lastIndexOf(marker);
+    if (at < 0) continue;
+    const rest = name.slice(at + marker.length);
+    const embedded = rest.length >= 65 && rest[64] === "-" && /^[0-9a-f]{64}$/.test(rest.slice(0, 64))
+      ? rest.slice(0, 64)
+      : null;
+    if (embedded !== hash) continue;
+    const legacy = path.join(dir, name.slice(0, at));
+    await files.rename(path.join(dir, name), migratedFileName(legacy)).catch(() => {});
+  }
+}
+
+/**
  * Replaces the stored annotations of `scope` with `annotations`. A store file
  * there that cannot be read as annotations is first moved aside, as
  * `loadAnnotations` does, and reported.
@@ -451,7 +479,9 @@ export async function removeScope(dir: string, scope: Scope, files: StoreFs = fs
   const target = fileOf(dir, scope);
   const legacy = path.join(dir, storeFileName(scope.folder));
   // Finish a migration whose target is there before removing it, so its
-  // staging file cannot bring the set back on the next read.
+  // staging file cannot bring the set back on the next read. A staging file
+  // may come from another worktree's legacy file, so match it by target.
+  await finishStaging(dir, target, files);
   await settleStaging(dir, legacy, target, files);
   try {
     await files.unlink(target);

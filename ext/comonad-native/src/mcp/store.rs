@@ -221,7 +221,9 @@ impl StoreDir {
         let file = self.file(scope);
         let legacy = self.dir.join(store_file_name(&scope.folder));
         // A staging file whose target is there belongs to a finished migration:
-        // finish it, so a removed set can never come back from it.
+        // finish it, so a removed set can never come back from it. It may come
+        // from another worktree's legacy file, so match it by target.
+        self.finish_staging(&file)?;
         self.settle_staging(&legacy, &file)?;
         if !file.exists() {
             self.migrate_legacy(scope)?;
@@ -335,6 +337,7 @@ impl StoreDir {
     pub fn remove(&self, scope: &Scope) -> Result<(), StoreError> {
         let file = self.file(scope);
         let legacy = self.dir.join(store_file_name(&scope.folder));
+        self.finish_staging(&file)?;
         self.settle_staging(&legacy, &file)?;
         match fs::remove_file(&file) {
             Ok(()) => Ok(()),
@@ -613,6 +616,30 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
 
+    fn scope(folder: &str) -> Scope {
+        Scope {
+            state: "ok".into(),
+            message: String::new(),
+            kind: "repo".into(),
+            repo: format!("{folder}/.git"),
+            folder: folder.to_string(),
+            root: folder.to_string(),
+            branch: Some("main".into()),
+            detached: false,
+            commit: "0123456789abcdef".into(),
+            short: "01234567".into(),
+        }
+    }
+
+    fn v2_store(scope: &Scope) -> String {
+        format!(
+            r#"{{"version":2,"kind":"repo","repo":{},"folder":{},"root":{},"branch":"main","commit":"0123456789abcdef","short":"01234567","worktrees":[],"annotations":[]}}"#,
+            Json::str(&scope.repo).compact(),
+            Json::str(&scope.folder).compact(),
+            Json::str(&scope.root).compact()
+        )
+    }
+
     #[test]
     fn names_store_files_as_the_app_does() {
         // The app's name for this folder: src/annotations/store.test.ts checks the same.
@@ -814,6 +841,70 @@ mod tests {
         assert!(!legacy.exists());
         // A second read migrates nothing more.
         assert!(dir.read(&scope).unwrap().is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_staging_file_from_another_worktree_is_finished_with_the_shared_target() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-other-wt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let b = scope(&root.join("b").to_string_lossy());
+        let a = scope(&root.join("a").to_string_lossy());
+        let target = dir.file(&b);
+        let stored = v2_store(&b);
+        write_atomically(&target, &stored).unwrap();
+        let legacy_a = dir.dir.join(store_file_name(&a.folder));
+        let staging = staging_name(&legacy_a, &target);
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&a.folder).compact()),
+        )
+        .unwrap();
+
+        assert!(dir.read(&b).unwrap().is_some());
+        assert_eq!(fs::read_to_string(&target).unwrap(), stored);
+        assert!(!staging.exists());
+        let backups: Vec<_> = fs::read_dir(&dir.dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with(&store_file_name(&a.folder)) && name.contains(".migrated-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_removed_shared_set_cannot_be_revived_from_another_worktree_staging_file() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-other-wt-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let b = scope(&root.join("b").to_string_lossy());
+        let a = scope(&root.join("a").to_string_lossy());
+        let target = dir.file(&b);
+        write_atomically(&target, &v2_store(&b)).unwrap();
+        let legacy_a = dir.dir.join(store_file_name(&a.folder));
+        let staging = staging_name(&legacy_a, &target);
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&a.folder).compact()),
+        )
+        .unwrap();
+
+        dir.remove(&b).unwrap();
+        assert!(!target.exists());
+        assert!(!staging.exists());
+        assert!(!legacy_a.exists());
+        // Reading the shared set from the other worktree revives nothing.
+        assert!(dir.read(&a).unwrap().is_none());
+        assert!(!target.exists());
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -108,7 +108,7 @@ export interface FolderAnnotationsOptions {
    * Reads a file of the scope being shown, for a branch browsed read-only
    * (`undefined`: read it as the kind of scope tells).
    */
-  readText?: (relative: string) => Promise<string | null | undefined>;
+  readText?: (relative: string, scope: Scope) => Promise<string | null | undefined>;
 }
 
 /** The offers the user dismissed, by scope key and offered set: offered once only. */
@@ -451,11 +451,17 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
     },
     async readText(path) {
       const scope = viewed;
-      if (options.readText) {
-        const text = await options.readText(path);
+      if (options.readText && scope) {
+        const text = await options.readText(path, scope);
         if (text !== undefined) return text;
       }
-      if (scope && scope.kind === "repo" && scope.commit !== "" && head && scopeKey(scope) !== scopeKey(head)) {
+      if (
+        scope &&
+        scope.kind === "repo" &&
+        scope.commit !== "" &&
+        head &&
+        (scopeKey(scope) !== scopeKey(head) || scope.commit !== head.commit)
+      ) {
         return textAtCommit(folder, scope.commit, path);
       }
       const content = await readFileContent(absoluteIn(folder, path));

@@ -24,7 +24,7 @@ import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
-import { branchScope, resolveScope } from "./annotations/scope";
+import { branchScope, resolveScope, scopeKey } from "./annotations/scope";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
 import { agentConfig } from "./annotations/connect";
@@ -69,6 +69,7 @@ import { BranchBanner } from "./git/BranchBanner";
 import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
 import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from "./git/branch";
+import { readFileContent } from "./files/file";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
 import { folderTrail, type FolderTrail } from "./app/folderTrail";
 
@@ -472,14 +473,24 @@ function FolderView(props: {
       const base = await resolveScope(folder);
       return b ? branchScope(base, props.path, b.name, b.sha, b.short) : base;
     },
-    // A branch browsed read-only reads its files from git, not from the worktree.
-    readText: async (relative) => {
+    // Copy reads each file from the scope being shown: the browsed branch at
+    // its snapshot commit, the worktree's own branch from disk, and an older
+    // or deleted branch from its commit.
+    readText: async (relative, scope) => {
       const b = browsing();
       if (!b) return undefined;
-      const files = branchFilesSignal();
-      if (!files) return null;
-      const content = await readBranchFile(b.folder, relative, b.rev, files.blobs);
-      return content.kind === "text" ? content.text : null;
+      if (scope.kind === "repo" && scope.branch === b.name && scope.commit === b.sha) {
+        const files = branchFilesSignal();
+        if (!files) return null;
+        const content = await readBranchFile(b.folder, relative, b.sha, files.blobs);
+        return content.kind === "text" ? content.text : null;
+      }
+      const head = await resolveScope(props.path);
+      if (scopeKey(scope) === scopeKey(head)) {
+        const content = await readFileContent(absoluteIn(props.path, relative));
+        return content.kind === "text" ? content.text : null;
+      }
+      return undefined;
     },
   });
   cleanup(() => notes.dispose());

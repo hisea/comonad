@@ -51,7 +51,15 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     range: { start: { line: 1, column: 0 }, end: { line: 1, column: 3 } },
     content: { kind: "comment", text: "On the main branch." },
   });
-  await saveAnnotations(`${data}/annotations`, scope, [note]);
+  // A line only the worktree has: the agent branch's readme has no dirty line.
+  const dirty = createAnnotation({
+    id: "on-main-dirty",
+    path: "readme.txt",
+    text,
+    range: { start: { line: 2, column: 0 }, end: { line: 2, column: 5 } },
+    content: { kind: "comment", text: "Main's worktree is dirty." },
+  });
+  await saveAnnotations(`${data}/annotations`, scope, [note, dirty]);
   // The agent worktree's file differs from main's; its set is its own.
   const agentScope = await resolveScope(agent);
   const agentText = await fs.readFile(path.join(agent, "src/main.txt"), "utf8");
@@ -68,14 +76,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:toggle-annotations");
     await app.waitFor("id:annotations-panel");
     await app.waitFor("label:Annotations of main");
-    expect(app.texts()).toContain("1 pending");
-
-    // Copy names the branch and commit at the top, and copies this set only.
-    await app.press("id:copy-for-agent");
-    await app.waitFor("id:copy-notice");
-    const copied = app.clipboard() ?? "";
-    expect(copied).toContain("Branch `main`, commit `");
-    expect(copied).toContain("On the main branch.");
+    expect(app.texts()).toContain("2 pending");
 
     // The agent's branch, browsed read-only from the same worktree, has its own set.
     await app.press("id:location-pill");
@@ -99,7 +100,27 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     const stored = (await loadAnnotations(`${data}/annotations`, agentScope)).annotations;
     expect(stored.find((a) => a.id === "on-agent")!.range.start.line).toBe(1);
 
-    // Back to the working tree: main's set again.
+    // Choosing main while the agent branch is browsed copies main's file from
+    // disk, not the agent branch's content.
+    await app.press("id:scope-pill");
+    await app.waitFor("id:scope-menu");
+    await app.press("id:scope-entry:main");
+    await app.waitFor("label:Annotations of main");
+    expect(app.texts()).toContain("2 pending");
+    expect(app.texts()).toContain("Main's worktree is dirty.");
+    await app.press("id:copy-for-agent");
+    await app.waitFor("id:copy-notice");
+    const onMainAgain = app.clipboard() ?? "";
+    expect(onMainAgain).toContain("Branch `main`, commit `");
+    expect(onMainAgain).toContain("Main's worktree is dirty.");
+    expect(onMainAgain).toContain("Comment on line 3");
+    expect(onMainAgain).not.toContain("Notes on code that has changed");
+    const mainStored = (await loadAnnotations(`${data}/annotations`, scope)).annotations;
+    expect(mainStored.find((a) => a.id === "on-main-dirty")!.range.start.line).toBe(2);
+
+    // Back to the branch being browsed, then to the working tree.
+    await app.press("id:scope-current");
+    await app.waitFor("label:Annotations of agent");
     await app.press("id:branch-back");
     await app.waitFor("id:branch-banner", { state: "gone" });
     await app.waitFor("label:Annotations of main");
