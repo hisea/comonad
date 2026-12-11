@@ -18,6 +18,10 @@ contributors and coding agents: follow them, and propose a change here before wo
   giallo's author. The comparison is in `docs/highlight-spike.md`.
 - **Themes.** VS Code and Zed theme files are supported. Code colors come through giallo; Zed's syntax
   colors are mapped to TextMate scopes.
+- **Fonts.** Settings hold a code font (family, size, line height, ligatures), a reading font for
+  rendered Markdown (family, size, line height, column width) and an interface size separate from
+  the code size. They apply live, and the app-wide zoom scales on top of them. A family the system
+  does not have falls back to the platform's default with a quiet note in Settings.
 - **Performance.** The UI code runs in QuickJS, an interpreter without a JIT. Work that loops over
   files, lines or matches at a scale that can reach tens of thousands goes in the Rust module
   `ext/comonad-native`, off the UI thread. TSX handles the UI and orchestration. Each such feature has

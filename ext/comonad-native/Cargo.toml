@@ -38,6 +38,9 @@ imagesize = { version = "0.15", default-features = false, features = ["bmp", "gi
 # turned into PNG in Rust, off the UI thread.
 image = { version = "0.25", default-features = false, features = ["bmp", "ico", "png"] }
 
+# The system's fonts, for the font settings: nsh 0.9.0 lists none.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
+
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]
 name = "comonad-mcp"

@@ -8,6 +8,7 @@
 import { cleanup, computed, effect, type InputRef, type JSX, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { EMPTY_QUERY, escapeRegex, type FindQuery, type FindResult, matchCount, selectionQuery } from "./find";
+import { codeInputStyle } from "../app/fonts";
 
 /** The find keys. Next, previous and the toggles are bound while the bar is open. */
 export const FIND_KEYS = {
@@ -108,7 +109,12 @@ export function FindToggle(props: { testID: string; label: string; text: string;
       onPress={props.onPress}
       class={`rounded-sm px-1.5 py-0.5 hover:bg-accent ${props.on ? "bg-accent ring-1 ring-border" : ""}`}
     >
-      <Text class={`font-mono text-(length:--text-xs) leading-[1.3333] ${props.on ? "text-foreground" : "text-muted-foreground"}`}>{props.text}</Text>
+      <Text
+        class={`font-mono text-(length:--text-xs) leading-[1.3333] ${props.on ? "text-foreground" : "text-muted-foreground"}`}
+        style={codeInputStyle()}
+      >
+        {props.text}
+      </Text>
     </Button>
   );
 }
@@ -174,6 +180,7 @@ export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
         ref={(r) => (input = r)}
         accessibilityLabel="Find"
         class={`w-64 rounded-sm border px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground ${error() ? "border-red-500/60" : "border-input"}`}
+        style={codeInputStyle()}
         placeholder="Find"
         value={q().text}
         autoFocus

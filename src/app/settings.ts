@@ -11,19 +11,34 @@ import { colorScheme, signal, Storage } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { storeDir } from "./folder";
+import { createSettingsWriter } from "./settingsWriter";
+import {
+  type CodeFont,
+  DEFAULT_FONTS,
+  type FontSettings,
+  type ReadingFont,
+  readFonts,
+  sameFonts,
+} from "./fontModel";
 import { COLOR_THEMES, themeById, type ThemeId } from "./theme";
 
 /** How the app follows the system's appearance. */
 export type Appearance = "system" | "light" | "dark";
 
-/** What `settings.json` holds, besides keys a later task may add (the font). */
+/** What `settings.json` holds. */
 export interface AppSettings {
   theme: ThemeId;
   appearance: Appearance;
+  /** The code, reading and UI fonts. */
+  fonts: FontSettings;
 }
 
 /** The defaults, also when no settings file exists or it cannot be read. */
-export const DEFAULT_SETTINGS: AppSettings = { theme: "comonad", appearance: "system" };
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: "comonad",
+  appearance: "system",
+  fonts: DEFAULT_FONTS,
+};
 
 /** The current settings (reactive). */
 const current = signal<AppSettings>({ ...DEFAULT_SETTINGS });
@@ -50,6 +65,11 @@ export function activeThemeId(): ThemeId {
 /** The appearance mode in use (reactive). */
 export function appearance(): Appearance {
   return current().appearance;
+}
+
+/** The font settings in use (reactive). */
+export function fontSettings(): FontSettings {
+  return current().fonts;
 }
 
 /** Where the settings file is: beside nsh's storage in the app's data directory. */
@@ -112,42 +132,48 @@ export async function loadSettings(): Promise<void> {
     return;
   }
   raw = value;
-  current.set({ theme, appearance: mode });
+  current.set({ theme, appearance: mode, fonts: readFonts(value.fonts) });
 }
 
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
-  return JSON.stringify({ ...raw, version: 1, theme: next.theme, appearance: next.appearance }, null, 2) + "\n";
+  return JSON.stringify(
+    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, fonts: next.fonts },
+    null,
+    2,
+  ) + "\n";
 }
 
-let writes = 0;
+const settingsWriter = createSettingsWriter({
+  fs,
+  temporary: (file) => `${file}.${crypto.randomUUID()}.tmp`,
+  onSaved: () => settingsNotice.set(null),
+  onError: (e) => console.warn("settings", e),
+});
 
-/** Writes the settings now, unless an earlier write is still on its way (which then writes the latest). */
-async function writeSettings(next: AppSettings): Promise<void> {
+/** Queues `next` as the newest settings to write; a burst ends with the newest. */
+function writeSettings(next: AppSettings): void {
   const file = settingsFile();
   if (file === null) return;
-  const mine = ++writes;
-  try {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    if (mine !== writes) return;
-    const temporary = `${file}.tmp`;
-    await fs.writeFile(temporary, fileContent(next));
-    await fs.rename(temporary, file);
-    if (mine === writes) settingsNotice.set(null);
-  } catch (e) {
-    console.warn("settings", e);
-  }
+  settingsWriter.write(file, fileContent(next));
 }
 
 /** Sets a setting, previewing it (`persist: false`) or keeping it for the next launch (the default). */
 function change(patch: Partial<AppSettings>, persist: boolean, force = false): void {
   const next = { ...current(), ...patch };
-  if (!force && next.theme === current().theme && next.appearance === current().appearance) return;
+  if (
+    !force &&
+    next.theme === current().theme &&
+    next.appearance === current().appearance &&
+    sameFonts(next.fonts, current().fonts)
+  ) {
+    return;
+  }
   current.set(next);
   if (!persist) return;
   // A valid file's unknown keys stay; an invalid one is replaced now that the user changed something.
   settingsNotice.set(null);
-  void writeSettings(next);
+  writeSettings(next);
 }
 
 /** Chooses a color theme; `persist: false` is a live preview, not a change of the file. */
@@ -165,6 +191,24 @@ export function setAppearance(mode: Appearance, options: { persist?: boolean } =
 export function toggleLightDark(): void {
   // System follows the system now shown: the toggle becomes an explicit choice.
   setAppearance(colorScheme() === "dark" ? "light" : "dark");
+}
+
+/** Chooses the code font's family, size, line height or ligatures. */
+export function setCodeFont(patch: Partial<CodeFont>): void {
+  const fonts = current().fonts;
+  change({ fonts: { ...fonts, code: { ...fonts.code, ...patch } } }, true);
+}
+
+/** Chooses the reading font's family, size, line height or column width. */
+export function setReadingFont(patch: Partial<ReadingFont>): void {
+  const fonts = current().fonts;
+  change({ fonts: { ...fonts, reading: { ...fonts.reading, ...patch } } }, true);
+}
+
+/** Chooses the UI font size (the tree, panels and palette). */
+export function setUiFontSize(size: number): void {
+  const fonts = current().fonts;
+  change({ fonts: { ...fonts, uiSize: size } }, true);
 }
 
 // The experimental highlighter of the highlighting spike. It stays in nsh's

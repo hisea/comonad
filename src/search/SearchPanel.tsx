@@ -4,6 +4,7 @@
 import { cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { absoluteIn } from "../annotations/paths";
+import { codeInputStyle } from "../app/fonts";
 import { readFileContent } from "../files/file";
 import type { FileIndex } from "./fileIndex";
 
@@ -126,6 +127,7 @@ export function SearchPanel(props: {
           testID="search-files-input"
           accessibilityLabel="Search in files"
           class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+          style={codeInputStyle()}
           placeholder="Search in files"
           value={query()}
           autoFocus
@@ -153,7 +155,9 @@ export function SearchPanel(props: {
                   class="w-full gap-0.5 px-3 py-1 text-left hover:bg-accent"
                 >
                   <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{`${hit().file}:${hit().line + 1}`}</Text>
-                  <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{hit().text}</Text>
+                  <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>
+                    {hit().text}
+                  </Text>
                 </Button>
               )}
             </Each>

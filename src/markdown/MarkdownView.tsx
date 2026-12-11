@@ -50,6 +50,7 @@ import { placeSelection, type RenderedSelection } from "./selection";
 import { type BlockMap, blockMap, markDocument } from "./sourceMap";
 import { highlighter, refreshHighlighter } from "../app/settings";
 import { zoomLevel } from "../app/zoom";
+import { codeFontLine, readingColumnWidth, readingFontLine, readingTextStyles } from "../app/fonts";
 
 /**
  * The event a test sends (`app.send`) to select text in the rendered view, as
@@ -400,7 +401,7 @@ export function MarkdownView(props: {
     // Typed on, the match stays on the line in view: the view stays.
     if (!force && revealed?.block === m.block && revealed.line === line) return;
     revealed = { block: m.block, line };
-    const lineHeight = Math.round((b.kind === "code" ? 21 : 27) * zoomLevel());
+    const lineHeight = Math.round(b.kind === "code" ? codeFontLine() : readingFontLine());
     list?.scrollToIndex({ index: m.block, viewOffset: FOUND_MARGIN * zoomLevel() - line * lineHeight, animated: false });
   };
   const step = (dir: 1 | -1) => {
@@ -551,7 +552,11 @@ export function MarkdownView(props: {
         >
           {(b, i) => (
             <View class="w-full items-center px-10">
-              <View class={`w-full max-w-[760px] ${rowClass(b(), i() === 0)}`}>
+              <View
+                testID="markdown-column"
+                class={`w-full ${rowClass(b(), i() === 0)}`}
+                style={{ maxWidth: readingColumnWidth() }}
+              >
                 <If
                   when={mermaidSource(b())}
                   else={
@@ -570,6 +575,7 @@ export function MarkdownView(props: {
                               : (block) => <HighlightedCodeBlock block={block} file={props.file} />
                           }
                           classes={CLASSES}
+                          styles={readingTextStyles()}
                           onLinkPress={(e) => void openLink(e.url)}
                           onImagePress={(e) => {
                             const local = imagePath(e.image.src, props.file, props.root);

@@ -35,7 +35,7 @@ import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
 import { diffLineY } from "./diffFind";
 import { FIND_KEYS, FindBar, findSession, FindToggle } from "../code/FindBar";
-import { scaledLine, scaledSize, zoomLevel } from "../app/zoom";
+import { codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize, codeInputStyle, readingTextStyles } from "../app/fonts";
 import { compileQuery, findMatches, firstFrom, lineOf, lineStarts, type Match } from "../code/find";
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
@@ -96,7 +96,7 @@ function MarkdownChanges(props: { texts: Texts }) {
               accessibilityLabel={b().changed ? "Changed" : undefined}
               class={`border-l-4 pl-3 ${b().changed ? "border-amber-500 bg-amber-400/10" : "border-transparent"}`}
             >
-              <RichText markdown={b().text} class="text-foreground" />
+              <RichText markdown={b().text} class="text-foreground" styles={readingTextStyles()} />
             </View>
           )}
         </Each>
@@ -710,7 +710,7 @@ export function DiffPane(props: {
                 accessibilityLabel={`Match ${p().occurrence} of ${p().count} on line ${p().line + 1}, column ${p().column + 1}`}
                 class="max-w-80 flex-row items-center overflow-hidden rounded-sm border border-border px-1.5 py-0.5"
               >
-                <Text class="mr-1 font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${p().line + 1}:`}</Text>
+                <Text class="mr-1 font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>{`${p().line + 1}:`}</Text>
                 <Each of={p().segments}>
                   {(part) => (
                     <Text
@@ -721,6 +721,7 @@ export function DiffPane(props: {
                             ? "rounded-sm bg-find text-foreground"
                             : "text-muted-foreground"
                       }`}
+                      style={codeInputStyle()}
                     >
                       {part().text}
                     </Text>
@@ -752,8 +753,13 @@ export function DiffPane(props: {
                       oldValue={texts().oldText}
                       newValue={texts().newText}
                       language={props.change.path}
-                      fontSize={scaledSize(13, zoomLevel())}
-                      lineHeight={scaledLine(20, zoomLevel())}
+                      fontFamily={codeFontFamily()}
+                      fontSize={codeFontSize()}
+                      lineHeight={codeFontLine()}
+                      styles={{
+                        content: { fontFeatureSettings: codeFontFeatures() },
+                        line: { fontFeatureSettings: codeFontFeatures() },
+                      }}
                       layout={layout()}
                       onStatsChange={(e) => {
                         stats.set(e.stats);

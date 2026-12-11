@@ -10,6 +10,7 @@
 //! 0.9.0, and the app's host is a GUI, so the server is a small program of its
 //! own. The app reaches it only through `Mcp`, for its tests.
 
+pub mod fonts;
 pub mod highlight;
 pub mod images;
 pub mod mcp;
@@ -27,6 +28,7 @@ fn native(registry: &mut Registry) {
         .module::<Files>()
         .module::<Mcp>()
         .module::<images::Images>()
+        .module::<fonts::Fonts>()
         .module::<highlight::Highlight>();
 }
 
