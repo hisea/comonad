@@ -171,7 +171,7 @@ export function BacklinksPanel(props: {
             </List>
           </If>
         </If>
-        <View class="flex-1 border-t border-border">
+        <View class={`border-t border-border ${props.state.unlinkedOpen() ? "flex-1" : ""}`}>
           <Button
             testID="unlinked-toggle"
             accessibilityLabel={unlinkedText()}
