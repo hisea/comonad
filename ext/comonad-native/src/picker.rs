@@ -72,6 +72,9 @@ pub struct PickerListing {
     /// The agent worktrees start expanded; a group of more than [`AGENT_SHOWN`]
     /// starts collapsed.
     pub agent_open: bool,
+    /// Every worktree's dirty state is already in `rows`, so the first query
+    /// need not reload them (a small repository).
+    pub dirty_ready: bool,
     /// Every local branch, for "N more · type to filter".
     pub branch_total: u32,
     /// Every remote branch, for "N more · type to filter".
@@ -177,6 +180,7 @@ impl Picker {
             root: session.overview.root.clone(),
             rows: session.rows("", agent_open, 0, false),
             agent_open,
+            dirty_ready: true,
             branch_total: 1,
             remote_total: 0,
         };
@@ -241,6 +245,7 @@ fn begin(
     recent_remotes: Vec<String>,
 ) -> Result<PickerListing, String> {
     let overview = git::overview(folder)?;
+    let dirty_ready = overview.worktrees.len() <= 50;
     let agent_open = overview
         .worktrees
         .iter()
@@ -254,6 +259,7 @@ fn begin(
         root: overview.root.clone(),
         rows: Vec::new(),
         agent_open,
+        dirty_ready,
         branch_total: overview.branches.len() as u32,
         remote_total: overview.remotes.len() as u32,
     };

@@ -231,11 +231,19 @@ export function LocationPicker(props: {
   // Keystrokes send only the query to the native ranker, which holds the
   // rows. Nothing loops over every ref here: at most RESULT_LIMIT rows come
   // back to draw, and the empty search field draws the native group's cap.
+  // The rows `begin` returned are already the empty query's, so the first
+  // effect run skips a redundant reload that would replace them mid-interaction.
+  let initialRows = true;
   let filterGeneration = 0;
   effect(() => {
     const text = query().trim();
     const open = agentOpen();
-    if (!listing()) return;
+    const current = listing();
+    if (!current) return;
+    if (initialRows) {
+      initialRows = false;
+      if (text === "" && open === current.agentOpen && current.dirtyReady) return;
+    }
     const generation = ++filterGeneration;
     void Picker.query(session, text, open, RESULT_LIMIT).then(
       (found) => {
