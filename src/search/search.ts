@@ -159,14 +159,6 @@ function exactArgs(request: SearchRequest, globs: Globs, excluded: readonly stri
   return args;
 }
 
-function exactFileArgs(request: SearchRequest, globs: Globs, excluded: readonly string[] = []): string[] {
-  const args = ["grep", "-l", "-I", "-z", "--untracked", "--exclude-standard"];
-  if (!request.matchCase) args.push("-i");
-  if (request.wholeWord) args.push("-w");
-  args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs), ...excludedFiles(excluded));
-  return args;
-}
-
 function fuzzyCandidateArgs(
   term: string,
   request: SearchRequest,
@@ -437,18 +429,11 @@ async function exactSearch(
   const globs = parseGlobs(request.globs);
   if (!repo || !source.git) return exactWalk(source, request, globs, hooks);
 
-  // Leave oversized files out before any grep reads their contents.
+  // Leave oversized files out before any grep reads their contents. The
+  // streaming grep is the first content read and starts reporting at once.
   const prepared = await largeFiles(source, globs, hooks);
   if (prepared.cancelled) return { state: "cancelled", scanned: 0, capped: false };
   const large = prepared.large;
-  const listed = await runGit(source, exactFileArgs(request, globs, large), hooks);
-  if (listed.cancelled) return { state: "cancelled", scanned: 0, capped: false };
-  if (listed.error) return { state: "error", message: listed.error, scanned: 0, capped: false };
-  if (!listed.output) return { state: "cancelled", scanned: 0, capped: false };
-  if (listed.output.code === 1) return finish([], 0, hooks);
-  if (listed.output.code !== 0) {
-    return { state: "error", message: firstError(listed.output, "git grep failed"), scanned: 0, capped: false };
-  }
   const streamed = await streamHits(
     source,
     exactArgs(request, globs, large),

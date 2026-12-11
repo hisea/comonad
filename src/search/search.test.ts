@@ -194,7 +194,7 @@ test("large files are left out before the git hit cap, so a later small file sho
   const outcome = await searchFolder(sourceWith(git, ["small.txt"], ["large.txt", "small.txt"]), PLAIN_REQUEST, hooks);
   expect(outcome.state).toBe("ok");
   const greps = calls.filter((call) => call.startsWith("grep "));
-  expect(greps.length).toBeGreaterThan(1);
+  expect(greps.length).toBeGreaterThan(0);
   for (const call of greps) expect(call).toContain(":(exclude,literal)large.txt");
   expect(updates[updates.length - 1].hits.map((hit) => hit.file)).toEqual(["small.txt"]);
 });
