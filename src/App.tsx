@@ -8,6 +8,7 @@ import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
 import {
   activeThemeId,
   appearance,
+  DEFAULT_SETTINGS,
   fontSettings,
   loadSettings,
   setCodeFont,
@@ -126,14 +127,34 @@ function closeExtraWindow(id: string): void {
   extraWindows.update((list) => list.filter((w) => w.id !== id));
 }
 
-/** Opens settings.json in the main code view, or in a window of its own when no folder is open. */
+/** The settings.json to start from when the file does not exist yet. */
+function defaultSettingsText(): string {
+  const d = DEFAULT_SETTINGS;
+  return JSON.stringify(
+    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
+    null,
+    2,
+  ) + "\n";
+}
+
+/**
+ * Opens settings.json in the main code view, as an ordinary file; with no
+ * folder open, its folder becomes the window's. A missing file starts with
+ * the defaults as unsaved text, and is created only on Save.
+ */
 function openSettingsFile(file: string): void {
-  const folder = openFolder();
-  if (folder !== null) {
-    mainRequest.set({ folder, file, line: 0, column: 0 });
-  } else {
-    void openFiles([file], openHost);
-  }
+  void (async () => {
+    if (openFolder() === null) {
+      const folder = path.dirname(file);
+      if (!(await setOpenFolder(folder))) {
+        showOpenNotice(`Cannot open ${folder}`);
+        return;
+      }
+    }
+    const folder = openFolder();
+    if (folder === null) return;
+    mainRequest.set({ folder, file, line: 0, column: 0, seed: defaultSettingsText() });
+  })();
 }
 
 // Text colors are set on every Text: a Text without one can be drawn dark on a
@@ -427,9 +448,21 @@ function FolderView(props: {
       anchor?: string | null;
       history?: boolean;
       selection?: SearchSelection;
+      /** The text to start a missing file with, as unsaved edits created only on Save. */
+      seed?: string;
     } = {},
   ) => {
     const session = sessions.open(file);
+    if (options.seed !== undefined) {
+      const seed = options.seed;
+      void session.open.check().then(() => {
+        if (session.open.missing() && !session.unsaved()) {
+          session.startWith(seed);
+          // A file asked for before it exists is meant to be written: its editor takes the text.
+          session.setEditable(true);
+        }
+      });
+    }
     if (options.line !== undefined) session.setTopLine(options.line);
     const line = options.line ?? session.topLine();
     batch(() => {
@@ -480,6 +513,7 @@ function FolderView(props: {
           // A line or column names a place in the source; a file opened
           // without one keeps Markdown rendered.
           source: request.explicit === true,
+          seed: request.seed,
         });
         revealFile.update((r) => ({ file: request.file!, n: (r?.n ?? 0) + 1 }));
       }

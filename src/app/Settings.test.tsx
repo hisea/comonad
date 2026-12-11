@@ -467,6 +467,29 @@ test("Open settings.json then edit and save reloads settings", async () => {
   }
 });
 
+test("Open settings.json starts a missing file and Save creates it", async () => {
+  const folder = await copyFixture("settings-open-missing");
+  const data = await tempData("settings-open-missing-data");
+  const app = await start(folder, data);
+  try {
+    await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-open-file");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    await app.waitFor("id:code-editor");
+    // The defaults are the new file's unsaved text, and nothing is written yet.
+    await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes('"theme": "comonad"'));
+    await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
+
+    await app.keyboard.press("mod+s");
+    await untilSaved(app, data, (values) => values.theme === "comonad");
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+  }
+});
+
 test("the Settings page shows every settings.json key exactly once", () => {
   const keys = settingKeys();
   expect(keys.length).toBeGreaterThan(0);
