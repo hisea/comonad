@@ -5,6 +5,7 @@ import {
   type StoreFs,
   loadAnnotations,
   parseStoreFile,
+  removeScope,
   saveAnnotations,
   scopeFileName,
   storeFileName,
@@ -272,6 +273,59 @@ test("a folder's old store left under its staging name by a crash is recovered",
   expect(loaded.annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
   expect(files.files.has(`${STORE}.migrating-crash`)).toBe(false);
   expect(files.files.get(STORE)).toBe(legacy);
+});
+
+test("a staging file whose target was written becomes a backup, never revived", async () => {
+  const files = new MemoryFs();
+  const scope = repoScope("main");
+  await saveAnnotations(DIR, scope, sample(), files);
+  const target = `${DIR}/${scopeFileName(scope)}`;
+  const before = files.files.get(target)!;
+  const hash = crypto.createHash("sha256").update(scopeFileName(scope)).digest("hex");
+  const staging = `${STORE}.migrating-${hash}-crash`;
+  files.files.set(staging, JSON.stringify({ version: 1, folder: FOLDER, annotations: [sample()[0]] }));
+
+  const loaded = await loadAnnotations(DIR, scope, files);
+  expect(loaded.annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
+  // The migration had finished: the staging file becomes a backup.
+  expect(files.files.get(target)).toBe(before);
+  expect(files.files.has(staging)).toBe(false);
+  expect([...files.files.keys()].some((p) => p.startsWith(`${STORE}.migrated-`))).toBe(true);
+});
+
+test("a removed set does not come back from a staging file whose target was removed", async () => {
+  const files = new MemoryFs();
+  const scope = repoScope("main");
+  await saveAnnotations(DIR, scope, sample(), files);
+  const target = `${DIR}/${scopeFileName(scope)}`;
+  const hash = crypto.createHash("sha256").update(scopeFileName(scope)).digest("hex");
+  const staging = `${STORE}.migrating-${hash}-crash`;
+  files.files.set(staging, JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() }));
+
+  await removeScope(DIR, scope, files);
+  expect(files.files.has(target)).toBe(false);
+  expect(files.files.has(staging)).toBe(false);
+  const again = await loadAnnotations(DIR, scope, files);
+  expect(again.annotations).toEqual([]);
+  expect(files.files.has(target)).toBe(false);
+  expect(files.files.has(STORE)).toBe(false);
+});
+
+test("a staging file whose target was not written is migrated once", async () => {
+  const files = new MemoryFs();
+  const scope = repoScope("main");
+  const target = `${DIR}/${scopeFileName(scope)}`;
+  const hash = crypto.createHash("sha256").update(scopeFileName(scope)).digest("hex");
+  const staging = `${STORE}.migrating-${hash}-crash`;
+  files.files.set(staging, JSON.stringify({ version: 1, folder: FOLDER, annotations: sample() }));
+
+  const loaded = await loadAnnotations(DIR, scope, files);
+  expect(loaded.annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
+  expect(files.files.has(staging)).toBe(false);
+  expect(JSON.parse(files.files.get(target)!).branch).toBe("main");
+  expect([...files.files.keys()].some((p) => p.startsWith(`${STORE}.migrated-`))).toBe(true);
+  // Once is enough: a second read does not migrate anything again.
+  expect((await loadAnnotations(DIR, scope, files)).annotations.map((a) => a.id)).toEqual(["c", "d", "i"]);
 });
 
 test("only one branch claims an old per-folder store", async () => {

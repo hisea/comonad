@@ -58,6 +58,31 @@ pub fn store_file_name(folder: &str) -> String {
     format!("{}-{hash}.json", if readable.is_empty() { "root" } else { readable })
 }
 
+/// A store file's name, hashed: a staging file carries its target this way.
+fn target_hash(target: &Path) -> String {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    Sha256::digest(name.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A staging file's name: the old file, the target it is being moved to, and a unique part.
+fn staging_name(legacy: &Path, target: &Path) -> PathBuf {
+    legacy.with_file_name(format!(
+        "{}.migrating-{}-{}",
+        legacy.file_name().unwrap_or_default().to_string_lossy(),
+        target_hash(target),
+        unique()
+    ))
+}
+
+/// A backup's name, for an old file whose migration finished.
+fn migrated_name(legacy: &Path) -> PathBuf {
+    legacy.with_file_name(format!(
+        "{}.migrated-{}",
+        legacy.file_name().unwrap_or_default().to_string_lossy(),
+        unique()
+    ))
+}
+
 /// A store file: the scope it belongs to and its annotations, kept as read.
 pub struct Store {
     pub scope: Scope,
@@ -194,6 +219,10 @@ impl StoreDir {
     /// on first read, with the old file kept beside it as a backup.
     pub fn read(&self, scope: &Scope) -> Result<Option<Store>, StoreError> {
         let file = self.file(scope);
+        let legacy = self.dir.join(store_file_name(&scope.folder));
+        // A staging file whose target is there belongs to a finished migration:
+        // finish it, so a removed set can never come back from it.
+        self.settle_staging(&legacy, &file)?;
         if !file.exists() {
             self.migrate_legacy(scope)?;
         }
@@ -248,21 +277,17 @@ impl StoreDir {
         let file = self.file(scope);
         if legacy == file {
             // A folder's set is its old file under its own name: a staging
-            // file left by a crash is put back and read as it is.
-            return self.recover_staging(&legacy);
+            // file left by a crash was put back by `read`.
+            return Ok(());
         }
         if !scope.is_repo() {
             return Ok(());
         }
-        // A crash after the old file was renamed aside leaves it under a
-        // staging name; put it back, so its annotations are never lost.
-        self.recover_staging(&legacy)?;
+        self.settle_staging(&legacy, &file)?;
         if !legacy.exists() {
             return Ok(());
         }
-        let mut staging = legacy.file_name().unwrap_or_default().to_os_string();
-        staging.push(format!(".migrating-{}", unique()));
-        let staging = legacy.with_file_name(staging);
+        let staging = staging_name(&legacy, &file);
         match fs::rename(&legacy, &staging) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -300,48 +325,118 @@ impl StoreDir {
             let _ = fs::rename(&staging, &legacy);
             return Err(StoreError(format!("cannot write the annotation store {}: {e}", file.display())));
         }
-        let backup = legacy.with_file_name(format!(
-            "{}.migrated-{}",
-            legacy.file_name().unwrap_or_default().to_string_lossy(),
-            unique()
-        ));
+        let backup = migrated_name(&legacy);
         let _ = fs::rename(&staging, &backup);
         Ok(())
     }
 
-    /// Puts an old store file left as `<legacy>.migrating-*` back at `legacy`,
-    /// when a process ended between taking it and writing the scoped file.
-    fn recover_staging(&self, legacy: &Path) -> Result<(), StoreError> {
-        if legacy.exists() {
-            return Ok(());
+    /// Removes `scope`'s stored set, finishing a migration whose target is
+    /// there first, so a staging file cannot bring it back.
+    pub fn remove(&self, scope: &Scope) -> Result<(), StoreError> {
+        let file = self.file(scope);
+        let legacy = self.dir.join(store_file_name(&scope.folder));
+        self.settle_staging(&legacy, &file)?;
+        match fs::remove_file(&file) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(StoreError(format!("cannot remove the annotation store {}: {e}", file.display()))),
         }
+    }
+
+    /// Settles the staging files of `legacy` for `target`. One whose target is
+    /// there finished writing it: it becomes a `.migrated` backup, never put
+    /// back. One whose target is missing is from a crash before the write: it
+    /// goes back to `legacy`, to be migrated once. Old staging names, with no
+    /// target, are put back as they were.
+    fn settle_staging(&self, legacy: &Path, target: &Path) -> Result<(), StoreError> {
+        let Ok(entries) = fs::read_dir(&self.dir) else { return Ok(()) };
         let prefix = format!(
             "{}.migrating-",
             legacy.file_name().unwrap_or_default().to_string_lossy()
         );
-        let Ok(entries) = fs::read_dir(&self.dir) else { return Ok(()) };
-        let mut staged: Vec<PathBuf> = entries
+        let mut names: Vec<String> = entries
             .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| {
-                p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
-            })
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(&prefix))
             .collect();
-        staged.sort();
-        for path in staged {
-            match fs::rename(&path, legacy) {
-                Ok(()) => return Ok(()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => {
-                    return Err(StoreError(format!(
-                        "cannot recover the old annotation store {}: {e}",
-                        path.display()
-                    )));
+        names.sort();
+        let hash = target_hash(target);
+        let target_there = target.exists();
+        let mut legacy_there = legacy.exists();
+        for name in names {
+            let rest = &name[prefix.len()..];
+            let bytes = rest.as_bytes();
+            let embedded = if bytes.len() >= 65
+                && bytes[64] == b'-'
+                && bytes[..64]
+                    .iter()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+            {
+                std::str::from_utf8(&bytes[..64]).ok()
+            } else {
+                None
+            };
+            let Some(embedded) = embedded else {
+                // From a build that named staging files without their target.
+                if !legacy_there {
+                    self.move_staging(&name, legacy)?;
+                    legacy_there = true;
                 }
+                continue;
+            };
+            if embedded != hash {
+                continue;
+            }
+            if target_there {
+                let backup = migrated_name(legacy);
+                self.move_staging(&name, &backup)?;
+            } else if !legacy_there {
+                self.move_staging(&name, legacy)?;
+                legacy_there = true;
             }
         }
         Ok(())
+    }
+
+    /// Finishes staging files of `target`, whose name a staging file carries
+    /// by its hash, whether or not `legacy` is known.
+    fn finish_staging(&self, target: &Path) -> Result<(), StoreError> {
+        if !target.exists() {
+            return Ok(());
+        }
+        let Ok(entries) = fs::read_dir(&self.dir) else { return Ok(()) };
+        let hash = target_hash(target);
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(at) = name.rfind(".migrating-") else { continue };
+            let rest = &name[at + ".migrating-".len()..];
+            let bytes = rest.as_bytes();
+            let embedded = if bytes.len() >= 65
+                && bytes[64] == b'-'
+                && bytes[..64]
+                    .iter()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+            {
+                std::str::from_utf8(&bytes[..64]).ok()
+            } else {
+                None
+            };
+            if embedded != Some(hash.as_str()) {
+                continue;
+            }
+            let legacy = self.dir.join(&name[..at]);
+            let backup = migrated_name(&legacy);
+            self.move_staging(&name, &backup)?;
+        }
+        Ok(())
+    }
+
+    fn move_staging(&self, name: &str, to: &Path) -> Result<(), StoreError> {
+        match fs::rename(self.dir.join(name), to) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(StoreError(format!("cannot move a staging annotation store: {e}"))),
+        }
     }
 
     /// Every store file that can be read, with its scope. An old file of a
@@ -360,6 +455,7 @@ impl StoreDir {
             if !name.ends_with(".json") {
                 continue;
             }
+            let _ = self.finish_staging(&path);
             let Ok(text) = fs::read_to_string(&path) else { continue };
             match store_version(&text) {
                 Some(VERSION) => {
@@ -584,6 +680,140 @@ mod tests {
         assert_eq!(stores[0].scope.folder, folder);
         assert!(!staging.exists());
         assert!(legacy.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_staging_file_whose_target_was_written_becomes_a_backup() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-settled-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let folder = root.join("repo").to_string_lossy().into_owned();
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let scope = Scope {
+            state: "ok".into(),
+            message: String::new(),
+            kind: "repo".into(),
+            repo: format!("{folder}/.git"),
+            folder: folder.clone(),
+            root: folder.clone(),
+            branch: Some("main".into()),
+            detached: false,
+            commit: "0123456789abcdef".into(),
+            short: "01234567".into(),
+        };
+        let target = dir.file(&scope);
+        let stored = format!(
+            r#"{{"version":2,"kind":"repo","repo":{},"folder":{},"root":{},"branch":"main","commit":"0123456789abcdef","short":"01234567","worktrees":[],"annotations":[]}}"#,
+            Json::str(&scope.repo).compact(),
+            Json::str(&folder).compact(),
+            Json::str(&folder).compact()
+        );
+        write_atomically(&target, &stored).unwrap();
+        let legacy = dir.dir.join(store_file_name(&folder));
+        let staging = staging_name(&legacy, &target);
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&folder).compact()),
+        )
+        .unwrap();
+
+        assert!(dir.read(&scope).unwrap().is_some());
+        assert_eq!(fs::read_to_string(&target).unwrap(), stored);
+        assert!(!staging.exists());
+        let backups: Vec<_> = fs::read_dir(&dir.dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".migrated-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_removed_set_does_not_come_back_from_a_staging_file() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let folder = root.join("repo").to_string_lossy().into_owned();
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let scope = Scope {
+            state: "ok".into(),
+            message: String::new(),
+            kind: "repo".into(),
+            repo: format!("{folder}/.git"),
+            folder: folder.clone(),
+            root: folder.clone(),
+            branch: Some("main".into()),
+            detached: false,
+            commit: "0123456789abcdef".into(),
+            short: "01234567".into(),
+        };
+        let target = dir.file(&scope);
+        write_atomically(
+            &target,
+            &format!(
+                r#"{{"version":2,"kind":"repo","repo":{},"folder":{},"root":{},"branch":"main","commit":"0123456789abcdef","short":"01234567","worktrees":[],"annotations":[]}}"#,
+                Json::str(&scope.repo).compact(),
+                Json::str(&folder).compact(),
+                Json::str(&folder).compact()
+            ),
+        )
+        .unwrap();
+        let legacy = dir.dir.join(store_file_name(&folder));
+        let staging = staging_name(&legacy, &target);
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"#, Json::str(&folder).compact()),
+        )
+        .unwrap();
+
+        dir.remove(&scope).unwrap();
+        assert!(!target.exists());
+        assert!(!staging.exists());
+        assert!(!legacy.exists());
+        assert!(dir.read(&scope).unwrap().is_none());
+        assert!(!target.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_staging_file_whose_target_was_not_written_is_migrated_once() {
+        let root = std::env::temp_dir().join(format!("comonad-scope-before-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let folder = root.join("repo").to_string_lossy().into_owned();
+        let data = root.join("data");
+        let dir = StoreDir::in_data_dir(&data);
+        fs::create_dir_all(&dir.dir).unwrap();
+        let scope = Scope {
+            state: "ok".into(),
+            message: String::new(),
+            kind: "repo".into(),
+            repo: format!("{folder}/.git"),
+            folder: folder.clone(),
+            root: folder.clone(),
+            branch: Some("main".into()),
+            detached: false,
+            commit: "0123456789abcdef".into(),
+            short: "01234567".into(),
+        };
+        let target = dir.file(&scope);
+        let legacy = dir.dir.join(store_file_name(&folder));
+        let staging = staging_name(&legacy, &target);
+        fs::write(
+            &staging,
+            format!(r#"{{"version":1,"folder":{},"annotations":[]}}"# , Json::str(&folder).compact()),
+        )
+        .unwrap();
+
+        assert!(dir.read(&scope).unwrap().is_some());
+        assert!(!staging.exists());
+        assert!(target.exists());
+        assert!(!legacy.exists());
+        // A second read migrates nothing more.
+        assert!(dir.read(&scope).unwrap().is_some());
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -124,6 +124,10 @@ async function readStore(
   files: StoreFs,
 ): Promise<{ file: StoreFile | null; corrupt?: Loaded["corrupt"] }> {
   const file = fileOf(dir, scope);
+  const legacy = path.join(dir, storeFileName(scope.folder));
+  // A staging file whose target is there belongs to a finished migration:
+  // finish it, so a removed set can never come back from it.
+  await settleStaging(dir, legacy, file, files);
   let raw: string;
   try {
     raw = await files.readFile(file, "utf8");
@@ -179,8 +183,7 @@ async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise
   const target = fileOf(dir, scope);
   if (legacy === target) {
     // A folder's set is its old file under its own name: a staging file left
-    // by a crash is put back and read as it is.
-    await recoverStaging(dir, legacy, files);
+    // by a crash was put back by `readStore`.
     try {
       return parseStoreFile(await files.readFile(legacy, "utf8"));
     } catch (e) {
@@ -189,9 +192,6 @@ async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise
     }
   }
   if (scope.kind !== "repo") return null;
-  // A crash after the old file was renamed aside leaves it under a staging
-  // name; put it back, so its annotations are found and never lost.
-  await recoverStaging(dir, legacy, files);
   let raw: string;
   try {
     raw = await files.readFile(legacy, "utf8");
@@ -206,7 +206,7 @@ async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise
     return null; // Left for the user to look at; never moved aside here.
   }
   if (old.version !== LEGACY_VERSION || old.folder !== scope.folder) return null;
-  const staging = `${legacy}.migrating-${crypto.randomUUID()}`;
+  const staging = stagingFileName(legacy, target);
   try {
     await files.rename(legacy, staging);
   } catch (e) {
@@ -245,21 +245,44 @@ async function migrateLegacy(dir: string, scope: Scope, files: StoreFs): Promise
     await files.rename(staging, legacy).catch(() => {});
     throw e;
   }
-  await files.rename(staging, `${legacy}.migrated-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`).catch(() => {});
+  await files.rename(staging, migratedFileName(legacy)).catch(() => {});
   return migrated;
 }
 
-/**
- * Moves an old file left as `<legacy>.migrating-*` back to `legacy`, when the
- * process ended between taking it and writing the scoped file.
- */
-async function recoverStaging(dir: string, legacy: string, files: StoreFs): Promise<void> {
+/** The SHA-256 of a store file's name, which a staging file names its target by. */
+function targetHash(target: string): string {
+  return crypto.createHash("sha256").update(path.basename(target)).digest("hex");
+}
+
+/** A staging file's name: the old file, the target it is being moved to, and a unique part. */
+function stagingFileName(legacy: string, target: string): string {
+  return `${legacy}.migrating-${targetHash(target)}-${crypto.randomUUID()}`;
+}
+
+/** A backup's name, for an old file whose migration finished. */
+function migratedFileName(legacy: string): string {
+  return `${legacy}.migrated-${timestamp()}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/** Whether `path` is there. */
+async function exists(files: StoreFs, path: string): Promise<boolean> {
   try {
-    await files.readFile(legacy, "utf8");
-    return; // It is there, or another recovery took it first.
+    await files.stat(path);
+    return true;
   } catch (e) {
-    if ((e as { code?: string }).code !== "ENOENT") throw e;
+    if ((e as { code?: string }).code === "ENOENT") return false;
+    throw e;
   }
+}
+
+/**
+ * Settles the staging files of `legacy` for `target`. One whose target is
+ * there is from a migration that finished writing it: it becomes a `.migrated`
+ * backup and is never put back. One whose target is missing is from a crash
+ * before the write: it is put back at `legacy`, to be migrated once. Old
+ * staging names, with no target, are put back as they were.
+ */
+async function settleStaging(dir: string, legacy: string, target: string, files: StoreFs): Promise<void> {
   let names: string[];
   try {
     names = await files.readdir(dir);
@@ -267,12 +290,28 @@ async function recoverStaging(dir: string, legacy: string, files: StoreFs): Prom
     return;
   }
   const prefix = `${path.basename(legacy)}.migrating-`;
+  const hash = targetHash(target);
+  const targetThere = await exists(files, target);
+  let legacyThere = await exists(files, legacy);
   for (const name of names.filter((n) => n.startsWith(prefix)).sort()) {
-    try {
-      await files.rename(path.join(dir, name), legacy);
-      return;
-    } catch (e) {
-      if ((e as { code?: string }).code !== "ENOENT") throw e;
+    const rest = name.slice(prefix.length);
+    const embedded = rest.length >= 65 && rest[64] === "-" && /^[0-9a-f]{64}$/.test(rest.slice(0, 64))
+      ? rest.slice(0, 64)
+      : null;
+    if (embedded === null) {
+      // From a build that named staging files without their target.
+      if (!legacyThere) {
+        await files.rename(path.join(dir, name), legacy).catch(() => {});
+        legacyThere = true;
+      }
+      continue;
+    }
+    if (embedded !== hash) continue;
+    if (targetThere) {
+      await files.rename(path.join(dir, name), migratedFileName(legacy)).catch(() => {});
+    } else if (!legacyThere) {
+      await files.rename(path.join(dir, name), legacy).catch(() => {});
+      legacyThere = true;
     }
   }
 }
@@ -409,8 +448,13 @@ export async function listScopes(dir: string, scope: Scope, files: StoreFs = fs)
 
 /** Removes `scope`'s stored set, as the panel's scope menu's Remove does. */
 export async function removeScope(dir: string, scope: Scope, files: StoreFs = fs): Promise<void> {
+  const target = fileOf(dir, scope);
+  const legacy = path.join(dir, storeFileName(scope.folder));
+  // Finish a migration whose target is there before removing it, so its
+  // staging file cannot bring the set back on the next read.
+  await settleStaging(dir, legacy, target, files);
   try {
-    await files.unlink(fileOf(dir, scope));
+    await files.unlink(target);
   } catch (e) {
     if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
