@@ -32,6 +32,8 @@ function fakeVault(notes: Record<string, string>): VaultState {
       const path = notes[name];
       return { path: path ?? null, anchor: null, name, note: false };
     },
+    backlinks: async () => [],
+    unlinked: async () => [],
     text: () => null,
     load: async () => null,
     dispose: () => {},

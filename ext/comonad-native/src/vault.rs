@@ -1,20 +1,24 @@
-//! A folder read as an Obsidian vault: its notes' names and aliases, and the
-//! files an embed can show. A vault is a folder with `.obsidian/` in it or in
-//! an ancestor; outside one, the folder itself is indexed, so Obsidian syntax
-//! still resolves names there.
+//! A folder read as an Obsidian vault: its notes' names and aliases, the files
+//! an embed can show, and the links between notes. A vault is a folder with
+//! `.obsidian/` in it or in an ancestor; outside one, the folder itself is
+//! indexed, so Obsidian syntax still resolves names there.
 //!
-//! The index is built here, off the engine thread: a vault of 20,000 notes
-//! reads and names in well under a second, and a link resolves from it in
-//! microseconds. `refresh` looks again and hands back only what changed, so
-//! the app can keep the index current without walking the vault in TSX.
+//! The index is built here, off the engine thread: a vault of 20,000 notes and
+//! 200,000 links reads, names and links in under two seconds, a link resolves
+//! from it in microseconds, and a note's backlinks are found under 50 ms.
+//! `refresh` looks again and hands back only what changed, updating the link
+//! index file by file, so the app can keep it current without walking the
+//! vault in TSX. Unlinked mentions scan note texts here too, off the engine
+//! thread.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use nsh_core::prelude::*;
+use regex::{Regex, RegexBuilder};
 
 /// A file a link can name: a note (`.md`, with its aliases) or an attachment.
 #[derive(Clone, Debug, JsObject)]
@@ -49,7 +53,7 @@ pub struct VaultIndex {
     pub entries: Vec<VaultEntry>,
 }
 
-/// What a refresh found: the files added or whose aliases changed, and the files gone.
+/// What a refresh found: the files added or changed, and the files gone.
 #[derive(Clone, Debug, JsObject)]
 pub struct VaultRefresh {
     pub entries: Vec<VaultEntry>,
@@ -67,16 +71,112 @@ pub struct VaultLocation {
     pub vault: bool,
 }
 
+/// A name resolved in the vault: where it leads, and whether it is a note.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultTarget {
+    /// The absolute path, or `None` when nothing has that name.
+    pub path: Option<String>,
+    /// It is a note (Markdown).
+    pub note: bool,
+}
+
+/// One note's link to the open note, for the Backlinks panel.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultBacklink {
+    /// The linking note's absolute path.
+    pub path: String,
+    /// Its path from the vault root.
+    pub rel: String,
+    /// Its file name.
+    pub name: String,
+    /// The link's line, from 0.
+    pub line: u32,
+    /// The line around the link, trimmed to one line.
+    pub excerpt: String,
+    /// Where the link starts in `excerpt`, in UTF-16 units.
+    pub match_start: u32,
+    /// Where the link ends in `excerpt`, not included, in UTF-16 units.
+    pub match_end: u32,
+    /// `wikilink`, `embed` or `markdown`.
+    pub kind: String,
+    /// The heading or block the link names, if any.
+    pub anchor: Option<String>,
+}
+
+/// A plain-text occurrence of the open note's name or alias.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultMention {
+    /// The note that mentions it.
+    pub path: String,
+    /// Its path from the vault root.
+    pub rel: String,
+    /// Its file name.
+    pub name: String,
+    /// The mention's line, from 0.
+    pub line: u32,
+    /// The line around the mention, trimmed to one line.
+    pub excerpt: String,
+    /// Where the name starts in `excerpt`, in UTF-16 units.
+    pub match_start: u32,
+    /// Where the name ends in `excerpt`, not included, in UTF-16 units.
+    pub match_end: u32,
+}
+
 #[derive(Clone)]
 struct StoredEntry {
     entry: VaultEntry,
     mtime_ms: f64,
     size: f64,
+    links: Vec<RawLink>,
+    /// Byte ranges of links (and their destinations), blanked when mentions are searched.
+    link_spans: Vec<(u32, u32)>,
+}
+
+#[derive(Clone, Debug)]
+enum RawTarget {
+    /// A wikilink's name; empty for a link to a heading of the same note.
+    Wiki(String),
+    /// An embed's name or attachment.
+    Embed(String),
+    /// A standard Markdown link's absolute path.
+    Markdown(String),
+}
+
+#[derive(Clone, Debug)]
+struct RawLink {
+    line: u32,
+    start: u32,
+    end: u32,
+    /// The reverse-index key: a name, `self:<rel>`, or `md:<path>`.
+    key: String,
+    target: RawTarget,
+    anchor: Option<String>,
+    excerpt: String,
+}
+
+/// A link in the reverse index: an index into its source note's links.
+#[derive(Clone)]
+struct CandidateRef {
+    rel: String,
+    index: usize,
+}
+
+/// The name maps one index snapshot resolves names from.
+#[derive(Default)]
+struct Lookup {
+    notes_by_stem: HashMap<String, Vec<VaultEntry>>,
+    notes_by_alias: HashMap<String, Vec<VaultEntry>>,
+    notes_by_rel: HashMap<String, VaultEntry>,
+    files_by_name: HashMap<String, Vec<VaultEntry>>,
+    files_by_rel: HashMap<String, VaultEntry>,
 }
 
 struct Index {
     root: String,
+    attachment: String,
     entries: HashMap<String, StoredEntry>,
+    lookup: Lookup,
+    candidates: HashMap<String, Vec<CandidateRef>>,
 }
 
 /// The vault index.
@@ -98,7 +198,8 @@ impl Vault {
     /// (the open folder, or empty) is indexed instead, so names still resolve
     /// within the folder the window shows.
     ///
-    /// Remembers the index under an id for `refresh` and `close`.
+    /// Remembers the index under an id for `refresh`, `resolve`, `backlinks`,
+    /// `unlinked` and `close`.
     pub fn index(start: String, fallback: String) -> Later<VaultIndex> {
         Later::new(async move {
             blocking(move || index(&start, &fallback))
@@ -108,10 +209,72 @@ impl Vault {
     }
 
     /// Looks at the indexed folder again: the notes added or changed, the
-    /// files removed. The index stays current for later calls.
+    /// files removed. The index and its links stay current for later calls.
     pub fn refresh(id: String) -> Later<VaultRefresh> {
         Later::new(async move {
             blocking(move || refresh(&id))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// Resolves a note link (`notes_only`) or any file by its name or path
+    /// from `from`, the note that links: an explicit vault path first, else by
+    /// name anywhere (the same folder and the shortest path first), by alias
+    /// for a note. The vault's one resolver: the Markdown view and the
+    /// Backlinks panel both use it.
+    pub fn resolve(id: String, name: String, from: String, notes_only: bool) -> VaultTarget {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(&id) else {
+            return VaultTarget {
+                path: None,
+                note: false,
+            };
+        };
+        let from_rel = rel_from_root(&index.root, &from);
+        let found = resolve_entry(&index.lookup, &name, &from_rel, notes_only);
+        VaultTarget {
+            path: found.as_ref().map(|entry| entry.path.clone()),
+            note: found.map(|entry| entry.note).unwrap_or(false),
+        }
+    }
+
+    /// Resolves an embed's file by name, preferring the vault's attachment
+    /// folder, then the same folder and the shortest path.
+    pub fn resolve_attachment(id: String, name: String, from: String) -> VaultTarget {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(&id) else {
+            return VaultTarget {
+                path: None,
+                note: false,
+            };
+        };
+        let from_rel = rel_from_root(&index.root, &from);
+        let found = resolve_attachment(&index.lookup, &index.attachment, &name, &from_rel);
+        VaultTarget {
+            path: found.as_ref().map(|entry| entry.path.clone()),
+            note: found.map(|entry| entry.note).unwrap_or(false),
+        }
+    }
+
+    /// The notes that link to the note at `path`: wikilinks, embeds and
+    /// standard Markdown links, grouped here by note and in line order. The
+    /// open note itself is not one of them.
+    pub fn backlinks(id: String, path: String) -> Later<Vec<VaultBacklink>> {
+        Later::new(async move {
+            blocking(move || backlinks(&id, &path))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// The notes that contain the note at `path`'s name or one of its aliases
+    /// as plain text (whole words, case-insensitive, outside code and links).
+    pub fn unlinked(id: String, path: String) -> Later<Vec<VaultMention>> {
+        Later::new(async move {
+            blocking(move || unlinked(&id, &path))
                 .await
                 .map_err(|e| e.to_string())?
         })
@@ -142,7 +305,10 @@ fn folder_of(start: &Path) -> PathBuf {
     if start.is_dir() {
         return start.to_path_buf();
     }
-    start.parent().map(Path::to_path_buf).unwrap_or_else(|| start.to_path_buf())
+    start
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| start.to_path_buf())
 }
 
 /// The vault root for `start`: the nearest folder with `.obsidian/`, or `start`'s
@@ -272,25 +438,22 @@ fn note_name(path: &Path) -> (String, String, bool) {
     let lower = name.to_lowercase();
     let note = lower.ends_with(".md") || lower.ends_with(".markdown");
     let base = if note {
-        name.rsplit_once('.').map(|(b, _)| b.to_owned()).unwrap_or_else(|| name.clone())
+        name.rsplit_once('.')
+            .map(|(b, _)| b.to_owned())
+            .unwrap_or_else(|| name.clone())
     } else {
         String::new()
     };
     (name, base, note)
 }
 
-fn read_head(path: &Path, limit: usize) -> String {
-    use std::io::Read;
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return String::new();
-    };
-    let mut buf = vec![0u8; limit];
-    let n = file.read(&mut buf).unwrap_or(0);
-    buf.truncate(n);
-    String::from_utf8_lossy(&buf).into_owned()
+fn read_text(path: &Path) -> String {
+    std::fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default()
 }
 
-fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64) {
+fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Vec<(u32, u32)>) {
     let rel = path
         .strip_prefix(root)
         .unwrap_or(path)
@@ -306,10 +469,16 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64) {
         .map(|d| d.as_secs_f64() * 1000.0)
         .unwrap_or(0.0);
     let size = meta.map(|m| m.len() as f64).unwrap_or(0.0);
+    let text = if note { read_text(path) } else { String::new() };
     let aliases = if note {
-        parse_aliases(&read_head(path, 8192))
+        parse_aliases(&text)
     } else {
         Vec::new()
+    };
+    let (links, link_spans) = if note {
+        parse_links(&text, root, &rel)
+    } else {
+        (Vec::new(), Vec::new())
     };
     (
         VaultEntry {
@@ -322,6 +491,8 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64) {
         },
         mtime_ms,
         size,
+        links,
+        link_spans,
     )
 }
 
@@ -331,11 +502,14 @@ fn scan(root: &Path) -> HashMap<String, StoredEntry> {
 
 /// Walks `root`; an entry whose mtime and size match `previous` is kept without
 /// reading the note again, so a refresh after a small change reads little.
-fn scan_with(root: &Path, previous: Option<&HashMap<String, StoredEntry>>) -> HashMap<String, StoredEntry> {
+fn scan_with(
+    root: &Path,
+    previous: Option<&HashMap<String, StoredEntry>>,
+) -> HashMap<String, StoredEntry> {
     let mut files = Vec::new();
     walk(root, root, &mut files);
-    // Reading each note's front matter is the cost: split it across threads, so
-    // a vault of 20,000 notes stays under a second.
+    // Reading each note's text and links is the cost: split it across threads,
+    // so a vault of 20,000 notes and 200,000 links stays under two seconds.
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
@@ -367,8 +541,17 @@ fn scan_with(root: &Path, previous: Option<&HashMap<String, StoredEntry>>) -> Ha
                                     }
                                 }
                             }
-                            let (entry, mtime_ms, size) = entry_of(root, path);
-                            (rel, StoredEntry { entry, mtime_ms, size })
+                            let (entry, mtime_ms, size, links, link_spans) = entry_of(root, path);
+                            (
+                                rel,
+                                StoredEntry {
+                                    entry,
+                                    mtime_ms,
+                                    size,
+                                    links,
+                                    link_spans,
+                                },
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
@@ -408,13 +591,25 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     let vault = location.vault;
     let entries = scan(&root);
     let id = next_id();
-    let attachment = if vault { attachment_folder(&root) } else { String::new() };
+    let attachment = if vault {
+        attachment_folder(&root)
+    } else {
+        String::new()
+    };
     let snapshot = snapshot(&id, start, &root, vault, &attachment, entries.values());
+    let lookup = build_lookup(&entries);
+    let mut candidates: HashMap<String, Vec<CandidateRef>> = HashMap::new();
+    for (rel, stored) in &entries {
+        add_candidates(&mut candidates, rel, &stored.links);
+    }
     indexes().lock().unwrap_or_else(|e| e.into_inner()).insert(
         id,
         Index {
             root: root.to_string_lossy().into_owned(),
+            attachment,
             entries,
+            lookup,
+            candidates,
         },
     );
     Ok(snapshot)
@@ -447,14 +642,22 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
     };
     let root = PathBuf::from(&state.root);
     if !root.is_dir() {
-        return Ok(VaultRefresh { entries: Vec::new(), removed: Vec::new(), missing: true });
+        return Ok(VaultRefresh {
+            entries: Vec::new(),
+            removed: Vec::new(),
+            missing: true,
+        });
     }
     let fresh = scan_with(&root, Some(&state.entries));
     let mut changed = Vec::new();
+    let mut changed_rels = Vec::new();
     for (rel, next) in &fresh {
         match state.entries.get(rel) {
             Some(old) if old.mtime_ms == next.mtime_ms && old.size == next.size => {}
-            _ => changed.push(next.entry.clone()),
+            _ => {
+                changed.push(next.entry.clone());
+                changed_rels.push(rel.clone());
+            }
         }
     }
     let removed: Vec<String> = state
@@ -463,9 +666,881 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         .filter(|rel| !fresh.contains_key(*rel))
         .cloned()
         .collect();
+    // The link index follows the files that changed, not the whole vault: the
+    // old links leave the reverse map and the new ones enter it.
+    for rel in &removed {
+        if let Some(old) = state.entries.get(rel) {
+            remove_candidates(&mut state.candidates, rel, &old.links);
+        }
+    }
+    for rel in &changed_rels {
+        if let Some(old) = state.entries.get(rel) {
+            remove_candidates(&mut state.candidates, rel, &old.links);
+        }
+        if let Some(next) = fresh.get(rel) {
+            add_candidates(&mut state.candidates, rel, &next.links);
+        }
+    }
+    let any = !changed_rels.is_empty() || !removed.is_empty();
     state.entries = fresh;
+    if any {
+        state.lookup = build_lookup(&state.entries);
+    }
     changed.sort_by(|a, b| a.rel.cmp(&b.rel));
-    Ok(VaultRefresh { entries: changed, removed, missing: false })
+    Ok(VaultRefresh {
+        entries: changed,
+        removed,
+        missing: false,
+    })
+}
+
+fn push_entry(map: &mut HashMap<String, Vec<VaultEntry>>, key: String, entry: &VaultEntry) {
+    map.entry(key).or_default().push(entry.clone());
+}
+
+fn build_lookup(entries: &HashMap<String, StoredEntry>) -> Lookup {
+    let mut sorted: Vec<&StoredEntry> = entries.values().collect();
+    sorted.sort_by(|a, b| a.entry.rel.cmp(&b.entry.rel));
+    let mut lookup = Lookup::default();
+    for stored in sorted {
+        let entry = &stored.entry;
+        let rel = entry.rel.to_lowercase();
+        lookup.files_by_rel.insert(rel.clone(), entry.clone());
+        push_entry(&mut lookup.files_by_name, entry.name.to_lowercase(), entry);
+        if entry.note {
+            lookup.notes_by_rel.insert(rel.clone(), entry.clone());
+            lookup.notes_by_rel.insert(note_stem(&rel), entry.clone());
+            push_entry(&mut lookup.notes_by_stem, entry.base.to_lowercase(), entry);
+            for alias in &entry.aliases {
+                push_entry(&mut lookup.notes_by_alias, alias.to_lowercase(), entry);
+            }
+        }
+    }
+    lookup
+}
+
+fn folder_of_rel(rel: &str) -> &str {
+    rel.rsplit_once('/').map(|(folder, _)| folder).unwrap_or("")
+}
+
+fn note_stem(name: &str) -> String {
+    let lower = name.to_lowercase();
+    lower
+        .strip_suffix(".markdown")
+        .or_else(|| lower.strip_suffix(".md"))
+        .unwrap_or(&lower)
+        .to_owned()
+}
+
+fn nearer(a: &VaultEntry, b: &VaultEntry) -> bool {
+    let depth = |rel: &str| rel.split('/').count();
+    depth(&a.rel) < depth(&b.rel) || (depth(&a.rel) == depth(&b.rel) && a.rel.len() <= b.rel.len())
+}
+
+fn choose(candidates: &[VaultEntry], folder: &str) -> Option<VaultEntry> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let same: Vec<&VaultEntry> = candidates
+        .iter()
+        .filter(|e| folder_of_rel(&e.rel) == folder)
+        .collect();
+    let pool: Vec<&VaultEntry> = if same.is_empty() {
+        candidates.iter().collect()
+    } else {
+        same
+    };
+    let mut best = pool[0];
+    for entry in &pool[1..] {
+        if nearer(entry, best) {
+            best = entry;
+        }
+    }
+    Some(best.clone())
+}
+
+fn resolve_entry(lookup: &Lookup, name: &str, from: &str, notes_only: bool) -> Option<VaultEntry> {
+    let clean = name.trim().trim_start_matches('/').replace('\\', "/");
+    if clean.is_empty() {
+        return None;
+    }
+    let folder = folder_of_rel(from);
+    let lower = clean.to_lowercase();
+    if clean.contains('/') {
+        if notes_only {
+            let direct = lookup
+                .notes_by_rel
+                .get(&lower)
+                .or_else(|| lookup.notes_by_rel.get(lower.trim_end_matches(".md")))
+                .or_else(|| lookup.notes_by_rel.get(&format!("{lower}.md")));
+            if let Some(entry) = direct {
+                return Some(entry.clone());
+            }
+        } else {
+            let direct = lookup
+                .files_by_rel
+                .get(&lower)
+                .or_else(|| lookup.files_by_rel.get(&format!("{lower}.md")));
+            if let Some(entry) = direct {
+                return Some(entry.clone());
+            }
+        }
+    }
+    if notes_only {
+        let stem = note_stem(&lower);
+        choose(
+            lookup
+                .notes_by_stem
+                .get(&stem)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+            folder,
+        )
+        .or_else(|| {
+            choose(
+                lookup
+                    .notes_by_alias
+                    .get(&lower)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]),
+                folder,
+            )
+        })
+        .or_else(|| {
+            choose(
+                lookup
+                    .notes_by_alias
+                    .get(&stem)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]),
+                folder,
+            )
+        })
+    } else {
+        choose(
+            lookup
+                .files_by_name
+                .get(&lower)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+            folder,
+        )
+        .or_else(|| {
+            choose(
+                lookup
+                    .notes_by_stem
+                    .get(&note_stem(&lower))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]),
+                folder,
+            )
+        })
+    }
+}
+
+fn resolve_attachment(
+    lookup: &Lookup,
+    attachment: &str,
+    name: &str,
+    from: &str,
+) -> Option<VaultEntry> {
+    let clean = name.trim().replace('\\', "/");
+    if !attachment.is_empty() && !clean.contains('/') {
+        let rel = format!("{attachment}/{clean}").to_lowercase();
+        let preferred = lookup
+            .files_by_rel
+            .get(&rel)
+            .or_else(|| lookup.files_by_rel.get(&format!("{rel}.md")));
+        if let Some(entry) = preferred {
+            return Some(entry.clone());
+        }
+    }
+    resolve_entry(lookup, name, from, false)
+}
+
+fn path_key(path: &str) -> String {
+    path.replace('\\', "/").to_lowercase()
+}
+
+fn rel_from_root(root: &str, path: &str) -> String {
+    Path::new(path)
+        .strip_prefix(Path::new(root))
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.replace('\\', "/"))
+}
+
+fn add_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
+    for (index, link) in links.iter().enumerate() {
+        map.entry(link.key.clone()).or_default().push(CandidateRef {
+            rel: rel.to_owned(),
+            index,
+        });
+    }
+}
+
+fn remove_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
+    for (index, link) in links.iter().enumerate() {
+        let empty = if let Some(list) = map.get_mut(&link.key) {
+            list.retain(|candidate| !(candidate.rel == rel && candidate.index == index));
+            list.is_empty()
+        } else {
+            false
+        };
+        if empty {
+            map.remove(&link.key);
+        }
+    }
+}
+
+fn target_keys(entry: &VaultEntry) -> Vec<String> {
+    let mut keys = HashSet::new();
+    let rel = entry.rel.to_lowercase();
+    keys.insert(format!("self:{rel}"));
+    keys.insert(rel.clone());
+    let stem = note_stem(&rel);
+    keys.insert(stem.clone());
+    keys.insert(entry.name.to_lowercase());
+    keys.insert(entry.base.to_lowercase());
+    for alias in &entry.aliases {
+        keys.insert(alias.to_lowercase());
+    }
+    keys.insert(format!("md:{}", path_key(&entry.path)));
+    let mut keys: Vec<String> = keys.into_iter().filter(|key| !key.is_empty()).collect();
+    keys.sort();
+    keys
+}
+
+fn resolve_raw(link: &RawLink, lookup: &Lookup, attachment: &str, from: &str) -> Option<String> {
+    match &link.target {
+        RawTarget::Markdown(path) => Some(path.clone()),
+        RawTarget::Wiki(name) => {
+            if name.trim().is_empty() {
+                Some(from.to_owned())
+            } else {
+                resolve_entry(lookup, name, from, true).map(|entry| entry.path)
+            }
+        }
+        RawTarget::Embed(name) => {
+            resolve_attachment(lookup, attachment, name, from).map(|entry| entry.path)
+        }
+    }
+}
+
+fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
+    let all = indexes();
+    let state = all.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(index) = state.get(id) else {
+        return Err(format!("no vault index {id}"));
+    };
+    let target_rel = rel_from_root(&index.root, path);
+    let Some(target) = index.entries.get(&target_rel).or_else(|| {
+        index
+            .lookup
+            .files_by_rel
+            .get(&target_rel.to_lowercase())
+            .and_then(|entry| index.entries.get(&entry.rel))
+    }) else {
+        return Ok(Vec::new());
+    };
+    if !target.entry.note {
+        return Ok(Vec::new());
+    }
+    let target_path = path_key(&target.entry.path);
+    let keys = target_keys(&target.entry);
+    let mut seen: HashSet<(String, usize)> = HashSet::new();
+    let mut out = Vec::new();
+    for key in keys {
+        let Some(list) = index.candidates.get(&key) else {
+            continue;
+        };
+        for candidate in list {
+            if candidate.rel == target_rel || !seen.insert((candidate.rel.clone(), candidate.index))
+            {
+                continue;
+            }
+            let Some(source) = index.entries.get(&candidate.rel) else {
+                continue;
+            };
+            let Some(link) = source.links.get(candidate.index) else {
+                continue;
+            };
+            let Some(found) = resolve_raw(link, &index.lookup, &index.attachment, &candidate.rel)
+            else {
+                continue;
+            };
+            if path_key(&found) != target_path {
+                continue;
+            }
+            out.push(VaultBacklink {
+                path: source.entry.path.clone(),
+                rel: source.entry.rel.clone(),
+                name: source.entry.name.clone(),
+                line: link.line,
+                excerpt: link.excerpt.clone(),
+                match_start: link.start,
+                match_end: link.end,
+                kind: match link.target {
+                    RawTarget::Wiki(_) => "wikilink",
+                    RawTarget::Embed(_) => "embed",
+                    RawTarget::Markdown(_) => "markdown",
+                }
+                .to_owned(),
+                anchor: link.anchor.clone(),
+            });
+        }
+    }
+    out.sort_by(|a, b| {
+        a.rel
+            .cmp(&b.rel)
+            .then(a.line.cmp(&b.line))
+            .then(a.match_start.cmp(&b.match_start))
+    });
+    Ok(out)
+}
+
+fn unlinked(id: &str, path: &str) -> Result<Vec<VaultMention>, String> {
+    let target_rel = {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(id) else {
+            return Err(format!("no vault index {id}"));
+        };
+        rel_from_root(&index.root, path)
+    };
+    let (files, names) = {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(id) else {
+            return Err(format!("no vault index {id}"));
+        };
+        let Some(target) = index.entries.get(&target_rel) else {
+            return Ok(Vec::new());
+        };
+        let mut names = vec![target.entry.base.to_lowercase()];
+        names.extend(
+            target
+                .entry
+                .aliases
+                .iter()
+                .map(|alias| alias.to_lowercase()),
+        );
+        names.retain(|name| !name.trim().is_empty());
+        names.sort();
+        names.dedup();
+        let files: Vec<(String, String, Vec<(u32, u32)>)> = index
+            .entries
+            .values()
+            .filter(|stored| stored.entry.note && stored.entry.rel != target_rel)
+            .map(|stored| {
+                (
+                    stored.entry.rel.clone(),
+                    stored.entry.path.clone(),
+                    stored.link_spans.clone(),
+                )
+            })
+            .collect();
+        (files, names)
+    };
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pattern = names
+        .iter()
+        .map(|name| regex::escape(name))
+        .collect::<Vec<_>>()
+        .join("|");
+    let re = RegexBuilder::new(&pattern)
+        .case_insensitive(true)
+        .unicode(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
+    let chunk = files.len().div_ceil(threads).max(1);
+    let mut out = Vec::new();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| {
+                let re = &re;
+                scope.spawn(move || {
+                    let mut found = Vec::new();
+                    for (rel, abs, spans) in part {
+                        let text = match std::fs::read(abs) {
+                            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                            Err(_) => continue,
+                        };
+                        let mut visible = mask_code_comments(&text).into_bytes();
+                        let limit = visible.len();
+                        for (start, end) in spans {
+                            blank(&mut visible, *start as usize, (*end as usize).min(limit));
+                        }
+                        let visible = String::from_utf8_lossy(&visible);
+                        let lines = line_spans(&text);
+                        for m in re.find_iter(&visible) {
+                            if !whole_word(&text, m.start(), m.end()) {
+                                continue;
+                            }
+                            let (start, end, excerpt) =
+                                excerpt_of(&text, &lines, m.start(), m.end());
+                            let name = Path::new(abs)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            let line = line_at(&lines, m.start());
+                            found.push(VaultMention {
+                                path: abs.clone(),
+                                rel: rel.clone(),
+                                name,
+                                line,
+                                excerpt,
+                                match_start: start,
+                                match_end: end,
+                            });
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        for handle in handles {
+            if let Ok(found) = handle.join() {
+                out.extend(found);
+            }
+        }
+    });
+    out.sort_by(|a, b| {
+        a.rel
+            .cmp(&b.rel)
+            .then(a.line.cmp(&b.line))
+            .then(a.match_start.cmp(&b.match_start))
+    });
+    Ok(out)
+}
+
+fn whole_word(text: &str, start: usize, end: usize) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let before = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    !before.is_some_and(word) && !after.is_some_and(word)
+}
+
+// --- Link parsing ---------------------------------------------------------
+
+fn wiki_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(!)?\[\[([^\]|#\n]*)(?:#([^\]|\n]*))?(?:\|([^\]\n]*))?\]\]")
+            .expect("wiki regex")
+    })
+}
+
+fn markdown_link_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(!)?\[([^\]\n]*)\]\(([^)\n]*)\)").expect("markdown link regex"))
+}
+
+fn reference_def_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?m)^ {0,3}\[([^\]\n]+)\]:[ \t]*(\S+)").expect("reference definition regex")
+    })
+}
+
+fn reference_use_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(!)?\[([^\]\n]+)\]\[([^\]\n]*)\]").expect("reference use regex"))
+}
+
+fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u32)>) {
+    let visible = mask_code_comments(text);
+    let lines = line_spans(text);
+    let mut links = Vec::new();
+    let mut spans = Vec::new();
+    let mut definitions: HashMap<String, String> = HashMap::new();
+    for cap in reference_def_re().captures_iter(&visible) {
+        let whole = cap.get(0).expect("whole definition");
+        let label = cap[1].trim().to_lowercase();
+        definitions.insert(label, cap[2].trim().to_owned());
+        spans.push((whole.start() as u32, whole.end() as u32));
+    }
+    for cap in wiki_re().captures_iter(&visible) {
+        let whole = cap.get(0).expect("whole wiki link");
+        spans.push((whole.start() as u32, whole.end() as u32));
+        let embed = cap.get(1).is_some();
+        let name = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_owned();
+        let anchor = cap
+            .get(3)
+            .map(|m| m.as_str())
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let clean = name.trim().trim_start_matches('/').replace('\\', "/");
+        let key = if clean.is_empty() {
+            format!("self:{}", rel.to_lowercase())
+        } else {
+            clean.to_lowercase()
+        };
+        let target = if embed {
+            RawTarget::Embed(name)
+        } else {
+            RawTarget::Wiki(name)
+        };
+        let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        links.push(RawLink {
+            line: line_at(&lines, whole.start()),
+            start,
+            end,
+            key,
+            target,
+            anchor,
+            excerpt,
+        });
+    }
+    for cap in markdown_link_re().captures_iter(&visible) {
+        let whole = cap.get(0).expect("whole markdown link");
+        spans.push((whole.start() as u32, whole.end() as u32));
+        // An image is not a link to a note.
+        if cap.get(1).is_some() {
+            continue;
+        }
+        let Some(destination) = markdown_destination(&cap[3]) else {
+            continue;
+        };
+        let Some(path) = markdown_target(root, rel, &destination) else {
+            continue;
+        };
+        if !is_note_path(&path) {
+            continue;
+        }
+        let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        links.push(RawLink {
+            line: line_at(&lines, whole.start()),
+            start,
+            end,
+            key: format!("md:{}", path_key(&path)),
+            target: RawTarget::Markdown(path),
+            anchor: destination_anchor(&cap[3]),
+            excerpt,
+        });
+    }
+    for cap in reference_use_re().captures_iter(&visible) {
+        let whole = cap.get(0).expect("whole reference link");
+        spans.push((whole.start() as u32, whole.end() as u32));
+        if cap.get(1).is_some() {
+            continue;
+        }
+        let label = if cap[3].trim().is_empty() {
+            &cap[2]
+        } else {
+            &cap[3]
+        };
+        let Some(destination) = definitions.get(&label.trim().to_lowercase()) else {
+            continue;
+        };
+        let Some(destination) = markdown_destination(destination) else {
+            continue;
+        };
+        let Some(path) = markdown_target(root, rel, &destination) else {
+            continue;
+        };
+        if !is_note_path(&path) {
+            continue;
+        }
+        let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        links.push(RawLink {
+            line: line_at(&lines, whole.start()),
+            start,
+            end,
+            key: format!("md:{}", path_key(&path)),
+            target: RawTarget::Markdown(path),
+            anchor: destination_anchor(&destination),
+            excerpt,
+        });
+    }
+    (links, spans)
+}
+
+fn is_note_path(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    lower.ends_with(".md") || lower.ends_with(".markdown")
+}
+
+fn destination_anchor(destination: &str) -> Option<String> {
+    let t = destination.trim();
+    let hash = t.find('#')?;
+    let anchor = &t[hash + 1..];
+    let end = anchor.find('?').unwrap_or(anchor.len());
+    let anchor = percent_decode(&anchor[..end]);
+    if anchor.is_empty() {
+        None
+    } else {
+        Some(anchor)
+    }
+}
+
+fn markdown_destination(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(rest) = text.strip_prefix('<') {
+        let end = rest.find('>')?;
+        return Some(percent_decode(&rest[..end]));
+    }
+    let end = text.find(char::is_whitespace).unwrap_or(text.len());
+    let destination = &text[..end];
+    if destination.is_empty() {
+        None
+    } else {
+        Some(percent_decode(destination))
+    }
+}
+
+fn markdown_target(root: &Path, from_rel: &str, destination: &str) -> Option<String> {
+    if destination.starts_with('#') {
+        return None;
+    }
+    let scheme = destination.find(':');
+    let slash = destination.find('/');
+    if let Some(colon) = scheme {
+        if slash.map_or(true, |slash| colon < slash) {
+            return None;
+        }
+    }
+    let hash = destination.find('#').unwrap_or(destination.len());
+    let query = destination.find('?').unwrap_or(destination.len());
+    let end = hash.min(query);
+    let target = &destination[..end];
+    if target.is_empty() || target.starts_with("//") {
+        return None;
+    }
+    let base = if target.starts_with('/') {
+        root.to_path_buf()
+    } else {
+        root.join(folder_of_rel(from_rel))
+    };
+    let joined = base.join(target.trim_start_matches('/'));
+    let normalized = normalize_path(&joined);
+    if !normalized.starts_with(root) {
+        return None;
+    }
+    Some(normalized.to_string_lossy().into_owned())
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            };
+            if let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(high * 16 + low);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// --- Text masking and line excerpts --------------------------------------
+
+fn blank(bytes: &mut [u8], from: usize, to: usize) {
+    for byte in bytes.iter_mut().take(to).skip(from) {
+        if *byte != b'\n' && *byte != b'\r' {
+            *byte = b' ';
+        }
+    }
+}
+
+/// The byte offsets where each line starts and ends (without its line ending).
+fn line_spans(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, byte) in bytes.iter().enumerate() {
+        if *byte == b'\n' {
+            let mut end = i;
+            if end > start && bytes[end - 1] == b'\r' {
+                end -= 1;
+            }
+            out.push((start, end));
+            start = i + 1;
+        }
+    }
+    let mut end = bytes.len();
+    if end > start && bytes[end - 1] == b'\r' {
+        end -= 1;
+    }
+    out.push((start, end));
+    out
+}
+
+fn line_at(lines: &[(usize, usize)], offset: usize) -> u32 {
+    lines
+        .partition_point(|(start, _)| *start <= offset)
+        .saturating_sub(1) as u32
+}
+
+fn utf16_len(text: &str) -> u32 {
+    text.encode_utf16().count() as u32
+}
+
+/// The excerpt of the line around `start..end`, trimmed, with the span's
+/// offsets in it.
+fn excerpt_of(
+    text: &str,
+    lines: &[(usize, usize)],
+    start: usize,
+    end: usize,
+) -> (u32, u32, String) {
+    let index = line_at(lines, start) as usize;
+    let (line_start, line_end) = lines.get(index).copied().unwrap_or((start, text.len()));
+    let mut from = line_start;
+    let mut to = line_end;
+    while from < to && text.as_bytes()[from].is_ascii_whitespace() {
+        from += 1;
+    }
+    while to > from && text.as_bytes()[to - 1].is_ascii_whitespace() {
+        to -= 1;
+    }
+    let span_start = start.clamp(from, to);
+    let span_end = end.clamp(span_start, to);
+    let excerpt = text[from..to].to_owned();
+    (
+        utf16_len(&text[from..span_start]),
+        utf16_len(&text[from..span_end]),
+        excerpt,
+    )
+}
+
+/// `text` with fenced code, inline code and `%%comments%%` blanked, keeping
+/// every offset and line break where it was.
+fn mask_code_comments(text: &str) -> String {
+    let mut out = text.as_bytes().to_vec();
+    let lines = line_spans(text);
+    let mut fence: Option<(u8, usize)> = None;
+    let mut comment = false;
+    for (start, end) in lines {
+        let line = &text[start..end];
+        if let Some((ch, length)) = fence {
+            blank(&mut out, start, end);
+            if closes_fence(line, ch, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if !comment {
+            if let Some(open) = fence_open(line) {
+                fence = Some(open);
+                blank(&mut out, start, end);
+                continue;
+            }
+        }
+        let bytes = line.as_bytes();
+        let mut k = 0;
+        while k < bytes.len() {
+            if comment {
+                if let Some(pos) = line[k..].find("%%") {
+                    let close = k + pos + 2;
+                    blank(&mut out, start + k, start + close);
+                    k = close;
+                    comment = false;
+                } else {
+                    blank(&mut out, start + k, end);
+                    k = bytes.len();
+                }
+            } else if bytes[k] == b'%' && k + 1 < bytes.len() && bytes[k + 1] == b'%' {
+                comment = true;
+                if let Some(pos) = line[k + 2..].find("%%") {
+                    let close = k + 2 + pos + 2;
+                    blank(&mut out, start + k, start + close);
+                    k = close;
+                    comment = false;
+                } else {
+                    blank(&mut out, start + k, end);
+                    k = bytes.len();
+                }
+            } else if bytes[k] == b'`' {
+                let mut n = 1;
+                while k + n < bytes.len() && bytes[k + n] == b'`' {
+                    n += 1;
+                }
+                let run = &line[k..k + n];
+                if let Some(pos) = line[k + n..].find(run) {
+                    let close = k + n + pos + n;
+                    blank(&mut out, start + k, start + close);
+                    k = close;
+                } else {
+                    blank(&mut out, start + k, end);
+                    k = bytes.len();
+                }
+            } else {
+                k += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+fn fence_open(line: &str) -> Option<(u8, usize)> {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let ch = *bytes.first()?;
+    if ch != b'`' && ch != b'~' {
+        return None;
+    }
+    let mut length = 0;
+    while length < bytes.len() && bytes[length] == ch {
+        length += 1;
+    }
+    if length < 3 {
+        return None;
+    }
+    if ch == b'`' && trimmed[length..].contains('`') {
+        return None;
+    }
+    Some((ch, length))
+}
+
+fn closes_fence(line: &str, ch: u8, length: usize) -> bool {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut run = 0;
+    while run < bytes.len() && bytes[run] == ch {
+        run += 1;
+    }
+    run >= length && trimmed[run..].trim().is_empty()
 }
 
 #[cfg(test)]
@@ -474,10 +1549,46 @@ mod tests {
 
     #[test]
     fn aliases_from_front_matter() {
-        assert_eq!(parse_aliases("---\naliases: [One, Two]\n---\n"), vec!["One", "Two"]);
+        assert_eq!(
+            parse_aliases("---\naliases: [One, Two]\n---\n"),
+            vec!["One", "Two"]
+        );
         assert_eq!(parse_aliases("---\nalias: Solo\n---\n"), vec!["Solo"]);
-        assert_eq!(parse_aliases("---\naliases:\n  - A\n  - \"B\"\n---\n"), vec!["A", "B"]);
-        assert_eq!(parse_aliases("pre\n---\naliases: [X]\n---\n"), Vec::<String>::new());
-        assert_eq!(parse_aliases("+++\naliases = [X]\n+++\n"), Vec::<String>::new());
+        assert_eq!(
+            parse_aliases("---\naliases:\n  - A\n  - \"B\"\n---\n"),
+            vec!["A", "B"]
+        );
+        assert_eq!(
+            parse_aliases("pre\n---\naliases: [X]\n---\n"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parse_aliases("+++\naliases = [X]\n+++\n"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn links_are_found_outside_code_and_comments() {
+        let text = "[[Note]] ![[image.png]] [Other](Other.md)\n\n`[[Code]]` %% [[Hidden]] %%\n\n```\n[[Fenced]]\n```\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        let keys: Vec<&str> = links.iter().map(|link| link.key.as_str()).collect();
+        assert_eq!(keys, vec!["note", "image.png", "md:/vault/other.md"]);
+    }
+
+    #[test]
+    fn mentions_skip_code_and_links() {
+        let text = "Note here.\n\n`Note` and [[Note]].\n\n```\nNote\n```\n\n[Note](Note.md)\n";
+        let visible = mask_code_comments(text);
+        let (_, spans) = parse_links(text, Path::new("/vault"), "Other.md");
+        let mut bytes = visible.into_bytes();
+        for (start, end) in spans {
+            blank(&mut bytes, start as usize, end as usize);
+        }
+        let visible = String::from_utf8(bytes).expect("utf8");
+        assert!(visible.contains("Note here."));
+        assert!(!visible.contains("`Note`"));
+        assert!(!visible.contains("[[Note]]"));
+        assert!(!visible.contains("[Note](Note.md)"));
     }
 }

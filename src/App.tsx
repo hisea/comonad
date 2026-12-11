@@ -27,6 +27,8 @@ import { absoluteIn } from "./annotations/paths";
 import { agentConfig } from "./annotations/connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./code/CodeView";
 import { DiagramEngineView } from "./markdown/Diagram";
+import { BacklinksPanel } from "./notes/BacklinksPanel";
+import { backlinksFor } from "./notes/backlinks";
 import { DiffPane } from "./diff/DiffPane";
 import {
   type AppCommand,
@@ -346,6 +348,9 @@ function FolderView(props: {
     memory.dispose();
   });
   const openFile = signal<string | null>(null);
+  // The open note's backlinks and unlinked mentions, kept in step with the vault.
+  const backlinks = backlinksFor(() => openFile(), () => props.path);
+  const showBacklinks = signal(false);
   const activeSession = computed((): FileSession | null => {
     const file = openFile();
     return file ? sessions.get(file) : null;
@@ -675,6 +680,15 @@ function FolderView(props: {
         }),
       },
       {
+        id: "backlinks.show",
+        title: "Show Backlinks",
+        category: "Backlinks",
+        key: "mod+shift+b",
+        keyOptions: { when: "always" },
+        when: () => openFile() !== null,
+        run: () => showBacklinks.update((v) => !v),
+      },
+      {
         id: "changes.show",
         title: "Show Changes",
         category: "Changes",
@@ -802,6 +816,16 @@ function FolderView(props: {
             {pending() > 0 ? `Annotations · ${pending()}` : "Annotations"}
           </Text>
         </Button>
+        <Button
+          testID="toggle-backlinks"
+          accessibilityLabel="Backlinks"
+          onPress={() => showBacklinks.update((v) => !v)}
+          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showBacklinks() ? "bg-accent" : ""}`}
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
+            {backlinks.count() > 0 ? `Backlinks · ${backlinks.count()}` : "Backlinks"}
+          </Text>
+        </Button>
       </View>
       <If when={showUnsaved() && unsaved().length > 0}>
         <UnsavedPanel root={props.path} files={unsaved()} onOpen={(file) => void open(file)} />
@@ -896,6 +920,15 @@ function FolderView(props: {
                 showSearch.set(false);
                 searchQuery.set(null);
               }}
+            />
+          </View>
+        </If>
+        <If when={showBacklinks()}>
+          <View class="w-72 border-l border-border">
+            <BacklinksPanel
+              file={openFile()}
+              state={backlinks}
+              onOpen={(file, line) => showFile(file, { line, source: true })}
             />
           </View>
         </If>

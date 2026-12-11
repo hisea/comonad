@@ -10,7 +10,7 @@
 
 import { signal, type Signal } from "nsh";
 import fs from "fs/promises";
-import { Vault, type VaultEntry, type VaultIndex } from "comonad-native";
+import { Vault, type VaultBacklink, type VaultEntry, type VaultIndex, type VaultMention } from "comonad-native";
 
 /** What a wikilink names: the file it resolved to, and the part of it to show. */
 export interface WikiTarget {
@@ -38,6 +38,10 @@ export interface VaultState {
   resolve(name: string, anchor: string | null, from: string): WikiTarget;
   /** Resolves an embed's file by name; images and other attachments are not notes. */
   resolveAttachment(name: string, from: string): WikiTarget;
+  /** The notes that link to `path`, in line order; the note itself is not one. */
+  backlinks(path: string): Promise<VaultBacklink[]>;
+  /** The notes that mention `path`'s name or aliases as plain text. */
+  unlinked(path: string): Promise<VaultMention[]>;
   /** The text of a note, once it has been read: for an embed. */
   text(path: string): string | null;
   /** Reads `path` if needed and resolves when its text is there (or `null`). */
@@ -57,113 +61,22 @@ export function isImageName(name: string): boolean {
   return dot > 0 && IMAGE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
-/** A file's folder, in a vault's relative paths. */
-function folderOf(rel: string): string {
-  const slash = rel.lastIndexOf("/");
-  return slash < 0 ? "" : rel.slice(0, slash);
-}
-
-/** The name part of a note link (`Note`, `folder/Note.md`) without its extension. */
-function noteStem(name: string): string {
-  return name.toLowerCase().replace(/\.(md|markdown)$/, "");
-}
-
 /** The folder of an absolute path, for comparing with a vault entry's. */
 function absoluteFolder(path: string): string {
   const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return slash < 0 ? "" : path.slice(0, slash);
 }
 
-/** The shorter of two paths, by folder depth then length. */
-function nearer(a: VaultEntry, b: VaultEntry): VaultEntry {
-  const depth = (rel: string) => rel.split("/").length;
-  return depth(a.rel) < depth(b.rel) || (depth(a.rel) === depth(b.rel) && a.rel.length <= b.rel.length) ? a : b;
-}
-
-/** The best of `candidates`: one in `folder` first, then the shortest path. */
-function choose(candidates: readonly VaultEntry[], folder: string): VaultEntry | null {
-  if (candidates.length === 0) return null;
-  const same = candidates.filter((e) => folderOf(e.rel) === folder);
-  const pool = same.length ? same : candidates;
-  return pool.reduce((best, e) => nearer(e, best));
-}
-
-/** The maps one index snapshot resolves names from. */
-export interface VaultLookup {
-  notesByStem: Map<string, VaultEntry[]>;
-  notesByAlias: Map<string, VaultEntry[]>;
-  notesByRel: Map<string, VaultEntry>;
-  filesByName: Map<string, VaultEntry[]>;
-  filesByRel: Map<string, VaultEntry>;
-}
-
-function push<K>(map: Map<K, VaultEntry[]>, key: K, entry: VaultEntry) {
-  const list = map.get(key);
-  if (list) list.push(entry);
-  else map.set(key, [entry]);
-}
-
-/** Builds the name maps of `entries`. */
-export function lookupFor(entries: readonly VaultEntry[]): VaultLookup {
-  const lookup: VaultLookup = {
-    notesByStem: new Map(),
-    notesByAlias: new Map(),
-    notesByRel: new Map(),
-    filesByName: new Map(),
-    filesByRel: new Map(),
-  };
-  for (const entry of entries) {
-    const rel = entry.rel.toLowerCase();
-    lookup.filesByRel.set(rel, entry);
-    push(lookup.filesByName, entry.name.toLowerCase(), entry);
-    if (entry.note) {
-      lookup.notesByRel.set(rel, entry);
-      lookup.notesByRel.set(rel.replace(/\.(md|markdown)$/, ""), entry);
-      push(lookup.notesByStem, entry.base.toLowerCase(), entry);
-      for (const alias of entry.aliases) push(lookup.notesByAlias, alias.toLowerCase(), entry);
-    }
-  }
-  return lookup;
-}
-
-/** Resolves a path inside a vault: an explicit vault path first, else by name. */
-export function resolveEntry(lookup: VaultLookup, name: string, from: string, notesOnly: boolean): VaultEntry | null {
-  const clean = name.trim().replace(/^\/+/, "").replace(/\\/g, "/");
-  if (clean === "") return null;
-  const folder = folderOf(from);
-  const lower = clean.toLowerCase();
-  if (clean.includes("/")) {
-    if (notesOnly) {
-      const direct =
-        lookup.notesByRel.get(lower) ??
-        lookup.notesByRel.get(lower.replace(/\.md$/, "")) ??
-        lookup.notesByRel.get(`${lower}.md`);
-      if (direct) return direct;
-    } else {
-      const direct = lookup.filesByRel.get(lower) ?? lookup.filesByRel.get(`${lower}.md`);
-      if (direct) return direct;
-    }
-  }
-  if (notesOnly) {
-    const stem = noteStem(lower);
-    return (
-      choose(lookup.notesByStem.get(stem) ?? [], folder) ??
-      choose(lookup.notesByAlias.get(lower) ?? [], folder) ??
-      choose(lookup.notesByAlias.get(stem) ?? [], folder)
-    );
-  }
-  return (
-    choose(lookup.filesByName.get(lower) ?? [], folder) ??
-    choose(lookup.notesByStem.get(noteStem(lower)) ?? [], folder)
-  );
+/** `path` from the vault root, when it is inside it; else its name. */
+function relativeToRoot(root: string, path: string): string {
+  const prefix = root.endsWith("/") ? root : `${root}/`;
+  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 
 /** The index state of one open folder: shared by the note and its embeds. */
 interface Session {
   state: VaultState;
   id: string | null;
-  lookup: VaultLookup;
-  entries: VaultEntry[];
   texts: Map<string, string | null>;
   loading: Map<string, Promise<string | null>>;
   timer: ReturnType<typeof setInterval> | undefined;
@@ -177,8 +90,6 @@ interface Session {
 const sessions = new Map<string, Session>();
 
 function apply(session: Session, index: VaultIndex) {
-  session.lookup = lookupFor(index.entries);
-  session.entries = index.entries;
   session.state.root = index.root;
   session.state.vault = index.vault;
   session.state.attachmentFolder = index.attachmentFolder;
@@ -208,19 +119,11 @@ function refreshOf(session: Session) {
     .then((change) => {
       if (session.disposed || session.id !== id || change.missing) return;
       if (change.entries.length === 0 && change.removed.length === 0) return;
-      const byRel = new Map(session.entries.map((e) => [e.rel, e]));
-      for (const entry of change.entries) {
-        byRel.set(entry.rel, entry);
-        session.texts.delete(entry.path);
-      }
+      for (const entry of change.entries) session.texts.delete(entry.path);
       for (const rel of change.removed) {
-        const entry = byRel.get(rel);
+        const entry = change.entries.find((e) => e.rel === rel);
         if (entry) session.texts.delete(entry.path);
-        byRel.delete(rel);
       }
-      const entries = [...byRel.values()];
-      session.lookup = lookupFor(entries);
-      session.entries = entries;
       session.version.update((n) => n + 1);
     })
     .catch(() => {
@@ -248,8 +151,6 @@ export function vaultFor(root: string | null, file: string): VaultState {
   const version = signal(0);
   const current: Session = {
     id: null,
-    lookup: lookupFor([]),
-    entries: [],
     texts: new Map(),
     loading: new Map(),
     timer: undefined,
@@ -266,18 +167,22 @@ export function vaultFor(root: string | null, file: string): VaultState {
         if (name.trim() === "") {
           return { path: from, anchor, name, note: true };
         }
-        const entry = resolveEntry(current.lookup, name, relativeToRoot(current.state.root, from), true);
-        return { path: entry?.path ?? null, anchor, name, note: true };
+        if (!current.id) return { path: null, anchor, name, note: true };
+        const target = Vault.resolve(current.id, name, relativeToRoot(current.state.root, from), true);
+        return { path: target.path ?? null, anchor, name, note: target.note };
       },
       resolveAttachment(name, from) {
-        const folder = current.state.attachmentFolder;
-        if (folder && !name.includes("/")) {
-          const rel = `${folder}/${name}`.toLowerCase();
-          const preferred = current.lookup.filesByRel.get(rel) ?? current.lookup.filesByRel.get(`${rel}.md`);
-          if (preferred) return { path: preferred.path, anchor: null, name, note: preferred.note };
-        }
-        const entry = resolveEntry(current.lookup, name, relativeToRoot(current.state.root, from), false);
-        return { path: entry?.path ?? null, anchor: null, name, note: entry?.note === true };
+        if (!current.id) return { path: null, anchor: null, name, note: false };
+        const target = Vault.resolveAttachment(current.id, name, relativeToRoot(current.state.root, from));
+        return { path: target.path ?? null, anchor: null, name, note: target.note };
+      },
+      backlinks(path) {
+        if (!current.id) return Promise.resolve([]);
+        return Vault.backlinks(current.id, path).catch(() => []);
+      },
+      unlinked(path) {
+        if (!current.id) return Promise.resolve([]);
+        return Vault.unlinked(current.id, path).catch(() => []);
       },
       text(path) {
         return current.texts.get(path) ?? null;
@@ -321,16 +226,10 @@ export function vaultFor(root: string | null, file: string): VaultState {
   };
   sessions.set(key, current);
   void indexOf(current, file, location.root);
-  // A vault may be edited while it is read: names and aliases follow.
-  current.timer = setInterval(() => refreshOf(current), 2000);
+  // A vault may be edited while it is read: names, aliases and links follow.
+  current.timer = setInterval(() => refreshOf(current), 500);
   return current.state;
 }
 
-/** `path` from the vault root, when it is inside it; else its name. */
-function relativeToRoot(root: string, path: string): string {
-  const prefix = root.endsWith("/") ? root : `${root}/`;
-  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
-}
-
 /** Types the app re-exports from the native module, for tests and the vault. */
-export type { VaultEntry, VaultIndex };
+export type { VaultBacklink, VaultEntry, VaultIndex, VaultMention };

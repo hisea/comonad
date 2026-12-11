@@ -55,6 +55,8 @@ function emptyVault(): VaultState {
     version: () => 1,
     resolve: (name, anchor) => ({ path: null, anchor, name, note: true }),
     resolveAttachment: (name) => ({ path: null, anchor: null, name, note: false }),
+    backlinks: async () => [],
+    unlinked: async () => [],
     text: () => null,
     load: async () => null,
     dispose: () => {},
