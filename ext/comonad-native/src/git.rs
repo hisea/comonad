@@ -1131,8 +1131,6 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
                 format!("{}\n", worktree.join(".git").display()),
             )
             .map_err(|e| e.to_string())?;
-            std::fs::write(admin_dir.join("HEAD"), "ref: refs/heads/main\n")
-                .map_err(|e| e.to_string())?;
         }
         Ok(())
     };

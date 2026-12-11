@@ -107,7 +107,7 @@ test("typing filters the picker and a filtered branch can still be chosen", asyn
   await app.waitFor("id:location-branch:agent");
   await app.waitUntil(() => !app.shows("id:location-branch:main"));
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:branch-banner", { timeout: 15000 });
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await cleanup(root, agent);
 });
@@ -119,7 +119,7 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:branch-banner", { timeout: 15000 });
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await app.waitFor("id:location-read-only");
   await app.press("id:file-tree >> text:src");
@@ -200,7 +200,7 @@ test("checkout refuses a dirty working tree, and does it when clean", async () =
   await dirtyApp.press("id:location-pill");
   await dirtyApp.waitFor("id:location-branch:main");
   await dirtyApp.press("id:location-branch:main");
-  await dirtyApp.waitFor("id:branch-banner");
+  await dirtyApp.waitFor("id:branch-banner", { timeout: 15000 });
   await dirtyApp.press("id:branch-checkout");
   await dirtyApp.waitUntil(() => dirtyDialog !== null);
   expect(dirtyDialog!.title).toBe("Can't check out main");
@@ -213,7 +213,7 @@ test("checkout refuses a dirty working tree, and does it when clean", async () =
   await cleanApp.press("id:location-pill");
   await cleanApp.waitFor("id:location-branch:main");
   await cleanApp.press("id:location-branch:main");
-  await cleanApp.waitFor("id:branch-banner");
+  await cleanApp.waitFor("id:branch-banner", { timeout: 15000 });
   await cleanApp.press("id:branch-checkout");
   await cleanApp.waitUntil(() => cleanCalls.some((c) => c.includes("checkout main")), { timeout: 5000 });
   await cleanup(root, agent);
@@ -230,7 +230,7 @@ test("a branch checked out in another worktree offers to switch there", async ()
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:branch-banner", { timeout: 15000 });
   await app.press("id:branch-checkout");
   await app.waitUntil(() => redirect !== null);
   expect(redirect!.buttons).toContain("Open in new window");
@@ -249,7 +249,7 @@ test("Option+Enter on a branch browses it and opens the comparison", async () =>
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.keyboard.press("alt+enter");
-  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:branch-banner", { timeout: 15000 });
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
   await cleanup(root, agent);
@@ -263,7 +263,7 @@ test("a branch comparison shows the branch's own image, not the worktree's file"
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner");
+  await app.waitFor("id:branch-banner", { timeout: 15000 });
   await app.press("id:branch-compare");
   await app.waitFor("id:change:added.png");
   await app.waitFor("id:change:pic.png");

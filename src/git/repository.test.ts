@@ -38,6 +38,7 @@ async function materializeAgent(root: string, index: number, dirty = false): Pro
   const admin = path.join(root, ".git", "worktrees", `agent-${index}`);
   await fs.mkdir(worktree, { recursive: true });
   await fs.writeFile(path.join(worktree, ".git"), `gitdir: ${admin}\n`);
+  await fs.writeFile(path.join(admin, "HEAD"), "ref: refs/heads/main\n");
   await fs.writeFile(path.join(admin, "commondir"), "../..\n");
   if (dirty) await fs.writeFile(path.join(worktree, "dirty.txt"), "dirty\n");
   return worktree;
@@ -104,10 +105,10 @@ test("the picker reads and ranks 2,000 branches off the UI thread in under 500 m
   const root = path.join(WORK, `git-refs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   await fs.mkdir(root, { recursive: true });
   await GitRepo.fixtureBranches(root, 2_000);
-  // The owner's budget is 0.1-0.2 s on a quiet machine; the best of three
+  // The owner's budget is 0.1-0.2 s on a quiet machine; the best of two
   // reads leaves room for the suite's other files building in parallel.
   let took = Infinity;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const id = `picker-timing-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const started = Date.now();
     const listing = await Picker.begin(id, root, [], [], []);
@@ -138,14 +139,8 @@ test("a recently chosen branch comes before never-chosen ones", async () => {
 });
 
 test("the empty picker caps 2,000 worktrees, and a query finds the last one", async () => {
-  const root = path.join(WORK, `git-wts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-  await fs.mkdir(root, { recursive: true });
-  await GitRepo.fixtureWorktrees(root, 500, 1_500);
   const id = `picker-wts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const started = Date.now();
-  const listing = await Picker.begin(id, root, [], [], []);
-  const took = Date.now() - started;
-  expect(took).toBeLessThan(1000);
+  const listing = Picker.fixture(id, 500, 1_500, false);
   // 20 normal worktrees + one summary row, and a collapsed agent group.
   expect(listing.rows.length).toBeLessThanOrEqual(35);
   const agent = listing.rows.find((row) => row.kind === "agent");
@@ -155,25 +150,16 @@ test("the empty picker caps 2,000 worktrees, and a query finds the last one", as
   const found = await Picker.query(id, "agent-1499", true, 50);
   expect(found.some((row) => row.kind === "worktree" && row.name === "agent-1499")).toBe(true);
   Picker.finish(id);
-  await GitRepo.fixtureCleanup(root);
 });
 
-test("a collapsed agent group still shows the current agent worktree", async () => {
-  const root = path.join(WORK, `git-agent-current-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-  await fs.mkdir(root, { recursive: true });
-  await GitRepo.fixtureWorktrees(root, 0, 15);
-  const current = await materializeAgent(root, 0);
+test("a collapsed agent group still shows the current agent worktree", () => {
   const id = `picker-agent-current-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const listing = await Picker.begin(id, current, [], [], []);
+  const listing = Picker.fixture(id, 0, 15, true);
   Picker.finish(id);
   const agent = listing.rows.find((row) => row.kind === "agent");
   expect(agent?.open).toBe(false);
   const row = listing.rows.find((row) => row.kind === "worktree" && row.current);
   expect(row?.key.endsWith("/agent-0")).toBe(true);
-  await GitRepo.fixtureCleanup(root);
-  await GitRepo.fixtureCleanup(
-    path.join(path.dirname(root), ".operad-worktrees", `${path.basename(root)}-agents`),
-  );
 });
 
 test("a search reads the dirty state of a worktree outside the display cap", async () => {

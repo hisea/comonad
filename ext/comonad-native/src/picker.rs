@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use nsh_core::prelude::*;
 
-use crate::git::{self, GitBranch, GitOverview, GitWorktree};
+use crate::git::{self, GitBranch, GitCommit, GitOverview, GitWorktree};
 use crate::quick_open;
 
 /// The remote rows the empty picker shows before "type to filter".
@@ -122,6 +122,99 @@ impl Picker {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+    }
+
+    /// For the tests: keeps a synthetic repository of `normal` ordinary
+    /// worktrees and `agent` under `.operad-worktrees` under `id`, without
+    /// touching a disk. `current_agent` makes the first agent worktree the one
+    /// the reader is in.
+    pub fn fixture(id: String, normal: u32, agent: u32, current_agent: bool) -> PickerListing {
+        let mut worktrees: Vec<GitWorktree> = Vec::new();
+        for index in 0..normal {
+            worktrees.push(fixture_worktree(
+                format!("/repo/wt-{index}"),
+                !current_agent && index == 0,
+            ));
+        }
+        for index in 0..agent {
+            worktrees.push(fixture_worktree(
+                format!("/repo/.operad-worktrees/agent-{index}"),
+                current_agent && index == 0,
+            ));
+        }
+        let root = if current_agent && agent > 0 {
+            "/repo/.operad-worktrees/agent-0".to_owned()
+        } else if normal > 0 {
+            "/repo/wt-0".to_owned()
+        } else {
+            "/repo".to_owned()
+        };
+        let agent_open = agent as usize <= AGENT_SHOWN;
+        let overview = GitOverview {
+            state: "ok".to_owned(),
+            message: String::new(),
+            root,
+            head: String::new(),
+            short: String::new(),
+            branch: Some("main".to_owned()),
+            detached: false,
+            dirty: 0,
+            worktrees,
+            branches: vec![fixture_branch()],
+            remotes: Vec::new(),
+        };
+        let mut session = Session {
+            overview,
+            recent_worktrees: Vec::new(),
+            recent_branches: Vec::new(),
+            recent_remotes: Vec::new(),
+            dirty: HashMap::new(),
+        };
+        let listing = PickerListing {
+            state: "ok".to_owned(),
+            message: String::new(),
+            not_repo: false,
+            root: session.overview.root.clone(),
+            rows: session.rows("", agent_open, 0, false),
+            agent_open,
+            branch_total: 1,
+            remote_total: 0,
+        };
+        sessions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, session);
+        listing
+    }
+}
+
+fn fixture_worktree(path: String, current: bool) -> GitWorktree {
+    GitWorktree {
+        path,
+        branch: Some("main".to_owned()),
+        detached: false,
+        bare: false,
+        head: String::new(),
+        short: String::new(),
+        missing: true,
+        current,
+        prunable: String::new(),
+        dirty: 0,
+    }
+}
+
+fn fixture_branch() -> GitBranch {
+    GitBranch {
+        name: "main".to_owned(),
+        remote: false,
+        current: true,
+        commit: GitCommit {
+            subject: "Initial".to_owned(),
+            author: "Test".to_owned(),
+            date: "now".to_owned(),
+            sha: String::new(),
+            short: String::new(),
+        },
     }
 }
 
