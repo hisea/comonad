@@ -40,7 +40,7 @@ export interface FolderAnnotations {
   /** Makes the handled annotation `id` pending again, without the agent's reply (as `reopen` over MCP does). */
   reopen(id: string): void;
   /** Finds the annotations of the file at `path` (relative, "/") again in `text`, its current text. */
-  anchorFile(path: string, text: string): void;
+  anchorFile(path: string, text: string): Promise<void>;
   /** Resolves once every change so far is in the store. */
   saved(): Promise<void>;
   /** Takes in what others changed in the store now, without waiting for the next poll. */
@@ -75,6 +75,8 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
   // What the store had when it was last read or written, and its version then.
   let base: readonly Annotation[] = [];
   let known: StoreVersion | null = null;
+  // The last anchoring of each file: a slower earlier read must not overwrite it.
+  const anchoring = new Map<string, number>();
 
   const save = () => {
     if (dir === null) return;
@@ -209,20 +211,33 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
       list.update((l) => l.map((x) => (x.id === id ? ({ ...rest, status: "pending" } as Annotation) : x)));
       save();
     },
-    anchorFile(path, text) {
-      untracked(() => {
-        const mine = list().filter((a) => a.path === path);
-        const anchored = anchorAll(mine, text);
-        const moved = new Map<string, Annotation>();
-        anchored.forEach((r, i) => {
-          if (r.annotation !== mine[i]) moved.set(r.annotation.id, r.annotation);
-        });
-        batch(() => {
-          if (moved.size > 0) list.update((l) => l.map((a) => moved.get(a.id) ?? a));
-          setStale(path, anchored.filter((r) => r.stale).map((r) => r.annotation.id));
-        });
-        if (moved.size > 0) save();
+    async anchorFile(path, text) {
+      const n = (anchoring.get(path) ?? 0) + 1;
+      anchoring.set(path, n);
+      const mine = untracked(() => list().filter((a) => a.path === path));
+      const anchored = await anchorAll(mine, text);
+      if (anchoring.get(path) !== n) return;
+      const moved = new Map<string, Annotation>();
+      anchored.forEach((r, i) => {
+        if (r.annotation !== mine[i]) moved.set(r.annotation.id, r.annotation);
       });
+      batch(() => {
+        // The list may have changed while the search ran (an agent handled an
+        // annotation, the user set a status): keep those fields and take only
+        // the place and context from the anchored copy.
+        if (moved.size > 0) {
+          list.update((l) =>
+            l.map((a) => {
+              const found = moved.get(a.id);
+              return found
+                ? { ...a, range: found.range, before: found.before, after: found.after, quote: found.quote }
+                : a;
+            }),
+          );
+        }
+        setStale(path, anchored.filter((r) => r.stale).map((r) => r.annotation.id));
+      });
+      if (moved.size > 0) save();
     },
     saved: async () => {
       // A save queued while waiting is waited for too.

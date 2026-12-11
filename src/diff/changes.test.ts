@@ -9,6 +9,7 @@ import {
   readBaseChoices,
   readChanges,
 } from "./changes";
+import { GitParse } from "comonad-native";
 import { type Git, type GitOutput, gitCwd } from "./git";
 
 // Output recorded from git 2.53 on a repository whose `app` folder has every
@@ -40,8 +41,8 @@ const STATUS_ROOT =
 const DIFF_APP = "D\0app/gone.rs\0A\0app/moved-in.txt\0M\0app/src/main.rs\0A\0app/staged.rs\0R100\0app/old.txt\0app/日本 ü.txt\0";
 const UNTRACKED_APP = "app/new file.rs\0app/src/ünï.rs\0";
 
-test("parseStatus: every kind, against HEAD, relative to the folder", () => {
-  expect(parseStatus(STATUS_APP, "app/")).toEqual([
+test("parseStatus: every kind, against HEAD, relative to the folder", async () => {
+  expect(await parseStatus(STATUS_APP, "app/")).toEqual([
     { path: "gone.rs", kind: "deleted" },
     { path: "moved-in.txt", kind: "added" },
     { path: "new file.rs", kind: "added" },
@@ -53,16 +54,16 @@ test("parseStatus: every kind, against HEAD, relative to the folder", () => {
   ]);
 });
 
-test("parseStatus: a rename from outside the folder names its origin with ../", () => {
-  expect(parseStatus(STATUS_ROOT, "")).toContainEqual({ path: "app/moved-in.txt", kind: "renamed", from: "top.txt" });
-  const inApp = parseStatus(STATUS_ROOT, "app/");
+test("parseStatus: a rename from outside the folder names its origin with ../", async () => {
+  expect(await parseStatus(STATUS_ROOT, "")).toContainEqual({ path: "app/moved-in.txt", kind: "renamed", from: "top.txt" });
+  const inApp = await parseStatus(STATUS_ROOT, "app/");
   expect(inApp).toContainEqual({ path: "moved-in.txt", kind: "renamed", from: "../top.txt" });
-  expect(parseStatus("2 R. N... 100644 100644 100644 a a R90 a/b/x.rs\0a/c/y.rs\0", "a/b/")).toEqual([
+  expect(await parseStatus("2 R. N... 100644 100644 100644 a a R90 a/b/x.rs\0a/c/y.rs\0", "a/b/")).toEqual([
     { path: "x.rs", kind: "renamed", from: "../c/y.rs" },
   ]);
 });
 
-test("parseStatus: unstaged deletion, both-modified, unmerged, rename then deleted, headers", () => {
+test("parseStatus: unstaged deletion, both-modified, unmerged, rename then deleted, headers", async () => {
   const out =
     "# branch.oid abc\0" +
     "1 .D N... 100644 100644 000000 a a gone too.rs\0" +
@@ -73,7 +74,7 @@ test("parseStatus: unstaged deletion, both-modified, unmerged, rename then delet
     "2 RM N... 100644 100644 100644 a a R80 new name.rs\0old name.rs\0" +
     "2 C. N... 100644 100644 100644 a a C100 copy.rs\0orig.rs\0" +
     "! ignored.log\0";
-  expect(parseStatus(out)).toEqual([
+  expect(await parseStatus(out)).toEqual([
     { path: "both.rs", kind: "modified" },
     { path: "conflict.rs", kind: "modified" },
     { path: "copy.rs", kind: "added" },
@@ -93,39 +94,39 @@ const STATUS_RECREATED =
 const STATUS_RECREATED_DA =
   "1 DA N... 100644 000000 100644 78981922613b2afb6025042ff6bd878ac1994e85 0000000000000000000000000000000000000000 f.txt\0";
 
-test("parseStatus: a staged deletion with the file back on disk is modified, not deleted", () => {
-  expect(parseStatus(STATUS_RECREATED)).toEqual([
+test("parseStatus: a staged deletion with the file back on disk is modified, not deleted", async () => {
+  expect(await parseStatus(STATUS_RECREATED)).toEqual([
     { path: "f.txt", kind: "modified" },
     { path: "g.txt", kind: "deleted" },
   ]);
-  expect(parseStatus(STATUS_RECREATED_DA)).toEqual([{ path: "f.txt", kind: "modified" }]);
-  expect(parseStatus("1 DM N... 100644 000000 100644 a b f.txt\0")).toEqual([{ path: "f.txt", kind: "modified" }]);
+  expect(await parseStatus(STATUS_RECREATED_DA)).toEqual([{ path: "f.txt", kind: "modified" }]);
+  expect(await parseStatus("1 DM N... 100644 000000 100644 a b f.txt\0")).toEqual([{ path: "f.txt", kind: "modified" }]);
 });
 
-test("parseStatus: nothing changed", () => {
-  expect(parseStatus("")).toEqual([]);
+test("parseStatus: nothing changed", async () => {
+  expect(await parseStatus("")).toEqual([]);
 });
 
-test("parseNameStatus and parseUntracked: against a branch's merge base", () => {
-  expect(parseNameStatus(DIFF_APP, "app/")).toEqual([
+test("parseNameStatus and parseUntracked: against a branch's merge base", async () => {
+  expect(await parseNameStatus(DIFF_APP, "app/")).toEqual([
     { path: "gone.rs", kind: "deleted" },
     { path: "moved-in.txt", kind: "added" },
     { path: "src/main.rs", kind: "modified" },
     { path: "staged.rs", kind: "added" },
     { path: "日本 ü.txt", kind: "renamed", from: "old.txt" },
   ]);
-  expect(parseUntracked(UNTRACKED_APP, "app/")).toEqual([
+  expect(await parseUntracked(UNTRACKED_APP, "app/")).toEqual([
     { path: "new file.rs", kind: "added" },
     { path: "src/ünï.rs", kind: "added" },
   ]);
-  expect(parseNameStatus("C75\0a.rs\0b.rs\0T\0link\0U\0c.rs\0")).toEqual([
+  expect(await parseNameStatus("C75\0a.rs\0b.rs\0T\0link\0U\0c.rs\0")).toEqual([
     { path: "b.rs", kind: "added" },
     { path: "c.rs", kind: "modified" },
     { path: "link", kind: "modified" },
   ]);
 });
 
-test("parseBranches leaves out remote HEADs and marks the current branch", () => {
+test("parseBranches leaves out remote HEADs and marks the current branch", async () => {
   const out = "*refs/heads/agent\n refs/heads/main\n refs/remotes/origin/HEAD\n refs/remotes/origin/main\n";
   expect(parseBranches(out)).toEqual([
     { name: "agent", current: true },
@@ -134,7 +135,7 @@ test("parseBranches leaves out remote HEADs and marks the current branch", () =>
   ]);
 });
 
-test("parseLog splits hash, short hash and subject", () => {
+test("parseLog splits hash, short hash and subject", async () => {
   const out = "b9680b4bcbd8bb1f1f1dc3d0ae098eb74f195e81\x1fb9680b4\x1fbase\nc0ffee00\x1fc0ffee0\x1fFix: a, b and c\n";
   expect(parseLog(out)).toEqual([
     { hash: "b9680b4bcbd8bb1f1f1dc3d0ae098eb74f195e81", short: "b9680b4", subject: "base" },
@@ -142,7 +143,7 @@ test("parseLog splits hash, short hash and subject", () => {
   ]);
 });
 
-test("changesByPath keys absolute paths in NFC", () => {
+test("changesByPath keys absolute paths in NFC", async () => {
   const decomposed = "ü.rs"; // "ü" as u + combining diaeresis
   const map = changesByPath("/r", [{ path: `src/${decomposed}`, kind: "added" }]);
   expect(map.get("/r/src/ü.rs".normalize("NFC"))).toBe("added");
@@ -287,7 +288,31 @@ test("readChanges against a commit: a file deleted from the index and written ag
   });
 });
 
-test("gitCwd is the data directory, else the tests' write root", () => {
+test("gitCwd is the data directory, else the tests' write root", async () => {
   expect(gitCwd("/data/app.comonad")).toBe("/data/app.comonad");
   expect(gitCwd(null)).toBe("/tmp/comonad-tests");
+});
+
+test("2,000 changed files and 100,000 ls-files paths are parsed in under 100 ms", async () => {
+  let status = "";
+  for (let i = 0; i < 2_000; i++) status += `1 .M N... 100644 100644 100644 a b src/file-${i}.ts\0`;
+  let files = "";
+  for (let i = 0; i < 100_000; i++) files += `src/feature-${i % 97}/File${i}.ts\0`;
+  const started = performance.now();
+  const changes = await parseStatus(status);
+  const listed = await GitParse.lsFiles(files);
+  const elapsed = performance.now() - started;
+  console.log(`git parse: 2,000 changes + 100,000 paths in ${elapsed.toFixed(1)} ms`);
+  expect(changes.length).toBe(2_000);
+  expect(listed.length).toBe(100_000);
+  expect(elapsed).toBeLessThan(100);
+});
+
+test("an unchanged changes read reuses the last result without parsing again", async () => {
+  const git = fakeGit({ "rev-parse --show-prefix": { stdout: "app/\n" }, [STATUS_ARGS]: { stdout: STATUS_APP } });
+  const cache = { base: null, signature: "", result: null } as import("./changes").ChangesCache;
+  const first = await readChanges(git, { kind: "head" }, cache);
+  const second = await readChanges(git, { kind: "head" }, cache);
+  expect(second).toBe(first);
+  expect(git.calls.length).toBe(4);
 });

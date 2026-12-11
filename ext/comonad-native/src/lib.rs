@@ -10,11 +10,16 @@
 //! 0.9.0, and the app's host is a GUI, so the server is a small program of its
 //! own. The app reaches it only through `Mcp`, for its tests.
 
+pub mod anchors;
+pub mod changed_lines;
 pub mod fonts;
+pub mod git_parse;
 pub mod highlight;
 pub mod images;
 pub mod mcp;
+pub mod quick_open;
 pub mod search;
+pub mod tree_watch;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -31,7 +36,12 @@ fn native(registry: &mut Registry) {
         .module::<images::Images>()
         .module::<fonts::Fonts>()
         .module::<highlight::Highlight>()
-        .module::<search::Search>();
+        .module::<search::Search>()
+        .module::<quick_open::QuickOpen>()
+        .module::<changed_lines::ChangedLines>()
+        .module::<anchors::Anchors>()
+        .module::<git_parse::GitParse>()
+        .module::<tree_watch::Tree>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests

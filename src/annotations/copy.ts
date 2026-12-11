@@ -33,7 +33,7 @@ export async function copyForAgent(
   const unreadable = new Set<string>();
   for (const p of paths) {
     const content = await readFileContent(absoluteIn(notes.folder, p));
-    if (content.kind === "text") notes.anchorFile(p, content.text);
+    if (content.kind === "text") await notes.anchorFile(p, content.text);
     else unreadable.add(p);
   }
   const all = notes.all().filter((a) => ids.has(a.id));

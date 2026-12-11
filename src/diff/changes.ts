@@ -4,6 +4,7 @@
 // spaces, quotes or non-ASCII characters come through as they are.
 
 import path from "path";
+import { GitParse, type Change as NativeChange } from "comonad-native";
 import type { Git } from "./git";
 
 export type ChangeKind = "added" | "modified" | "deleted" | "renamed";
@@ -52,29 +53,9 @@ export type ChangesResult =
   | { state: "not-repo" }
   | { state: "error"; message: string };
 
-/** Paths from git are relative to the repository root; this makes them relative to the open folder. */
-function inFolder(prefix: string, repoPath: string): string {
-  if (repoPath.startsWith(prefix)) return repoPath.slice(prefix.length);
-  // Outside the folder (a rename's origin): up to the common part, then down.
-  const from = prefix.split("/").filter((s) => s !== "");
-  const to = repoPath.split("/");
-  let common = 0;
-  while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
-  return [...from.slice(common).map(() => ".."), ...to.slice(common)].join("/");
-}
-
-/** The fields of a status record: the first `n` space-separated, then the rest (the path, which may hold spaces). */
-function fields(record: string, n: number): string[] | null {
-  const out: string[] = [];
-  let at = 0;
-  for (let i = 0; i < n; i++) {
-    const space = record.indexOf(" ", at);
-    if (space < 0) return null;
-    out.push(record.slice(at, space));
-    at = space + 1;
-  }
-  out.push(record.slice(at));
-  return out;
+/** The changes a native parse returns, with the app's optional `from`. */
+function toChanges(changes: readonly NativeChange[]): Change[] {
+  return changes.map((c) => (c.from === "" ? { path: c.path, kind: c.kind as ChangeKind } : { path: c.path, kind: c.kind as ChangeKind, from: c.from }));
 }
 
 /**
@@ -85,83 +66,21 @@ function fields(record: string, n: number): string[] | null {
  * left out; an unmerged file counts as modified, and so does a file whose
  * deletion is staged while it is back in the working tree.
  */
-export function parseStatus(out: string, prefix = ""): Change[] {
-  const records = out.split("\0");
-  const changes: Change[] = [];
-  for (let i = 0; i < records.length; i++) {
-    const r = records[i];
-    if (r === "") continue;
-    const type = r[0];
-    if (type === "?") {
-      changes.push({ path: inFolder(prefix, r.slice(2)), kind: "added" });
-    } else if (type === "1") {
-      // 1 XY sub mH mI mW hH hI path
-      const f = fields(r, 8);
-      if (!f) continue;
-      const [x, y] = f[1];
-      const p = inFolder(prefix, f[8]);
-      if (x === "A") {
-        if (y !== "D") changes.push({ path: p, kind: "added" });
-      } else if (y === "D" || (x === "D" && y === ".")) changes.push({ path: p, kind: "deleted" });
-      // Includes a staged deletion with the file back in the working tree (`DA`, `DM`): it was in HEAD and is there now.
-      else changes.push({ path: p, kind: "modified" });
-    } else if (type === "2") {
-      // 2 XY sub mH mI mW hH hI Xscore path NUL origPath
-      const f = fields(r, 9);
-      const orig = records[++i];
-      if (!f || orig === undefined) continue;
-      const [x, y] = f[1];
-      const p = inFolder(prefix, f[9]);
-      const from = inFolder(prefix, orig);
-      if (y === "D") {
-        // Renamed in the index, then deleted: only the old file's loss shows.
-        if (x === "R") changes.push({ path: from, kind: "deleted" });
-      } else if (x === "C") changes.push({ path: p, kind: "added" });
-      else changes.push({ path: p, kind: "renamed", from });
-    } else if (type === "u") {
-      // u XY sub m1 m2 m3 mW h1 h2 h3 path
-      const f = fields(r, 10);
-      if (f) changes.push({ path: inFolder(prefix, f[10]), kind: "modified" });
-    }
-    // "#" headers and "!" ignored files are not changes.
-  }
-  return sortChanges(recreated(changes));
+export async function parseStatus(out: string, prefix = ""): Promise<Change[]> {
+  return toChanges(await GitParse.status(out, prefix));
 }
 
 /**
  * Parses `git diff --name-status -z` (with `-M`): `X NUL path` records, or
  * `Rnn NUL old NUL new` and `Cnn NUL old NUL new`.
  */
-export function parseNameStatus(out: string, prefix = ""): Change[] {
-  const parts = out.split("\0");
-  const changes: Change[] = [];
-  let i = 0;
-  while (i < parts.length) {
-    const status = parts[i++];
-    if (status === "") continue;
-    const letter = status[0];
-    if (letter === "R" || letter === "C") {
-      const from = parts[i++];
-      const to = parts[i++];
-      if (from === undefined || to === undefined) break;
-      if (letter === "R") changes.push({ path: inFolder(prefix, to), kind: "renamed", from: inFolder(prefix, from) });
-      else changes.push({ path: inFolder(prefix, to), kind: "added" });
-      continue;
-    }
-    const p = parts[i++];
-    if (p === undefined) break;
-    const kind: ChangeKind = letter === "A" ? "added" : letter === "D" ? "deleted" : "modified";
-    changes.push({ path: inFolder(prefix, p), kind });
-  }
-  return sortChanges(changes);
+export async function parseNameStatus(out: string, prefix = ""): Promise<Change[]> {
+  return toChanges(await GitParse.nameStatus(out, prefix));
 }
 
 /** Parses `git ls-files -z` (untracked files) as added files. */
-export function parseUntracked(out: string, prefix = ""): Change[] {
-  return out
-    .split("\0")
-    .filter((p) => p !== "")
-    .map((p) => ({ path: inFolder(prefix, p), kind: "added" as const }));
+export async function parseUntracked(out: string, prefix = ""): Promise<Change[]> {
+  return toChanges(await GitParse.untracked(out, prefix));
 }
 
 /**
@@ -209,11 +128,20 @@ export async function baseCommit(git: Git, base: Exclude<Base, { kind: "head" }>
   return { message: `Not a commit: ${base.rev}` };
 }
 
+/** The last read of a folder's changes, so an unchanged poll needs no parse. */
+export interface ChangesCache {
+  base: Base | null;
+  signature: string;
+  result: ChangesResult | null;
+}
+
 /**
  * Reads the folder's changes against `base`. The folder may be a repository's
  * subfolder: only its own changes are listed (`-- .`), paths relative to it.
+ * With `cache`, the same git output as last time gives the last result without
+ * parsing thousands of paths again on an idle poll.
  */
-export async function readChanges(git: Git, base: Base): Promise<ChangesResult> {
+export async function readChanges(git: Git, base: Base, cache?: ChangesCache): Promise<ChangesResult> {
   try {
     const top = await git(["rev-parse", "--show-prefix"]);
     if (top.code !== 0) {
@@ -221,11 +149,26 @@ export async function readChanges(git: Git, base: Base): Promise<ChangesResult> 
       return { state: "error", message: firstError(top.stderr, "git failed") };
     }
     const prefix = top.stdout.replace(/\n$/, "");
+    const unchanged = (signature: string): ChangesResult | null =>
+      cache && cache.result !== null && cache.base !== null && sameBase(cache.base, base) && cache.signature === signature
+        ? cache.result
+        : null;
+    const remember = (signature: string, result: ChangesResult): ChangesResult => {
+      if (cache) {
+        cache.base = base;
+        cache.signature = signature;
+        cache.result = result;
+      }
+      return result;
+    };
 
     if (base.kind === "head") {
       const out = await git(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", "."]);
       if (out.code !== 0) return { state: "error", message: firstError(out.stderr, "git status failed") };
-      return { state: "ok", changes: parseStatus(out.stdout, prefix) };
+      const signature = `head\0${prefix}\0${out.stdout}`;
+      const known = unchanged(signature);
+      if (known) return known;
+      return remember(signature, { state: "ok", changes: await parseStatus(out.stdout, prefix) });
     }
 
     const commit = await baseCommit(git, base);
@@ -235,9 +178,12 @@ export async function readChanges(git: Git, base: Base): Promise<ChangesResult> 
       git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", "."]),
     ]);
     if (diff.code !== 0) return { state: "error", message: firstError(diff.stderr, "git diff failed") };
-    const tracked = parseNameStatus(diff.stdout, prefix);
-    const added = untracked.code === 0 ? parseUntracked(untracked.stdout, prefix) : [];
-    return { state: "ok", changes: sortChanges(recreated([...tracked, ...added])) };
+    const signature = `${baseName(base)}\0${prefix}\0${commit.hash}\0${diff.stdout}\0${untracked.stdout}`;
+    const known = unchanged(signature);
+    if (known) return known;
+    const tracked = await parseNameStatus(diff.stdout, prefix);
+    const added = untracked.code === 0 ? await parseUntracked(untracked.stdout, prefix) : [];
+    return remember(signature, { state: "ok", changes: sortChanges(recreated([...tracked, ...added])) });
   } catch (e) {
     return failure(e);
   }

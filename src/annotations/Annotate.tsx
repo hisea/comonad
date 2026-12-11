@@ -2,7 +2,7 @@
 // annotation's block in the editor, the bar of stale annotations and the
 // panel of all of them. Text colors are set on every Text (see App.tsx).
 
-import { batch, Clipboard, cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { AgentConfig } from "./connect";
 import { COPY_HINT } from "./copy";
@@ -251,7 +251,19 @@ export function fileAnnotations(props: FileNotes) {
   const mine = computed(() =>
     props.notes ? props.notes.all().filter((a) => a.path === props.path && shownBy(props.filter, a)) : [],
   );
-  const anchored = computed(() => anchorAll(mine(), props.text));
+  // Anchoring runs in Rust: its answer arrives a moment after the text or the list changes.
+  const anchored = signal<Awaited<ReturnType<typeof anchorAll>>>([]);
+  effect(() => {
+    const list = mine();
+    const text = props.text;
+    let live = true;
+    void anchorAll(list, text).then((next) => {
+      if (live) anchored.set(next);
+    });
+    return () => {
+      live = false;
+    };
+  });
   const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
   const stale = computed(() => anchored().filter((r) => r.stale && !isHandled(r.annotation)).map((r) => r.annotation));
   return { live, stale };

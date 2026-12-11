@@ -4,7 +4,7 @@ import path from "path";
 import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import { STATE_CLASS } from "./fileState";
-import { type Listing, listDirectory, READDIR_LIMIT, recentlyChanged, sameListing } from "./tree";
+import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing } from "./tree";
 
 /** The id of the note under a directory whose list `readdir` cut. */
 const CUT = "\u0000cut";
@@ -21,6 +21,8 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 
 /** How often the tree reads its open folders again, in milliseconds. */
 const REFRESH_MS = 1500;
+
+let nextWatcher = 0;
 
 /**
  * The open folder's tree in the sidebar. A folder's children are read when it
@@ -52,6 +54,7 @@ export function FileTree(props: {
   const selected = signal<string | null>(null);
   const recent = signal<ReadonlySet<string>>(new Set());
   const folders = new Set<string>();
+  const watcher = `tree-${Date.now()}-${nextWatcher++}`;
   // A file opened from elsewhere (the annotations panel) is selected here too.
   effect(() => {
     const current = props.current;
@@ -84,10 +87,28 @@ export function FileTree(props: {
   const refresh = async () => {
     const open = new Set(expanded());
     const dirs = [props.root, ...[...listings().keys()].filter((d) => open.has(d))];
-    await Promise.all(dirs.map(load));
-    const shown = dirs.map((d) => listings().get(d)).filter((l): l is Listing => l !== undefined);
-    const changed = await recentlyChanged(shown, Date.now());
-    if (!sameSet(changed, recent())) recent.set(changed);
+    // The directory reads, the listing comparisons and the mtime checks run in
+    // Rust: an idle tree only takes back what changed.
+    const update = await refreshTree(watcher, dirs, READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
+    for (const d of update.listings) {
+      if (d.missing) {
+        if (listings().has(d.dir)) listings.update((m) => without(m, d.dir));
+        continue;
+      }
+      if (d.error !== "") {
+        failed.update((m) => new Map(m).set(d.dir, d.error));
+        continue;
+      }
+      const listing: Listing = { entries: [...d.entries], truncated: d.truncated };
+      for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
+      const known = listings().get(d.dir);
+      if (!known || !sameListing(known, listing)) {
+        listings.update((m) => new Map(m).set(d.dir, listing));
+        props.onListing?.(d.dir, listing);
+      }
+      if (failed().has(d.dir)) failed.update((m) => without(m, d.dir));
+    }
+    if (update.recentChanged && !sameSet(new Set(update.recent), recent())) recent.set(new Set(update.recent));
   };
 
   let stopped = false;
@@ -100,6 +121,7 @@ export function FileTree(props: {
   cleanup(() => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
+    finishTree(watcher);
   });
 
   // "Reveal open file in tree": the folders above it open, and it is selected.
