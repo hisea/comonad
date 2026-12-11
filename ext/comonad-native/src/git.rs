@@ -350,6 +350,17 @@ impl GitRepo {
             Ok::<_, String>(root)
         })
     }
+
+    /// Builds a repository with `count` local branches, all at one commit,
+    /// for the picker's timing test. Resolves with its path.
+    pub fn fixture_branches(path: String, count: u32) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || fixture_branches(&path, count as usize))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
 }
 
 fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
@@ -381,7 +392,7 @@ fn not_repo(message: &str) -> bool {
     message.to_ascii_lowercase().contains("not a git repository")
 }
 
-fn overview(folder: &str) -> Result<GitOverview, String> {
+pub(crate) fn overview(folder: &str) -> Result<GitOverview, String> {
     let top = match run(folder, &["rev-parse", "--show-toplevel"]) {
         Ok(out) if out.status.success() => text(&out.stdout),
         Ok(out) => {
@@ -445,7 +456,7 @@ fn head_ids(folder: &str) -> Result<(String, String), String> {
     Ok((sha, short))
 }
 
-fn same_path(a: &str, b: &str) -> bool {
+pub(crate) fn same_path(a: &str, b: &str) -> bool {
     let clean = |p: &str| p.trim_end_matches('/').to_owned();
     clean(a) == clean(b)
 }
@@ -943,6 +954,64 @@ fn fixture(path: &str) -> Result<String, String> {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
     std::fs::write(dir.join("readme.txt"), "one\ntwo\ndirty\n").map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// A repository with `count` local branches at one commit, for the picker's
+/// timing test: `git update-ref --stdin` creates them in one process.
+fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
+    let dir = Path::new(path);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "user.name", "Test User"])?;
+    std::fs::write(dir.join("readme.txt"), "one\n").map_err(|e| e.to_string())?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "First commit"])?;
+    let sha = text(&run(&dir.to_string_lossy(), &["rev-parse", "HEAD"])?.stdout);
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["update-ref", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Cannot run git: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let mut input = String::new();
+        for index in 0..count {
+            input.push_str(&format!("create refs/heads/ref-{index:05} {sha}\n"));
+        }
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|e| format!("Cannot write to git: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Cannot read git: {e}"))?;
+    if !out.status.success() {
+        return Err(first_error(&out.stderr, "git update-ref failed"));
+    }
     Ok(dir.to_string_lossy().into_owned())
 }
 

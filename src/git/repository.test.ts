@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { GitRepo } from "comonad-native";
+import { GitRepo, Picker } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
@@ -85,6 +85,29 @@ test("a branch view reads the commit it opened, not the ref", async () => {
   expect(await GitRepo.files(root, sha)).toContain("added.png");
   files.dispose();
   await removeTree(agent);
+  await removeTree(root);
+});
+
+test("the picker reads and ranks 2,000 branches off the UI thread in under 250 ms", async () => {
+  const root = path.join(WORK, `git-refs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(root, { recursive: true });
+  await GitRepo.fixtureBranches(root, 2_000);
+  // The owner's budget is 0.1-0.2 s; the best of three reads leaves room for
+  // a machine busy with the other test files without hiding a slow loop.
+  let took = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const id = `picker-timing-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const started = Date.now();
+    const listing = await Picker.begin(id, root, [], [], []);
+    const rows = await Picker.query(id, "ref-09", true, 50);
+    took = Math.min(took, Date.now() - started);
+    Picker.finish(id);
+    expect(listing.branchTotal).toBe(2_001);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThanOrEqual(50);
+  }
+  console.log(`picker: 2,000 branches in ${took} ms`);
+  expect(took).toBeLessThan(250);
   await removeTree(root);
 });
 

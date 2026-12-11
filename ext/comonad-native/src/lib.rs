@@ -19,6 +19,7 @@ pub mod git_parse;
 pub mod highlight;
 pub mod images;
 pub mod mcp;
+pub mod picker;
 pub mod quick_open;
 pub mod search;
 pub mod themes;
@@ -48,6 +49,7 @@ fn native(registry: &mut Registry) {
         .module::<anchors::Anchors>()
         .module::<git_parse::GitParse>()
         .module::<git::GitRepo>()
+        .module::<picker::Picker>()
         .module::<tree_watch::Tree>()
         .module::<vault::Vault>();
 }

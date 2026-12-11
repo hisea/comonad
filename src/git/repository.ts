@@ -174,3 +174,8 @@ export function rememberPlace(kind: RecentPlace["kind"], key: string): void {
 export function placeRecency(kind: RecentPlace["kind"], key: string): number {
   return recentPlaces.find((p) => p.kind === kind && p.key === key)?.at ?? 0;
 }
+
+/** The keys of `kind` chosen lately, most recent first, for the native picker's order. */
+export function recentPlacesOf(kind: RecentPlace["kind"]): string[] {
+  return recentPlaces.filter((p) => p.kind === kind).map((p) => p.key);
+}

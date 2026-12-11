@@ -1,111 +1,59 @@
 // The worktree and branch picker: one Quick Open style popover over the
 // window, opened by the location pill, Command+Shift+B or the palette. The
-// list is read by the native module; this only groups and filters it.
+// native module reads, groups, orders and ranks the rows off the UI thread;
+// this file draws the rows it hands back and runs the chosen action.
 
-import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { QuickOpen } from "comonad-native";
+import { Picker } from "comonad-native";
 import path from "path";
+import { RESULT_LIMIT } from "../search/fuzzy";
 import {
   type BranchInfo,
-  isAgentWorktree,
-  placeRecency,
-  readRepository,
-  type RepositoryOverview,
+  recentPlacesOf,
   type WorktreeInfo,
-  worktreeName,
 } from "./repository";
-import { RESULT_LIMIT } from "../search/fuzzy";
 
 /** The most remote rows shown before "type to filter". */
 export const REMOTE_SHOWN = 6;
 
-type Row =
-  | { kind: "agent"; count: number; open: boolean }
-  | { kind: "worktree"; worktree: WorktreeInfo }
-  | { kind: "branch"; branch: BranchInfo }
-  | { kind: "remote"; branch: BranchInfo };
+/** The rows the native picker returns for one query. */
+type Listing = Awaited<ReturnType<typeof Picker.begin>>;
+type Row = Listing["rows"][number];
 
-interface Match {
-  row: Row;
-  positions: number[];
+function worktreeOf(row: Row): WorktreeInfo {
+  return {
+    path: row.key,
+    branch: row.branch ?? null,
+    detached: row.detached,
+    bare: row.bare,
+    head: row.head,
+    short: row.short,
+    missing: row.missing,
+    prunable: row.prunable,
+    dirty: row.dirty,
+  };
 }
 
-function recency(kind: "worktree" | "branch" | "remote", key: string): number {
-  return placeRecency(kind, key);
+function branchOf(row: Row): BranchInfo {
+  return {
+    name: row.key,
+    remote: row.remote,
+    current: row.current,
+    commit: {
+      subject: row.subject,
+      author: row.author,
+      date: row.date,
+      sha: row.sha,
+      short: row.short,
+    },
+  };
 }
 
-function worktreeLabel(w: WorktreeInfo): string {
-  return worktreeName(w.path);
-}
-
-function detailOf(w: WorktreeInfo): string {
-  if (w.missing) return w.prunable ? `missing · ${w.prunable}` : "missing";
-  if (w.prunable) return `prunable · ${w.prunable}`;
-  return w.path;
-}
-
-/** The rows of the picker, grouped and in the order it shows them. */
-export function pickerRows(
-  overview: RepositoryOverview,
-  agentOpen: boolean,
-  remoteLimit = REMOTE_SHOWN,
-): Row[] {
-  const current = overview.root;
-  const byRecency = <T extends { path?: string; name?: string }>(kind: "worktree" | "branch" | "remote", key: (x: T) => string) =>
-    (a: T, b: T) => recency(kind, key(b)) - recency(kind, key(a));
-  const worktrees = [...overview.worktrees].sort((a, b) => {
-    if (a.path === current) return -1;
-    if (b.path === current) return 1;
-    return byRecency<WorktreeInfo>("worktree", (w) => w.path)(a, b) || a.path.localeCompare(b.path);
-  });
-  const normal = worktrees.filter((w) => !isAgentWorktree(w.path));
-  const agent = worktrees.filter((w) => isAgentWorktree(w.path));
-  const rows: Row[] = normal.map((worktree) => ({ kind: "worktree", worktree }));
-  if (agent.length > 0) {
-    rows.push({ kind: "agent", count: agent.length, open: agentOpen });
-    if (agentOpen) for (const worktree of agent) rows.push({ kind: "worktree", worktree });
-  }
-  const branches = overview.branches
-    .filter((b) => !b.current)
-    .sort(byRecency<BranchInfo>("branch", (b) => b.name));
-  const currentBranch = overview.branches.find((b) => b.current);
-  if (currentBranch) branches.unshift(currentBranch);
-  for (const branch of branches) rows.push({ kind: "branch", branch });
-  const remotes = [...overview.remotes].sort(byRecency<BranchInfo>("remote", (b) => b.name));
-  for (const branch of remotes.slice(0, remoteLimit)) rows.push({ kind: "remote", branch });
-  return rows;
-}
-
-/** The text a row is fuzzy matched by, in native code. */
-function rowText(row: Row): string {
-  if (row.kind === "agent") return "";
-  if (row.kind === "worktree") {
-    const w = row.worktree;
-    return `${worktreeLabel(w)} ${w.path} ${w.branch ?? ""}`;
-  }
-  return `${row.branch.name} ${row.branch.commit.subject} ${row.branch.commit.author}`;
-}
-
-function RowText(props: { text: string; positions: readonly number[]; class?: string }) {
-  if (props.positions.length === 0) return <Text class={props.class}>{props.text}</Text>;
-  const parts: { text: string; match: boolean }[] = [];
-  const marked = new Set(props.positions);
-  let at = 0;
-  while (at < props.text.length) {
-    const isMatch = marked.has(at);
-    let end = at + 1;
-    while (end < props.text.length && marked.has(end) === isMatch) end++;
-    parts.push({ text: props.text.slice(at, end), match: isMatch });
-    at = end;
-  }
-  return (
-    <Text class={props.class}>
-      <Each of={parts}>
-        {(part) => (part().match ? <Text class="rounded-sm bg-find text-foreground">{part().text}</Text> : <Text>{part().text}</Text>)}
-      </Each>
-    </Text>
-  );
+function detailOf(row: Row): string {
+  if (row.missing) return row.prunable ? `missing · ${row.prunable}` : "missing";
+  if (row.prunable) return `prunable · ${row.prunable}`;
+  return row.key;
 }
 
 /** The footer keys of a row, as the owner described them. */
@@ -113,7 +61,7 @@ export function footerFor(row: Row | null): string[] {
   if (!row) return [];
   if (row.kind === "agent") return [`↵ ${row.open ? "Collapse" : "Expand"} agent worktrees`];
   if (row.kind === "worktree") {
-    return row.worktree.path.startsWith(path.sep) || row.worktree.path.includes("/")
+    return row.key.startsWith(path.sep) || row.key.includes("/")
       ? ["↵ Switch here", "⌘↵ New window"]
       : ["↵ Switch here"];
   }
@@ -135,13 +83,23 @@ export function LocationPicker(props: {
   const query = signal("");
   const selected = signal(0);
   const loaded = signal(false);
-  const overview = signal<RepositoryOverview | null>(null);
+  const listing = signal<Listing | null>(null);
+  const rows = signal<readonly Row[]>([]);
   const message = signal("");
   const agentOpen = signal(true);
 
-  void readRepository(props.folder).then(
+  const session = `location-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  cleanup(() => Picker.finish(session));
+  void Picker.begin(
+    session,
+    props.folder,
+    recentPlacesOf("worktree"),
+    recentPlacesOf("branch"),
+    recentPlacesOf("remote"),
+  ).then(
     (result) => {
-      overview.set(result.overview);
+      listing.set(result);
+      rows.set(result.rows);
       message.set(result.message);
       loaded.set(true);
     },
@@ -151,52 +109,35 @@ export function LocationPicker(props: {
     },
   );
 
-  const emptyRows = computed(() => {
-    const o = overview();
-    return o ? pickerRows(o, agentOpen(), REMOTE_SHOWN).map((row) => ({ row, positions: [] })) : [];
-  });
-  const allRows = computed(() => {
-    const o = overview();
-    return o ? pickerRows(o, true, Number.MAX_SAFE_INTEGER) : [];
-  });
-  // The ranked text of every row and the row each text belongs to: built when
-  // the repository is read, never again while the user types. Keystrokes send
-  // only the query to the native ranker and receive at most RESULT_LIMIT rows.
-  const entries = computed(() => allRows().map((row) => ({ row, text: rowText(row) })));
-  const byText = computed(() => {
-    const map = new Map<string, Row>();
-    for (const entry of entries()) if (entry.row.kind !== "agent") map.set(entry.text, entry.row);
-    return map;
-  });
-  const rows = signal<readonly Match[]>([]);
-  const session = `location-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  effect(() => {
-    QuickOpen.begin(session, entries().map((entry) => entry.text));
-    return () => QuickOpen.finish(session);
-  });
+  // Keystrokes send only the query to the native ranker, which holds the
+  // rows. Nothing loops over every ref here: at most RESULT_LIMIT rows come
+  // back to draw, and the empty search field draws the native group's cap.
   let filterGeneration = 0;
   effect(() => {
-    const q = query().trim();
+    const text = query().trim();
+    const open = agentOpen();
+    if (!listing()) return;
     const generation = ++filterGeneration;
-    if (q === "") {
-      rows.set(emptyRows());
-      return;
-    }
-    const lookup = byText();
-    void QuickOpen.rank(session, q, RESULT_LIMIT).then(
+    void Picker.query(session, text, open, RESULT_LIMIT).then(
       (found) => {
-        if (generation !== filterGeneration) return;
-        rows.set(found.flatMap((hit) => {
-          const row = lookup.get(hit.path);
-          return row ? [{ row, positions: hit.positions }] : [];
-        }));
+        if (generation === filterGeneration) rows.set(found);
       },
       () => {
         if (generation === filterGeneration) rows.set([]);
       },
     );
   });
+
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
+
+  const branchMore = computed(() => {
+    const shown = rows().filter((row) => row.kind === "branch").length;
+    return Math.max(0, (listing()?.branchTotal ?? 0) - shown);
+  });
+  const remoteMore = computed(() => {
+    const shown = rows().filter((row) => row.kind === "remote").length;
+    return Math.max(0, (listing()?.remoteTotal ?? 0) - shown);
+  });
 
   const move = (step: 1 | -1) => {
     const count = rows().length;
@@ -205,23 +146,22 @@ export function LocationPicker(props: {
   };
 
   const choose = (index = at(), options: { newWindow?: boolean; compare?: boolean; checkout?: boolean } = {}) => {
-    const match = rows()[index];
-    if (!match) return;
-    const row = match.row;
+    const row = rows()[index];
+    if (!row) return;
     if (row.kind === "agent") {
       agentOpen.update((v) => !v);
       selected.set(0);
       return;
     }
     if (row.kind === "worktree") {
-      if (row.worktree.missing) return;
+      if (row.missing) return;
       props.onClose();
-      props.onWorktree(row.worktree, options.newWindow === true);
+      props.onWorktree(worktreeOf(row), options.newWindow === true);
       return;
     }
     props.onClose();
-    if (options.checkout) props.onCheckout(row.branch);
-    else props.onBranch(row.branch, { newWindow: options.newWindow === true, compare: options.compare === true });
+    if (options.checkout) props.onCheckout(branchOf(row));
+    else props.onBranch(branchOf(row), { newWindow: options.newWindow === true, compare: options.compare === true });
   };
 
   keymap.bind(
@@ -269,70 +209,65 @@ export function LocationPicker(props: {
         </View>
         <If when={loaded()} else={<Text class="px-3 py-4 text-(length:--text-sm) text-muted-foreground">Reading branches…</Text>}>
           <If
-            when={overview() !== null}
+            when={listing() !== null}
             else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{message() || "This folder is not in a git repository."}</Text>}
           >
             <Scroll class="max-h-[380px]">
               <View testID="location-results" class="py-1">
-                {section("WORKTREES", rows().some((m) => m.row.kind === "worktree" || m.row.kind === "agent"))}
+                {section("WORKTREES", rows().some((row) => row.kind === "worktree" || row.kind === "agent"))}
                 <Each of={rows()}>
-                  {(match, i) => {
-                    const row = () => match().row;
+                  {(row, i) => {
                     const isSelected = () => i() === at();
                     return (
-                      <If when={row().kind !== "branch" && row().kind !== "remote"}>
+                      <If when={row().kind === "worktree" || row().kind === "agent"}>
                         <If when={row().kind === "agent"}>
                           {() => (
                             <Button
                               testID="location-agent-worktrees"
                               accessibilityLabel="Agent worktrees"
-                              accessibilityState={{ selected: isSelected(), expanded: (row() as { open: boolean }).open }}
+                              accessibilityState={{ selected: isSelected(), expanded: row().open }}
                               onPress={() => choose(i())}
                               class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
                             >
-                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{(row() as { open: boolean }).open ? "▾" : "▸"}</Text>
-                              <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">Agent worktrees</Text>
-                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String((row() as { count: number }).count)}</Text>
+                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
+                              <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
+                              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(row().count)}</Text>
                             </Button>
                           )}
                         </If>
                         <If when={row().kind === "worktree"}>
-                          {() => {
-                            const w = (row() as { worktree: WorktreeInfo }).worktree;
-                            const commit = overview()!.branches.find((b) => b.name === w.branch)?.commit;
-                            return (
-                              <Button
-                                testID={`location-worktree:${w.path}`}
-                                accessibilityLabel={`${worktreeLabel(w)}${w.missing ? " (missing)" : ""}`}
-                                accessibilityState={{ selected: isSelected(), disabled: w.missing }}
-                                disabled={w.missing}
-                                onPress={() => choose(i())}
-                                class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""} ${w.missing ? "opacity-50" : ""}`}
-                              >
-                                <Text class="w-3 text-(length:--text-xs) text-foreground">{w.path === overview()!.root ? "✓" : ""}</Text>
-                                <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${w.missing ? "text-muted-foreground" : "text-foreground"}`}>
-                                  {worktreeLabel(w)}
+                          {() => (
+                            <Button
+                              testID={`location-worktree:${row().key}`}
+                              accessibilityLabel={`${row().name}${row().missing ? " (missing)" : ""}`}
+                              accessibilityState={{ selected: isSelected(), disabled: row().missing }}
+                              disabled={row().missing}
+                              onPress={() => choose(i())}
+                              class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""} ${row().missing ? "opacity-50" : ""}`}
+                            >
+                              <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
+                              <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${row().missing ? "text-muted-foreground" : "text-foreground"}`}>
+                                {row().name}
+                              </Text>
+                              <If when={!row().missing && row().dirty > 0}>
+                                <Text testID={`location-dirty:${row().key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                  {`${row().dirty} uncommitted`}
                                 </Text>
-                                <If when={!w.missing && w.dirty > 0}>
-                                  <Text testID={`location-dirty:${w.path}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                    {`${w.dirty} uncommitted`}
-                                  </Text>
-                                </If>
-                                <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {w.missing ? detailOf(w) : w.path}
-                                </Text>
-                                <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {w.missing ? "" : commit?.subject ?? (w.branch ?? `detached at ${w.short}`)}
-                                </Text>
-                                <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {w.missing ? "" : commit?.date ?? ""}
-                                </Text>
-                                <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                                  {w.missing ? "" : commit?.author ?? ""}
-                                </Text>
-                              </Button>
-                            );
-                          }}
+                              </If>
+                              <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                {row().missing ? detailOf(row()) : row().key}
+                              </Text>
+                              <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                {row().missing ? "" : row().subject || (row().branch ?? `detached at ${row().short}`)}
+                              </Text>
+                              <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                {row().missing ? "" : row().date}
+                              </Text>
+                              <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                                {row().missing ? "" : row().author}
+                              </Text>
+                            </Button>
+                          )}
                         </If>
                       </If>
                     );
@@ -340,67 +275,64 @@ export function LocationPicker(props: {
                 </Each>
                 {section(
                   "BRANCHES",
-                  rows().some((m) => m.row.kind === "branch"),
+                  rows().some((row) => row.kind === "branch"),
                 )}
                 <Each of={rows()}>
-                  {(match, i) => {
-                    const row = () => match().row;
-                    const branch = () => (row().kind === "branch" ? (row() as { branch: BranchInfo }).branch : null);
+                  {(row, i) => {
                     const isSelected = () => i() === at();
                     return (
-                      <If when={branch()}>
-                        {(b) => (
-                          <Button
-                            testID={`location-branch:${b().name}`}
-                            accessibilityLabel={b().name}
-                            accessibilityState={{ selected: isSelected() }}
-                            onPress={() => choose(i())}
-                            class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
-                          >
-                            <Text class="w-3 text-(length:--text-xs) text-foreground">{b().current ? "✓" : ""}</Text>
-                            <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{b().name}</Text>
-                            <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.subject}</Text>
-                            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.date}</Text>
-                            <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.author}</Text>
-                          </Button>
-                        )}
+                      <If when={row().kind === "branch"}>
+                        <Button
+                          testID={`location-branch:${row().key}`}
+                          accessibilityLabel={row().key}
+                          accessibilityState={{ selected: isSelected() }}
+                          onPress={() => choose(i())}
+                          class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
+                        >
+                          <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
+                          <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
+                          <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
+                          <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
+                        </Button>
                       </If>
                     );
                   }}
                 </Each>
+                <If when={query().trim() === "" && branchMore() > 0}>
+                  <Text testID="location-branch-more" class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                    {`${branchMore().toLocaleString("en-US")} more · type to filter`}
+                  </Text>
+                </If>
                 {section(
                   "REMOTE",
-                  rows().some((m) => m.row.kind === "remote") || (overview()?.remotes.length ?? 0) > 0,
+                  rows().some((row) => row.kind === "remote") || (listing()?.remoteTotal ?? 0) > 0,
                 )}
                 <Each of={rows()}>
-                  {(match, i) => {
-                    const row = () => match().row;
-                    const branch = () => (row().kind === "remote" ? (row() as { branch: BranchInfo }).branch : null);
+                  {(row, i) => {
                     const isSelected = () => i() === at();
                     return (
-                      <If when={branch()}>
-                        {(b) => (
-                          <Button
-                            testID={`location-remote:${b().name}`}
-                            accessibilityLabel={b().name}
-                            accessibilityState={{ selected: isSelected() }}
-                            onPress={() => choose(i())}
-                            class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
-                          >
-                            <Text class="w-3 text-(length:--text-xs) text-foreground" />
-                            <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{b().name}</Text>
-                            <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.subject}</Text>
-                            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.date}</Text>
-                            <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{b().commit.author}</Text>
-                          </Button>
-                        )}
+                      <If when={row().kind === "remote"}>
+                        <Button
+                          testID={`location-remote:${row().key}`}
+                          accessibilityLabel={row().key}
+                          accessibilityState={{ selected: isSelected() }}
+                          onPress={() => choose(i())}
+                          class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${isSelected() ? "bg-accent" : ""}`}
+                        >
+                          <Text class="w-3 text-(length:--text-xs) text-foreground" />
+                          <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
+                          <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
+                          <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
+                        </Button>
                       </If>
                     );
                   }}
                 </Each>
-                <If when={query().trim() === "" && (overview()?.remotes.length ?? 0) > REMOTE_SHOWN}>
+                <If when={query().trim() === "" && remoteMore() > 0}>
                   <Text testID="location-remote-more" class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                    {`${(overview()!.remotes.length - REMOTE_SHOWN).toLocaleString("en-US")} more · type to filter`}
+                    {`${remoteMore().toLocaleString("en-US")} more · type to filter`}
                   </Text>
                 </If>
                 <If when={loaded() && rows().length === 0}>
@@ -414,7 +346,7 @@ export function LocationPicker(props: {
         </If>
         <View testID="location-footer" class="border-t border-border px-3 py-1.5">
           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {footerFor(rows()[at()]?.row ?? null).join(" · ") || "↑↓ move · Esc close"}
+            {footerFor(rows()[at()] ?? null).join(" · ") || "↑↓ move · Esc close"}
           </Text>
         </View>
       </View>
