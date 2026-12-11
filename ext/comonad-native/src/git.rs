@@ -894,6 +894,10 @@ fn fixture(path: &str) -> Result<String, String> {
     std::fs::write(dir.join("src/main.txt"), "main\n").map_err(|e| e.to_string())?;
     std::fs::write(dir.join("empty.txt"), "").map_err(|e| e.to_string())?;
     std::fs::write(dir.join("gone.txt"), "gone\n").map_err(|e| e.to_string())?;
+    let base_png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR4nGNQTX49IIhh1OJRi0ctHrV41OJRi0ctHrV45FgMALtuh50FHzexAAAAAElFTkSuQmCC")
+        .map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("pic.png"), base_png).map_err(|e| e.to_string())?;
     git(&["add", "."])?;
     git(&["commit", "-q", "-m", "First commit"])?;
     git(&["branch", "agent"])?;
@@ -914,6 +918,12 @@ fn fixture(path: &str) -> Result<String, String> {
     ])?;
     std::fs::write(agent.join("src/main.txt"), "main\nagent\n").map_err(|e| e.to_string())?;
     std::fs::remove_file(agent.join("gone.txt")).map_err(|e| e.to_string())?;
+    // A PNG only the branch has: the comparison must show the branch's bytes.
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        .map_err(|e| e.to_string())?;
+    std::fs::write(agent.join("added.png"), &png).map_err(|e| e.to_string())?;
+    std::fs::write(agent.join("pic.png"), png).map_err(|e| e.to_string())?;
     let out = Command::new("git")
         .arg("-C")
         .arg(&agent)

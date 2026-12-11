@@ -36,7 +36,7 @@ async function cleanup(root: string, agent: string): Promise<void> {
 }
 
 /** A fake `git` for the parts that run through `process.run`; git objects use the real native module. */
-function fakeGit(status: string, calls: string[]) {
+function fakeGit(status: string, calls: string[], specs: Record<string, string> = {}, baseRev = "") {
   return (command: string, args: string[]) => {
     calls.push(`${command} ${args.join(" ")}`);
     if (command !== "git") return { code: 1, stdout: "", stderr: "" };
@@ -47,6 +47,12 @@ function fakeGit(status: string, calls: string[]) {
     if (rest.startsWith("checkout ")) return { code: 0, stdout: "", stderr: "" };
     if (rest.startsWith("rev-parse --verify --quiet") && rest.endsWith("^{commit}")) {
       return { code: 0, stdout: `${rest.slice("rev-parse --verify --quiet ".length, -"^{commit}".length)}\n`, stderr: "" };
+    }
+    if (rest.startsWith("rev-parse --verify --quiet") && !rest.endsWith("^{commit}")) {
+      const spec = rest.slice("rev-parse --verify --quiet ".length);
+      const relative = spec.slice(spec.indexOf(":") + 1).replace(/^\.\//, "");
+      const key = relative === "pic.png" && baseRev && spec.startsWith(`${baseRev}:`) ? "base-pic.png" : relative;
+      if (specs[key]) return { code: 0, stdout: `${specs[key]}\n`, stderr: "" };
     }
     if (rest.startsWith("rev-parse --verify --quiet") && rest.includes("gone.txt")) return { code: 0, stdout: "oldgone\n", stderr: "" };
     if (rest === "cat-file -s oldgone") return { code: 0, stdout: "5\n", stderr: "" };
@@ -232,5 +238,32 @@ test("Option+Enter on a branch browses it and opens the comparison", async () =>
   await app.waitFor("id:branch-banner");
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
+  await cleanup(root, agent);
+});
+
+test("a branch comparison shows the branch's own image, not the worktree's file", async () => {
+  const { root, agent } = await fixture("image-branch");
+  const base = (await GitRepo.mergeBase(root, "agent", "main"))!;
+  const [added, branchPic, basePic] = await GitRepo.blobs(root, ["agent:./added.png", "agent:./pic.png", `${base}:./pic.png`]);
+  const app = await openApp(root, fakeGit("", [], { "added.png": added.id, "pic.png": branchPic.id, "base-pic.png": basePic.id }, base));
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:change:added.png");
+  await app.waitFor("id:change:pic.png");
+  // A modified PNG: the old side is the base commit, the new side the branch's bytes.
+  await app.press("id:change:pic.png");
+  await app.waitFor("id:image-diff");
+  await app.waitFor("id:image-diff-new");
+  expect(app.texts()).toContain("40 × 20 · 93 B · PNG");
+  expect(app.texts()).toContain("1 × 1 · 68 B · PNG");
+  expect(app.texts()).toContain("After · agent");
+  // A PNG only the branch has: the worktree has no file to read.
+  await app.press("id:change:added.png");
+  await app.waitFor("id:image-diff-new");
+  expect(app.texts()).toContain("1 × 1 · 68 B · PNG");
+  expect(app.texts()).toContain("New file");
   await cleanup(root, agent);
 });

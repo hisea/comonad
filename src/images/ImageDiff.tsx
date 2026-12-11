@@ -1,13 +1,13 @@
-// A changed image: the version at the base from git, and the file on disk,
-// side by side with their sizes. Git's text output cannot carry image bytes,
-// so the runner's `blob` (backed by the Rust module) gives the old image; the
-// new one is shown from its file.
+// A changed image: the version at the base from git, and the file on disk or
+// the branch's object, side by side with their sizes. Git's text output cannot
+// carry image bytes, so the runner's `blob` (backed by the Rust module) gives
+// both git sides.
 
 import { computed, effect, Image, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import path from "path";
-import type { Base, Change } from "../diff/changes";
-import { baseBlob } from "../diff/fileDiff";
+import { type Base, type Change, baseLabel } from "../diff/changes";
+import { baseBlob, revBlob } from "../diff/fileDiff";
 import type { Git, GitBlob } from "../diff/git";
 import {
   FORMAT_LABEL,
@@ -117,11 +117,22 @@ function Pane(props: {
 }
 
 /** The old and new sides of a changed image. */
-export function ImageDiff(props: { folder: string; git: Git; change: Change; base: Base }) {
+export function ImageDiff(props: {
+  folder: string;
+  git: Git;
+  change: Change;
+  base: Base;
+  /** Read the new side from this revision (a branch view), not the disk. */
+  newRev?: string;
+  /** The branch's name, for the heading. */
+  newLabel?: string;
+}) {
   const old = signal<Side | null>(null);
   const fresh = signal<Side | null>(null);
   const oldMissing = signal(false);
+  const newMissing = signal(false);
   const oldId = signal<string | null>(null);
+  const newId = signal<string | null>(null);
   const problem = signal<string | null>(null);
   const oldConfirmed = signal(false);
   const freshConfirmed = signal(false);
@@ -134,7 +145,9 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     old.set(null);
     fresh.set(null);
     oldMissing.set(false);
+    newMissing.set(false);
     oldId.set(null);
+    newId.set(null);
     problem.set(null);
     oldConfirmed.set(false);
     freshConfirmed.set(false);
@@ -162,6 +175,30 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
         }
       }
       if (change.kind === "deleted") return;
+      if (props.newRev) {
+        // The branch's own bytes, never the worktree's file.
+        try {
+          const blob = await revBlob(props.git, props.newRev, change.path);
+          if (mine !== generation) return;
+          if ("message" in blob) {
+            problem.set(blob.message);
+          } else if (blob.id === null) {
+            newMissing.set(true);
+          } else if (props.git.blob) {
+            newId.set(blob.id);
+            const got: GitBlob | null = await props.git.blob(blob.id, false);
+            if (mine !== generation) return;
+            if (got) fresh.set(gitSide(got));
+            else newMissing.set(true);
+          } else {
+            newMissing.set(true);
+          }
+        } catch (e) {
+          if (mine === generation) newMissing.set(true);
+          console.warn("image diff", e);
+        }
+        return;
+      }
       try {
         const info = await imageInfo(path.join(props.folder, ...change.path.split("/")));
         if (mine !== generation) return;
@@ -184,7 +221,14 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     if (oldMissing()) return "Not in the base";
     return "Reading the base version…";
   });
-  const afterNote = computed(() => (props.change.kind === "deleted" ? "Deleted" : problem() ?? "Reading the file…"));
+  const afterNote = computed(() => {
+    if (props.change.kind === "deleted") return "Deleted";
+    if (props.newRev && newMissing()) return "Not in this branch";
+    if (props.newRev) return problem() ?? (fresh() ? "" : "Reading the branch version…");
+    return problem() ?? "Reading the file…";
+  });
+  const beforeTitle = computed(() => `Before · ${baseLabel(props.base)}`);
+  const afterTitle = computed(() => `After · ${props.newLabel ?? props.newRev ?? "the branch"}`);
 
   /** Open anyway on the base side: a large blob was sent only as its header. */
   const openOld = async () => {
@@ -194,6 +238,14 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
     const got = await props.git.blob(id, true);
     if (got) old.set(gitSide(got));
   };
+  /** Open anyway on the branch side: a large blob was sent only as its header. */
+  const openNew = async () => {
+    freshConfirmed.set(true);
+    const id = newId();
+    if (!props.newRev || !id || !props.git.blob || fresh()?.data) return;
+    const got = await props.git.blob(id, true);
+    if (got) fresh.set(gitSide(got));
+  };
 
   return (
     <View testID="image-diff" class="flex-1 gap-3 bg-background p-4">
@@ -201,7 +253,7 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
       <View class="flex-1 flex-row gap-4">
         <Pane
           testID="image-diff-old"
-          title="Before"
+          title={beforeTitle()}
           side={old()}
           note={beforeNote()}
           confirmed={oldConfirmed()}
@@ -209,15 +261,15 @@ export function ImageDiff(props: { folder: string; git: Git; change: Change; bas
         />
         <Pane
           testID="image-diff-new"
-          title="After"
+          title={afterTitle()}
           side={fresh()}
           note={afterNote()}
           confirmed={freshConfirmed()}
-          onConfirm={() => freshConfirmed.set(true)}
+          onConfirm={() => void openNew()}
         />
       </View>
-      <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {`Measured against ${props.base.kind === "head" ? "HEAD" : props.base.kind === "branch" ? props.base.name : props.base.rev}.`}
+      <Text testID="image-diff-heading" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+        {`${beforeTitle()} → ${afterTitle()}`}
       </Text>
     </View>
   );

@@ -1321,6 +1321,7 @@ function FolderView(props: {
                       change={diffChange()!}
                       base={browsing() && branchBaseSha() ? { kind: "commit", rev: branchBaseSha()! } : changes.base()}
                       newRev={browsing()?.sha}
+                      newLabel={browsing()?.name}
                       notes={notes}
                       file={{ index: diffIndex(), count: activeChangeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}
