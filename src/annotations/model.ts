@@ -66,6 +66,9 @@ interface Common {
    * reviewed.
    */
   base?: string;
+  /** Made while browsing a branch: the branch and the commit it pointed at then. */
+  branch?: string;
+  commit?: string;
 }
 
 /**
@@ -152,7 +155,16 @@ export function quoteAt(text: string, from: number, to: number): { quote: string
  * clamped to the text.
  */
 export function createAnnotation(
-  args: { path: string; text: string; range: Range; content: Content; id?: string; now?: Date },
+  args: {
+    path: string;
+    text: string;
+    range: Range;
+    content: Content;
+    id?: string;
+    now?: Date;
+    branch?: string;
+    commit?: string;
+  },
 ): Annotation {
   const starts = lineStarts(args.text);
   let from = offsetAt(args.text, starts, args.range.start);
@@ -166,6 +178,8 @@ export function createAnnotation(
     ...quoteAt(args.text, from, to),
     createdAt: (args.now ?? new Date()).toISOString(),
     status: "pending",
+    ...(args.branch ? { branch: args.branch } : {}),
+    ...(args.commit ? { commit: args.commit } : {}),
   };
 }
 

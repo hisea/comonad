@@ -26,6 +26,10 @@ export interface OpenTarget {
    * when a file is there.
    */
   seed?: string;
+  /** A branch to browse read-only when the window opens. */
+  branch?: string;
+  /** Open the branch's comparison with the current branch too. */
+  compare?: true;
 }
 
 /** The file's repository root; `null` when it is not in a repository the program can see. */

@@ -1,7 +1,9 @@
 import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
+import fs from "fs/promises";
 import path from "path";
+import { GitRepo } from "comonad-native";
 import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
 import { About, aboutOpen, openAbout } from "./app/AboutView";
 import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
@@ -20,7 +22,7 @@ import { loadInstalledFonts } from "./app/fonts";
 import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
-import { type Change, changesByPath } from "./diff/changes";
+import { type Base, type Change, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn } from "./annotations/paths";
@@ -62,10 +64,19 @@ import { loadZoom, zoomLevel, zoomNotice } from "./app/zoom";
 import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
+import { BranchBanner } from "./git/BranchBanner";
+import { LocationPicker } from "./git/LocationPicker";
+import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
+import { BranchFiles, branchSearchSource, readBranchTree } from "./git/branch";
+import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
+import { folderTrail, type FolderTrail } from "./app/folderTrail";
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
 const mainRequest = signal<OpenTarget | null>(null);
+// The title says "(read-only)" while a window browses a branch from git objects.
+const readOnlyTitle = signal<string | null>(null);
+const mainTrail = folderTrail();
 // A quiet note about a path that could not be opened, or the command-line
 // tool; it goes by itself.
 const openNotice = signal<string | null>(null);
@@ -81,8 +92,10 @@ function showOpenNotice(message: string | null): void {
 /** A window opened for a folder of its own; the main window is not in this list. */
 interface ExtraWindow {
   id: string;
-  folder: string;
+  folder: ReturnType<typeof signal<string>>;
   request: ReturnType<typeof signal<OpenTarget | null>>;
+  trail: FolderTrail;
+  readOnlyTitle: ReturnType<typeof signal<string | null>>;
 }
 const extraWindows = signal<readonly ExtraWindow[]>([]);
 let nextExtraWindow = 0;
@@ -119,7 +132,7 @@ const openHost: OpenHost = {
     }
     const id = `folder-${++nextExtraWindow}`;
     const request = signal<OpenTarget | null>(target.file ? target : null);
-    extraWindows.update((list) => [...list, { id, folder: target.folder, request }]);
+    extraWindows.update((list) => [...list, { id, folder: signal(target.folder), request, trail: folderTrail(), readOnlyTitle: signal(null) }]);
   },
   notice: showOpenNotice,
 };
@@ -127,6 +140,15 @@ const openHost: OpenHost = {
 /** Closes an extra window: its folder view goes with it. */
 function closeExtraWindow(id: string): void {
   extraWindows.update((list) => list.filter((w) => w.id !== id));
+}
+
+/** Opens `folder` in a window of its own, as Command+Enter in the picker does. */
+function openFolderInNewWindow(folder: string, branch?: string, compare = false): void {
+  const id = `folder-${++nextExtraWindow}`;
+  const request = signal<OpenTarget | null>(
+    branch ? { folder, file: null, line: 0, column: 0, branch, ...(compare ? { compare: true as const } : {}) } : null,
+  );
+  extraWindows.update((list) => [...list, { id, folder: signal(folder), request, trail: folderTrail(), readOnlyTitle: signal(null) }]);
 }
 
 /** The settings.json to start from when the file does not exist yet. */
@@ -328,6 +350,19 @@ function RecentSwitcher(props: {
   );
 }
 
+/** A branch browsed read-only, from the commits git has. */
+interface BranchView {
+  name: string;
+  rev: string;
+  remote: boolean;
+  sha: string;
+  short: string;
+  subject: string;
+  /** The folder the git commands run in (the worktree root). */
+  folder: string;
+  root: string;
+}
+
 function FolderView(props: {
   path: string;
   /** A file to show, from the system, a link or the command line; cleared once shown. */
@@ -335,9 +370,15 @@ function FolderView(props: {
   onRequest: (target: OpenTarget | null) => void;
   /** The window it renders in, for bringing it to the front. */
   windowId: string;
+  /** Switches this window's folder in place; the main window opens it as the app's folder. */
+  switchFolder?: (folder: string) => Promise<boolean>;
+  /** This window's worktree trail, and the read-only title it shows. */
+  trail: FolderTrail;
+  titleState: ReturnType<typeof signal<string | null>>;
 }) {
   // One file is shown at a time; there are no tabs. The sessions keep each
   // file's state while the folder is open.
+  if (props.trail.history().length === 0) props.trail.reset({ folder: props.path, file: null, line: 0 });
   const sessions = fileSessions();
   // Recent files and the back/forward history, remembered across launches.
   const memory =
@@ -346,6 +387,9 @@ function FolderView(props: {
   cleanup(() => {
     sessions.dispose();
     memory.dispose();
+    branchFilesSignal()?.dispose();
+    branchSessionsSignal()?.dispose();
+    props.titleState.set(null);
   });
   const openFile = signal<string | null>(null);
   // The open note's backlinks and unlinked mentions, kept in step with the vault.
@@ -353,7 +397,9 @@ function FolderView(props: {
   const showBacklinks = signal(false);
   const activeSession = computed((): FileSession | null => {
     const file = openFile();
-    return file ? sessions.get(file) : null;
+    if (!file) return null;
+    const branch = branchSessionsSignal();
+    return branch ? branch.get(file) : sessions.get(file);
   });
   // The store is polled: what an agent changes over MCP shows without a restart.
   const notes = folderAnnotations(props.path, { dir: storeDir() });
@@ -378,7 +424,6 @@ function FolderView(props: {
     const r = changes.result();
     return r?.state === "ok" ? r.changes : [];
   });
-  const changed = computed(() => changesByPath(props.path, changeList()));
   const showChanges = signal(false);
   const showSearch = signal(false);
   // What Search in Files starts with (a #tag pressed in a note), or null.
@@ -386,15 +431,137 @@ function FolderView(props: {
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
 
+  // The repository's worktrees and branches, for the location pill and picker.
+  const repository = signal<RepositoryResult | null>(null);
+  let repositoryGeneration = 0;
+  const readRepositoryNow = async () => {
+    const mine = ++repositoryGeneration;
+    const next = await readRepository(props.path);
+    if (mine === repositoryGeneration) repository.set(next);
+  };
+  void readRepositoryNow();
+
+  // The location picker: the pill, Command+Shift+B and the palette open it.
+  const choosingLocation = signal(false);
+
+  // A branch read from git objects, in place of the working tree.
+  const browsing = signal<BranchView | null>(null);
+  const branchFilesSignal = signal<BranchFiles | null>(null);
+  const branchSessionsSignal = signal<ReturnType<BranchFiles["sessions"]> | null>(null);
+  const branchBase = signal<Base>(HEAD_BASE);
+  const branchChangesResult = signal<ChangesResult | null>(null);
+  const branchAhead = signal<number | null>(null);
+  // The commit the branch changes are measured against, as git resolved it.
+  const branchBaseSha = signal<string | null>(null);
+  const branchMovedBy = signal(0);
+  // A branch view goes back to the file the working tree was showing.
+  const branchReturn = signal<{ file: string; line: number } | null>(null);
+  const branchRoot = computed(() => browsing()?.root ?? props.path);
+  const branchIndex = computed(() => branchFilesSignal()?.quickOpen() ?? null);
+  const activeFiles = computed(() => branchIndex() ?? files);
+  const branchSearch = computed(() => {
+    const b = branchFilesSignal();
+    return b ? branchSearchSource(b) : undefined;
+  });
+
+  const branchChanges = {
+    base: () => branchBase(),
+    setBase(next: Base) {
+      if (sameBase(next, branchBase())) return;
+      branchBase.set(next);
+      void loadBranchChanges();
+    },
+    result: () => branchChangesResult(),
+  };
+
+  /** The commit `base` names in the branch's folder, or why it names none. */
+  const branchBaseCommit = async (base: Base, b: BranchView): Promise<{ sha: string } | { message: string }> => {
+    try {
+      if (base.kind === "head") return { sha: await GitRepo.resolve(b.folder, "HEAD") };
+      if (base.kind === "commit") return { sha: await GitRepo.resolve(b.folder, base.rev) };
+      const merge = await GitRepo.mergeBase(b.folder, b.sha, base.name);
+      return merge ? { sha: merge } : { message: `No common history with ${base.name}` };
+    } catch (e) {
+      return { message: e instanceof Error ? e.message : String(e) };
+    }
+  };
+
+  /** Reads what the branch changes against the base, for the Changes panel and the tree's marks. */
+  const loadBranchChanges = async () => {
+    const b = browsing();
+    if (!b) return;
+    const base = branchBase();
+    const commit = await branchBaseCommit(base, b);
+    if ("message" in commit) {
+      branchChangesResult.set({ state: "error", message: commit.message });
+      branchAhead.set(null);
+      branchBaseSha.set(null);
+      return;
+    }
+    try {
+      const changes = await GitRepo.compare(b.folder, commit.sha, b.sha);
+      const root = b.root;
+      branchChangesResult.set({
+        state: "ok",
+        changes: changes.map((c) => {
+          const from = relativePath(root, path.join(root, ...c.path.split("/")));
+          return {
+            path: from === c.path ? c.path : from,
+            kind: c.kind as Change["kind"],
+            ...(c.from ? { from: c.from } : {}),
+          };
+        }),
+      });
+      branchAhead.set(await GitRepo.ahead(b.folder, commit.sha, b.sha));
+      branchBaseSha.set(commit.sha);
+    } catch (e) {
+      branchChangesResult.set({ state: "error", message: e instanceof Error ? e.message : String(e) });
+      branchAhead.set(null);
+      branchBaseSha.set(null);
+    }
+  };
+
+  const activeChangeList = computed(() => {
+    const b = browsing();
+    const r = branchChangesResult();
+    return b && r?.state === "ok" ? r.changes : changeList();
+  });
+  const activeChanged = computed(() => {
+    const b = browsing();
+    const r = branchChangesResult();
+    if (!b || r?.state !== "ok") return changesByPath(props.path, changeList());
+    return changesByPath(b.root, r.changes);
+  });
+  const branchBaseLabel = computed(() => {
+    const base = branchBase();
+    if (base.kind === "head") return "HEAD";
+    return base.kind === "branch" ? base.name : base.rev;
+  });
+  const locationBranch = computed(() => {
+    const b = browsing();
+    if (b) return b.name;
+    const o = repository()?.overview;
+    if (!o) return worktreeName(props.path);
+    return o.branch ?? `detached at ${o.short}`;
+  });
+
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
-  const diffIndex = computed(() => changeList().findIndex((c) => c.path === diffPath()));
+  const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
   // Shown while it is in the list; a file no longer changed shows a note.
-  const diffChange = computed((): Change | null => changeList()[diffIndex()] ?? null);
+  const diffChange = computed((): Change | null => activeChangeList()[diffIndex()] ?? null);
   // A view of its own for each file, kind of change and base.
   const diffKey = computed(() => {
     const c = diffChange();
-    return c ? JSON.stringify([c.path, c.kind, c.from ?? null, changes.base()]) : null;
+    const branch = browsing();
+    return c
+      ? JSON.stringify([
+          c.path,
+          c.kind,
+          c.from ?? null,
+          branch ? [branch.sha, branchBaseSha()] : changes.base(),
+        ])
+      : null;
   });
 
   // The files with annotations the filter shows.
@@ -459,8 +626,9 @@ function FolderView(props: {
       seed?: string;
     } = {},
   ) => {
-    const session = sessions.open(file);
-    if (options.seed !== undefined) {
+    const branch = branchSessionsSignal();
+    const session = branch ? branch.open(file) : sessions.open(file);
+    if (!branch && options.seed !== undefined) {
       const seed = options.seed;
       void session.open.check().then(() => {
         if (session.open.missing() && !session.unsaved()) {
@@ -496,7 +664,207 @@ function FolderView(props: {
     });
     if (options.history === false) memory.touch(file);
     else memory.visit(file, line);
+    props.trail.update(props.path, file, line);
   };
+
+  // Back from a folder switch: the file it left there is shown again.
+  const pendingVisit = props.trail.takePending(props.path);
+  if (pendingVisit?.file) {
+    setTimeout(() => showFile(pendingVisit.file!, { line: pendingVisit.line }), 0);
+  }
+
+  const disposeBranch = () => {
+    branchSessionsSignal()?.dispose();
+    branchFilesSignal()?.dispose();
+    branchSessionsSignal.set(null);
+    branchFilesSignal.set(null);
+  };
+
+  /** Browses `branch` read-only, from the commits in the worktree's git objects. */
+  const browseBranch = async (branch: BranchInfo, options: { remote?: boolean } = {}) => {
+    const folder = repository()?.overview?.root ?? props.path;
+    const file = openFile();
+    const line = activeSession()?.topLine() ?? 0;
+    try {
+      const tree = await readBranchTree(folder, folder, branch.name);
+      const files = new BranchFiles(tree);
+      const sessions = files.sessions();
+      const previous = branchFilesSignal();
+      const previousSessions = branchSessionsSignal();
+      const view: BranchView = {
+        name: branch.name,
+        rev: branch.name,
+        remote: branch.remote,
+        sha: tree.sha,
+        short: tree.short,
+        subject: branch.commit.subject,
+        folder,
+        root: tree.root,
+      };
+      batch(() => {
+        branchReturn.set(file ? { file, line } : null);
+        browsing.set(view);
+        branchFilesSignal.set(files);
+        branchSessionsSignal.set(sessions);
+        branchMovedBy.set(0);
+        branchAhead.set(null);
+        openFile.set(null);
+        diffPath.set(null);
+        openFile.set(null);
+      });
+      previousSessions?.dispose();
+      previous?.dispose();
+      const current = repository()?.overview;
+      branchBase.set(current?.branch ? { kind: "branch", name: current.branch } : { kind: "head" });
+      await loadBranchChanges();
+    } catch (e) {
+      showNotice(`Cannot browse ${branch.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  /** Goes back from a branch to the working tree, where the reader was. */
+  const leaveBranch = () => {
+    if (!browsing()) return;
+    const back = branchReturn();
+    disposeBranch();
+    batch(() => {
+      browsing.set(null);
+      branchChangesResult.set(null);
+      branchAhead.set(null);
+      branchBaseSha.set(null);
+      branchMovedBy.set(0);
+      branchReturn.set(null);
+      diffPath.set(null);
+      openFile.set(null);
+      props.titleState.set(null);
+    });
+    if (back) showFile(back.file, { line: back.line });
+  };
+
+  /** Reads the branch again after it moved. */
+  const refreshBranch = async () => {
+    const b = browsing();
+    if (!b) return;
+    const file = openFile();
+    const line = activeSession()?.topLine() ?? 0;
+    const relative = file ? relativePath(b.root, file) : null;
+    try {
+      const tree = await readBranchTree(b.folder, b.root, b.rev);
+      const files = new BranchFiles(tree);
+      const sessions = files.sessions();
+      const previous = branchFilesSignal();
+      const previousSessions = branchSessionsSignal();
+      batch(() => {
+        browsing.set({ ...b, sha: tree.sha, short: tree.short });
+        branchFilesSignal.set(files);
+        branchSessionsSignal.set(sessions);
+        branchMovedBy.set(0);
+        openFile.set(null);
+      });
+      previousSessions?.dispose();
+      previous?.dispose();
+      if (relative && files.has(relative)) showFile(path.join(tree.root, ...relative.split("/")), { line });
+      await loadBranchChanges();
+    } catch (e) {
+      showNotice(`Cannot refresh ${b.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  /** Switches the window to a worktree in place, remembering where it came from. */
+  const switchWorktree = async (worktree: WorktreeInfo, newWindow = false) => {
+    if (worktree.missing) return;
+    rememberPlace("worktree", worktree.path);
+    if (newWindow) {
+      openFolderInNewWindow(worktree.path);
+      return;
+    }
+    if (worktree.path === props.path) return;
+    const current = openFile();
+    const line = activeSession()?.topLine() ?? 0;
+    const relative = current ? relativePath(props.path, current) : null;
+    // The same relative path stays open in the worktree when it exists there.
+    let keep: string | null = null;
+    if (relative && relative !== current && !relative.startsWith("../")) {
+      const target = path.join(worktree.path, ...relative.split("/"));
+      try {
+        if ((await fs.stat(target)).isFile()) keep = target;
+      } catch {
+        keep = null;
+      }
+    }
+    const visit = { folder: worktree.path, file: keep, line: keep ? line : 0 };
+    props.trail.update(props.path, current, line);
+    props.trail.insert(visit);
+    props.trail.setPending(visit);
+    const switched = props.switchFolder ? await props.switchFolder(worktree.path) : await setOpenFolder(worktree.path);
+    if (!switched) props.trail.setPending(null);
+  };
+
+  /** A real checkout, after confirming it; git's own errors are shown. */
+  const performCheckout = async (branch: string) => {
+    const overview = repository()?.overview;
+    const folder = overview?.root ?? props.path;
+    const at = gitIn(folder);
+    const other = otherWorktreeFor(overview ?? null, branch, folder);
+    if (other) {
+      const choice = await redirectToWorktree(branch, other);
+      if (choice === "switch") {
+        if (browsing()) leaveBranch();
+        await switchWorktree(other);
+      } else if (choice === "window") {
+        if (browsing()) leaveBranch();
+        openFolderInNewWindow(other.path);
+      }
+      return;
+    }
+    const dirty = await readChanges(at, HEAD_BASE);
+    if (dirty.state === "ok" && dirty.changes.length > 0) {
+      const choice = await refuseDirty(branch, dirty.changes);
+      if (choice === "changes") {
+        if (browsing()) leaveBranch();
+        showChanges.set(true);
+      }
+      return;
+    }
+    if (!(await confirmCheckout(branch, folder))) return;
+    const result = await checkoutBranch(at, branch);
+    if (!result.ok) {
+      await showGitError("Checkout failed", result.message);
+      return;
+    }
+    if (browsing()) leaveBranch();
+    await readRepositoryNow();
+  };
+
+  /** The picker chose a branch: remember it and browse it read-only. */
+  const chooseBranch = (branch: BranchInfo, options: { newWindow?: boolean; compare?: boolean } = {}) => {
+    rememberPlace(branch.remote ? "remote" : "branch", branch.name);
+    if (options.newWindow) {
+      openFolderInNewWindow(props.path, branch.name, options.compare === true);
+      return;
+    }
+    void browseBranch(branch).then(() => {
+      if (options.compare && browsing()) showChanges.set(true);
+    });
+  };
+
+  // While a branch is browsed, git is asked now and then whether it moved.
+  effect(() => {
+    const b = browsing();
+    if (!b) return;
+    const timer = setInterval(() => {
+      void GitRepo.head(b.folder, b.rev).then(async (head) => {
+        if (head.sha === b.sha || browsing()?.sha !== b.sha) return;
+        const moved = await GitRepo.ahead(b.folder, b.sha, head.sha).catch(() => 0);
+        branchMovedBy.set(moved);
+      }).catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  });
+  effect(() => {
+    const b = browsing();
+    if (b) props.titleState.set(`${b.name} (read-only)`);
+  });
 
   // A path the system or the command line handed the app: its folder is
   // open here, so show the file at its line and select it in the tree.
@@ -513,6 +881,20 @@ function FolderView(props: {
     // starts them leaves the editor without its text.
     setTimeout(() => {
       if (disposed || props.request() !== request) return;
+      if (request.branch) {
+        void (async () => {
+          const result = repository() ?? (await readRepository(props.path));
+          const found =
+            result.overview?.branches.find((b) => b.name === request.branch) ??
+            result.overview?.remotes.find((b) => b.name === request.branch);
+          if (found) {
+            await browseBranch(found);
+            if (request.compare && browsing()) showChanges.set(true);
+          } else showNotice(`Cannot browse ${request.branch}`);
+          props.onRequest(null);
+        })();
+        return;
+      }
       if (request.file) {
         showFile(request.file, {
           line: request.line,
@@ -571,26 +953,35 @@ function FolderView(props: {
     diffPath.set(p);
   };
   const stepFile = (step: 1 | -1) => {
-    const next = changeList()[diffIndex() + step];
+    const next = activeChangeList()[diffIndex() + step];
     if (next) diffPath.set(next.path);
   };
   /** Opens the diff's file in the code view at `line`. */
   const openAt = (p: string, line: number) => {
-    showFile(path.join(props.path, ...p.split("/")), { line, source: true });
+    showFile(path.join(branchRoot(), ...p.split("/")), { line, source: true });
   };
 
   const select = async (a: Annotation) => {
-    const file = absoluteIn(props.path, a.path);
+    const file = absoluteIn(branchRoot(), a.path);
     showFile(file, { line: a.range.start.line, source: true });
     reveal.update((r) => ({ id: a.id, n: (r?.n ?? 0) + 1 }));
   };
 
-  /** Goes back or forward in the history, to a file and line. */
+  /** Goes back or forward in the history: through files, then through folders. */
   const stepHistory = (delta: 1 | -1) => {
     const location = memory.step(delta);
-    if (!location) return;
-    showFile(location.file, { line: location.line, history: false });
+    if (location) {
+      showFile(location.file, { line: location.line, history: false });
+      return;
+    }
+    const visit = props.trail.step(delta);
+    if (!visit) return;
+    props.trail.setPending(visit);
+    if (props.switchFolder) void props.switchFolder(visit.folder);
+    else void setOpenFolder(visit.folder);
   };
+  keymap.bind("mod+[", () => stepHistory(-1), { when: "always", overFocused: true });
+  keymap.bind("mod+]", () => stepHistory(1), { when: "always", overFocused: true });
   // ctrl+- and ctrl+shift+- on macOS; alt+left and alt+right elsewhere,
   // where ctrl+- is zoom out.
 
@@ -655,6 +1046,33 @@ function FolderView(props: {
   cleanup(
     bindCommands([
       {
+        id: "location.switch",
+        title: "Switch Branch or Worktree…",
+        category: "Go",
+        key: "mod+shift+b",
+        keyOptions: { when: "always", overFocused: true },
+        run: () => choosingLocation.set(true),
+      },
+      {
+        id: "branch.back",
+        title: "Back to Working Tree",
+        category: "Go",
+        key: "escape",
+        keyOptions: { when: "always", overFocused: true },
+        when: () => browsing() !== null,
+        run: leaveBranch,
+      },
+      {
+        id: "branch.checkout",
+        title: "Checkout Branch…",
+        category: "Go",
+        when: () => browsing() !== null,
+        run: () => {
+          const b = browsing();
+          if (b) void performCheckout(b.name);
+        },
+      },
+      {
         id: "annotations.copy",
         title: "Copy Annotations for Agent",
         category: "Annotations",
@@ -683,7 +1101,7 @@ function FolderView(props: {
         id: "backlinks.show",
         title: "Show Backlinks",
         category: "Backlinks",
-        key: "mod+shift+b",
+        key: "mod+shift+l",
         keyOptions: { when: "always" },
         when: () => openFile() !== null,
         run: () => showBacklinks.update((v) => !v),
@@ -772,11 +1190,29 @@ function FolderView(props: {
       }}
     >
       <View class="flex-row items-center gap-3 border-b border-border px-3 py-2">
-        <View class="flex-1" selectable>
-          <Text testID="folder-path" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
-            <Text testID="folder-path-foreground">{props.path}</Text>
+        <Button
+          testID="location-pill"
+          accessibilityLabel="Switch branch or worktree"
+          onPress={() => choosingLocation.set(true)}
+          class={`min-w-0 max-w-[520px] flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
+            browsing()
+              ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
+              : "border-border"
+          }`}
+        >
+          <Text class={`text-(length:--text-xs) leading-[1.3333] ${browsing() ? "text-slate-600 dark:text-slate-300" : "text-muted-foreground"}`}>
+            {browsing() ? "◉" : "⑂"}
           </Text>
-        </View>
+          <Text testID="location-branch-name" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+            {locationBranch()}
+          </Text>
+          <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
+          <Text testID="folder-path" class="line-clamp-1 max-w-[240px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{props.path}</Text>
+          </Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
+        </Button>
+        <View class="flex-1" />
         <If when={notice()}>
           {(text) => (
             <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
@@ -803,7 +1239,7 @@ function FolderView(props: {
           class={`rounded-sm px-2 py-0.5 hover:bg-accent ${showChanges() ? "bg-accent" : ""}`}
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-            {changeList().length > 0 ? `Changes · ${changeList().length}` : "Changes"}
+            {activeChangeList().length > 0 ? `Changes · ${activeChangeList().length}` : "Changes"}
           </Text>
         </Button>
         <Button
@@ -827,29 +1263,53 @@ function FolderView(props: {
           </Text>
         </Button>
       </View>
+      <If when={browsing()}>
+        {(b) => (
+          <BranchBanner
+            branch={b().name}
+            ahead={branchAhead()}
+            base={branchBaseLabel()}
+            movedBy={branchMovedBy()}
+            onBack={leaveBranch}
+            onCompare={() => showChanges.set(true)}
+            onCheckout={() => void performCheckout(b().name)}
+            onRefresh={() => void refreshBranch()}
+          />
+        )}
+      </If>
       <If when={showUnsaved() && unsaved().length > 0}>
         <UnsavedPanel root={props.path} files={unsaved()} onOpen={(file) => void open(file)} />
       </If>
       <View class="flex-1 flex-row">
         <View class="w-64 border-r border-border">
-          <FileTree
-            root={props.path}
-            onOpen={open}
-            annotated={annotated()}
-            unsaved={unsavedSet()}
-            conflict={conflictSet()}
-            changed={changed()}
-            current={openFile()}
-            reveal={revealFile()}
-            onListing={(dir, listing) => files.syncListing(dir, listing)}
-          />
+          <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
+            {() => (
+              <FileTree
+                root={branchRoot()}
+                onOpen={open}
+                annotated={annotated()}
+                unsaved={unsavedSet()}
+                conflict={conflictSet()}
+                changed={activeChanged()}
+                current={openFile()}
+                reveal={revealFile()}
+                list={
+                  browsing()
+                    ? (dir) => branchFilesSignal()?.listing(dir) ?? Promise.resolve({ entries: [], truncated: false })
+                    : undefined
+                }
+                watch={browsing() === null}
+                onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
+              />
+            )}
+          </Each>
         </View>
         <If
           when={diffPath()}
           else={
             <CodeView
               session={activeSession()}
-              root={props.path}
+              root={branchRoot()}
               notes={notes}
               reveal={reveal()}
               goTo={goTo()}
@@ -861,6 +1321,9 @@ function FolderView(props: {
               }}
               onAnchorLine={anchorLine}
               filter={filter()}
+              branch={browsing()?.name ?? null}
+              commit={browsing()?.sha ?? null}
+              short={browsing()?.short ?? null}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
                 if (awaitingAnchor !== file) memory.scroll(file, line);
@@ -883,12 +1346,14 @@ function FolderView(props: {
                 <Each of={[key()]}>
                   {() => (
                     <DiffPane
-                      folder={props.path}
+                      folder={branchRoot()}
                       git={git}
                       change={diffChange()!}
-                      base={changes.base()}
+                      base={browsing() && branchBaseSha() ? { kind: "commit", rev: branchBaseSha()! } : changes.base()}
+                      newRev={browsing()?.sha}
+                      newLabel={browsing()?.name}
                       notes={notes}
-                      file={{ index: diffIndex(), count: changeList().length }}
+                      file={{ index: diffIndex(), count: activeChangeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}
                       onFile={stepFile}
                     />
@@ -901,7 +1366,7 @@ function FolderView(props: {
         <If when={showChanges()}>
           <View class="w-72 border-l border-border">
             <ChangesPanel
-              changes={changes}
+              changes={browsing() ? branchChanges : changes}
               git={git}
               current={diffPath()}
               onOpen={(p) => void showDiff(p)}
@@ -911,9 +1376,10 @@ function FolderView(props: {
         <If when={showSearch()}>
           <View class="w-72 border-l border-border">
             <SearchPanel
-              root={props.path}
-              files={files}
+              root={branchRoot()}
+              files={activeFiles()}
               git={git}
+              source={branchSearch()}
               initialQuery={searchQuery()}
               onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
               onClose={() => {
@@ -949,22 +1415,31 @@ function FolderView(props: {
       </View>
       <If when={switchOpen()}>
         <RecentSwitcher
-          root={props.path}
+          root={branchRoot()}
           files={recentFiles()}
           selected={switchIndex()}
           onChoose={(index) => chooseSwitch(index)}
+        />
+      </If>
+      <If when={choosingLocation()}>
+        <LocationPicker
+          folder={repository()?.overview?.root ?? props.path}
+          onClose={() => choosingLocation.set(false)}
+          onWorktree={(worktree, newWindow) => void switchWorktree(worktree, newWindow)}
+          onBranch={(branch, options) => chooseBranch(branch, options)}
+          onCheckout={(branch) => void performCheckout(branch.name)}
         />
       </If>
       <If when={paletteRequest()}>
         {(request) => (
           <QuickOpen
             request={request()}
-            root={props.path}
-            files={files}
+            root={branchRoot()}
+            files={activeFiles()}
             recent={recentFiles()}
             onOpen={(file, line) => {
               closePalette();
-              showFile(absoluteIn(props.path, file), line === null ? {} : { line, source: true });
+              showFile(absoluteIn(branchRoot(), file), line === null ? {} : { line, source: true });
             }}
             onClose={closePalette}
           />
@@ -990,12 +1465,18 @@ function App() {
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
-          <FolderView
-            path={path()}
-            request={mainRequest}
-            onRequest={(target) => mainRequest.set(target)}
-            windowId="main"
-          />
+          <Each of={[path()]}>
+            {(folder) => (
+              <FolderView
+                path={folder()!}
+                request={mainRequest}
+                onRequest={(target) => mainRequest.set(target)}
+                windowId="main"
+                trail={mainTrail}
+                titleState={readOnlyTitle}
+              />
+            )}
+          </Each>
         )}
       </If>
       <If when={!openFolder()}>
@@ -1125,6 +1606,8 @@ effect(() => {
 /** The window's title: how many files are unsaved, before the app's. */
 function title(): string {
   const count = unsavedFiles().length;
+  const readOnly = readOnlyTitle();
+  if (readOnly) return `${readOnly} — Comonad`;
   return count > 0 ? `● ${count} unsaved — Comonad` : "Comonad";
 }
 
@@ -1142,7 +1625,7 @@ mount(() => (
       {(window) => (
         <Window
           id={window().id}
-          title="Comonad"
+          title={window().readOnlyTitle() ?? "Comonad"}
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {
@@ -1155,12 +1638,22 @@ mount(() => (
         >
           <View class="flex-1 text-(length:--text-base)">
             <DiagramEngineView />
-            <FolderView
-              path={window().folder}
-              request={window().request}
-              onRequest={(target) => window().request.set(target)}
-              windowId={window().id}
-            />
+            <Each of={[window().folder()]}>
+              {(folder) => (
+                <FolderView
+                  path={folder()!}
+                  request={window().request}
+                  onRequest={(target) => window().request.set(target)}
+                  windowId={window().id}
+                  trail={window().trail}
+                  titleState={window().readOnlyTitle}
+                  switchFolder={async (next) => {
+                    window().folder.set(next);
+                    return true;
+                  }}
+                />
+              )}
+            </Each>
           </View>
         </Window>
       )}

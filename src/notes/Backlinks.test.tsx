@@ -45,7 +45,7 @@ test("a key and the palette open the panel too", async () => {
   const app = await openVault();
   await app.press("text:Note With Spaces.md");
   await app.waitFor("text:A note whose name has spaces.");
-  await app.keyboard.press("mod+shift+b");
+  await app.keyboard.press("mod+shift+l");
   await app.waitFor("id:backlinks-panel");
   // The command is in the palette under the panel's name.
   await app.press("id:toggle-backlinks");

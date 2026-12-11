@@ -16,6 +16,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 
 - **Browse**: file tree, instant code viewing with syntax highlighting and search.
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
+- **Move between worktrees and branches**: the toolbar's location pill shows the current branch and worktree; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
 - **Read Markdown**: rendered view for agent-generated plans, specs and reports.
 - **Read Obsidian vaults**: wikilinks, embeds, callouts, properties, tags and Obsidian's inline
   syntax render in the Markdown view, and links resolve across the vault. A Backlinks panel shows

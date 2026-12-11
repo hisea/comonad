@@ -239,6 +239,9 @@ export interface FileNotes {
   text: string;
   /** Which annotations are drawn. */
   filter: Filter;
+  /** Made on a branch view: what new annotations record. */
+  branch?: string | null;
+  commit?: string | null;
 }
 
 /**
@@ -307,7 +310,14 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
   /** Starts a draft of `kind` on `range` (an empty one for an insertion), `prefix` before an insertion's text. */
   const start = (kind: Kind, range: Range, prefix = "") => {
     if (!props.notes) return;
-    const base = createAnnotation({ path: props.path, text: props.text, range, content: { kind: "comment", text: "" } });
+    const base = createAnnotation({
+      path: props.path,
+      text: props.text,
+      range,
+      content: { kind: "comment", text: "" },
+      branch: props.branch ?? undefined,
+      commit: props.commit ?? undefined,
+    });
     batch(() => {
       editing.set(null);
       body.set("");
@@ -324,7 +334,15 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
     // Gone from the text while it was written: it is kept, and listed as stale.
     const made = found.stale
       ? ({ ...d.base, ...content } as Annotation)
-      : createAnnotation({ path: props.path, text: props.text, range: found.annotation.range, content, id: d.base.id });
+      : createAnnotation({
+          path: props.path,
+          text: props.text,
+          range: found.annotation.range,
+          content,
+          id: d.base.id,
+          branch: props.branch ?? undefined,
+          commit: props.commit ?? undefined,
+        });
     notes.add(made);
     end();
   };

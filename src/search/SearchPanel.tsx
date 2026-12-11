@@ -15,6 +15,7 @@ import {
   SEARCH_HIT_LIMIT,
   type SearchHit,
   type SearchRequest,
+  type SearchSource,
   searchFolder,
 } from "./search";
 
@@ -105,6 +106,8 @@ export function SearchPanel(props: {
   initialQuery?: string | null;
   onOpen: (file: string, line: number, selection: SearchSelection) => void;
   onClose: () => void;
+  /** What is searched instead of the folder on disk (a branch's files). */
+  source?: SearchSource;
 }) {
   const query = signal(props.initialQuery ?? "");
   const matchCase = signal(false);
@@ -120,7 +123,7 @@ export function SearchPanel(props: {
   const error = signal<string | null>(null);
   const searching = computed(() => query().trim().length > 0 && !done() && error() === null);
 
-  const source = folderSearchSource(props.root, props.files, props.git);
+  const source = props.source ?? folderSearchSource(props.root, props.files, props.git);
   let input: { focus(): void } | undefined;
   const refocus = () => setTimeout(() => input?.focus(), 0);
 

@@ -52,6 +52,9 @@ pub struct Annotation {
     pub removed: bool,
     /// Made in the app's diff view: what the changes were measured against.
     pub base: Option<String>,
+    /// Made while browsing a branch read-only: the branch and commit it showed.
+    pub branch: Option<String>,
+    pub commit: Option<String>,
 }
 
 pub const STATUSES: [&str; 3] = ["pending", "sent", "resolved"];
@@ -85,11 +88,14 @@ impl Annotation {
             Some(Json::Str(s)) => Some(String::from_utf16_lossy(s)),
             Some(_) => return Err("a reply that is not text".into()),
         };
-        let base = match a.get("base") {
-            None => None,
-            Some(Json::Str(s)) => Some(String::from_utf16_lossy(s)),
-            Some(_) => return Err("a base that is not text".into()),
+        let text_field = |key: &str| match a.get(key) {
+            None => Ok(None),
+            Some(Json::Str(s)) => Ok(Some(String::from_utf16_lossy(s))),
+            Some(_) => Err(format!("a {key} that is not text")),
         };
+        let base = text_field("base")?;
+        let branch = text_field("branch")?;
+        let commit = text_field("commit")?;
         let text = a.get("text").and_then(Json::as_units).map(<[u16]>::to_vec);
         let (kind, text) = match a.get("kind").and_then(Json::as_string).as_deref() {
             Some("comment") => {
@@ -105,7 +111,24 @@ impl Annotation {
             }
         };
         let removed = kind == Kind::Comment && a.get("removed").is_some();
-        Ok(Annotation { id, path, kind, range, quote, before, after, created_at, status, text, note, reply, removed, base })
+        Ok(Annotation {
+            id,
+            path,
+            kind,
+            range,
+            quote,
+            before,
+            after,
+            created_at,
+            status,
+            text,
+            note,
+            reply,
+            removed,
+            base,
+            branch,
+            commit,
+        })
     }
 }
 
