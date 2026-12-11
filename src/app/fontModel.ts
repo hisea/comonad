@@ -168,6 +168,28 @@ export function fontFamilies(value: string): string[] {
   return out;
 }
 
+/** Whether a family name can stand in a CSS list without quotes. */
+function needsQuotes(family: string): boolean {
+  return !/^[A-Za-z_-][A-Za-z0-9_-]*$/.test(family);
+}
+
+/** A family name as a CSS `font-family` list writes it: quoted when it has
+ * spaces, commas or other characters a bare identifier cannot hold. */
+export function quoteFontFamily(family: string): string {
+  if (!needsQuotes(family)) return family;
+  return `"${family.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** A CSS `font-family` list from the primary family and its fallbacks, most
+ * preferred first. Empty names are left out. */
+export function fontFamilyList(families: readonly string[]): string {
+  return families
+    .map((family) => family.trim())
+    .filter((family) => family.length > 0)
+    .map(quoteFontFamily)
+    .join(", ");
+}
+
 /** A family name with CSS backslash escapes decoded. */
 function unescapeFamily(value: string): string {
   let out = "";

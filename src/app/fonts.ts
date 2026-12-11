@@ -43,16 +43,27 @@ export function installedFonts(): { families: readonly string[]; monospace: read
   return installed();
 }
 
-/** Whether `family` is one the system has. Unknown while the scan runs: then it is trusted. */
-export function fontExists(family: string): boolean {
+/** Font families CSS names generically, which no installed family list has. */
+const GENERIC = /^(system|system-ui|ui-sans-serif|-apple-system|blinkmacsystemfont|monospace|ui-monospace|serif|ui-serif|ui-rounded|sans-serif|cursive|fantasy)$/i;
+
+/** Whether one family is one the system has. Unknown while the scan runs: then it is trusted. */
+export function familyExists(family: string): boolean {
   const name = family.trim();
   if (name.length === 0) return true;
   const list = installed();
   if (!list) return true;
-  const generic = /^(system|system-ui|ui-sans-serif|-apple-system|blinkmacsystemfont|monospace|ui-monospace|serif|ui-serif|ui-rounded|sans-serif|cursive|fantasy)$/i;
-  return fontFamilies(name).some(
-    (part) => generic.test(part) || list.families.some((known) => known.toLowerCase() === part.toLowerCase()),
-  );
+  return GENERIC.test(name) || list.families.some((known) => known.toLowerCase() === name.toLowerCase());
+}
+
+/** Whether `family` is one the system has. Unknown while the scan runs: then it is trusted. */
+export function fontExists(family: string): boolean {
+  return fontFamilies(family).some(familyExists);
+}
+
+/** The families of a list that the system does not have. Unknown while the scan runs: then none. */
+export function missingFamilies(family: string): readonly string[] {
+  if (!installed()) return [];
+  return fontFamilies(family).filter((part) => !familyExists(part));
 }
 
 /** The code font family to use: `null` is the platform's monospaced font. */

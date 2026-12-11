@@ -4,10 +4,11 @@
 // the user changes a setting, so a hand-edited file is never lost by opening
 // the app.
 
-import { colorScheme, signal } from "nsh";
+import { colorScheme, effect, signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { storeDir } from "./folder";
+import { openFile } from "../files/openFile";
 import { createSettingsWriter } from "./settingsWriter";
 import {
   type CodeFont,
@@ -44,6 +45,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   highlighter: "giallo",
   fonts: DEFAULT_FONTS,
 };
+
+/** The leaf keys a settings object holds, as `fonts.code.size`; arrays stay leaves. */
+export function settingKeys(value: unknown = DEFAULT_SETTINGS, prefix = ""): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return prefix === "" ? [] : [prefix];
+  return Object.entries(value as Record<string, unknown>)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .flatMap(([key, child]) => settingKeys(child, prefix === "" ? key : `${prefix}.${key}`));
+}
 
 /** The current settings (reactive). */
 const current = signal<AppSettings>({ ...DEFAULT_SETTINGS });
@@ -110,6 +119,42 @@ export function readAppearance(value: unknown): Appearance | null {
   return value === "system" || value === "light" || value === "dark" ? value : null;
 }
 
+/** The settings a valid file describes, or `null` when it is not one. */
+function parseSettings(text: string): { settings: AppSettings; raw: Record<string, unknown> } | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
+  const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
+  const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
+  if (theme === null || mode === null || code === null) return null;
+  return {
+    settings: { theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts) },
+    raw: value,
+  };
+}
+
+/** Shows `text` as the settings; an invalid file takes the defaults with a notice. */
+function applySettingsText(text: string): void {
+  const parsed = parseSettings(text);
+  if (parsed === null) {
+    raw = {};
+    current.set({ ...DEFAULT_SETTINGS, fonts: { ...DEFAULT_FONTS } });
+    settingsNotice.set(INVALID_SETTINGS_NOTICE);
+    return;
+  }
+  raw = parsed.raw;
+  current.set(parsed.settings);
+  settingsNotice.set(null);
+}
+
+/** The file's text as the settings last read or written; a reload does nothing for it. */
+let appliedText: string | null = null;
+
 /**
  * Reads settings.json once. A missing file leaves the defaults; an unreadable
  * or invalid one also leaves them, with a notice, and is not written until a
@@ -123,6 +168,7 @@ export async function loadSettings(): Promise<void> {
   await refreshThemes().catch((e) => console.warn("themes", e));
   const file = settingsFile();
   if (file === null) return;
+  watchSettingsFile();
   let text: string;
   try {
     text = await fs.readFile(file, "utf8");
@@ -131,26 +177,44 @@ export async function loadSettings(): Promise<void> {
     if (code !== "ENOENT") settingsNotice.set(INVALID_SETTINGS_NOTICE);
     return;
   }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    settingsNotice.set(INVALID_SETTINGS_NOTICE);
-    return;
-  }
-  if (!isRecord(value)) {
-    settingsNotice.set(INVALID_SETTINGS_NOTICE);
-    return;
-  }
-  const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
-  const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
-  const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
-  if (theme === null || mode === null || code === null) {
-    settingsNotice.set(INVALID_SETTINGS_NOTICE);
-    return;
-  }
-  raw = value;
-  current.set({ theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts) });
+  appliedText = text;
+  applySettingsText(text);
+}
+
+let watching = false;
+let watchTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Follows settings.json while the app runs, so a file edited by hand (in the
+ * app's code view or elsewhere) reloads the page: its values when it parses,
+ * the invalid-file notice and the defaults when it does not. A write of the
+ * app's own is left to the writer, which says when it landed.
+ */
+export function watchSettingsFile(): void {
+  if (watching) return;
+  const file = settingsFile();
+  if (file === null) return;
+  watching = true;
+  const watched = openFile(file);
+  effect(() => {
+    const text = watched.text();
+    if (text === null || text === appliedText) return;
+    clearTimeout(watchTimer);
+    const apply = () => {
+      watchTimer = undefined;
+      const now = watched.text();
+      if (now === null || now === appliedText) return;
+      if (settingsWriter.busy(file)) {
+        watchTimer = setTimeout(apply, 120);
+        return;
+      }
+      appliedText = now;
+      void refreshThemes()
+        .catch((e) => console.warn("themes", e))
+        .then(() => applySettingsText(now));
+    };
+    watchTimer = setTimeout(apply, 120);
+  });
 }
 
 /** The file's content, with the app's keys over what an earlier version wrote. */
@@ -165,7 +229,10 @@ function fileContent(next: AppSettings): string {
 const settingsWriter = createSettingsWriter({
   fs,
   temporary: (file) => `${file}.${crypto.randomUUID()}.tmp`,
-  onSaved: () => settingsNotice.set(null),
+  onSaved: (text) => {
+    appliedText = text;
+    settingsNotice.set(null);
+  },
   onError: (e) => console.warn("settings", e),
 });
 

@@ -17,8 +17,8 @@ export interface SettingsWriterOptions {
   fs: SettingsWriterFs;
   /** A temporary name for `file`, unique to this write. */
   temporary: (file: string) => string;
-  /** A snapshot was renamed into place. */
-  onSaved?: () => void;
+  /** A snapshot was renamed into place, with the text that landed. */
+  onSaved?: (text: string) => void;
   /** A snapshot could not be written. */
   onError?: (error: unknown) => void;
 }
@@ -26,6 +26,8 @@ export interface SettingsWriterOptions {
 /** Queues snapshots by file; the newest one waits for the write in flight. */
 export interface SettingsWriter {
   write(file: string, text: string): void;
+  /** A write or a queued snapshot for `file` is still to land. */
+  busy(file: string): boolean;
 }
 
 interface Writer {
@@ -47,7 +49,7 @@ export function createSettingsWriter(options: SettingsWriterOptions): SettingsWr
           const temporary = options.temporary(file);
           await options.fs.writeFile(temporary, text);
           await options.fs.rename(temporary, file);
-          if (writer.pending === null) options.onSaved?.();
+          if (writer.pending === null) options.onSaved?.(text);
         } catch (e) {
           options.onError?.(e);
           // A newer snapshot may still be saved; once none is waiting, stop.
@@ -70,6 +72,10 @@ export function createSettingsWriter(options: SettingsWriterOptions): SettingsWr
       }
       writer.pending = text;
       if (!writer.running) void drain(file, writer);
+    },
+    busy(file) {
+      const writer = writers.get(file);
+      return writer !== undefined && (writer.running || writer.pending !== null);
     },
   };
 }
