@@ -1394,9 +1394,10 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
             continue;
         };
         out.reserve(list.len());
-        // Links with the same key from one folder resolve the same way: a note
-        // with 20,000 backlinks pays for a handful of resolutions, not 20,000.
-        let mut resolves: HashMap<&str, bool> = HashMap::new();
+        // Links with the same key and kind from one folder resolve the same
+        // way: a note with 20,000 backlinks pays for a handful of resolutions,
+        // not 20,000. A wikilink and an embed of the same name are different.
+        let mut resolves: HashMap<(&str, u8), bool> = HashMap::new();
         for candidate in list {
             if candidate.rel == target_rel {
                 continue;
@@ -1408,12 +1409,17 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
                 continue;
             };
             let folder = folder_of_rel(&candidate.rel);
-            let matches = match resolves.get(folder) {
+            let kind = match link.target {
+                RawTarget::Wiki(_) => 0,
+                RawTarget::Embed(_) => 1,
+                RawTarget::Markdown(_) => 2,
+            };
+            let matches = match resolves.get(&(folder, kind)) {
                 Some(matches) => *matches,
                 None => {
                     let found = resolve_raw(link, &index.lookup, &index.attachment, &candidate.rel)
                         .is_some_and(|found| path_key(&found) == target_path);
-                    resolves.insert(folder, found);
+                    resolves.insert((folder, kind), found);
                     found
                 }
             };

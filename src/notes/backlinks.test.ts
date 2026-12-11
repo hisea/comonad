@@ -218,6 +218,36 @@ test("a note added in a new folder, changed and renamed updates the index withou
   }
 });
 
+test("a wikilink and an embed of the same name resolve to different files", async () => {
+  const dir = path.join(WORK, `backlinks-embed-${Date.now()}`);
+  await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
+  await fs.mkdir(path.join(dir, "attachments"), { recursive: true });
+  await fs.writeFile(
+    path.join(dir, ".obsidian", "app.json"),
+    JSON.stringify({ attachmentFolderPath: "attachments" }),
+  );
+  await fs.writeFile(path.join(dir, "Foo.md"), "# Foo\n");
+  await fs.writeFile(path.join(dir, "attachments", "Foo.md"), "# Attachment Foo\n");
+  await fs.writeFile(path.join(dir, "Source.md"), "# Source\n\n[[Foo]] and ![[Foo]]\n");
+  const index = await Vault.index(path.join(dir, "Source.md"), dir);
+  try {
+    const noteLinks = await Vault.backlinks(index.id, path.join(dir, "Foo.md"));
+    expect(noteLinks.map((link) => [link.rel, link.kind])).toEqual([
+      ["Source.md", "wikilink"],
+    ]);
+    const embedLinks = await Vault.backlinks(
+      index.id,
+      path.join(dir, "attachments", "Foo.md"),
+    );
+    expect(embedLinks.map((link) => [link.rel, link.kind])).toEqual([
+      ["Source.md", "embed"],
+    ]);
+  } finally {
+    Vault.close(index.id);
+    await rm(dir);
+  }
+});
+
 test("renaming a folder back and deleting it leaves no stale reverse-index entries", async () => {
   const dir = path.join(WORK, `backlinks-folder-${Date.now()}`);
   const folder = path.join(dir, "folder");
