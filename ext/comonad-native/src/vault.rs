@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::ModifyKind;
+use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nsh_core::prelude::*;
 use regex::{Regex, RegexBuilder};
 
@@ -148,6 +149,8 @@ struct RawLink {
     line: u32,
     start: u32,
     end: u32,
+    /// The reverse-index key: a name, `self:<rel>`, or `md:<path>`.
+    key: String,
     target: RawTarget,
     anchor: Option<String>,
     excerpt: String,
@@ -158,6 +161,8 @@ struct RawLink {
 struct CandidateRef {
     rel: String,
     index: usize,
+    line: u32,
+    start: u32,
 }
 
 /// One directory as the index last saw it: its mtime, and its immediate files
@@ -192,8 +197,8 @@ struct Index {
     attachment: String,
     entries: HashMap<String, StoredEntry>,
     lookup: Lookup,
-    /// The links that resolve to each note, by its path key: the Backlinks panel's index.
-    resolved: HashMap<String, Vec<CandidateRef>>,
+    /// The links by the name or path they ask for: the Backlinks panel's index.
+    candidates: HashMap<String, Vec<CandidateRef>>,
     /// The folders walked so far, by their path from the root (the root is "").
     dirs: HashMap<String, DirCache>,
     /// The filesystem watcher for this vault, and the paths it has reported.
@@ -357,7 +362,9 @@ fn start_watcher(
                 state.rescan = true;
                 state.paths.clear();
             }
-            Ok(event) if event.kind.is_access() => {}
+            Ok(event)
+                if event.kind.is_access()
+                    || matches!(event.kind, EventKind::Modify(ModifyKind::Metadata(_))) => {}
             Ok(event) => {
                 state.paths.extend(event.paths);
             }
@@ -676,13 +683,32 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
         }
     };
     let (entries, dirs) = scan(&root);
-    // The scan's own reads are not changes; events after this point are.
+    // The subscription's own events, and files it reports while the scan
+    // reads them, need no work. A path whose note changed after the scan read
+    // it, or that is new, stays for the first refresh.
     if watcher.is_some() {
-        dirty
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .paths
-            .clear();
+        let mut dirty = dirty.lock().unwrap_or_else(|e| e.into_inner());
+        dirty.paths.retain(|path| {
+            let rel = relative_dir(&root, path);
+            if rel.is_empty() || dirs.contains_key(&rel) {
+                return false;
+            }
+            match entries.get(&rel) {
+                Some(stored) => match std::fs::metadata(path) {
+                    Ok(meta) => {
+                        let mtime_ms = meta
+                            .modified()
+                            .ok()
+                            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                            .map(|duration| duration.as_secs_f64() * 1000.0)
+                            .unwrap_or(0.0);
+                        stored.mtime_ms != mtime_ms || stored.size != meta.len() as f64
+                    }
+                    Err(_) => true,
+                },
+                None => std::fs::metadata(path).is_ok(),
+            }
+        });
     }
     let id = next_id();
     let attachment = if vault {
@@ -692,7 +718,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
     };
     let snapshot = snapshot(&id, start, &root, vault, &attachment, entries.values());
     let lookup = build_lookup(&entries);
-    let resolved = build_resolved(&entries, &lookup, &attachment);
+    let candidates = build_candidates(&entries);
     indexes().lock().unwrap_or_else(|e| e.into_inner()).insert(
         id,
         Index {
@@ -700,7 +726,7 @@ fn index(start: &str, fallback: &str) -> Result<VaultIndex, String> {
             attachment,
             entries,
             lookup,
-            resolved,
+            candidates,
             dirs,
             watcher,
             dirty,
@@ -732,37 +758,33 @@ fn snapshot<'a>(
 }
 
 fn refresh(id: &str) -> Result<VaultRefresh, String> {
-    let mut all = indexes().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(state) = all.get_mut(id) else {
-        return Err(format!("no vault index {id}"));
-    };
-    let root = PathBuf::from(&state.root);
-    if !root.is_dir() {
-        return Ok(VaultRefresh {
-            entries: Vec::new(),
-            removed: Vec::new(),
-            missing: true,
-        });
-    }
-
-    // Drain what the watcher saw. An idle refresh has no paths and no rescan,
-    // so it makes no filesystem call at all.
-    let (mut paths, mut rescan) = {
+    // Drain the watcher without holding the index for the watcher's quiet
+    // moment: other calls (backlinks, resolve, unlinked) must not queue behind
+    // a refresh that is merely waiting for an event.
+    let (root, dirty, mut paths, mut rescan, wait, watcher_present) = {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(state) = state.get(id) else {
+            return Err(format!("no vault index {id}"));
+        };
         let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
         let paths: Vec<PathBuf> = dirty.paths.drain().collect();
         let rescan = dirty.rescan;
         dirty.rescan = false;
-        (paths, rescan)
+        (
+            PathBuf::from(&state.root),
+            Arc::clone(&state.dirty),
+            paths,
+            rescan,
+            state.wait_for_events,
+            state.watcher.is_some(),
+        )
     };
-    // A write made just before this call may still be on its way from the
-    // watcher. After the index is built, and after each change, give it a
-    // quiet moment; an idle refresh still makes no filesystem call.
-    let wait = state.wait_for_events;
-    if wait && !rescan && state.watcher.is_some() && paths.is_empty() {
+    if wait && !rescan && watcher_present && paths.is_empty() {
         let deadline = Instant::now() + Duration::from_millis(900);
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(2));
-            let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
+            let mut dirty = dirty.lock().unwrap_or_else(|e| e.into_inner());
             paths.extend(dirty.paths.drain());
             rescan |= dirty.rescan;
             dirty.rescan = false;
@@ -771,23 +793,43 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
             }
         }
     }
+
+    let mut all = indexes().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(state) = all.get_mut(id) else {
+        return Err(format!("no vault index {id}"));
+    };
+    // Events that arrived while the lock was free are part of this refresh.
+    {
+        let mut dirty = state.dirty.lock().unwrap_or_else(|e| e.into_inner());
+        paths.extend(dirty.paths.drain());
+        rescan |= dirty.rescan;
+        dirty.rescan = false;
+    }
     state.wait_for_events = !paths.is_empty() || rescan;
     if rescan || state.watcher.is_none() {
-        let result = full_refresh(state, &root);
-        // Events during the scan are already part of the new index.
-        state
-            .dirty
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .paths
-            .clear();
-        if state.watcher.is_none() {
-            let dirty = Arc::clone(&state.dirty);
-            if let Ok(watcher) = start_watcher(&root, &dirty) {
-                state.watcher = Some(watcher);
-            }
+        if !root.is_dir() {
+            return Ok(VaultRefresh {
+                entries: Vec::new(),
+                removed: Vec::new(),
+                missing: true,
+            });
         }
+        // A new watcher is active during the scan; events it records are kept
+        // for the next refresh instead of clearing a change that raced us.
+        let replacement = {
+            let dirty = Arc::clone(&state.dirty);
+            start_watcher(&root, &dirty).ok()
+        };
+        let result = full_refresh(state, &root);
+        state.watcher = replacement;
         return Ok(result);
+    }
+    if paths.is_empty() {
+        return Ok(VaultRefresh {
+            entries: Vec::new(),
+            removed: Vec::new(),
+            missing: false,
+        });
     }
 
     let mut added_files: Vec<PathBuf> = Vec::new();
@@ -812,12 +854,13 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
     edited.sort();
     edited.dedup();
     for rel in &removed_rels {
-        state.entries.remove(rel);
+        if let Some(old) = state.entries.remove(rel) {
+            remove_candidates(&mut state.candidates, rel, &old.links);
+        }
     }
 
     let mut changed: Vec<VaultEntry> = Vec::new();
     let mut changed_rels: Vec<String> = Vec::new();
-    let mut added: HashSet<String> = HashSet::new();
     for path in added_files {
         let rel = relative_dir(&root, &path);
         if state.entries.contains_key(&rel) {
@@ -826,7 +869,7 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
         changed.push(entry.clone());
         changed_rels.push(rel.clone());
-        added.insert(rel.clone());
+        add_candidates(&mut state.candidates, &rel, &links);
         state.entries.insert(
             rel,
             StoredEntry {
@@ -839,29 +882,16 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         );
     }
 
-    let structural = !added.is_empty() || !removed_rels.is_empty();
-    if !structural {
-        // The names are the same: only the edited files' own links move.
-        for rel in &edited {
-            if let Some(old) = state.entries.get(rel) {
-                remove_resolved(
-                    &mut state.resolved,
-                    &state.lookup,
-                    &state.attachment,
-                    rel,
-                    &old.links,
-                );
-            }
-        }
-    }
     for rel in edited {
-        let Some(old) = state.entries.get(&rel) else {
+        let Some(old) = state.entries.remove(&rel) else {
             continue;
         };
+        remove_candidates(&mut state.candidates, &rel, &old.links);
         let path = PathBuf::from(&old.entry.path);
         let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
         changed.push(entry.clone());
         changed_rels.push(rel.clone());
+        add_candidates(&mut state.candidates, &rel, &links);
         state.entries.insert(
             rel,
             StoredEntry {
@@ -874,35 +904,12 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         );
     }
 
-    let mut attachment_changed = false;
     if app_json {
-        let attachment = attachment_folder(&root);
-        if attachment != state.attachment {
-            state.attachment = attachment;
-            attachment_changed = true;
-        }
+        state.attachment = attachment_folder(&root);
     }
 
-    if structural {
+    if !changed_rels.is_empty() || !removed_rels.is_empty() {
         state.lookup = build_lookup(&state.entries);
-        state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
-    } else if !changed_rels.is_empty() || attachment_changed {
-        state.lookup = build_lookup(&state.entries);
-        if attachment_changed {
-            state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
-        } else {
-            for rel in &changed_rels {
-                if let Some(next) = state.entries.get(rel) {
-                    add_resolved(
-                        &mut state.resolved,
-                        &state.lookup,
-                        &state.attachment,
-                        rel,
-                        &next.links,
-                    );
-                }
-            }
-        }
     }
     changed.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(VaultRefresh {
@@ -1006,7 +1013,7 @@ fn full_refresh(state: &mut Index, root: &Path) -> VaultRefresh {
     state.dirs = dirs;
     state.attachment = attachment_folder(root);
     state.lookup = build_lookup(&state.entries);
-    state.resolved = build_resolved(&state.entries, &state.lookup, &state.attachment);
+    state.candidates = build_candidates(&state.entries);
     changed.sort_by(|a, b| a.rel.cmp(&b.rel));
     VaultRefresh {
         entries: changed,
@@ -1213,95 +1220,82 @@ fn rel_from_root(root: &str, path: &str) -> String {
         .unwrap_or_else(|_| path.replace('\\', "/"))
 }
 
-fn add_resolved(
-    map: &mut HashMap<String, Vec<CandidateRef>>,
-    lookup: &Lookup,
-    attachment: &str,
-    rel: &str,
-    links: &[RawLink],
-) {
+fn add_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
+    let mut keys = HashSet::new();
     for (index, link) in links.iter().enumerate() {
-        if let Some(path) = resolve_raw(link, lookup, attachment, rel) {
-            map.entry(path_key(&path)).or_default().push(CandidateRef {
-                rel: rel.to_owned(),
-                index,
+        map.entry(link.key.clone()).or_default().push(CandidateRef {
+            rel: rel.to_owned(),
+            index,
+            line: link.line,
+            start: link.start,
+        });
+        keys.insert(link.key.as_str());
+    }
+    for key in keys {
+        if let Some(list) = map.get_mut(key) {
+            list.sort_unstable_by(|a, b| {
+                a.rel
+                    .cmp(&b.rel)
+                    .then(a.line.cmp(&b.line))
+                    .then(a.start.cmp(&b.start))
             });
         }
     }
 }
 
-fn remove_resolved(
-    map: &mut HashMap<String, Vec<CandidateRef>>,
-    lookup: &Lookup,
-    attachment: &str,
-    rel: &str,
-    links: &[RawLink],
-) {
+fn remove_candidates(map: &mut HashMap<String, Vec<CandidateRef>>, rel: &str, links: &[RawLink]) {
     for (index, link) in links.iter().enumerate() {
-        let Some(path) = resolve_raw(link, lookup, attachment, rel) else {
-            continue;
-        };
-        let key = path_key(&path);
-        let empty = if let Some(list) = map.get_mut(&key) {
+        let empty = if let Some(list) = map.get_mut(&link.key) {
             list.retain(|candidate| !(candidate.rel == rel && candidate.index == index));
             list.is_empty()
         } else {
             false
         };
         if empty {
-            map.remove(&key);
+            map.remove(&link.key);
         }
     }
 }
 
-fn build_resolved(
-    entries: &HashMap<String, StoredEntry>,
-    lookup: &Lookup,
-    attachment: &str,
-) -> HashMap<String, Vec<CandidateRef>> {
-    let files: Vec<&StoredEntry> = entries.values().collect();
-    let threads = if files.len() < 5_000 {
-        1
-    } else {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
-            .min(8)
-    };
-    let chunk = files.len().div_ceil(threads.max(1));
-    let mut parts = Vec::new();
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = files
-            .chunks(chunk)
-            .map(|part| {
-                scope.spawn(move || {
-                    let mut local = HashMap::new();
-                    for stored in part {
-                        add_resolved(
-                            &mut local,
-                            lookup,
-                            attachment,
-                            &stored.entry.rel,
-                            &stored.links,
-                        );
-                    }
-                    local
-                })
-            })
-            .collect();
-        for handle in handles {
-            if let Ok(part) = handle.join() {
-                parts.push(part);
-            }
-        }
-    });
+fn build_candidates(entries: &HashMap<String, StoredEntry>) -> HashMap<String, Vec<CandidateRef>> {
     let mut map: HashMap<String, Vec<CandidateRef>> = HashMap::new();
-    for part in parts {
-        for (key, list) in part {
-            map.entry(key).or_default().extend(list);
+    for (rel, stored) in entries {
+        for (index, link) in stored.links.iter().enumerate() {
+            map.entry(link.key.clone()).or_default().push(CandidateRef {
+                rel: rel.clone(),
+                index,
+                line: link.line,
+                start: link.start,
+            });
         }
     }
+    for list in map.values_mut() {
+        list.sort_unstable_by(|a, b| {
+            a.rel
+                .cmp(&b.rel)
+                .then(a.line.cmp(&b.line))
+                .then(a.start.cmp(&b.start))
+        });
+    }
     map
+}
+
+fn target_keys(entry: &VaultEntry) -> Vec<String> {
+    let mut keys = HashSet::new();
+    let rel = entry.rel.to_lowercase();
+    keys.insert(format!("self:{rel}"));
+    keys.insert(rel.clone());
+    let stem = note_stem(&rel);
+    keys.insert(stem.clone());
+    keys.insert(entry.name.to_lowercase());
+    keys.insert(entry.base.to_lowercase());
+    for alias in &entry.aliases {
+        keys.insert(alias.to_lowercase());
+    }
+    keys.insert(format!("md:{}", path_key(&entry.path)));
+    let mut keys: Vec<String> = keys.into_iter().filter(|key| !key.is_empty()).collect();
+    keys.sort();
+    keys
 }
 
 fn resolve_raw(link: &RawLink, lookup: &Lookup, attachment: &str, from: &str) -> Option<String> {
@@ -1340,8 +1334,16 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
         return Ok(Vec::new());
     }
     let target_path = path_key(&target.entry.path);
+    let keys = target_keys(&target.entry);
     let mut out = Vec::new();
-    if let Some(list) = index.resolved.get(&target_path) {
+    for key in keys {
+        let Some(list) = index.candidates.get(&key) else {
+            continue;
+        };
+        out.reserve(list.len());
+        // Links with the same key from one folder resolve the same way: a note
+        // with 20,000 backlinks pays for a handful of resolutions, not 20,000.
+        let mut resolves: HashMap<&str, bool> = HashMap::new();
         for candidate in list {
             if candidate.rel == target_rel {
                 continue;
@@ -1352,6 +1354,19 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
             let Some(link) = source.links.get(candidate.index) else {
                 continue;
             };
+            let folder = folder_of_rel(&candidate.rel);
+            let matches = match resolves.get(folder) {
+                Some(matches) => *matches,
+                None => {
+                    let found = resolve_raw(link, &index.lookup, &index.attachment, &candidate.rel)
+                        .is_some_and(|found| path_key(&found) == target_path);
+                    resolves.insert(folder, found);
+                    found
+                }
+            };
+            if !matches {
+                continue;
+            }
             out.push(VaultBacklink {
                 path: source.entry.path.clone(),
                 rel: source.entry.rel.clone(),
@@ -1376,6 +1391,7 @@ fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
             .then(a.line.cmp(&b.line))
             .then(a.match_start.cmp(&b.match_start))
     });
+    out.dedup_by(|a, b| a.rel == b.rel && a.line == b.line && a.match_start == b.match_start);
     Ok(out)
 }
 
@@ -1500,6 +1516,7 @@ fn unlinked(id: &str, path: &str) -> Result<Vec<VaultMention>, String> {
             .then(a.line.cmp(&b.line))
             .then(a.match_start.cmp(&b.match_start))
     });
+    out.dedup_by(|a, b| a.rel == b.rel && a.line == b.line && a.match_start == b.match_start);
     Ok(out)
 }
 
@@ -1564,6 +1581,12 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             .map(|m| m.as_str())
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
+        let clean = name.trim().trim_start_matches('/').replace('\\', "/");
+        let key = if clean.is_empty() {
+            format!("self:{}", rel.to_lowercase())
+        } else {
+            clean.to_lowercase()
+        };
         let target = if embed {
             RawTarget::Embed(name)
         } else {
@@ -1574,6 +1597,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             line: line_at(&lines, whole.start()),
             start,
             end,
+            key,
             target,
             anchor,
             excerpt,
@@ -1596,10 +1620,12 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             continue;
         }
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
             line: line_at(&lines, whole.start()),
             start,
             end,
+            key,
             target: RawTarget::Markdown(path),
             anchor: destination_anchor(&cap[3]),
             excerpt,
@@ -1629,10 +1655,12 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             continue;
         }
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
             line: line_at(&lines, whole.start()),
             start,
             end,
+            key,
             target: RawTarget::Markdown(path),
             anchor: destination_anchor(&destination),
             excerpt,
@@ -1678,10 +1706,12 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             continue;
         }
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
             line: line_at(&lines, whole.start()),
             start,
             end,
+            key,
             target: RawTarget::Markdown(path),
             anchor: destination_anchor(&destination),
             excerpt,
@@ -1991,22 +2021,14 @@ fn is_block_start(line: &str) -> bool {
     if text.starts_with('#') || text.starts_with('>') {
         return true;
     }
-    if text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ") {
-        return true;
-    }
+    // A list marker leaves its following indented lines as the item's
+    // content, not as an indented code block.
     if text.len() >= 3
         && text
             .chars()
             .all(|c| matches!(c, '-' | '*' | '_' | ' ' | '\t'))
     {
         return true;
-    }
-    let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits > 0 {
-        let rest = &text[digits..];
-        if rest.starts_with(". ") || rest.starts_with(") ") {
-            return true;
-        }
     }
     false
 }
@@ -2112,6 +2134,14 @@ mod tests {
         assert!(!visible.contains("[[Note]]"));
         assert!(!visible.contains("    Note"));
         assert!(visible.contains("After."));
+    }
+
+    #[test]
+    fn list_item_continuation_is_not_indented_code() {
+        let text = "- item\n    [[Note]] and Note\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert_eq!(links.len(), 1);
+        assert!(mask_code_comments(text).contains("    [[Note]] and Note"));
     }
 
     #[test]
