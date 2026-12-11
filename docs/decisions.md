@@ -28,8 +28,9 @@ contributors and coding agents: follow them, and propose a change here before wo
   colors are mapped to TextMate scopes. Theme files live in a `themes` folder in the app's data directory
   ("Install theme from file…", "Open themes folder"); invalid files are listed in Settings with the reason.
 - **giallo is the default highlighter.** `settings.json`'s `highlighter` is `giallo` (default) or `nsh`
-  (nsh's built-in palette, also the fallback for text over 4 MiB). The diff view keeps nsh's colors until
-  its own view can style ranges.
+  (nsh's built-in palette, also the fallback for text over 4 MiB). nsh 0.9.0's `DiffView` has no
+  per-range styling API, so the diff view is Comonad's own: an `Editor` with giallo colors, its line
+  diff computed in Rust (`ext/comonad-native`), and added/removed row tints from the theme's UI tokens.
 - **Third-party notices.** `THIRDPARTYNOTICES.md` and the in-app licenses page list every bundled crate,
   grammar, theme and asset with its license; the page is reachable from Settings and About. The list is
   generated and `nsh test` fails when a new dependency has no entry.

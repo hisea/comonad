@@ -98,11 +98,12 @@ Consolas.
 Code colors come from [giallo](https://crates.io/crates/giallo) and its TextMate grammars and
 VS Code themes. It is used unmodified, under EUPL-1.2, off the UI thread in
 `ext/comonad-native`. `highlighter` is `giallo` (the default) or `nsh`, nsh's built-in palette,
-which is also the fallback for text over 4 MiB. The code view and rendered Markdown code blocks
-take giallo's colors through `EditorDecoration`s and `renderCodeBlock`; a long Markdown fence
-asks only for its visible rows. The diff view keeps nsh's colors, because nsh 0.9.0's `DiffView`
-has no per-range styling API; `Highlight.styledRanges` is the giallo-side function its own task
-will reuse.
+which is also the fallback for text over 4 MiB. The code view, rendered Markdown code
+blocks and the diff view take giallo's colors through `EditorDecoration`s and `renderCodeBlock`;
+a long Markdown fence asks only for its visible rows. The diff view is Comonad's own, built on
+the `Editor`: its line diff is computed in Rust (`Diffs.compute`, imara-diff), added and removed
+rows use the theme's `diff-added` and `diff-removed` tokens, and switching the theme recolors an
+open diff. nsh 0.9.0's `DiffView` is no longer used.
 
 VS Code and Zed theme files can be installed: put them in the `themes` folder in the app's data
 directory, or use "Install theme from file…" and "Open themes folder" in Settings. VS Code

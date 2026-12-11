@@ -12,6 +12,7 @@
 
 pub mod anchors;
 pub mod changed_lines;
+pub mod diff;
 pub mod fonts;
 pub mod git_parse;
 pub mod highlight;
@@ -41,6 +42,7 @@ fn native(registry: &mut Registry) {
         .module::<search::Search>()
         .module::<quick_open::QuickOpen>()
         .module::<changed_lines::ChangedLines>()
+        .module::<diff::Diffs>()
         .module::<anchors::Anchors>()
         .module::<git_parse::GitParse>()
         .module::<tree_watch::Tree>();
@@ -59,7 +61,9 @@ impl Mcp {
         Later::new(async move {
             blocking(move || {
                 let server = mcp::server::Server::new(std::path::Path::new(&data_dir));
-                mcp::server::handle(&server, &message).map(|answer| answer.compact()).unwrap_or_default()
+                mcp::server::handle(&server, &message)
+                    .map(|answer| answer.compact())
+                    .unwrap_or_default()
             })
             .await
             .map_err(|e| e.to_string())
@@ -175,8 +179,16 @@ impl Files {
                 .await
                 .map_err(|e| e.to_string())??;
             Ok::<_, String>(match outcome {
-                Outcome::Written { size, mtime_ms } => SaveOutcome { conflict: None, size, mtime_ms },
-                Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
+                Outcome::Written { size, mtime_ms } => SaveOutcome {
+                    conflict: None,
+                    size,
+                    mtime_ms,
+                },
+                Outcome::Conflict(reason) => SaveOutcome {
+                    conflict: Some(reason),
+                    size: 0.0,
+                    mtime_ms: 0.0,
+                },
             })
         })
     }
@@ -199,10 +211,20 @@ impl Files {
     /// meanwhile (`conflict`). Rejects when the directory is gone.
     pub fn create(path: String, text: String) -> Later<SaveOutcome> {
         Later::new(async move {
-            let outcome = blocking(move || create(&path, &text)).await.map_err(|e| e.to_string())??;
+            let outcome = blocking(move || create(&path, &text))
+                .await
+                .map_err(|e| e.to_string())??;
             Ok::<_, String>(match outcome {
-                Outcome::Written { size, mtime_ms } => SaveOutcome { conflict: None, size, mtime_ms },
-                Outcome::Conflict(reason) => SaveOutcome { conflict: Some(reason), size: 0.0, mtime_ms: 0.0 },
+                Outcome::Written { size, mtime_ms } => SaveOutcome {
+                    conflict: None,
+                    size,
+                    mtime_ms,
+                },
+                Outcome::Conflict(reason) => SaveOutcome {
+                    conflict: Some(reason),
+                    size: 0.0,
+                    mtime_ms: 0.0,
+                },
             })
         })
     }
@@ -222,15 +244,26 @@ fn create(path: &str, text: &str) -> Saved {
     use std::io::Write;
 
     let target = std::path::Path::new(path);
-    let dir = target.parent().ok_or_else(|| format!("{path} has no directory"))?;
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = target
+        .parent()
+        .ok_or_else(|| format!("{path} has no directory"))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    let temp = dir.join(format!(".{name}.comonad-{}-{stamp}.tmp", std::process::id()));
+    let temp = dir.join(format!(
+        ".{name}.comonad-{}-{stamp}.tmp",
+        std::process::id()
+    ));
     let written = (|| -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()
     })();
@@ -246,9 +279,9 @@ fn create(path: &str, text: &str) -> Saved {
             let (size, mtime_ms) = stamp.map_err(|e| e.to_string())?;
             Ok(Outcome::Written { size, mtime_ms })
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            Ok(Outcome::Conflict(format!("{path} was created on disk meanwhile")))
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Outcome::Conflict(format!(
+            "{path} was created on disk meanwhile"
+        ))),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -371,8 +404,13 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
     if !expected.matches(&meta) {
         return Ok(changed(path));
     }
-    let dir = target.parent().ok_or_else(|| format!("{path} has no directory"))?;
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = target
+        .parent()
+        .ok_or_else(|| format!("{path} has no directory"))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -383,7 +421,10 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
 
     // 1. The new text, with the original's permissions.
     let written = (|| -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
@@ -403,11 +444,13 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
         Ok(moved) if expected.matches(&moved) => moved,
         Ok(_) => {
             let _ = std::fs::remove_file(&temp);
-            return put_back(&aside, &target).map(|kept| kept.map_or_else(|| changed(path), Outcome::Conflict));
+            return put_back(&aside, &target)
+                .map(|kept| kept.map_or_else(|| changed(path), Outcome::Conflict));
         }
         Err(e) => {
             let _ = std::fs::remove_file(&temp);
-            return put_back(&aside, &target).and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
+            return put_back(&aside, &target)
+                .and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
         }
     };
     between(Step::MovedAside);
@@ -419,7 +462,8 @@ fn save_with(path: &str, text: &str, expected: Expected, between: &dyn Fn(Step))
             // Theirs stays at the path, and the original stays aside.
             return Ok(Outcome::Conflict(both_kept(&target, &aside)));
         }
-        return put_back(&aside, &target).and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
+        return put_back(&aside, &target)
+            .and_then(|kept| kept.map(Outcome::Conflict).ok_or(e.to_string()));
     }
     // The file now at the path, as written: the temporary name is the same file.
     let written = std::fs::metadata(&temp).map(|m| stamp_of(&m));
@@ -461,7 +505,9 @@ fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<
             let _ = std::fs::remove_file(aside);
             Ok(None)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Some(both_kept(target, aside))),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(Some(both_kept(target, aside)))
+        }
         Err(e) => Err(format!("{e}; the file is kept as {}", aside.display())),
     }
 }
@@ -474,8 +520,15 @@ mod tests {
     /// The file's size and mtime now, as a caller that just read it has them.
     fn expected(file: &std::path::Path) -> Expected {
         let meta = std::fs::metadata(file).unwrap();
-        let mtime = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
-        Expected { size: meta.len() as f64, mtime_ms: mtime.as_secs_f64() * 1000.0 }
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        Expected {
+            size: meta.len() as f64,
+            mtime_ms: mtime.as_secs_f64() * 1000.0,
+        }
     }
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -492,9 +545,17 @@ mod tests {
         std::fs::write(&file, "old\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o750)).unwrap();
 
-        assert_eq!(save(file.to_str().unwrap(), "new\n", expected(&file)).unwrap().conflict(), None);
+        assert_eq!(
+            save(file.to_str().unwrap(), "new\n", expected(&file))
+                .unwrap()
+                .conflict(),
+            None
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
-        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777, 0o750);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
+            0o750
+        );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -507,8 +568,18 @@ mod tests {
         std::fs::write(&target, "old\n").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        assert_eq!(save(link.to_str().unwrap(), "new\n", expected(&target)).unwrap().conflict(), None);
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(
+            save(link.to_str().unwrap(), "new\n", expected(&target))
+                .unwrap()
+                .conflict(),
+            None
+        );
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -517,7 +588,10 @@ mod tests {
     fn create_makes_a_missing_file_and_leaves_no_temporary_file() {
         let dir = temp_dir("create");
         let file = dir.join("back.txt");
-        assert_eq!(create(file.to_str().unwrap(), "mine\n").unwrap().conflict(), None);
+        assert_eq!(
+            create(file.to_str().unwrap(), "mine\n").unwrap().conflict(),
+            None
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -528,7 +602,12 @@ mod tests {
         let dir = temp_dir("create-there");
         let file = dir.join("there.txt");
         std::fs::write(&file, "theirs\n").unwrap();
-        assert!(create(file.to_str().unwrap(), "mine\n").unwrap().conflict().is_some());
+        assert!(
+            create(file.to_str().unwrap(), "mine\n")
+                .unwrap()
+                .conflict()
+                .is_some()
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -548,7 +627,10 @@ mod tests {
     #[test]
     fn save_refuses_a_missing_file() {
         let dir = temp_dir("missing");
-        let none = Expected { size: 0.0, mtime_ms: 0.0 };
+        let none = Expected {
+            size: 0.0,
+            mtime_ms: 0.0,
+        };
         assert!(save(dir.join("missing.txt").to_str().unwrap(), "new\n", none).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -562,7 +644,12 @@ mod tests {
         let read = expected(&file);
         std::fs::write(&file, "theirs, longer\n").unwrap();
 
-        assert!(save(file.to_str().unwrap(), "mine\n", read).unwrap().conflict().is_some());
+        assert!(
+            save(file.to_str().unwrap(), "mine\n", read)
+                .unwrap()
+                .conflict()
+                .is_some()
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs, longer\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -603,7 +690,12 @@ mod tests {
         std::fs::write(&file, "old\n").unwrap();
         let read = expected(&file);
         // Another program has the file open before the save starts.
-        let handle = std::cell::RefCell::new(std::fs::OpenOptions::new().append(true).open(&file).unwrap());
+        let handle = std::cell::RefCell::new(
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap(),
+        );
 
         let theirs = |step: Step| {
             if step == Step::Linked {
@@ -637,7 +729,12 @@ mod tests {
         std::fs::write(&other, "theirs, longer\n").unwrap();
         std::fs::rename(&other, &file).unwrap();
 
-        assert!(save(file.to_str().unwrap(), "mine\n", read).unwrap().conflict().is_some());
+        assert!(
+            save(file.to_str().unwrap(), "mine\n", read)
+                .unwrap()
+                .conflict()
+                .is_some()
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs, longer\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -651,7 +748,13 @@ mod tests {
 
         let outcome = save(file.to_str().unwrap(), "newer\n", expected(&file)).unwrap();
         let now = expected(&file);
-        assert_eq!(outcome, super::Outcome::Written { size: now.size, mtime_ms: now.mtime_ms });
+        assert_eq!(
+            outcome,
+            super::Outcome::Written {
+                size: now.size,
+                mtime_ms: now.mtime_ms
+            }
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -662,7 +765,12 @@ mod tests {
         let file = dir.join("notes.txt");
         std::fs::write(&file, "old\n").unwrap();
         let read = expected(&file);
-        let handle = std::cell::RefCell::new(std::fs::OpenOptions::new().append(true).open(&file).unwrap());
+        let handle = std::cell::RefCell::new(
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap(),
+        );
 
         // Once the original is aside: written through the handle, and a new file made at the path.
         let theirs = |step: Step| {

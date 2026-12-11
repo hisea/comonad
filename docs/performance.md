@@ -40,6 +40,7 @@ regression.
 | Markdown source map | 5,000 lines, 1,293 blocks | 97.6 | not moved | under the 1,500 open budget |
 | Giallo parse | 32,001 lines of Rust | 354 in the headless build (debug) | 147.7 release | text first; colors off the UI thread |
 | Giallo visible slice | 80 lines, 1,000 scroll windows | — | 0.1 total (release) | under 1,000 for 200 windows in `nsh test` |
+| File diff | 26,000 lines, 52 changes | nsh's `DiffView` | 163.5 native release, 239 to open headless | under 5,000 to open |
 | Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
 
 The Rust crate is built with `opt-level = 0` by `nsh test` (nsh's own development
@@ -50,6 +51,12 @@ there; the UI asks for the visible lines through `Highlight.slice`. The headless
 32,001-line Rust file in 119 ms to the text (within the 0.1–0.2 s headless budget), and 200
 80-line slices take 11.5 ms even in the debug build. A 2,001-line Markdown fence parses once,
 but only its viewport's rows cross into QuickJS; scrolling asks for the next window.
+
+Diffs are native too: `Diffs.compute` (imara-diff) returns the line hunks and the changed words,
+and the app's own `Editor`-based view draws them. A 26,000-line file with 52 scattered changes
+took 163.5 ms in the release bench and opened in 239 ms in `nsh test`, with no diff loop over
+lines in QuickJS. The word marks are left out past 5,000 paired changed lines, so a whole
+rewritten file stays row tints.
 
 ## UI times
 

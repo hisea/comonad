@@ -99,6 +99,7 @@ test("a file pressed in the Changes panel shows its diff, unified by default and
   expect(app.accessibility("id:diff-layout")?.label).toBe("Show side by side");
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  expect(app.texts()).toContain('    let name = "world";');
   expect(app.texts()).toContain('    let name = "reader";');
   // Not Markdown: no rendered view.
   expect(app.shows("id:diff-rendered")).toBe(false);
@@ -350,3 +351,112 @@ test("find in the diff keeps each occurrence's place on a line, not only the lin
   await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
   await removeCopy(dir);
 });
+
+test("side by side keeps its two editors scrolled together", async () => {
+  const base = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  const changed = base.map((line, i) => (i % 40 === 20 ? `${line} changed` : line));
+  const { app, dir } = await openChanged("diff-sync", {
+    status: modified("sync.txt"),
+    answers: blob("sync.txt", "ddd8", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "sync.txt"), changed.join("\n") + "\n");
+  await app.press("id:change:sync.txt");
+  await app.waitUntil(() => app.texts().includes("+5 −5"));
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+
+  // Scrolling the old side moves the new side to the same row: both the old
+  // line and the new changed line at 180 are on screen.
+  await app.scroll("id:diff-editor-old", 3200);
+  await app.waitUntil(() => app.texts().includes("line 180 changed"), { timeout: 3000 });
+  expect(app.texts()).toContain("line 180");
+  await removeCopy(dir);
+});
+
+test("a scroll on the other side right after a synced scroll still moves both", async () => {
+  const base = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  const changed = base.map((line, i) => (i % 40 === 20 ? `${line} changed` : line));
+  const { app, dir } = await openChanged("diff-sync-back", {
+    status: modified("back.txt"),
+    answers: blob("back.txt", "ddd7", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "back.txt"), changed.join("\n") + "\n");
+  await app.press("id:change:back.txt");
+  await app.waitUntil(() => app.texts().includes("+5 −5"));
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+
+  // The old side scrolls, then the new side is scrolled back at once: that is
+  // real input, not the echo of the first move, so the old side follows.
+  await app.scroll("id:diff-editor-old", 3200);
+  await app.scroll("id:diff-editor-new", -1600);
+  await app.waitUntil(() => app.texts().includes("line 100 changed"), { timeout: 3000 });
+  expect(app.texts()).toContain("line 100");
+  await removeCopy(dir);
+});
+
+test("removed lines after the first use their own source line's token colors", async () => {
+  const base = Array.from({ length: 30 }, (_, i) => `let line${i} = ${i};`);
+  base[20] = 'let removed = "old_token";';
+  const next = [...base];
+  next[20] = 'let added = "new_token";';
+  const { app, dir } = await openChanged("diff-removed-colors", {
+    status: modified("src/tokens.rs"),
+    answers: blob("src/tokens.rs", "ddd9", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "src", "tokens.rs"), next.join("\n") + "\n");
+  await app.press("id:change:src/tokens.rs");
+  await app.waitUntil(() => app.texts().includes("+1 −1"));
+  await app.wait(700);
+  // The hunk starts at old line 20: its runs are keyed by that line, not by
+  // the removed row's index within the hunk.
+  const removed = app.spanStyle('id:diff-view >> text:old_token');
+  const added = app.spanStyle('id:diff-view >> text:new_token');
+  expect(removed.color).toBe(added.color);
+  expect(removed.backgroundColor).toBeTruthy();
+  await removeCopy(dir);
+});
+
+test("switching the color theme recolors an open diff", async () => {
+  const { app, dir } = await openChanged("diff-theme");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+  await app.wait(500);
+  const token = "id:diff-view >> text:fn >> nth=0";
+  const before = app.spanStyle(token).color;
+  expect(before).toBeTruthy();
+
+  await app.keyboard.press("mod+shift+p");
+  await app.type("id:quick-input", "color theme");
+  await app.waitFor("id:command:theme.color");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:theme-palette");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:theme-palette", { state: "gone" });
+  await app.waitUntil(() => app.spanStyle(token).color !== before, { timeout: 3000 });
+  expect(app.spanStyle(token).color).not.toBe(before);
+  await removeCopy(dir);
+});
+
+test("a 26,000-line diff with scattered changes opens within today's budget", async () => {
+  const base = Array.from({ length: 26_000 }, (_, i) => `fn line_${i}() { let value = ${i}; }`);
+  const changed = base.map((line, i) => (i % 100 === 7 ? line.replace("value =", "value2 =") : line));
+  const { app, dir } = await openChanged("diff-big", {
+    status: modified("src/big.rs"),
+    answers: blob("src/big.rs", "ddd3", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "src", "big.rs"), changed.join("\n") + "\n");
+  const started = Date.now();
+  await app.press("id:change:src/big.rs");
+  await app.waitUntil(() => app.texts().includes("+260 −260"), { timeout: 10_000 });
+  const elapsed = Date.now() - started;
+  console.log(`a 26,000-line diff opened in ${elapsed} ms`);
+  // The old DiffView's 10,000-line case kept a 5 s budget; this is the
+  // larger file the perf note asks for, still off the UI thread for its diff
+  // and its colors.
+  expect(elapsed).toBeLessThan(5_000);
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  await removeCopy(dir);
+}, 60_000);

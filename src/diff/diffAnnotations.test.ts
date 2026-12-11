@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
 import { anchor } from "../annotations/anchor";
 import { createAnnotation, createRemovedComment } from "../annotations/model";
-import { type DiffTarget, diffPlace, diffTarget, hiddenGaps, lineFate } from "./diffAnnotations";
+import { type DiffTarget, diffPlace, diffTarget, hiddenGaps, lineFate, unifiedReveal } from "./diffAnnotations";
 
 // The base has 31 lines: line 2 changed and line 20 ("gone") removed since.
 const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
@@ -116,4 +116,19 @@ test("hiddenGaps: the gaps whose collapsed lines hold an annotation", () => {
   expect(hiddenGaps([], [{ side: "new", line: 11 }])).toEqual([]);
   // Less context, more collapsed.
   expect(hiddenGaps(HUNKS, [{ side: "new", line: 5 }], 1)).toEqual([1]);
+});
+
+test("unifiedReveal maps an old line to its place in the new text, and selects the right side", () => {
+  // New lines are the new text's.
+  expect(unifiedReveal(HUNKS, "new", 12)).toEqual({ line: 12, selected: { side: "new", start: 12, end: 12 } });
+  // Old line 25 is kept as new line 24: reveal and select it there.
+  expect(unifiedReveal(HUNKS, "old", 25)).toEqual({ line: 24, selected: { side: "new", start: 24, end: 24 } });
+  // Old line 20 was removed: reveal its change in the new text, and select the old line there.
+  expect(unifiedReveal(HUNKS, "old", 20)).toEqual({ line: 20, selected: { side: "old", start: 20, end: 20 } });
+  // A changed old line shows above the new line that replaced it.
+  expect(unifiedReveal(HUNKS, "old", 2)).toEqual({ line: 2, selected: { side: "old", start: 2, end: 2 } });
+  // An insertion above shifts the kept old line: old 0 is new 0, old 3 is new 5.
+  const inserted: DiffHunk[] = [{ index: 0, oldStart: 0, oldLines: 0, newStart: 0, newLines: 2, file: 0 }];
+  expect(unifiedReveal(inserted, "old", 0)).toEqual({ line: 2, selected: { side: "new", start: 2, end: 2 } });
+  expect(unifiedReveal(inserted, "old", 3)).toEqual({ line: 5, selected: { side: "new", start: 5, end: 5 } });
 });
