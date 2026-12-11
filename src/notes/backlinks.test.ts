@@ -24,8 +24,11 @@ test("backlinks count wikilinks, embeds and standard Markdown links, with their 
     // A note of the same name in a subfolder is not this note.
     expect(links.some((l) => l.rel === "folder/Nested.md")).toBe(false);
     expect(links.some((l) => l.rel === "folder/Note.md")).toBe(false);
-    // Another note links to it by name.
+    // Another note links to it by name, and a shortcut reference is a link too.
     expect(links.some((l) => l.rel === "Note With Spaces.md")).toBe(true);
+    expect(
+      links.some((l) => l.rel === "Home.md" && l.kind === "markdown" && l.excerpt.includes("[A shortcut]")),
+    ).toBe(true);
     // Each link has the line around it, with the link picked out.
     for (const link of links) {
       expect(link.excerpt.slice(link.matchStart, link.matchEnd).length).toBeGreaterThan(0);
@@ -73,6 +76,8 @@ test("unlinked mentions skip code and links, and find names and aliases as whole
     expect(excerpts).not.toContain("`Alternative in code` and [[Alternative]] is a link.");
     expect(excerpts).not.toContain("Alternative in a fence");
     expect(excerpts).not.toContain("[Alternative](Aliased.md) is a link.");
+    expect(excerpts).not.toContain("Alternative in indented code.");
+    expect(excerpts).not.toContain("[[Alternative]] in an indented link.");
     for (const mention of mentions) expect(mention.rel).not.toBe("Aliased.md");
   } finally {
     Vault.close(index.id);

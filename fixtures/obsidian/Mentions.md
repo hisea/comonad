@@ -11,3 +11,6 @@ Alternative in a fence
 ```
 
 [Alternative](Aliased.md) is a link.
+
+    Alternative in indented code.
+    [[Alternative]] in an indented link.

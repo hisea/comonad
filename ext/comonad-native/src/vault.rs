@@ -1200,6 +1200,11 @@ fn reference_use_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(!)?\[([^\]\n]+)\]\[([^\]\n]*)\]").expect("reference use regex"))
 }
 
+fn shortcut_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(!)?\[([^\[\]\n]+)\]").expect("shortcut reference regex"))
+}
+
 fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u32)>) {
     let visible = mask_code_comments(text);
     let lines = line_spans(text);
@@ -1277,6 +1282,55 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         let Some(destination) = definitions.get(&label.trim().to_lowercase()) else {
             continue;
         };
+        let Some(destination) = markdown_destination(destination) else {
+            continue;
+        };
+        let Some(path) = markdown_target(root, rel, &destination) else {
+            continue;
+        };
+        if !is_note_path(&path) {
+            continue;
+        }
+        let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        links.push(RawLink {
+            line: line_at(&lines, whole.start()),
+            start,
+            end,
+            target: RawTarget::Markdown(path),
+            anchor: destination_anchor(&destination),
+            excerpt,
+        });
+    }
+    // A shortcut reference is `[Label]` with a definition `[label]: target`.
+    // The same brackets are part of inline, full and collapsed references and
+    // of definitions, so those are skipped by what comes next.
+    let visible_bytes = visible.as_bytes();
+    for cap in shortcut_re().captures_iter(&visible) {
+        let whole = cap.get(0).expect("whole shortcut reference");
+        let label = cap[2].trim().to_lowercase();
+        let Some(destination) = definitions.get(&label) else {
+            continue;
+        };
+        let before = whole
+            .start()
+            .checked_sub(1)
+            .and_then(|i| visible_bytes.get(i))
+            .copied();
+        let after = visible_bytes.get(whole.end()).copied();
+        if before == Some(b'[')
+            || before == Some(b']')
+            || after == Some(b']')
+            || after == Some(b'[')
+            || after == Some(b'(')
+            || after == Some(b':')
+        {
+            continue;
+        }
+        spans.push((whole.start() as u32, whole.end() as u32));
+        // An image reference is not a link to a note.
+        if cap.get(1).is_some() {
+            continue;
+        }
         let Some(destination) = markdown_destination(destination) else {
             continue;
         };
@@ -1493,8 +1547,12 @@ fn mask_code_comments(text: &str) -> String {
     let lines = line_spans(text);
     let mut fence: Option<(u8, usize)> = None;
     let mut comment = false;
+    let mut indented = false;
+    // An indented line after a paragraph is the paragraph's continuation, not code.
+    let mut paragraph = false;
     for (start, end) in lines {
         let line = &text[start..end];
+        let blank_line = line.trim().is_empty();
         if let Some((ch, length)) = fence {
             blank(&mut out, start, end);
             if closes_fence(line, ch, length) {
@@ -1506,6 +1564,23 @@ fn mask_code_comments(text: &str) -> String {
             if let Some(open) = fence_open(line) {
                 fence = Some(open);
                 blank(&mut out, start, end);
+                paragraph = false;
+                continue;
+            }
+            if indented {
+                if blank_line || indent_width(line) >= 4 {
+                    blank(&mut out, start, end);
+                    if !blank_line {
+                        paragraph = false;
+                    }
+                    continue;
+                }
+                indented = false;
+            } else if !paragraph && !blank_line && indent_width(line) >= 4 {
+                // Four columns at the start of a block is an indented code block.
+                indented = true;
+                blank(&mut out, start, end);
+                paragraph = false;
                 continue;
             }
         }
@@ -1551,8 +1626,52 @@ fn mask_code_comments(text: &str) -> String {
                 k += 1;
             }
         }
+        if blank_line {
+            paragraph = false;
+        } else {
+            paragraph = !comment && !is_block_start(line);
+        }
     }
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+fn indent_width(line: &str) -> usize {
+    let mut width = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => width += 1,
+            '\t' => width += 4 - (width % 4),
+            _ => break,
+        }
+    }
+    width
+}
+
+/// Whether a line starts a Markdown block that an indented code block may
+/// follow without being part of a paragraph.
+fn is_block_start(line: &str) -> bool {
+    let text = line.trim_start();
+    if text.starts_with('#') || text.starts_with('>') {
+        return true;
+    }
+    if text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ") {
+        return true;
+    }
+    if text.len() >= 3
+        && text
+            .chars()
+            .all(|c| matches!(c, '-' | '*' | '_' | ' ' | '\t'))
+    {
+        return true;
+    }
+    let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 {
+        let rest = &text[digits..];
+        if rest.starts_with(". ") || rest.starts_with(") ") {
+            return true;
+        }
+    }
+    false
 }
 
 fn fence_open(line: &str) -> Option<(u8, usize)> {
@@ -1644,5 +1763,31 @@ mod tests {
         assert!(!visible.contains("`Note`"));
         assert!(!visible.contains("[[Note]]"));
         assert!(!visible.contains("[Note](Note.md)"));
+    }
+
+    #[test]
+    fn indented_code_is_masked() {
+        let text = "Text.\n\n    [[Note]]\n    Note\n\nAfter.\n";
+        let (links, spans) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert!(links.is_empty());
+        assert_eq!(spans.len(), 0);
+        let visible = mask_code_comments(text);
+        assert!(!visible.contains("[[Note]]"));
+        assert!(!visible.contains("    Note"));
+        assert!(visible.contains("After."));
+    }
+
+    #[test]
+    fn shortcut_reference_links_are_found() {
+        let text = "[Target] and [target].\n\n[target]: Target.md\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert_eq!(links.len(), 2);
+        assert!(links.iter().all(|link| {
+            matches!(&link.target, RawTarget::Markdown(path) if path == "/vault/Target.md")
+        }));
+        // The second does not become a shortcut by itself, and the definition is not a link.
+        let text = "[text][target]\n\n[target]: Target.md\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert_eq!(links.len(), 1);
     }
 }
