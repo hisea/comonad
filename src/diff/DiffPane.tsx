@@ -541,7 +541,8 @@ export function DiffPane(props: {
     const n = ++goN;
     diff.setSelectedLines({ side, start: line, end: line });
     for (let tries = 0; tries < 2; tries++) {
-      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded);
+      // The rows are as tall as the code font, which follows the font setting and the zoom.
+      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded, codeFontLine());
       if (n !== goN) return;
       if ("y" in at) {
         diff.setScrollOffset({ x: 0, y: Math.max(0, at.y - viewport / 3) });

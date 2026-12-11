@@ -56,6 +56,20 @@ test("git grep's NUL-separated output is parsed into file, line and column", asy
   expect(hits[0].matchEnd).toBe(12);
 });
 
+test("highlight offsets are UTF-16 units into the snippet, as TSX strings slice it", async () => {
+  const line = "😀 needle\n";
+  const [short] = await Search.textExact(line, "needle", PLAIN, 10);
+  expect(short.text.slice(short.matchStart, short.matchEnd)).toBe("needle");
+  expect(short.matchStart).toBe(3);
+  expect(short.column).toBe(3);
+
+  // A snippet with the ellipsis prefix and a match after astral characters.
+  const long = "😀".repeat(100) + " needle " + "x".repeat(100) + "\n";
+  const [snippet] = await Search.textExact(long, "needle", PLAIN, 10);
+  expect(snippet.text.startsWith("…")).toBe(true);
+  expect(snippet.text.slice(snippet.matchStart, snippet.matchEnd)).toBe("needle");
+});
+
 test("exact, case, whole-word and regex matching work on git output and text", async () => {
   const output = record("a.ts", 1, 1, "Needle here") + record("a.ts", 2, 1, "needle there");
   expect((await Search.grepExact(output, "needle", PLAIN, 10)).length).toBe(2);
@@ -97,6 +111,12 @@ test("include and exclude globs filter paths as the panel describes", async () =
     "src/a.ts",
     "src/deep/c.rs",
   ]);
+  // A leading `**/` also matches no directories at all.
+  expect(await Search.filterPaths(["a.test.ts", "src/a.test.ts", "a.ts"], ["**/*.test.ts"], [])).toEqual([
+    "a.test.ts",
+    "src/a.test.ts",
+  ]);
+  expect(await Search.filterPaths(["src/a.ts", "lib/src/a.ts"], ["**/src/**"], [])).toEqual(["src/a.ts", "lib/src/a.ts"]);
   expect(await Search.filterPaths(paths, ["*.ts"], [])).toEqual(["src/a.ts", "src/a.test.ts", "lib/b.ts"]);
   expect(await Search.filterPaths(paths, ["src"], [])).toEqual(["src/a.ts", "src/a.test.ts", "src/deep/c.rs"]);
 });

@@ -820,7 +820,8 @@ if (isAvailable) {
       submenu: ZOOM_COMMANDS.map((command) => ({
         label: command.title,
         shortcut: command.key ?? undefined,
-        onSelect: command.run,
+        // Through the registry, so a command picked here is remembered as recently run too.
+        onSelect: () => void commands.run(command.id),
       })),
     },
   ]);

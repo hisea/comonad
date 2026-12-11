@@ -46,3 +46,9 @@ test("without changes, every line is in the one gap", () => {
   expect(diffLineY([], [], "new", 7, "unified", none)).toEqual({ expand: 0 });
   expect(diffLineY([], [], "new", 7, "unified", new Set([0]))).toEqual({ y: 140 });
 });
+
+test("rows follow the code font's line height, which the zoom scales", () => {
+  expect(diffLineY(hunks, bounds, "new", 10, "unified", none, 22)).toEqual({ y: 222 });
+  expect(diffLineY(hunks, bounds, "new", 30, "unified", new Set([1]), 22)).toEqual({ y: 260 + 18 * 22 });
+  expect(diffLineY([], [], "new", 7, "unified", new Set([0]), 22)).toEqual({ y: 154 });
+});
