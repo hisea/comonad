@@ -352,6 +352,49 @@ test("find in the diff keeps each occurrence's place on a line, not only the lin
   await removeCopy(dir);
 });
 
+test("side by side keeps its two editors scrolled together", async () => {
+  const base = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  const changed = base.map((line, i) => (i % 40 === 20 ? `${line} changed` : line));
+  const { app, dir } = await openChanged("diff-sync", {
+    status: modified("sync.txt"),
+    answers: blob("sync.txt", "ddd8", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "sync.txt"), changed.join("\n") + "\n");
+  await app.press("id:change:sync.txt");
+  await app.waitUntil(() => app.texts().includes("+5 −5"));
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+
+  // Scrolling the old side moves the new side to the same row: both the old
+  // line and the new changed line at 180 are on screen.
+  await app.scroll("id:diff-editor-old", 3200);
+  await app.waitUntil(() => app.texts().includes("line 180 changed"), { timeout: 3000 });
+  expect(app.texts()).toContain("line 180");
+  await removeCopy(dir);
+});
+
+test("removed lines after the first use their own source line's token colors", async () => {
+  const base = Array.from({ length: 30 }, (_, i) => `let line${i} = ${i};`);
+  base[20] = 'let removed = "old_token";';
+  const next = [...base];
+  next[20] = 'let added = "new_token";';
+  const { app, dir } = await openChanged("diff-removed-colors", {
+    status: modified("src/tokens.rs"),
+    answers: blob("src/tokens.rs", "ddd9", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "src", "tokens.rs"), next.join("\n") + "\n");
+  await app.press("id:change:src/tokens.rs");
+  await app.waitUntil(() => app.texts().includes("+1 −1"));
+  await app.wait(700);
+  // The hunk starts at old line 20: its runs are keyed by that line, not by
+  // the removed row's index within the hunk.
+  const removed = app.spanStyle('id:diff-view >> text:old_token');
+  const added = app.spanStyle('id:diff-view >> text:new_token');
+  expect(removed.color).toBe(added.color);
+  expect(removed.backgroundColor).toBeTruthy();
+  await removeCopy(dir);
+});
+
 test("switching the color theme recolors an open diff", async () => {
   const { app, dir } = await openChanged("diff-theme");
   await app.press("id:change:src/main.rs");

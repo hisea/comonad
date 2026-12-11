@@ -30,7 +30,7 @@ import {
   openHighlight,
   type HighlightSession,
 } from "../code/highlight";
-import { lineFate } from "./diffAnnotations";
+import { lineFate, unifiedReveal } from "./diffAnnotations";
 import { foldRanges } from "./diffRows";
 import { type DiffWord, diffTexts, type NativeDiff } from "./nativeDiff";
 
@@ -347,7 +347,7 @@ function RemovedHunk(props: {
       out.push({
         line,
         text: props.oldLines[line] ?? "",
-        runs: byLine()[i] ?? [],
+        runs: byLine()[line] ?? [],
         annotations: annotationsByLine().get(line) ?? [],
       });
     }
@@ -725,9 +725,9 @@ export function DiffText(props: {
     const r = result();
     if (!r) return;
     if (props.layout === "unified") {
-      const at =
-        side === "old" ? (r.hunks.find((h) => line >= h.oldStart && line < h.oldStart + h.oldLines)?.newStart ?? line) : line;
-      newEditor?.revealPosition({ line: Math.max(0, at), column: 0 }, true);
+      const at = unifiedReveal(r.hunks, side, line);
+      selected.set(at.selected);
+      newEditor?.revealPosition({ line: Math.max(0, at.line), column: 0 }, true);
       return;
     }
     const other = otherLine(r.hunks, side, line);
@@ -789,6 +789,19 @@ export function DiffText(props: {
   };
   props.onRef?.(ref);
 
+  // A side-by-side scroll moves the other side to the same row. The editor
+  // the move came from reports it too, and is not moved back.
+  let syncedFrom: DiffSide | null = null;
+  let syncedUntil = 0;
+  const syncScroll = (from: DiffSide, y: number) => {
+    const at = Date.now();
+    if (syncedFrom === from && at < syncedUntil) return;
+    const target = from === "old" ? "new" : "old";
+    syncedFrom = target;
+    syncedUntil = at + 80;
+    (target === "old" ? oldEditor : newEditor)?.setScrollOffset({ x: 0, y: Math.max(0, y) });
+  };
+
   return (
     <View testID={props.testID ?? "diff-view"} ref={(at) => (wrapper = at)} class="relative flex-1">
       <If when={props.layout === "split"}>
@@ -810,7 +823,10 @@ export function DiffText(props: {
               onPress={selectLine}
               onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={() => {}}
-              onScroll={props.onScroll}
+              onScroll={(e) => {
+                props.onScroll?.(e);
+                syncScroll("old", e.offset.y);
+              }}
               testID="diff-editor-old"
             />
           </View>
@@ -831,7 +847,10 @@ export function DiffText(props: {
               onPress={selectLine}
               onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={noteTop}
-              onScroll={props.onScroll}
+              onScroll={(e) => {
+                props.onScroll?.(e);
+                syncScroll("new", e.offset.y);
+              }}
               testID="diff-editor-new"
             />
           </View>

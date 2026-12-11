@@ -79,6 +79,30 @@ export function diffTarget(
   return { kind: "lines", range: wholeLines(newLines, from.line, Math.min(to.line, newLines.length - 1)) };
 }
 
+/** What revealing a line in the unified view shows, and which line is selected there. */
+export interface UnifiedReveal {
+  /** The new text's line to scroll to (removed code is drawn above its change). */
+  line: number;
+  /** The line selected: the file's line for unchanged old code, else the old line. */
+  selected: DiffLineRange;
+}
+
+/**
+ * Where revealing `line` of `side` shows in the unified view: a changed old
+ * line is removed code, drawn above the change's new line; an unchanged one is
+ * the same line in the new text and is selected there.
+ */
+export function unifiedReveal(hunks: readonly DiffHunk[], side: DiffSide, line: number): UnifiedReveal {
+  if (side === "new") {
+    return { line, selected: { side: "new", start: line, end: line } };
+  }
+  const fate = lineFate(hunks, "old", line);
+  if (fate.kind === "changed") {
+    return { line: hunks[fate.hunk].newStart, selected: { side: "old", start: line, end: line } };
+  }
+  return { line: fate.line, selected: { side: "new", start: fate.line, end: fate.line } };
+}
+
 /** Where an annotation shows in the diff: under a line of a side. */
 export interface DiffPlace {
   side: DiffSide;
