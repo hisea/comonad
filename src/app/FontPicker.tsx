@@ -4,7 +4,7 @@
 // as one CSS `font-family` list, and a family the system no longer has is
 // kept and marked, not dropped.
 
-import { computed, effect, keymap, List, Overlay, signal, Text, View } from "nsh";
+import { computed, effect, keymap, List, Overlay, signal, Text, type ViewRef, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { fuzzyMatch } from "../search/fuzzy";
 import { fontFamilies, fontFamilyList, quoteFontFamily, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS } from "./fontModel";
@@ -96,6 +96,8 @@ function FontPicker(props: {
   monoFirst: boolean;
   /** Adds to the fallbacks instead of replacing the primary family. */
   adding: boolean;
+  /** The control the dropdown opens at. */
+  anchor: ViewRef | null;
   onChoose: (family: string) => void;
   onClose: () => void;
 }) {
@@ -140,7 +142,15 @@ function FontPicker(props: {
     ),
   );
   return (
-    <Overlay testID="settings-font-picker" class="inset-0 items-center justify-center bg-black/20">
+    <Overlay
+      testID="settings-font-picker"
+      anchor={props.anchor}
+      placement="bottom"
+      align="start"
+      offset={4}
+      margin={8}
+      onPressOutside={props.onClose}
+    >
       <View class="w-[560px] gap-2 rounded-md border border-border bg-background p-3 shadow-lg">
         <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">
           {props.adding ? `Add a fallback after ${props.label}` : `Choose ${props.label}`}
@@ -238,6 +248,8 @@ export function FontField(props: {
   onChange: (value: string) => void;
 }) {
   const picker = signal<null | "primary" | "add">(null);
+  let changeTrigger: ViewRef | undefined;
+  let addTrigger: ViewRef | undefined;
   const families = computed(() => fontFamilies(props.value));
   const primary = computed(() => families()[0] ?? "");
   const fallbacks = computed(() => families().slice(1));
@@ -273,6 +285,7 @@ export function FontField(props: {
         <Button
           testID={`${props.testID}:open`}
           accessibilityLabel={`Choose ${props.label}`}
+          ref={(r) => (changeTrigger = r)}
           onPress={() => picker.set("primary")}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
         >
@@ -330,6 +343,7 @@ export function FontField(props: {
         <Button
           testID={`${props.testID}:add-fallback`}
           accessibilityLabel={`Add a fallback for ${props.label}`}
+          ref={(r) => (addTrigger = r)}
           onPress={() => picker.set("add")}
           class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
         >
@@ -343,6 +357,7 @@ export function FontField(props: {
           value={props.value}
           monoFirst={props.monoFirst}
           adding={picker() === "add"}
+          anchor={(picker() === "add" ? addTrigger : changeTrigger) ?? null}
           onChoose={choose}
           onClose={() => picker.set(null)}
         />

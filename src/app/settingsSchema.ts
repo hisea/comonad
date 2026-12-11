@@ -301,11 +301,6 @@ export function rowMatches(row: SettingRow, query: string): boolean {
   return q.split(/\s+/).every((word) => words.includes(word));
 }
 
-/** The value of a row that holds one, for tests and display. */
-export function rowValue(row: SettingRow): string {
-  return row.defaultText?.() ?? "";
-}
-
 /** The limits of the numeric rows, by key. */
 export const NUMBER_LIMITS: Record<string, { min: number; max: number }> = {
   "fonts.code.size": FONT_LIMITS.codeSize,

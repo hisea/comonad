@@ -278,6 +278,7 @@ test("the font picker searches fuzzily, and fallbacks add, reorder and remove", 
       return fonts.code?.family === 'Menlo, "New York", "Gone Font"';
     });
     expect(app.texts().join("\n")).toContain("Gone Font");
+    expect(app.texts().join("\n")).toContain("not installed");
     expect(app.shows("id:settings-code-font-missing")).toBe(false);
   } finally {
     app.dispose();
@@ -415,6 +416,36 @@ test("Open settings.json shows the file in the code view and comes back", async 
     expect(app.value("id:code-editor")).toContain('"theme": "comonad"');
     await app.press("id:settings-file-back");
     await app.waitFor("id:settings-row:general.recent");
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+  }
+});
+
+test("editing settings.json in the code view reloads the page and shows an invalid file", async () => {
+  const folder = await copyFixture("settings-file-edit");
+  const data = await tempData("settings-file-edit-data");
+  await fs.writeFile(`${data}/settings.json`, JSON.stringify({ theme: "comonad", appearance: "dark" }, null, 2) + "\n");
+  const app = await start(folder, data);
+  try {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-open-file");
+    await app.waitFor("id:code-editor");
+    expect(app.value("id:code-editor")).toContain('"appearance": "dark"');
+
+    // The file was opened to be changed: edit it and save, as the code view does.
+    await app.keyboard.press("mod+down");
+    await app.type("id:code-editor", "\n{");
+    await app.keyboard.press("mod+s");
+    await app.waitFor("id:settings-notice");
+    expect(await fs.readFile(`${data}/settings.json`, "utf8")).toContain("\n{");
+    // The page is back on the defaults while the file stays as it is.
+    await app.press("id:settings-file-back");
+    await app.waitFor("id:settings-row:general.recent");
+    await part(app, "appearance");
+    await app.waitFor("id:settings-appearance:system");
+    expect(app.accessibility("id:settings-appearance:system")?.selected).toBe(true);
   } finally {
     app.dispose();
     await removeCopy(folder);

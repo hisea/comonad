@@ -3,6 +3,17 @@
 Product and technical decisions made by the project owner, newest first. They are binding for
 contributors and coding agents: follow them, and propose a change here before working against one.
 
+## 2026-12-11
+
+- **Settings is a page.** cmd+, and the palette's "Open Settings" take the window's content area,
+  as operad-desktop, VS Code and Zed do, rather than showing a small overlay: General, Appearance,
+  Fonts, Code and About down the left, the chosen part's rows on the right. Each row has its name,
+  a one-line description, its default when it differs, a control and "Reset to default"; every
+  change is written to `settings.json` at once. A search field matches rows across every part,
+  "Modified" keeps only the changed ones, and "Open settings.json" shows the file in the code
+  view. Escape or Close puts the tree and the open file back unchanged. Font rows open a
+  searchable list of the system's families, drawn in their own faces, with ordered fallbacks.
+
 ## 2026-12-10
 
 - **Opening files from outside.** File types are declared in one place, `nsh.json`'s `fileTypes`: Markdown,

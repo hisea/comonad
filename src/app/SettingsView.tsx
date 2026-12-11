@@ -218,8 +218,12 @@ function ThemeField() {
               activeThemeId() === theme().id ? "border-primary bg-accent" : "border-border"
             }`}
           >
-            <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().light.background }} />
-            <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }} />
+            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().light.background }}>
+              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().light.foreground }}>Aa</Text>
+            </View>
+            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }}>
+              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().dark.foreground }}>Aa</Text>
+            </View>
             <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
             <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
               {activeThemeId() === theme().id ? "current" : ""}
