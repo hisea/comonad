@@ -1,6 +1,5 @@
-// Where the app's own diff view folds unchanged lines. The rules are the
-// ones the old nsh `DiffView` used: three unchanged lines around each change,
-// and a gap is one separator between two changes (0 before the first, the
+// Where the app's own diff view folds unchanged lines: three unchanged lines
+// around each change, with a gap between two changes (0 before the first, the
 // change count after the last). A gap the reader expanded shows whole.
 
 import type { DiffHunk, DiffSide } from "nsh/base";
@@ -52,7 +51,7 @@ export function foldRanges(
     let foldEnd: number;
     if (first) {
       foldStart = start + keptAfter - 1;
-      foldEnd = last ? end - keptBefore - 1 : end - 1;
+      foldEnd = last ? end - keptBefore - 1 : Math.min(end - 1, lines - 2);
     } else if (last) {
       // Nothing above: line 0 stays visible, which is the first kept line. The
       // text's last line stays out too: folding it would hide the line the

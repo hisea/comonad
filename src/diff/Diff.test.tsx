@@ -99,6 +99,7 @@ test("a file pressed in the Changes panel shows its diff, unified by default and
   expect(app.accessibility("id:diff-layout")?.label).toBe("Show side by side");
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  expect(app.texts()).toContain('    let name = "world";');
   expect(app.texts()).toContain('    let name = "reader";');
   // Not Markdown: no rendered view.
   expect(app.shows("id:diff-rendered")).toBe(false);
@@ -350,3 +351,47 @@ test("find in the diff keeps each occurrence's place on a line, not only the lin
   await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
   await removeCopy(dir);
 });
+
+test("switching the color theme recolors an open diff", async () => {
+  const { app, dir } = await openChanged("diff-theme");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+  await app.wait(500);
+  const token = "id:diff-view >> text:fn >> nth=0";
+  const before = app.spanStyle(token).color;
+  expect(before).toBeTruthy();
+
+  await app.keyboard.press("mod+shift+p");
+  await app.type("id:quick-input", "color theme");
+  await app.waitFor("id:command:theme.color");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:theme-palette");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:theme-palette", { state: "gone" });
+  await app.waitUntil(() => app.spanStyle(token).color !== before, { timeout: 3000 });
+  expect(app.spanStyle(token).color).not.toBe(before);
+  await removeCopy(dir);
+});
+
+test("a 26,000-line diff with scattered changes opens within today's budget", async () => {
+  const base = Array.from({ length: 26_000 }, (_, i) => `fn line_${i}() { let value = ${i}; }`);
+  const changed = base.map((line, i) => (i % 100 === 7 ? line.replace("value =", "value2 =") : line));
+  const { app, dir } = await openChanged("diff-big", {
+    status: modified("src/big.rs"),
+    answers: blob("src/big.rs", "ddd3", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "src", "big.rs"), changed.join("\n") + "\n");
+  const started = Date.now();
+  await app.press("id:change:src/big.rs");
+  await app.waitUntil(() => app.texts().includes("+260 −260"), { timeout: 10_000 });
+  const elapsed = Date.now() - started;
+  console.log(`a 26,000-line diff opened in ${elapsed} ms`);
+  // The old DiffView's 10,000-line case kept a 5 s budget; this is the
+  // larger file the perf note asks for, still off the UI thread for its diff
+  // and its colors.
+  expect(elapsed).toBeLessThan(5_000);
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  await removeCopy(dir);
+}, 60_000);

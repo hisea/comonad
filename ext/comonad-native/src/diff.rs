@@ -346,19 +346,18 @@ mod tests {
     fn bench_26k() {
         let sample = "fn main() {\n    let value = 42; // a line\n}\n\n";
         let old = sample.repeat(5_200);
-        let mut new = old.clone();
-        // Scattered changes, one every 400 lines.
-        let mut changed = String::with_capacity(old.len());
-        for (i, line) in old.split('\n').enumerate() {
-            if i % 400 == 7 {
-                changed.push_str(&line.replace("42", "43"));
-            } else {
-                changed.push_str(line);
-            }
-            changed.push('\n');
-        }
-        new.clear();
-        new.push_str(&changed);
+        // Scattered changes, one every 400 lines, the line breaks kept whole.
+        let new: String = old
+            .split_inclusive('\n')
+            .enumerate()
+            .map(|(i, line)| {
+                if i % 400 == 1 {
+                    line.replace("42", "43")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect();
         let started = std::time::Instant::now();
         let result = compute(&old, &new, 10_000);
         let elapsed = started.elapsed().as_secs_f64() * 1000.0;

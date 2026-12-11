@@ -112,7 +112,7 @@ export function diffPlace(a: Annotation, hunks: readonly DiffHunk[], oldText: st
 }
 
 /**
- * The gaps (as `DiffViewRef.expand` counts them: 0 before the first change)
+ * The gaps (as the diff view counts them: 0 before the first change)
  * whose collapsed lines hide one of `places`: a new line farther than
  * `context` lines from every change. Removed lines are never collapsed.
  */

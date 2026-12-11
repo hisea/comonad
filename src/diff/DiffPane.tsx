@@ -497,9 +497,9 @@ export function DiffPane(props: {
     );
   };
 
-  // Find, in the new text (or the old one). nsh 0.9.0's DiffView cannot search or highlight text: the
-  // match gone to has its line selected and scrolled to, and its collapsed lines expanded. Each match keeps
-  // its character offsets, so two on one line are two places to go to, not one; when there are several, the
+  // Find, in the new text (or the old one). The diff view has no search of its own: the match gone to
+  // has its line selected and scrolled to, and its collapsed lines expanded. Each match keeps its
+  // character offsets, so two on one line are two places to go to, not one; when there are several, the
   // find bar shows them in a small preview, the current one stronger.
   const find = findSession();
   cleanup(
@@ -568,7 +568,7 @@ export function DiffPane(props: {
     });
   });
 
-  // The occurrences on the current match's line, when there is more than one: what the DiffView's line
+  // The occurrences on the current match's line, when there is more than one: what the diff view's line
   // selection cannot tell apart.
   const findPreview = computed(() => {
     const f = found();

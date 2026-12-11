@@ -234,6 +234,7 @@ function blockAt(start: number, lines: number): Pick<EditorBlock, "line" | "plac
 
 /** One removed line in the unified view, with the words the change touched. */
 function RemovedLine(props: {
+  number: number;
   text: string;
   runs: readonly HighlightRun[];
   info: HighlightInfo | null;
@@ -245,6 +246,7 @@ function RemovedLine(props: {
   fontSize: number;
   fontFeatures: string;
   onPress: () => void;
+  onHover: (y: number) => void;
 }) {
   const spans = () => {
     const info = props.info;
@@ -252,7 +254,23 @@ function RemovedLine(props: {
     return lineSpans(props.text, props.runs, info?.styles ?? [], props.dark, fallback, props.words);
   };
   return (
-    <View onPress={props.onPress} style={{ height: props.lineHeight }} class={`flex-row items-start ${props.selected ? "bg-primary/20" : "bg-diff-removed"}`}>
+    <View
+      onPress={props.onPress}
+      onMouseEnter={(e) => props.onHover(e.pagePosition.y)}
+      style={{ height: props.lineHeight }}
+      class={`flex-row items-start ${props.selected ? "bg-primary/20" : "bg-diff-removed"}`}
+    >
+      <Text
+        class="w-10 pr-2 text-right text-muted-foreground"
+        style={{
+          fontFamily: props.fontFamily ?? undefined,
+          fontSize: props.fontSize,
+          lineHeight: props.lineHeight,
+          fontFeatureSettings: props.fontFeatures,
+        }}
+      >
+        {String(props.number + 1)}
+      </Text>
       <Text
         class="font-mono whitespace-nowrap"
         style={{
@@ -290,6 +308,7 @@ function RemovedHunk(props: {
   fontSize: number;
   fontFeatures: string;
   onSelect: (line: number) => void;
+  onHover: (line: number, y: number) => void;
 }) {
   const runs = signal<HighlightRun[]>([]);
   let slice = 0;
@@ -312,6 +331,15 @@ function RemovedHunk(props: {
   });
   const dark = colorScheme() === "dark";
   const byLine = computed(() => runsByLine(runs()));
+  const annotationsByLine = computed(() => {
+    const out = new Map<number, DiffAnnotation[]>();
+    for (const a of props.annotations) {
+      const line = out.get(a.line);
+      if (line) line.push(a);
+      else out.set(a.line, [a]);
+    }
+    return out;
+  });
   const rows = computed(() => {
     const out: { line: number; text: string; runs: HighlightRun[]; annotations: DiffAnnotation[] }[] = [];
     for (let i = 0; i < props.hunk.oldLines; i++) {
@@ -320,7 +348,7 @@ function RemovedHunk(props: {
         line,
         text: props.oldLines[line] ?? "",
         runs: byLine()[i] ?? [],
-        annotations: props.annotations.filter((a) => a.line === line),
+        annotations: annotationsByLine().get(line) ?? [],
       });
     }
     return out;
@@ -331,6 +359,7 @@ function RemovedHunk(props: {
         {(row) => (
           <>
             <RemovedLine
+              number={row().line}
               text={row().text}
               runs={row().runs}
               info={props.info}
@@ -347,6 +376,7 @@ function RemovedHunk(props: {
               fontSize={props.fontSize}
               fontFeatures={props.fontFeatures}
               onPress={() => props.onSelect(row().line)}
+              onHover={(y) => props.onHover(row().line, y)}
             />
             <Each of={row().annotations}>
               {(annotation) => (
@@ -375,7 +405,7 @@ function DiffTextEditor(props: {
   renderBlock: (block: EditorBlock) => JSX.Element;
   onEditor: (editor: EditorRef) => void;
   onPress: (side: DiffSide, line: number) => void;
-  onHover: (side: DiffSide, line: number) => void;
+  onHover: (side: DiffSide, line: number, y: number) => void;
   onTopLine: (line: number) => void;
   onScroll?: (event: {
     offset: { x: number; y: number };
@@ -437,7 +467,7 @@ function DiffTextEditor(props: {
         renderBlock={props.renderBlock}
         onTextPress={(e) => props.onPress(props.side, e.position.line)}
         onLineNumberPress={(e) => props.onPress(props.side, e.line)}
-        onHover={(e) => props.onHover(props.side, e.position.line)}
+        onHover={(e) => props.onHover(props.side, e.position.line, e.pageBounds.origin.y + e.pageBounds.size.height / 2)}
         onScroll={(e) => {
           props.onScroll?.(e);
           clearTimeout(timer);
@@ -463,15 +493,10 @@ function DiffTextEditor(props: {
 export interface DiffTextRef {
   readonly node: { focus(): void };
   hunks(): Promise<DiffHunk[]>;
-  stats(): Promise<DiffStats>;
   goToHunk(index: number): void;
   expand(gap: number): void;
   setSelectedLines(range?: DiffLineRange | null): void;
-  selectedLines(): Promise<DiffLineRange | null>;
   currentHunk(): Promise<number | null>;
-  hunkBounds(): Promise<never[]>;
-  scrollOffset(): Promise<{ x: number; y: number }>;
-  setScrollOffset(offset: { x: number; y: number }): void;
   revealLine(side: DiffSide, line: number): void;
 }
 
@@ -502,7 +527,9 @@ export function DiffText(props: {
   const result = signal<NativeDiff | null>(null);
   const expanded = signal<ReadonlySet<number>>(new Set());
   const selected = signal<DiffLineRange | null>(null);
-  const hovered = signal<{ side: DiffSide; line: number } | null>(null);
+  const hovered = signal<{ side: DiffSide; line: number; y: number } | null>(null);
+  const wrapperTop = signal(0);
+  let wrapper: { measure(): Promise<{ pagePosition: { y: number } } | null> } | undefined;
   const topLine = signal(0);
   let pending: Promise<NativeDiff> | null = null;
   let currentKey = "";
@@ -513,6 +540,14 @@ export function DiffText(props: {
   let oldEditor: EditorRef | undefined;
   let newEditor: EditorRef | undefined;
   const oldLines = computed(() => props.oldValue.split("\n"));
+  effect(() => {
+    if (!hovered()) return;
+    const at = wrapper;
+    if (!at) return;
+    void at.measure().then((m) => {
+      if (m) wrapperTop.set(m.pagePosition.y);
+    });
+  });
 
   effect(() => {
     const oldText = props.oldValue;
@@ -677,6 +712,7 @@ export function DiffText(props: {
           fontSize={props.fontSize}
           fontFeatures={props.fontFeatures}
           onSelect={(line) => selectLine("old", line)}
+          onHover={(line, y) => hovered.set({ side: "old", line, y })}
         />
       );
     }
@@ -727,10 +763,6 @@ export function DiffText(props: {
   const ref: DiffTextRef = {
     node: { focus: () => newEditor?.focus() },
     hunks: async () => ((pending ? await pending : result())?.hunks ?? []),
-    stats: async () => {
-      const r = pending ? await pending : result();
-      return { hunks: r?.hunks.length ?? 0, added: r?.added ?? 0, deleted: r?.deleted ?? 0 };
-    },
     goToHunk(index) {
       const r = result();
       const h = r?.hunks[index];
@@ -752,20 +784,13 @@ export function DiffText(props: {
     setSelectedLines(range) {
       selected.set(range ?? null);
     },
-    selectedLines: () => Promise.resolve(selected()),
     currentHunk: () => Promise.resolve(currentHunk()),
-    hunkBounds: () => Promise.resolve([]),
-    scrollOffset: async () => ({ x: 0, y: (await newEditor?.scrollOffset())?.y ?? 0 }),
-    setScrollOffset(offset) {
-      newEditor?.setScrollOffset({ x: 0, y: offset.y });
-      if (props.layout === "split") oldEditor?.setScrollOffset({ x: 0, y: offset.y });
-    },
     revealLine: reveal,
   };
   props.onRef?.(ref);
 
   return (
-    <View testID={props.testID ?? "diff-view"} class="relative flex-1">
+    <View testID={props.testID ?? "diff-view"} ref={(at) => (wrapper = at)} class="relative flex-1">
       <If when={props.layout === "split"}>
         <View class="flex-1 flex-row">
           <View class="flex-1 border-r border-border">
@@ -783,7 +808,7 @@ export function DiffText(props: {
               renderBlock={renderBlock}
               onEditor={(at) => (oldEditor = at)}
               onPress={selectLine}
-              onHover={(side, line) => hovered.set({ side, line })}
+              onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={() => {}}
               onScroll={props.onScroll}
               testID="diff-editor-old"
@@ -804,7 +829,7 @@ export function DiffText(props: {
               renderBlock={renderBlock}
               onEditor={(at) => (newEditor = at)}
               onPress={selectLine}
-              onHover={(side, line) => hovered.set({ side, line })}
+              onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={noteTop}
               onScroll={props.onScroll}
               testID="diff-editor-new"
@@ -827,7 +852,7 @@ export function DiffText(props: {
           renderBlock={renderBlock}
           onEditor={(at) => (newEditor = at)}
           onPress={selectLine}
-          onHover={(side, line) => hovered.set({ side, line })}
+          onHover={(side, line, y) => hovered.set({ side, line, y })}
           onTopLine={noteTop}
           onScroll={props.onScroll}
           testID="diff-editor-new"
@@ -837,7 +862,10 @@ export function DiffText(props: {
         {(at) => (
           <If when={props.renderAddAnnotation !== undefined}>
             {() => (
-              <View class="absolute right-2 top-2 z-10">
+              <View
+                class="absolute right-2 z-10"
+                style={{ top: Math.max(0, at().y - wrapperTop() - props.lineHeight / 2) }}
+              >
                 {props.renderAddAnnotation!({ side: at().side, start: at().line, end: at().line })}
               </View>
             )}
