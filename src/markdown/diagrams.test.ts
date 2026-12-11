@@ -110,6 +110,23 @@ test("a diagram already drawn in that theme is not drawn again", async () => {
   expect(q.draws()).toBe(3);
 });
 
+test("a new color theme draws the same diagram again", async () => {
+  const f = fakeEngine();
+  const q = diagramQueue(f.engine);
+  const first = q.draw("graph TD", false, "comonad");
+  await tick();
+  f.calls[0].settle({ svg: "<svg comonad/>" });
+  expect(await first).toEqual({ svg: "<svg comonad/>" });
+  expect(await q.draw("graph TD", false, "comonad")).toEqual({ svg: "<svg comonad/>" });
+  expect(q.draws()).toBe(1);
+  // The same source and appearance, another theme: Mermaid's colors changed.
+  const second = q.draw("graph TD", false, "github");
+  await tick();
+  f.calls[1].settle({ svg: "<svg github/>" });
+  expect(await second).toEqual({ svg: "<svg github/>" });
+  expect(q.draws()).toBe(2);
+});
+
 test("an engine failure gives its message, and the next ask tries again", async () => {
   const f = fakeEngine();
   const q = diagramQueue(f.engine);

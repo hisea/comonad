@@ -43,6 +43,24 @@ store, export and MCP connect UI, and `src/search/` Quick Open, the fuzzy matche
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
 `docs/`, `vendor/` and `ext/comonad-native/` stay where they are.
 
+## Appearance and themes
+
+Appearance is System (the default), Light or Dark; System follows the system's own changes
+live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and Nord. The
+palette's "Color theme" command previews them as the selection moves (Escape puts the previous
+one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists both.
+
+Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`, and
+keys a later task adds. An unreadable or invalid file falls back to the defaults with a quiet
+notice and is left untouched until the user changes a setting.
+
+nsh supplies the widget theming: `setTheme` takes shadcn/ui design tokens for both appearances
+and `setColorScheme` selects the appearance, so the tree, panels, palette, Markdown, diff view
+and nsh's own components follow without per-component restyling. `src/app/theme.ts` holds the
+five token sets and the giallo syntax theme each names. nsh 0.9.0's Editor and DiffView use
+their built-in syntax palette and expose no syntax theme of their own, so the app does not
+hand-color their tokens.
+
 ## Annotations over MCP
 
 `comonad-mcp` is an MCP server, on stdio, that lets a coding agent fetch your annotations and mark them handled. It reads and writes the same annotation store as the app, whether the app is running or not. It never touches the annotated files.

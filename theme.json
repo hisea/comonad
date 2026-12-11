@@ -12,7 +12,10 @@
       "text-h5": "15px",
       "text-h6": "14px",
       "text-code": "13.5px",
-      "text-code-small": "13px"
+      "text-code-small": "13px",
+      "radius": "0.625rem",
+      "find": "#fcd34d99",
+      "find-current": "#fbbf2473"
     }
   }
 }

@@ -1,0 +1,86 @@
+import { expect, test } from "nsh/test";
+import { COLOR_THEMES, type ThemeColors } from "./theme";
+
+/** A color's channels, from `#rrggbb` or `#rrggbbaa`. */
+function rgb(color: string): [number, number, number] {
+  const hex = color.replace("#", "");
+  return [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
+}
+
+/** WCAG relative luminance. */
+function luminance(color: string): number {
+  const channel = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = rgb(color);
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** The contrast ratio between two opaque colors, 1 to 21. */
+function contrast(a: string, b: string): number {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** `over` drawn at `alpha` over `under`, as Tailwind's `/NN` opacity does. */
+function blend(over: string, under: string, alpha: number): string {
+  const a = rgb(over);
+  const b = rgb(under);
+  const mixed = a.map((c, i) => c * alpha + b[i] * (1 - alpha));
+  return "#" + mixed.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("");
+}
+
+/** The alpha of `#rrggbbaa`, 1 for `#rrggbb`. */
+function alpha(color: string): number {
+  const hex = color.replace("#", "");
+  return hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+}
+
+/** The annotation card's title colors, by appearance (Tailwind yellow/red/green *-800 and *-300). */
+const ANNOTATION_TITLE = { light: "#854d0e", dark: "#fde047" };
+const DELETION_TITLE = { light: "#b91c1c", dark: "#fca5a5" };
+const INSERTION_TITLE = { light: "#166534", dark: "#bbf7d0" };
+
+function eachTheme(check: (theme: (typeof COLOR_THEMES)[number], colors: ThemeColors, scheme: "light" | "dark") => void) {
+  for (const theme of COLOR_THEMES) {
+    check(theme, theme.light, "light");
+    check(theme, theme.dark, "dark");
+  }
+}
+
+test("every theme reads: text, muted text and primary buttons meet WCAG AA", () => {
+  eachTheme((theme, c, scheme) => {
+    const at = `${theme.id} ${scheme}`;
+    expect([at, contrast(c.foreground, c.background) >= 4.5]).toEqual([at, true]);
+    expect([at, contrast(c["muted-foreground"], c.background) >= 4.5]).toEqual([at, true]);
+    expect([at, contrast(c["primary-foreground"], c.primary) >= 4.5]).toEqual([at, true]);
+  });
+});
+
+test("find matches and the current match keep the code readable", () => {
+  eachTheme((theme, c, scheme) => {
+    for (const token of ["find", "find-current"] as const) {
+      const behind = blend(c[token], c.background, alpha(c[token]));
+      const ratio = contrast(c.foreground, behind);
+      expect([`${theme.id} ${scheme} ${token}`, ratio >= 4.5]).toEqual([`${theme.id} ${scheme} ${token}`, true]);
+    }
+  });
+});
+
+test("annotation titles and suggestion lines stay readable on every theme", () => {
+  eachTheme((theme, c, scheme) => {
+    const card = blend(c.muted, c.background, 0.6);
+    for (const [name, title] of [
+      ["comment", ANNOTATION_TITLE[scheme]],
+      ["deletion", DELETION_TITLE[scheme]],
+      ["insertion", INSERTION_TITLE[scheme]],
+    ] as const) {
+      const ratio = contrast(title, card);
+      expect([`${theme.id} ${scheme} ${name}`, ratio >= 4.5]).toEqual([`${theme.id} ${scheme} ${name}`, true]);
+    }
+    // A suggested insertion drawn as lines: green text on a faint green tint.
+    const inserted = blend("#22c55e", c.background, 0.1);
+    expect([`${theme.id} ${scheme} insertion body`, contrast(INSERTION_TITLE[scheme], inserted) >= 4.5]).toEqual([
+      `${theme.id} ${scheme} insertion body`,
+      true,
+    ]);
+  });
+});
