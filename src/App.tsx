@@ -449,6 +449,9 @@ function FolderView(props: {
   const branchSessionsSignal = signal<ReturnType<BranchFiles["sessions"]> | null>(null);
   const branchBase = signal<Base>(HEAD_BASE);
   const branchChangesResult = signal<ChangesResult | null>(null);
+  // Every base change starts a new read. A comparison for a base that is no
+  // longer selected must not publish its files over the current one.
+  let branchChangesGeneration = 0;
   const branchAhead = signal<number | null>(null);
   // The commit the branch changes are measured against, as git resolved it.
   const branchBaseSha = signal<string | null>(null);
@@ -524,10 +527,12 @@ function FolderView(props: {
 
   /** Reads what the branch changes against the base, for the Changes panel and the tree's marks. */
   const loadBranchChanges = async () => {
+    const mine = ++branchChangesGeneration;
     const b = browsing();
     if (!b) return;
     const base = branchBase();
     const commit = await branchBaseCommit(base, b);
+    if (mine !== branchChangesGeneration) return;
     if ("message" in commit) {
       branchChangesResult.set({ state: "error", message: commit.message });
       branchAhead.set(null);
@@ -536,6 +541,9 @@ function FolderView(props: {
     }
     try {
       const changes = await GitRepo.compare(b.folder, commit.sha, b.sha);
+      if (mine !== branchChangesGeneration) return;
+      const ahead = await GitRepo.ahead(b.folder, commit.sha, b.sha);
+      if (mine !== branchChangesGeneration) return;
       const root = b.root;
       branchChangesResult.set({
         state: "ok",
@@ -548,9 +556,10 @@ function FolderView(props: {
           };
         }),
       });
-      branchAhead.set(await GitRepo.ahead(b.folder, commit.sha, b.sha));
+      branchAhead.set(ahead);
       branchBaseSha.set(commit.sha);
     } catch (e) {
+      if (mine !== branchChangesGeneration) return;
       branchChangesResult.set({ state: "error", message: e instanceof Error ? e.message : String(e) });
       branchAhead.set(null);
       branchBaseSha.set(null);
@@ -767,6 +776,9 @@ function FolderView(props: {
   /** Goes back from a branch to the working tree, where the reader was. */
   const leaveBranch = () => {
     if (!browsing()) return;
+    // A comparison still reading for the branch must not fill the panel after
+    // it is gone.
+    branchChangesGeneration++;
     const back = branchReturn();
     disposeBranch();
     batch(() => {

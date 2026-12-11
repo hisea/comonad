@@ -99,6 +99,39 @@ test("the picker lists worktrees, then local branches, with their commits", asyn
   await cleanup(root, agent);
 });
 
+test("a prunable worktree whose folder still exists cannot be chosen", async () => {
+  const { root, agent } = await fixture("prunable");
+  // Removing the worktree's .git link leaves the folder in place: git calls
+  // it prunable, but the folder still exists, so `missing` alone would let it
+  // be chosen.
+  await fs.unlink(path.join(agent, ".git"));
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor(`id:location-worktree:${agent}`);
+  const row = app.accessibility(`id:location-worktree:${agent}`);
+  expect(row?.disabled).toBe(true);
+  expect(row?.label).toContain("(prunable)");
+  // Choosing it keeps the window and the picker where they are.
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:location-picker")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:location-picker", { state: "gone" });
+  await cleanup(root, agent);
+});
+
+test("the picker says why a folder has no branches instead of claiming there are none", async () => {
+  const dir = path.join(WORK, `not-repo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "note.txt"), "hello\n");
+  const app = await openApp(dir);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-message");
+  expect(app.texts().join(" ")).toContain("not a git repository");
+  expect(app.texts()).not.toContain("No branches or worktrees");
+  await removeTree(dir);
+});
+
 test("typing filters the picker and a filtered branch can still be chosen", async () => {
   const { root, agent } = await fixture("filter");
   const app = await openApp(root);

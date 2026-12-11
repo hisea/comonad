@@ -607,7 +607,11 @@ fn status_count(out: &[u8]) -> u32 {
             continue;
         }
         count += 1;
-        if part[0] == b'R' || part[0] == b'C' {
+        // A rename or copy is followed by the path it came from. Either side
+        // of the two status letters can be R or C: `R ` is staged, ` R` is in
+        // the working tree only, and both have a second record.
+        let y = part.get(1).copied().unwrap_or(b' ');
+        if matches!(part[0], b'R' | b'C') || matches!(y, b'R' | b'C') {
             skip = true;
         }
     }
@@ -1161,6 +1165,12 @@ mod tests {
     #[test]
     fn counts_status_records_without_rename_origins() {
         let out = b"M  a.txt\0R  new.txt\0old.txt\0? untracked.txt\0";
+        assert_eq!(status_count(out), 3);
+    }
+
+    #[test]
+    fn counts_status_records_without_unstaged_rename_and_copy_origins() {
+        let out = b" R new.txt\0old.txt\0 C copy.txt\0source.txt\0? untracked.txt\0";
         assert_eq!(status_count(out), 3);
     }
 
