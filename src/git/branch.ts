@@ -40,7 +40,10 @@ export interface BranchTree {
 /** Reads the tree of `rev` in `folder`: its files, and what the branch points at now. */
 export async function readBranchTree(folder: string, root: string, rev: string): Promise<BranchTree> {
   const started = Date.now();
-  const [files, head] = await Promise.all([GitRepo.files(folder, rev), GitRepo.head(folder, rev)]);
+  // Resolve the ref once, then read its tree at that commit: a branch that
+  // moves while the view is open shows its new commits only after Refresh.
+  const head = await GitRepo.head(folder, rev);
+  const files = await GitRepo.files(folder, head.sha);
   return {
     folder,
     root,
@@ -200,7 +203,7 @@ export class BranchFiles {
     if (relative === null && dir.replace(/\/+$/, "") === this.tree.root.replace(/\/+$/, "")) relative = "";
     const read = (async (): Promise<Listing> => {
       if (relative === null) return { entries: [], truncated: false };
-      const entries = await GitRepo.listDir(this.tree.folder, this.tree.rev, relative);
+      const entries = await GitRepo.listDir(this.tree.folder, this.tree.sha, relative);
       return {
         entries: entries.map((e) => ({ path: path.join(dir, e.name), name: e.name, isDirectory: e.isDir })),
         truncated: false,
@@ -217,7 +220,7 @@ export class BranchFiles {
 
   /** Reads `relative` as the code view shows it. */
   read(relative: string): Promise<FileContent> {
-    return readBranchFile(this.tree.folder, relative, this.tree.rev, this.blobs);
+    return readBranchFile(this.tree.folder, relative, this.tree.sha, this.blobs);
   }
 
   /** The text of `relative`, `null` when it is not text or cannot be read. */
@@ -387,7 +390,7 @@ export function branchSearchSource(files: BranchFiles) {
     if (args[0] !== "grep") return [...args];
     const out = args.filter((a) => a !== "--untracked" && a !== "--exclude-standard");
     const at = out.indexOf("--");
-    out.splice(at < 0 ? out.length : at, 0, files.tree.rev);
+    out.splice(at < 0 ? out.length : at, 0, files.tree.sha);
     return out;
   };
   const git = (async (args: readonly string[]) => base(rewrite(args))) as Git;

@@ -15,6 +15,7 @@ import {
   type WorktreeInfo,
   worktreeName,
 } from "./repository";
+import { RESULT_LIMIT } from "../search/fuzzy";
 
 /** The most remote rows shown before "type to filter". */
 export const REMOTE_SHOWN = 6;
@@ -158,10 +159,19 @@ export function LocationPicker(props: {
     const o = overview();
     return o ? pickerRows(o, true, Number.MAX_SAFE_INTEGER) : [];
   });
+  // The ranked text of every row and the row each text belongs to: built when
+  // the repository is read, never again while the user types. Keystrokes send
+  // only the query to the native ranker and receive at most RESULT_LIMIT rows.
+  const entries = computed(() => allRows().map((row) => ({ row, text: rowText(row) })));
+  const byText = computed(() => {
+    const map = new Map<string, Row>();
+    for (const entry of entries()) if (entry.row.kind !== "agent") map.set(entry.text, entry.row);
+    return map;
+  });
   const rows = signal<readonly Match[]>([]);
   const session = `location-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   effect(() => {
-    QuickOpen.begin(session, allRows().map(rowText));
+    QuickOpen.begin(session, entries().map((entry) => entry.text));
     return () => QuickOpen.finish(session);
   });
   let filterGeneration = 0;
@@ -172,13 +182,12 @@ export function LocationPicker(props: {
       rows.set(emptyRows());
       return;
     }
-    const byText = new Map<string, Row>();
-    for (const row of allRows()) if (row.kind !== "agent") byText.set(rowText(row), row);
-    void QuickOpen.rank(session, q, Math.max(1, allRows().length)).then(
+    const lookup = byText();
+    void QuickOpen.rank(session, q, RESULT_LIMIT).then(
       (found) => {
         if (generation !== filterGeneration) return;
         rows.set(found.flatMap((hit) => {
-          const row = byText.get(hit.path);
+          const row = lookup.get(hit.path);
           return row ? [{ row, positions: hit.positions }] : [];
         }));
       },

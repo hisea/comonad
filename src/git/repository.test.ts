@@ -71,6 +71,23 @@ test("branch tree and files come from git objects, not the working tree", async 
   await removeTree(root);
 });
 
+test("a branch view reads the commit it opened, not the ref", async () => {
+  const { root, agent } = await fixture("git-pinned");
+  const tree = await readBranchTree(root, root, "agent");
+  const files = new BranchFiles(tree);
+  // The branch moves while the view is open: the ref now names main. Reads
+  // and listings keep the commit the view opened with, until Refresh.
+  const sha = tree.sha;
+  tree.rev = "main";
+  expect(await files.text("src/main.txt")).toBe("main\nagent\n");
+  const listing = await files.listing(root);
+  expect(listing.entries.some((e) => e.name === "added.png")).toBe(true);
+  expect(await GitRepo.files(root, sha)).toContain("added.png");
+  files.dispose();
+  await removeTree(agent);
+  await removeTree(root);
+});
+
 test("a branch with 100,000 files lists in under a second, off the UI thread", async () => {
   const root = path.join(WORK, `git-many-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   await fs.mkdir(root, { recursive: true });
