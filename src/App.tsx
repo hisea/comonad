@@ -2,7 +2,7 @@ import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, 
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
-import { openSettings, Settings, toggleSettings } from "./app/SettingsView";
+import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
 import { About, aboutOpen, openAbout } from "./app/AboutView";
 import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
 import {
@@ -187,26 +187,26 @@ const APP_COMMANDS: readonly AppCommand[] = [
   },
   {
     id: "settings.open",
-    title: "Settings",
+    title: "Open Settings",
     category: "View",
     key: SETTINGS_KEY,
     keyOptions: { when: "always", overFocused: true },
     run: toggleSettings,
   },
-  { id: "font.code", title: "Code font", category: "Fonts", run: openSettings },
-  { id: "font.codeSize", title: "Code font size", category: "Fonts", run: openSettings },
-  { id: "font.codeLineHeight", title: "Code line height", category: "Fonts", run: openSettings },
+  { id: "font.code", title: "Code font", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.codeSize", title: "Code font size", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.codeLineHeight", title: "Code line height", category: "Fonts", run: () => openSettings("fonts") },
   {
     id: "font.codeLigatures",
     title: "Toggle code ligatures",
     category: "Fonts",
     run: () => setCodeFont({ ligatures: !fontSettings().code.ligatures }),
   },
-  { id: "font.reading", title: "Reading font", category: "Fonts", run: openSettings },
-  { id: "font.readingSize", title: "Reading font size", category: "Fonts", run: openSettings },
-  { id: "font.readingLineHeight", title: "Reading line height", category: "Fonts", run: openSettings },
-  { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: openSettings },
-  { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: openSettings },
+  { id: "font.reading", title: "Reading font", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingSize", title: "Reading font size", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingLineHeight", title: "Reading line height", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: () => openSettings("fonts") },
   ...ZOOM_COMMANDS,
 ];
 
@@ -969,6 +969,7 @@ void (async () => {
   void loadInstalledFonts();
 })();
 void loadZoom();
+void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
 effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));

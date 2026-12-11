@@ -220,14 +220,24 @@ test("Settings changes the fonts live and keeps them in settings.json", async ()
     await app.waitFor("id:code-editor");
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:fonts");
+    await app.waitFor("id:settings-code-font:open");
 
-    await app.press("id:settings-code-font:suggestion:Menlo");
+    await app.press("id:settings-code-font:open");
+    await app.waitFor("id:settings-font-picker");
+    await app.type("id:settings-font-picker:search", "Menlo");
+    await app.waitFor("id:settings-font-picker:choose:Menlo");
+    await app.press("id:settings-font-picker:choose:Menlo");
     await app.press("id:settings-code-size:up");
     await app.press("id:settings-code-size:up");
     await app.press("id:settings-code-line-height:up");
     await app.press("id:settings-code-line-height:up");
     await app.press("id:settings-code-ligatures");
-    await app.press("id:settings-reading-font:suggestion:Georgia");
+    await app.press("id:settings-reading-font:open");
+    await app.waitFor("id:settings-font-picker");
+    await app.type("id:settings-font-picker:search", "Georgia");
+    await app.waitFor("id:settings-font-picker:choose:Georgia");
+    await app.press("id:settings-font-picker:choose:Georgia");
     await app.press("id:settings-reading-size:up");
     await app.press("id:settings-reading-size:up");
     await app.press("id:settings-reading-line-height:up");
@@ -271,18 +281,24 @@ test("rapid font edits end with the newest settings.json", async () => {
   try {
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
-    // Each keystroke and each step changes the settings at once: the writes
-    // overlap, and only the newest may be the one left in the file.
-    await app.type("id:settings-code-font", "JetBrains Mono");
+    await app.press("id:settings-part:fonts");
+    await app.waitFor("id:settings-code-font:open");
+    // Each step changes the settings at once: the writes overlap, and only
+    // the newest may be the one left in the file.
+    await app.press("id:settings-code-font:open");
+    await app.type("id:settings-font-picker:search", "JetBrains Mono");
+    await app.waitFor("id:settings-font-picker:custom");
+    await app.press("id:settings-font-picker:custom");
     for (let i = 0; i < 10; i++) await app.press("id:settings-code-size:up");
 
     await app.waitUntil(async () => {
       const fonts = await savedFonts(data);
       const code = fonts?.code as { family?: string; size?: number } | undefined;
-      return code?.family === "JetBrains Mono" && code.size === 23;
+      // A family with a space is quoted in the CSS list the setting holds.
+      return code?.family === '"JetBrains Mono"' && code.size === 23;
     });
     const fonts = (await savedFonts(data))!;
-    expect(fonts.code).toMatchObject({ family: "JetBrains Mono", size: 23 });
+    expect(fonts.code).toMatchObject({ family: '"JetBrains Mono"', size: 23 });
     // No temporary file is left beside the settings.
     expect((await fs.readdir(data)).filter((name) => name.includes(".tmp"))).toEqual([]);
   } finally {
@@ -306,6 +322,7 @@ test("a missing font falls back to the platform's and says so quietly", async ()
     await app.waitFor("id:code-editor");
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:fonts");
     await app.waitFor("id:settings-code-font-missing");
     await app.waitFor("id:settings-reading-font-missing");
     expect(app.texts().join("\n")).toContain("Comonad Missing Mono is not installed");
@@ -345,6 +362,7 @@ test("free-text fallback lists and quoted families are not treated as missing", 
     await app.waitUntil(() => app.spanStyle(code).fontFamily === codeFamily);
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:fonts");
     expect(app.shows("id:settings-code-font-missing")).toBe(false);
     expect(app.shows("id:settings-reading-font-missing")).toBe(false);
     await app.keyboard.press("escape");
@@ -375,6 +393,8 @@ test("a font change keeps the editor's top line in place", async () => {
 
       await app.keyboard.press("mod+,");
       await app.waitFor("id:settings-view");
+      await app.press("id:settings-part:fonts");
+      await app.waitFor("id:settings-code-line-height:up");
       await app.press("id:settings-code-line-height:up");
       await app.press("id:settings-code-line-height:up");
       await app.keyboard.press("escape");

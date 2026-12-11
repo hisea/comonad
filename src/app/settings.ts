@@ -200,10 +200,21 @@ export function watchSettingsFile(): void {
     const text = watched.text();
     if (text === null || text === appliedText) return;
     clearTimeout(watchTimer);
-    const apply = () => {
+    const apply = async () => {
       watchTimer = undefined;
-      const now = watched.text();
-      if (now === null || now === appliedText) return;
+      // The poll's text may lag behind the disk; read it again before applying,
+      // and leave the newest snapshot to the writer.
+      if (settingsWriter.busy(file)) {
+        watchTimer = setTimeout(apply, 120);
+        return;
+      }
+      let now: string;
+      try {
+        now = await fs.readFile(file, "utf8");
+      } catch {
+        return;
+      }
+      if (now === appliedText) return;
       if (settingsWriter.busy(file)) {
         watchTimer = setTimeout(apply, 120);
         return;

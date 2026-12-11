@@ -71,6 +71,8 @@ test("Settings switches the UI theme and appearance, and keeps them in settings.
 
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:appearance");
+  await app.waitFor("id:settings-appearance:system");
   expect(app.shows("id:settings-appearance:system")).toBe(true);
   await app.press("id:settings-theme:github");
   await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
@@ -107,6 +109,8 @@ test("an invalid settings file falls back to defaults, says so, and is only repl
 
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:appearance");
+  await app.waitFor("id:settings-appearance:system");
   await app.press("id:settings-appearance:dark");
   await app.waitUntil(async () => {
     try {
@@ -177,6 +181,8 @@ test("a valid settings file keeps keys a later task adds", async () => {
   const app = await start(folder, data);
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:appearance");
+  await app.waitFor("id:settings-appearance:system");
   await app.press("id:settings-appearance:dark");
   await app.waitUntil(async () => {
     try {

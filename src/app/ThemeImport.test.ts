@@ -108,6 +108,7 @@ test("Settings lists an invalid theme file with the reason", async () => {
   await app.waitFor("id:app-root");
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:appearance");
   await app.waitFor("id:settings-theme-error:broken.json");
   const text = app.texts().find((t) => t.startsWith("broken.json:"));
   expect(text).toBeTruthy();
@@ -133,6 +134,8 @@ test("Install theme from file copies a theme into the themes folder", async () =
   ]);
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:appearance");
+  await app.waitFor("id:settings-theme-install");
   await app.press("id:settings-theme-install");
   await app.waitFor("id:settings-theme:imported:vscode-child.jsonc");
   expect((await fs.readFile(path.join(data, "themes", "vscode-child.jsonc"), "utf8")).includes("Fixture VS Code Child")).toBe(true);

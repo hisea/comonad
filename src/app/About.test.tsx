@@ -11,7 +11,7 @@ function native() {
   };
 }
 
-test("third-party licenses open from Settings and from About", async () => {
+test("the About part shows the app and opens the third-party licenses", async () => {
   const app = await open("../App.tsx", {
     platform: "macos",
     width: 1100,
@@ -21,6 +21,13 @@ test("third-party licenses open from Settings and from About", async () => {
   await app.waitFor("id:app-root");
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:about");
+  await app.waitFor("id:settings-app-version");
+  expect(app.texts()).toContain("Comonad");
+  expect(app.texts().some((text) => text.includes("Version 0.1.0"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Build 1"))).toBe(true);
+  expect(app.shows("id:settings-file-path")).toBe(true);
+  expect(app.shows("id:settings-reveal-file")).toBe(true);
 
   await app.press("id:settings-licenses");
   await app.waitFor("id:licenses-view");
@@ -30,12 +37,5 @@ test("third-party licenses open from Settings and from About", async () => {
   expect(app.texts().some((text) => text.includes("EUROPEAN UNION PUBLIC LICENCE"))).toBe(true);
   await app.press("id:licenses-close");
   await app.waitFor("id:licenses-view", { state: "gone" });
-
-  await app.press("id:settings-about");
-  await app.waitFor("id:about-view");
-  expect(app.texts().some((text) => text.includes("Version 0.1.0"))).toBe(true);
-  await app.press("id:about-licenses");
-  await app.waitFor("id:licenses-view");
-  expect(app.shows("id:license:giallo:0.6.0")).toBe(true);
   app.dispose();
 });
