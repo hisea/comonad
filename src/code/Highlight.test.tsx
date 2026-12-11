@@ -200,6 +200,8 @@ test("the Settings switch changes the highlighter and keeps it in settings.json"
   await app.waitFor("id:file-tree");
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
+  await app.press("id:settings-part:code");
+  await app.waitFor("id:settings-highlighter:nsh");
   await app.press("id:settings-highlighter:nsh");
   await app.wait(300);
   expect(JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8")).highlighter).toBe("nsh");

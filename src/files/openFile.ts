@@ -8,6 +8,7 @@
 
 import { batch, signal } from "nsh";
 import fs from "fs/promises";
+import nodePath from "path";
 import { Files } from "comonad-native";
 import { changedLines, type LineChange } from "../diff/diff";
 import { type FileContent, readFileContent } from "./file";
@@ -52,6 +53,15 @@ export interface OpenFile {
    * On success, `text()` is `text` and the file is in step.
    */
   recreate(text: string): Promise<SaveResult>;
+  /** The file is missing: there is none at the path (reactive). */
+  missing(): boolean;
+  /**
+   * Creates the missing file with `text`, as the user's save of a new file:
+   * refused unless the path is still missing, and when another program made
+   * a file there meanwhile, which is never written over. On success,
+   * `text()` is `text` and the file is in step.
+   */
+  create(text: string): Promise<SaveResult>;
   /** Stops following the disk. */
   close(): void;
 }
@@ -323,6 +333,26 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       return saved(text, shown.bom === true, result);
     });
 
+  /** The path has no file: the first read, or a poll after one, found none. */
+  const isMissingFile = (): boolean => {
+    const shown = content();
+    return shown?.kind === "error" && shown.message === "ENOENT";
+  };
+
+  const createMissing = (text: string): Promise<SaveResult> =>
+    exclusive(async (): Promise<SaveResult> => {
+      if (closed || !isMissingFile()) return { kind: "error", message: "The file is not missing." };
+      let result: Awaited<ReturnType<FileCreator>>;
+      try {
+        await fs.mkdir(nodePath.dirname(path), { recursive: true });
+        result = await create(path, text);
+      } catch (e) {
+        return { kind: "error", message: messageOf(e) };
+      }
+      if (result.conflict) return { kind: "conflict", message: result.conflict };
+      return saved(text, false, result);
+    });
+
   const loop = async () => {
     await check();
     if (!closed) pollTimer = setTimeout(loop, pollMs);
@@ -338,6 +368,8 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     check,
     save,
     recreate,
+    missing: isMissingFile,
+    create: createMissing,
     close: () => {
       closed = true;
       if (pollTimer !== undefined) clearTimeout(pollTimer);

@@ -1,9 +1,19 @@
-// The Settings view (cmd+,): appearance and color theme, then the code,
-// reading and interface fonts, with no more chrome than the palette. Escape
-// closes it; every choice is kept in settings.json at once.
+// The Settings page (cmd+,): a list of parts on the left and the chosen
+// part's rows on the right, as operad-desktop, VS Code and Zed show them.
+// Every setting is one row with its name, a line of description, its default
+// when it differs and a control of its kind; each change is written to
+// settings.json at once, and the file is followed so a hand edit reloads the
+// page. "Open settings.json" closes the page and shows the file in the main
+// code view as an ordinary file. Escape or Close puts the folder view back as
+// it was, touching no file.
 
-import { effect, type JSX, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { appInfo, computed, effect, type JSX, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
+import { Button, Input, Switch } from "nsh/base";
+import { Themes } from "comonad-native";
+import path from "path";
+import { installCli, type InstallResult } from "../open/cli";
+import { FontField } from "./FontPicker";
+import { held, type ReadingWidth } from "./fontModel";
 import {
   activeThemeId,
   appearance,
@@ -15,58 +25,79 @@ import {
   setReadingFont,
   setThemeId,
   setUiFontSize,
+  settingsFile,
   settingsNotice,
   settingsOpen,
   type Appearance,
   type Highlighter,
 } from "./settings";
+import {
+  APPEARANCE_OPTIONS,
+  HIGHLIGHTER_OPTIONS,
+  NUMBER_LIMITS,
+  RECENT_FILES_VALUE,
+  READING_WIDTH_OPTIONS,
+  rowMatches,
+  SETTINGS_PARTS,
+  SETTING_ROWS,
+  type SettingRow,
+  type SettingsPart,
+} from "./settingsSchema";
 import { themes } from "./theme";
 import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from "./themeStore";
-import { openAbout } from "./AboutView";
 import { openLicenses } from "./LicensesView";
-import {
-  codeFontSuggestions,
-  missingCodeFont,
-  missingReadingFont,
-  readingFontSuggestions,
-} from "./fonts";
-import { FONT_LIMITS, held, READING_WIDTHS, type ReadingWidth } from "./fontModel";
+import { resetZoom, zoomIn, zoomLabel, zoomLevel, zoomOut } from "./zoom";
 
-const APPEARANCES: readonly { id: Appearance; label: string; detail: string }[] = [
-  { id: "system", label: "System", detail: "Follow the system" },
-  { id: "light", label: "Light", detail: "Always light" },
-  { id: "dark", label: "Dark", detail: "Always dark" },
-];
+/** The part open last; remembered across launches. */
+const part = signal<SettingsPart>("general");
+const PART_KEY = "settingsPart";
 
-const HIGHLIGHTERS: readonly { id: Highlighter; label: string; detail: string }[] = [
-  { id: "giallo", label: "Giallo", detail: "The theme's VS Code colors" },
-  { id: "nsh", label: "nsh", detail: "nsh's built-in palette" },
-];
+/** Whether the user chose a part, so a late storage read does not undo it. */
+let partPicked = false;
 
-function Choice(props: { testID: string; label: string; detail?: string; selected: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      accessibilityState={{ selected: props.selected }}
-      onPress={props.onPress}
-      class={`flex-1 items-start gap-0.5 rounded-sm border px-2 py-1.5 text-left hover:bg-accent ${
-        props.selected ? "border-primary bg-accent" : "border-border"
-      }`}
-    >
-      <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{props.label}</Text>
-      <If when={props.detail}>{(detail) => <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{detail()}</Text>}</If>
-    </Button>
-  );
+function isPart(value: unknown): value is SettingsPart {
+  return SETTINGS_PARTS.some((entry) => entry.id === value);
 }
 
-function Section(props: { title: string; children?: JSX.Element }) {
-  return (
-    <View class="gap-1.5">
-      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{props.title}</Text>
-      {props.children}
-    </View>
-  );
+/** Reads the part the last opening showed, if any. */
+export async function loadSettingsPart(): Promise<void> {
+  try {
+    const saved = await Storage.getItem(PART_KEY);
+    if (!partPicked && isPart(saved)) part.set(saved);
+  } catch (e) {
+    console.warn("settings part", e);
+  }
+}
+
+/** Opens a part and remembers it. */
+export function chooseSettingsPart(next: SettingsPart): void {
+  partPicked = true;
+  part.set(next);
+  void Storage.setItem(PART_KEY, next).catch((e) => console.warn("settings part", e));
+}
+
+function stepPart(step: 1 | -1): void {
+  const at = SETTINGS_PARTS.findIndex((entry) => entry.id === part());
+  const next = SETTINGS_PARTS[(at + step + SETTINGS_PARTS.length) % SETTINGS_PARTS.length];
+  if (next) chooseSettingsPart(next.id);
+}
+
+function partTitle(id: SettingsPart): string {
+  return SETTINGS_PARTS.find((entry) => entry.id === id)?.title ?? id;
+}
+
+/** A quiet notice about an action on the page. */
+const pageNotice = signal<string | null>(null);
+
+/** Closes the page and opens settings.json as an ordinary file in the window. */
+function openSettingsFile(onOpenFile: (file: string) => void): void {
+  const file = settingsFile();
+  if (file === null) {
+    pageNotice.set("No settings file in this build.");
+    return;
+  }
+  closeSettings();
+  onOpenFile(file);
 }
 
 /** A number with a text field and step buttons; a typed value is held to its limits. */
@@ -135,307 +166,592 @@ function NumberField(props: {
   );
 }
 
-function FamilyField(props: {
+/** One of a few choices, each a button that says whether it is chosen. */
+function ChoiceField<T extends string>(props: {
   testID: string;
   label: string;
-  value: string;
-  placeholder: string;
-  suggestions: readonly string[];
-  onChange: (family: string) => void;
+  options: readonly { id: T; label: string; detail?: string }[];
+  value: T;
+  onChange: (value: T) => void;
 }) {
   return (
-    <View class="gap-1.5">
-      <Input
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        class="rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-        value={props.value}
-        placeholder={props.placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChange={(e) => props.onChange(e.value)}
-      />
-      <View class="flex-row flex-wrap gap-1">
-        <Each of={props.suggestions}>
-          {(family) => (
-            <Button
-              testID={`${props.testID}:suggestion:${family()}`}
-              accessibilityLabel={family()}
-              onPress={() => props.onChange(family())}
-              class="rounded-sm border border-border px-1.5 py-0.5 hover:bg-accent"
-            >
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{family()}</Text>
-            </Button>
-          )}
-        </Each>
-      </View>
+    <View class="flex-row flex-wrap justify-end gap-1.5">
+      <Each of={props.options}>
+        {(option) => (
+          <Button
+            testID={`${props.testID}:${option().id}`}
+            accessibilityLabel={option().label}
+            accessibilityState={{ selected: props.value === option().id }}
+            onPress={() => props.onChange(option().id)}
+            class={`min-w-20 items-start gap-0.5 rounded-sm border px-2 py-1 text-left hover:bg-accent ${
+              props.value === option().id ? "border-primary bg-accent" : "border-border"
+            }`}
+          >
+            <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{option().label}</Text>
+            <If when={option().detail}>
+              {(detail) => (
+                <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{detail()}</Text>
+              )}
+            </If>
+          </Button>
+        )}
+      </Each>
     </View>
   );
 }
 
-function LigatureToggle() {
-  const on = () => fontSettings().code.ligatures;
+/** On or off, as a switch. */
+function SwitchField(props: { testID: string; label: string; value: boolean; onChange: (value: boolean) => void }) {
   return (
-    <Button
-      testID="settings-code-ligatures"
-      accessibilityLabel="Ligatures"
-      accessibilityState={{ pressed: on() }}
-      onPress={() => setCodeFont({ ligatures: !on() })}
-      class={`w-16 rounded-sm border px-2 py-1 ${on() ? "border-primary bg-accent" : "border-border"} hover:bg-accent`}
-    >
-      <Text class="text-center text-(length:--text-xs) leading-[1.3333] text-foreground">{on() ? "On" : "Off"}</Text>
-    </Button>
+    <Switch
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      checked={props.value}
+      onChange={(e) => props.onChange(e.checked)}
+      trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary bg-primary" : "border-border bg-muted"}`}
+      thumbClass="h-4 w-4 rounded-full bg-background transition-transform checked:translate-x-4"
+    />
   );
 }
 
-/** The Settings view, mounted while it is open. */
-export function Settings() {
-  keymap.bind("escape", closeSettings, { when: "always", overFocused: true });
-  const fonts = () => fontSettings();
+/** The color themes, each with its light and dark background, and the files. */
+function ThemeField() {
   return (
-    <View testID="settings-view" class="absolute inset-0 items-center justify-center bg-black/20">
-      <View class="w-[760px] gap-3 rounded-md border border-border bg-background p-4 shadow-lg">
-        <View class="flex-row items-center">
-          <Text class="flex-1 text-(length:--text-lg) leading-[1.5556] font-semibold text-foreground">Settings</Text>
-          <Button testID="settings-close" accessibilityLabel="Close Settings" onPress={closeSettings} class="rounded-sm px-2 py-0.5 hover:bg-accent">
-            <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Close</Text>
+    <View class="w-[340px] gap-1.5">
+      <Each of={themes()}>
+        {(theme) => (
+          <Button
+            testID={`settings-theme:${theme().id}`}
+            accessibilityLabel={theme().name}
+            accessibilityState={{ selected: activeThemeId() === theme().id }}
+            onPress={() => setThemeId(theme().id)}
+            class={`flex-row items-center gap-2 rounded-sm border px-2 py-1.5 text-left hover:bg-accent ${
+              activeThemeId() === theme().id ? "border-primary bg-accent" : "border-border"
+            }`}
+          >
+            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().light.background }}>
+              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().light.foreground }}>Aa</Text>
+            </View>
+            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }}>
+              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().dark.foreground }}>Aa</Text>
+            </View>
+            <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+              {activeThemeId() === theme().id ? "current" : ""}
+            </Text>
+          </Button>
+        )}
+      </Each>
+      <View class="flex-row gap-1.5">
+        <Button
+          testID="settings-theme-install"
+          accessibilityLabel="Install theme from file"
+          onPress={() => void installThemeFromFile()}
+          class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
+        </Button>
+        <Button
+          testID="settings-theme-folder"
+          accessibilityLabel="Open themes folder"
+          onPress={() => void openThemesFolder()}
+          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
+        </Button>
+      </View>
+      <If when={themeNotice()}>
+        {(text) => (
+          <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {text()}
+          </Text>
+        )}
+      </If>
+      <Each of={themeIssues()}>
+        {(issue) => (
+          <Text
+            testID={`settings-theme-error:${issue().file}`}
+            class="text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300"
+          >
+            {`${issue().file}: ${issue().reason}`}
+          </Text>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** The zoom level, with steps and a reset. */
+function ZoomField() {
+  return (
+    <View class="flex-row items-center gap-1">
+      <Button
+        testID="settings-zoom-out"
+        accessibilityLabel="Zoom out"
+        onPress={zoomOut}
+        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
+      >
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">−</Text>
+      </Button>
+      <Text testID="settings-zoom-value" class="w-12 text-center text-(length:--text-sm) leading-[1.4286] text-foreground">
+        {zoomLabel(zoomLevel())}
+      </Text>
+      <Button
+        testID="settings-zoom-in"
+        accessibilityLabel="Zoom in"
+        onPress={zoomIn}
+        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
+      >
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">+</Text>
+      </Button>
+      <Button
+        testID="settings-zoom-reset"
+        accessibilityLabel="Reset zoom"
+        onPress={resetZoom}
+        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
+      >
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset</Text>
+      </Button>
+    </View>
+  );
+}
+
+/** A row that writes its setting at once, with its default and reset. */
+function Row(props: { row: SettingRow }) {
+  const row = props.row;
+  const changed = () => row.changed?.() ?? false;
+  return (
+    <View
+      testID={`settings-row:${row.key}`}
+      class="flex-row items-start gap-4 rounded-sm border border-border px-3 py-2"
+    >
+      <View class="flex-1 gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <Text testID={`settings-name:${row.key}`} class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">
+            {row.title}
+          </Text>
+          <If when={changed()}>
+            <Text
+              testID={`settings-modified:${row.key}`}
+              class="rounded-sm bg-accent px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground"
+            >
+              Modified
+            </Text>
+          </If>
+        </View>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row.description}</Text>
+        <If when={changed()}>
+          <Text testID={`settings-default:${row.key}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {`Default: ${row.defaultText?.() ?? ""}`}
+          </Text>
+        </If>
+      </View>
+      <View class="items-end gap-1.5">{control(row)}</View>
+      <If when={changed() && row.reset !== undefined}>
+        <Button
+          testID={`settings-reset:${row.key}`}
+          accessibilityLabel={`Reset ${row.title} to default`}
+          onPress={() => row.reset?.()}
+          class="self-center rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset to default</Text>
+        </Button>
+      </If>
+    </View>
+  );
+}
+
+function numberValue(key: string): number {
+  const fonts = fontSettings();
+  switch (key) {
+    case "fonts.code.size":
+      return fonts.code.size;
+    case "fonts.code.lineHeight":
+      return fonts.code.lineHeight;
+    case "fonts.reading.size":
+      return fonts.reading.size;
+    case "fonts.reading.lineHeight":
+      return fonts.reading.lineHeight;
+    case "fonts.uiSize":
+      return fonts.uiSize;
+    default:
+      return 0;
+  }
+}
+
+function setNumber(key: string, value: number): void {
+  switch (key) {
+    case "fonts.code.size":
+      setCodeFont({ size: value });
+      break;
+    case "fonts.code.lineHeight":
+      setCodeFont({ lineHeight: value });
+      break;
+    case "fonts.reading.size":
+      setReadingFont({ size: value });
+      break;
+    case "fonts.reading.lineHeight":
+      setReadingFont({ lineHeight: value });
+      break;
+    case "fonts.uiSize":
+      setUiFontSize(value);
+      break;
+  }
+}
+
+/** Installs the command-line tool and says how it went. */
+async function installCommandLineTool(): Promise<void> {
+  try {
+    const result: InstallResult = await installCli();
+    pageNotice.set(
+      result.kind === "installed"
+        ? `Installed comonad in ${path.dirname(result.file)}`
+        : result.kind === "declined"
+          ? "Command-line tool not changed."
+          : result.message,
+    );
+  } catch (e) {
+    pageNotice.set(String((e as Error).message ?? e));
+  }
+}
+
+/** Shows the settings file's folder in the system's file browser. */
+async function revealSettingsFile(): Promise<void> {
+  const file = settingsFile();
+  if (file === null) {
+    pageNotice.set("No settings file to reveal.");
+    return;
+  }
+  try {
+    Themes.openFolder(path.dirname(file));
+  } catch (e) {
+    pageNotice.set(`Could not reveal the settings file: ${String((e as Error).message ?? e)}`);
+  }
+}
+
+/** The test ids of the numeric rows, which the tests and the page share. */
+const NUMBER_TEST_IDS: Record<string, string> = {
+  "fonts.code.size": "settings-code-size",
+  "fonts.code.lineHeight": "settings-code-line-height",
+  "fonts.reading.size": "settings-reading-size",
+  "fonts.reading.lineHeight": "settings-reading-line-height",
+  "fonts.uiSize": "settings-ui-size",
+};
+
+/** The control of one row, by what the row holds. */
+function control(row: SettingRow): JSX.Element {
+  switch (row.key) {
+    case "appearance":
+      return (
+        <ChoiceField
+          testID="settings-appearance"
+          label="Appearance"
+          options={APPEARANCE_OPTIONS}
+          value={appearance()}
+          onChange={(value) => setAppearance(value as Appearance)}
+        />
+      );
+    case "theme":
+      return <ThemeField />;
+    case "highlighter":
+      return (
+        <ChoiceField
+          testID="settings-highlighter"
+          label="Highlighter"
+          options={HIGHLIGHTER_OPTIONS}
+          value={highlighter()}
+          onChange={(value) => setHighlighter(value as Highlighter)}
+        />
+      );
+    case "fonts.code.family":
+      return (
+        <FontField
+          testID="settings-code-font"
+          label="Code font"
+          value={fontSettings().code.family}
+          monoFirst
+          fallbackText="using the platform's monospaced font."
+          onChange={(family) => setCodeFont({ family })}
+        />
+      );
+    case "fonts.reading.family":
+      return (
+        <FontField
+          testID="settings-reading-font"
+          label="Reading font"
+          value={fontSettings().reading.family}
+          monoFirst={false}
+          fallbackText="using the system font."
+          onChange={(family) => setReadingFont({ family })}
+        />
+      );
+    case "fonts.code.ligatures":
+      return (
+        <SwitchField
+          testID="settings-code-ligatures"
+          label="Ligatures"
+          value={fontSettings().code.ligatures}
+          onChange={(ligatures) => setCodeFont({ ligatures })}
+        />
+      );
+    case "fonts.reading.width":
+      return (
+        <View class="flex-row gap-1">
+          <Each of={READING_WIDTH_OPTIONS}>
+            {(width) => (
+              <Button
+                testID={`settings-reading-width:${width().id}`}
+                accessibilityLabel={`${width().label} reading width`}
+                accessibilityState={{ selected: fontSettings().reading.width === width().id }}
+                onPress={() => setReadingFont({ width: width().id as ReadingWidth })}
+                class={`rounded-sm border px-2 py-0.5 hover:bg-accent ${
+                  fontSettings().reading.width === width().id ? "border-primary bg-accent" : "border-border"
+                }`}
+              >
+                <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{width().label}</Text>
+              </Button>
+            )}
+          </Each>
+        </View>
+      );
+    case "ui.zoom":
+      return <ZoomField />;
+    case "general.recent":
+      return (
+        <Text testID="settings-recent-value" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
+          {RECENT_FILES_VALUE}
+        </Text>
+      );
+    case "general.cli":
+      return (
+        <Button
+          testID="settings-install-cli"
+          accessibilityLabel="Install command-line tool"
+          onPress={() => void installCommandLineTool()}
+          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install command-line tool</Text>
+        </Button>
+      );
+    case "general.defaultApp":
+      return (
+        <Text class="max-w-[340px] text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          {platform.os === "macos"
+            ? "In Finder, right-click a file, choose Open With > Comonad, then Change All."
+            : "Choose Comonad in your system's settings for the file types it opens."}
+        </Text>
+      );
+    case "about.info":
+      return (
+        <View class="items-end gap-0.5">
+          <Text testID="settings-app-name" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
+            {appInfo().name ?? "Comonad"}
+          </Text>
+          <Text testID="settings-app-version" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {appInfo().version ? `Version ${appInfo().version}` : "Development build"}
+          </Text>
+          <Text testID="settings-app-build" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {appInfo().build === null ? "" : `Build ${appInfo().build}`}
+          </Text>
+        </View>
+      );
+    case "about.file":
+      return (
+        <View class="max-w-[420px] items-end gap-1">
+          <Text testID="settings-file-path" class="text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {settingsFile() ?? "No settings file in this build."}
+          </Text>
+          <Button
+            testID="settings-reveal-file"
+            accessibilityLabel="Reveal settings file"
+            onPress={() => void revealSettingsFile()}
+            class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reveal settings file</Text>
           </Button>
         </View>
-        <If when={settingsNotice()}>
-          {(notice) => <Text testID="settings-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{notice()}</Text>}
-        </If>
-        <Scroll class="max-h-[540px]">
-          <View class="flex-row gap-5">
-            <View class="w-72 gap-3">
-              <Section title="Appearance">
-                <View class="flex-row gap-1.5">
-                  <Each of={APPEARANCES}>
-                    {(mode) => (
-                      <Choice
-                        testID={`settings-appearance:${mode().id}`}
-                        label={mode().label}
-                        detail={mode().detail}
-                        selected={appearance() === mode().id}
-                        onPress={() => setAppearance(mode().id)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </Section>
-              <Section title="Color theme">
-                <Each of={themes()}>
-                  {(theme) => (
-                    <Button
-                      testID={`settings-theme:${theme().id}`}
-                      accessibilityLabel={theme().name}
-                      accessibilityState={{ selected: activeThemeId() === theme().id }}
-                      onPress={() => setThemeId(theme().id)}
-                      class={`flex-row items-center gap-2 rounded-sm border px-2 py-1.5 text-left hover:bg-accent ${
-                        activeThemeId() === theme().id ? "border-primary bg-accent" : "border-border"
-                      }`}
-                    >
-                      <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().light.background }} />
-                      <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }} />
-                      <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
-                      <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{activeThemeId() === theme().id ? "current" : ""}</Text>
-                    </Button>
-                  )}
-                </Each>
-                <View class="flex-row gap-1.5">
-                  <Button
-                    testID="settings-theme-install"
-                    accessibilityLabel="Install theme from file"
-                    onPress={() => void installThemeFromFile()}
-                    class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
-                  >
-                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
-                  </Button>
-                  <Button
-                    testID="settings-theme-folder"
-                    accessibilityLabel="Open themes folder"
-                    onPress={() => void openThemesFolder()}
-                    class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-                  >
-                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
-                  </Button>
-                </View>
-                <If when={themeNotice()}>
-                  {(text) => (
-                    <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{text()}</Text>
-                  )}
-                </If>
-                <Each of={themeIssues()}>
-                  {(issue) => (
-                    <Text testID={`settings-theme-error:${issue().file}`} class="text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
-                      {`${issue().file}: ${issue().reason}`}
-                    </Text>
-                  )}
-                </Each>
-              </Section>
-              <Section title="Highlighter">
-                <View class="flex-row gap-1.5">
-                  <Each of={HIGHLIGHTERS}>
-                    {(choice) => (
-                      <Choice
-                        testID={`settings-highlighter:${choice().id}`}
-                        label={choice().label}
-                        detail={choice().detail}
-                        selected={highlighter() === choice().id}
-                        onPress={() => setHighlighter(choice().id)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </Section>
-              <Section title="Interface">
-                <View class="flex-row items-center gap-2">
-                  <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">Size</Text>
-                  <NumberField
-                    testID="settings-ui-size"
-                    label="Interface font size"
-                    value={fonts().uiSize}
-                    min={FONT_LIMITS.uiSize.min}
-                    max={FONT_LIMITS.uiSize.max}
-                    onChange={setUiFontSize}
-                  />
-                </View>
-              </Section>
-            </View>
+      );
+    case "about.licenses":
+      return (
+        <Button
+          testID="settings-licenses"
+          accessibilityLabel="Third-party licenses"
+          onPress={openLicenses}
+          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Third-party licenses</Text>
+        </Button>
+      );
+    default: {
+      const limits = NUMBER_LIMITS[row.key];
+      if (limits) {
+        return (
+          <NumberField
+            testID={NUMBER_TEST_IDS[row.key]}
+            label={row.title}
+            value={numberValue(row.key)}
+            min={limits.min}
+            max={limits.max}
+            onChange={(value) => setNumber(row.key, value)}
+          />
+        );
+      }
+      return <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">—</Text>;
+    }
+  }
+}
 
-            <View class="w-96 gap-3">
-              <Section title="Code font">
-                <FamilyField
-                  testID="settings-code-font"
-                  label="Code font family"
-                  value={fonts().code.family}
-                  placeholder="Platform monospaced font"
-                  suggestions={codeFontSuggestions()}
-                  onChange={(family) => setCodeFont({ family })}
-                />
-                <If when={missingCodeFont()}>
-                  {(family) => (
-                    <Text testID="settings-code-font-missing" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                      {`${family()} is not installed; using the platform's monospaced font.`}
-                    </Text>
-                  )}
-                </If>
-                <View class="flex-row items-center gap-4">
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Size</Text>
-                    <NumberField
-                      testID="settings-code-size"
-                      label="Code font size"
-                      value={fonts().code.size}
-                      min={FONT_LIMITS.codeSize.min}
-                      max={FONT_LIMITS.codeSize.max}
-                      onChange={(size) => setCodeFont({ size })}
-                    />
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Line height</Text>
-                    <NumberField
-                      testID="settings-code-line-height"
-                      label="Code line height"
-                      value={fonts().code.lineHeight}
-                      min={FONT_LIMITS.codeLineHeight.min}
-                      max={FONT_LIMITS.codeLineHeight.max}
-                      onChange={(lineHeight) => setCodeFont({ lineHeight })}
-                    />
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Ligatures</Text>
-                    <LigatureToggle />
-                  </View>
-                </View>
-              </Section>
-
-              <Section title="Reading font">
-                <FamilyField
-                  testID="settings-reading-font"
-                  label="Reading font family"
-                  value={fonts().reading.family}
-                  placeholder="System"
-                  suggestions={readingFontSuggestions()}
-                  onChange={(family) => setReadingFont({ family })}
-                />
-                <If when={missingReadingFont()}>
-                  {(family) => (
-                    <Text testID="settings-reading-font-missing" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                      {`${family()} is not installed; using the system font.`}
-                    </Text>
-                  )}
-                </If>
-                <View class="flex-row items-center gap-4">
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Size</Text>
-                    <NumberField
-                      testID="settings-reading-size"
-                      label="Reading font size"
-                      value={fonts().reading.size}
-                      min={FONT_LIMITS.readingSize.min}
-                      max={FONT_LIMITS.readingSize.max}
-                      onChange={(size) => setReadingFont({ size })}
-                    />
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Line height</Text>
-                    <NumberField
-                      testID="settings-reading-line-height"
-                      label="Reading line height"
-                      value={fonts().reading.lineHeight}
-                      min={FONT_LIMITS.readingLineHeight.min}
-                      max={FONT_LIMITS.readingLineHeight.max}
-                      onChange={(lineHeight) => setReadingFont({ lineHeight })}
-                    />
-                  </View>
-                </View>
-                <View class="flex-row items-center gap-2">
-                  <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">Width</Text>
-                  <Each of={READING_WIDTHS}>
-                    {(width) => (
-                      <Button
-                        testID={`settings-reading-width:${width().id}`}
-                        accessibilityLabel={`${width().label} reading width`}
-                        accessibilityState={{ selected: fonts().reading.width === width().id }}
-                        onPress={() => setReadingFont({ width: width().id as ReadingWidth })}
-                        class={`rounded-sm border px-2 py-0.5 hover:bg-accent ${
-                          fonts().reading.width === width().id ? "border-primary bg-accent" : "border-border"
-                        }`}
-                      >
-                        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{width().label}</Text>
-                      </Button>
-                    )}
+/** The Settings page, mounted while it is open. */
+export function Settings(props: { onOpenFile: (file: string) => void }) {
+  keymap.bind("escape", closeSettings, { when: "always", overFocused: true });
+  keymap.bind(
+    {
+      down: () => stepPart(1),
+      up: () => stepPart(-1),
+      home: () => chooseSettingsPart(SETTINGS_PARTS[0].id),
+      end: () => chooseSettingsPart(SETTINGS_PARTS[SETTINGS_PARTS.length - 1].id),
+    },
+    { when: "notEditing", repeat: true },
+  );
+  const query = signal("");
+  const modifiedOnly = signal(false);
+  const searching = computed(() => query().trim().length > 0 || modifiedOnly());
+  const filtered = computed(() =>
+    SETTING_ROWS.filter(
+      (row) =>
+        (!modifiedOnly() || (row.changed?.() ?? false)) &&
+        rowMatches(row, query()),
+    ),
+  );
+  const groups = computed(() => {
+    if (!searching()) {
+      return [{ part: part(), rows: filtered().filter((row) => row.part === part()) }].filter(
+        (group) => group.rows.length > 0,
+      );
+    }
+    return SETTINGS_PARTS.map((entry) => ({
+      part: entry.id,
+      rows: filtered().filter((row) => row.part === entry.id),
+    })).filter((group) => group.rows.length > 0);
+  });
+  return (
+    <View testID="settings-view" class="absolute inset-0 bg-background">
+      <View class="flex-row items-center gap-2 border-b border-border px-4 py-2">
+        <Text class="text-(length:--text-lg) leading-[1.5556] font-semibold text-foreground">Settings</Text>
+        <View class="flex-1" />
+        <Input
+          testID="settings-search"
+          accessibilityLabel="Search settings"
+          class="w-64 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+          value={query()}
+          placeholder="Search settings"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChange={(e) => query.set(e.value)}
+        />
+        <Button
+          testID="settings-modified-filter"
+          accessibilityLabel="Modified settings"
+          accessibilityState={{ selected: modifiedOnly() }}
+          onPress={() => modifiedOnly.update((on) => !on)}
+          class={`rounded-sm border px-2 py-1 hover:bg-accent ${
+            modifiedOnly() ? "border-primary bg-accent" : "border-border"
+          }`}
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Modified</Text>
+        </Button>
+        <Button
+          testID="settings-open-file"
+          accessibilityLabel="Open settings.json"
+          onPress={() => openSettingsFile(props.onOpenFile)}
+          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open settings.json</Text>
+        </Button>
+        <Button
+          testID="settings-close"
+          accessibilityLabel="Close Settings"
+          onPress={closeSettings}
+          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Close</Text>
+        </Button>
+      </View>
+      <If when={settingsNotice()}>
+        {(notice) => (
+          <Text testID="settings-notice" class="border-b border-border px-4 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {notice()}
+          </Text>
+        )}
+      </If>
+      <If when={pageNotice()}>
+        {(notice) => (
+          <Text testID="settings-page-notice" class="border-b border-border px-4 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {notice()}
+          </Text>
+        )}
+      </If>
+      <View class="flex-1 flex-row">
+        <View testID="settings-parts" class="w-56 gap-0.5 border-r border-border p-2">
+          <Each of={SETTINGS_PARTS}>
+            {(entry) => (
+              <Button
+                testID={`settings-part:${entry().id}`}
+                accessibilityLabel={entry().title}
+                accessibilityState={{ selected: part() === entry().id }}
+                onPress={() => chooseSettingsPart(entry().id)}
+                class={`w-full flex-row items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent ${
+                  part() === entry().id ? "bg-accent text-foreground" : ""
+                }`}
+              >
+                <Text class="w-5 text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                  {entry().icon}
+                </Text>
+                <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">{entry().title}</Text>
+              </Button>
+            )}
+          </Each>
+        </View>
+        <Scroll class="flex-1">
+          <View class="gap-3 p-4">
+            <Each of={groups()}>
+              {(group) => (
+                <View class="gap-1.5">
+                  <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">
+                    {partTitle(group().part)}
+                  </Text>
+                  <Each of={group().rows}>
+                    {(row) => <Row row={row()} />}
                   </Each>
                 </View>
-              </Section>
-            </View>
+              )}
+            </Each>
+            <If when={filtered().length === 0}>
+              <Text testID="settings-no-results" class="p-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                No settings match.
+              </Text>
+            </If>
           </View>
         </Scroll>
-        <View class="flex-row items-center gap-2">
-          <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Esc closes · ⌘, toggles · ⌘= / ⌘− zoom everything</Text>
-          <Button testID="settings-licenses" accessibilityLabel="Third-party licenses" onPress={openLicenses} class="rounded-sm border border-border px-2 py-1 hover:bg-accent">
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Third-party licenses</Text>
-          </Button>
-          <Button testID="settings-about" accessibilityLabel="About Comonad" onPress={openAbout} class="rounded-sm border border-border px-2 py-1 hover:bg-accent">
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">About</Text>
-          </Button>
-        </View>
       </View>
     </View>
   );
 }
 
-/** Opens the Settings view. */
-export function openSettings(): void {
+/** Opens the Settings page, optionally at a part. */
+export function openSettings(on?: SettingsPart): void {
+  if (on) chooseSettingsPart(on);
   settingsOpen.set(true);
 }
 
-/** Closes the Settings view. */
+/** Closes the Settings page. It never touches a file. */
 export function closeSettings(): void {
   settingsOpen.set(false);
+  pageNotice.set(null);
 }
 
-/** Opens the Settings view, or closes it when it is open. */
+/** Opens the Settings page, or closes it when it is open. */
 export function toggleSettings(): void {
-  settingsOpen.update((open) => !open);
+  if (settingsOpen()) closeSettings();
+  else openSettings();
 }

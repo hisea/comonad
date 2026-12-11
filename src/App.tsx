@@ -2,12 +2,13 @@ import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, 
 import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
-import { openSettings, Settings, toggleSettings } from "./app/SettingsView";
+import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
 import { About, aboutOpen, openAbout } from "./app/AboutView";
 import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
 import {
   activeThemeId,
   appearance,
+  DEFAULT_SETTINGS,
   fontSettings,
   loadSettings,
   setCodeFont,
@@ -126,6 +127,36 @@ function closeExtraWindow(id: string): void {
   extraWindows.update((list) => list.filter((w) => w.id !== id));
 }
 
+/** The settings.json to start from when the file does not exist yet. */
+function defaultSettingsText(): string {
+  const d = DEFAULT_SETTINGS;
+  return JSON.stringify(
+    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
+    null,
+    2,
+  ) + "\n";
+}
+
+/**
+ * Opens settings.json in the main code view, as an ordinary file; with no
+ * folder open, its folder becomes the window's. A missing file starts with
+ * the defaults as unsaved text, and is created only on Save.
+ */
+function openSettingsFile(file: string): void {
+  void (async () => {
+    if (openFolder() === null) {
+      const folder = path.dirname(file);
+      if (!(await setOpenFolder(folder))) {
+        showOpenNotice(`Cannot open ${folder}`);
+        return;
+      }
+    }
+    const folder = openFolder();
+    if (folder === null) return;
+    mainRequest.set({ folder, file, line: 0, column: 0, seed: defaultSettingsText() });
+  })();
+}
+
 // Text colors are set on every Text: a Text without one can be drawn dark on a
 // dark background (nsh 0.9.0).
 
@@ -187,26 +218,26 @@ const APP_COMMANDS: readonly AppCommand[] = [
   },
   {
     id: "settings.open",
-    title: "Settings",
+    title: "Open Settings",
     category: "View",
     key: SETTINGS_KEY,
     keyOptions: { when: "always", overFocused: true },
     run: toggleSettings,
   },
-  { id: "font.code", title: "Code font", category: "Fonts", run: openSettings },
-  { id: "font.codeSize", title: "Code font size", category: "Fonts", run: openSettings },
-  { id: "font.codeLineHeight", title: "Code line height", category: "Fonts", run: openSettings },
+  { id: "font.code", title: "Code font", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.codeSize", title: "Code font size", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.codeLineHeight", title: "Code line height", category: "Fonts", run: () => openSettings("fonts") },
   {
     id: "font.codeLigatures",
     title: "Toggle code ligatures",
     category: "Fonts",
     run: () => setCodeFont({ ligatures: !fontSettings().code.ligatures }),
   },
-  { id: "font.reading", title: "Reading font", category: "Fonts", run: openSettings },
-  { id: "font.readingSize", title: "Reading font size", category: "Fonts", run: openSettings },
-  { id: "font.readingLineHeight", title: "Reading line height", category: "Fonts", run: openSettings },
-  { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: openSettings },
-  { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: openSettings },
+  { id: "font.reading", title: "Reading font", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingSize", title: "Reading font size", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingLineHeight", title: "Reading line height", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: () => openSettings("fonts") },
+  { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: () => openSettings("fonts") },
   ...ZOOM_COMMANDS,
 ];
 
@@ -417,9 +448,21 @@ function FolderView(props: {
       anchor?: string | null;
       history?: boolean;
       selection?: SearchSelection;
+      /** The text to start a missing file with, as unsaved edits created only on Save. */
+      seed?: string;
     } = {},
   ) => {
     const session = sessions.open(file);
+    if (options.seed !== undefined) {
+      const seed = options.seed;
+      void session.open.check().then(() => {
+        if (session.open.missing() && !session.unsaved()) {
+          session.startWith(seed);
+          // A file asked for before it exists is meant to be written: its editor takes the text.
+          session.setEditable(true);
+        }
+      });
+    }
     if (options.line !== undefined) session.setTopLine(options.line);
     const line = options.line ?? session.topLine();
     batch(() => {
@@ -470,6 +513,7 @@ function FolderView(props: {
           // A line or column names a place in the source; a file opened
           // without one keeps Markdown rendered.
           source: request.explicit === true,
+          seed: request.seed,
         });
         revealFile.update((r) => ({ file: request.file!, n: (r?.n ?? 0) + 1 }));
       }
@@ -951,7 +995,7 @@ function App() {
         )}
       </If>
       <If when={settingsOpen()}>
-        <Settings />
+        <Settings onOpenFile={openSettingsFile} />
       </If>
       <If when={licensesOpen()}>
         <Licenses />
@@ -969,6 +1013,7 @@ void (async () => {
   void loadInstalledFonts();
 })();
 void loadZoom();
+void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
 effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));

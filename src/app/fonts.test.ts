@@ -3,7 +3,9 @@ import {
   codeFeatures,
   DEFAULT_FONTS,
   fontFamilies,
+  fontFamilyList,
   held,
+  quoteFontFamily,
   readFonts,
   readingHeading,
   readingWidth,
@@ -77,6 +79,19 @@ test("font-family lists name their families, quoted names and commas included", 
   expect(fontFamilies("'ACME, Inc', serif")).toEqual(["ACME, Inc", "serif"]);
   expect(fontFamilies('"A\\"B", monospace')).toEqual(['A"B', "monospace"]);
   expect(fontFamilies(" , ")).toEqual([]);
+});
+
+test("a font-family list is written back with names that need quotes quoted", () => {
+  expect(quoteFontFamily("Menlo")).toBe("Menlo");
+  expect(quoteFontFamily("SF Mono")).toBe('"SF Mono"');
+  expect(quoteFontFamily('ACME, Inc')).toBe('"ACME, Inc"');
+  expect(quoteFontFamily('A"B')).toBe('"A\\"B"');
+  expect(fontFamilyList(["SF Mono", "Menlo", "", " Noto Sans SC "])).toBe('"SF Mono", Menlo, "Noto Sans SC"');
+  expect(fontFamilies(fontFamilyList(["SF Mono", "Menlo", "ACME, Inc"]))).toEqual([
+    "SF Mono",
+    "Menlo",
+    "ACME, Inc",
+  ]);
 });
 
 test("ligatures are on or off, and font settings compare by value", () => {

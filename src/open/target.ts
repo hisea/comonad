@@ -20,6 +20,12 @@ export interface OpenTarget {
   column: number;
   /** A line or column was named, even the first line or column: show the source there. */
   explicit?: true;
+  /**
+   * The text to start a file that does not exist with, as a new file the
+   * user saves: shown as unsaved edits, and written only on Save. Ignored
+   * when a file is there.
+   */
+  seed?: string;
 }
 
 /** The file's repository root; `null` when it is not in a repository the program can see. */

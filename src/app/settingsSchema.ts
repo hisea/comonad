@@ -1,0 +1,330 @@
+// The Settings page's parts and rows: every key settings.json holds appears
+// once, in the part that owns it, with its default, its reset and the words
+// search matches. The page draws the controls; this file says what each row
+// is, so the every-key-shown test can check the list without an app.
+
+import { DEFAULT_FONTS, FONT_LIMITS, READING_WIDTHS, type ReadingWidth } from "./fontModel";
+import {
+  activeThemeId,
+  appearance,
+  DEFAULT_SETTINGS,
+  fontSettings,
+  highlighter,
+  setAppearance,
+  setCodeFont,
+  setHighlighter,
+  setReadingFont,
+  setThemeId,
+  setUiFontSize,
+  type Appearance,
+  type Highlighter,
+} from "./settings";
+import { themeById } from "./theme";
+import { resetZoom, zoomLevel } from "./zoom";
+import { RECENT_LIMIT } from "./recent";
+
+/** The parts of Settings, in the order the list shows them. */
+export type SettingsPart = "general" | "appearance" | "fonts" | "code" | "about";
+
+export interface SettingsPartDef {
+  id: SettingsPart;
+  title: string;
+  /** A small glyph before the name. */
+  icon: string;
+}
+
+/** The parts, in order. */
+export const SETTINGS_PARTS: readonly SettingsPartDef[] = [
+  { id: "general", title: "General", icon: "⚙" },
+  { id: "appearance", title: "Appearance", icon: "◐" },
+  { id: "fonts", title: "Fonts", icon: "Aa" },
+  { id: "code", title: "Code", icon: "</>" },
+  { id: "about", title: "About", icon: "ⓘ" },
+];
+
+/** How a row's value is edited. */
+export type SettingsControl =
+  | "switch"
+  | "choice"
+  | "number"
+  | "font"
+  | "theme"
+  | "width"
+  | "zoom"
+  | "action"
+  | "info";
+
+/** One row of Settings: a setting, an action or a line about the app. */
+export interface SettingRow {
+  /** The settings.json key; actions and information have a name of their own. */
+  key: string;
+  part: SettingsPart;
+  title: string;
+  description: string;
+  control: SettingsControl;
+  /** More words search matches. */
+  keywords?: readonly string[];
+  /** The default as a person reads it; absent when the row holds no value. */
+  defaultText?: () => string;
+  /** Whether the value differs from the default. */
+  changed?: () => boolean;
+  /** Puts the default back. */
+  reset?: () => void;
+}
+
+const codeFont = () => fontSettings().code;
+const readingFont = () => fontSettings().reading;
+
+/** A theme's default name, as the row shows it. */
+function defaultThemeName(): string {
+  return themeById(DEFAULT_SETTINGS.theme)?.name ?? "Comonad";
+}
+
+/**
+ * Every row of the page, in part order. A settings key appears once; rows
+ * that are not settings (actions and information) are here too.
+ */
+export const SETTING_ROWS: readonly SettingRow[] = [
+  // General: what is not appearance or code.
+  {
+    key: "general.recent",
+    part: "general",
+    title: "Recent files",
+    description: "Files you opened lately, remembered for each folder and across launches.",
+    control: "info",
+    keywords: ["history", "recently", "limit"],
+  },
+  {
+    key: "general.cli",
+    part: "general",
+    title: "Command-line tool",
+    description: "Install the comonad command so a terminal can open a path, line and column.",
+    control: "action",
+    keywords: ["terminal", "shell", "command", "install"],
+  },
+  {
+    key: "general.defaultApp",
+    part: "general",
+    title: "Default app",
+    description: "Open files from Finder and the terminal in Comonad.",
+    control: "info",
+    keywords: ["finder", "open with", "system", "default"],
+  },
+
+  // Appearance.
+  {
+    key: "appearance",
+    part: "appearance",
+    title: "Appearance",
+    description: "Follow the system, or stay light or dark.",
+    control: "choice",
+    keywords: ["theme", "dark", "light", "system"],
+    defaultText: () => "System",
+    changed: () => appearance() !== DEFAULT_SETTINGS.appearance,
+    reset: () => setAppearance(DEFAULT_SETTINGS.appearance),
+  },
+  {
+    key: "theme",
+    part: "appearance",
+    title: "Color theme",
+    description: "The colors of the code and the interface.",
+    control: "theme",
+    keywords: ["colors", "palette", "themes", "import"],
+    defaultText: defaultThemeName,
+    changed: () => activeThemeId() !== DEFAULT_SETTINGS.theme,
+    reset: () => setThemeId(DEFAULT_SETTINGS.theme),
+  },
+
+  // Fonts.
+  {
+    key: "fonts.code.family",
+    part: "fonts",
+    title: "Code font",
+    description: "The code view, the diff view, code in Markdown, and the find and search fields.",
+    control: "font",
+    keywords: ["family", "typeface", "monospace", "fallback", "fallbacks"],
+    defaultText: () => "Platform default",
+    changed: () => codeFont().family.trim().length > 0,
+    reset: () => setCodeFont({ family: DEFAULT_FONTS.code.family }),
+  },
+  {
+    key: "fonts.code.size",
+    part: "fonts",
+    title: "Code font size",
+    description: "The size of code, in points, before zoom.",
+    control: "number",
+    keywords: ["text size"],
+    defaultText: () => String(DEFAULT_FONTS.code.size),
+    changed: () => codeFont().size !== DEFAULT_FONTS.code.size,
+    reset: () => setCodeFont({ size: DEFAULT_FONTS.code.size }),
+  },
+  {
+    key: "fonts.code.lineHeight",
+    part: "fonts",
+    title: "Code line height",
+    description: "The height of a code row, in points, before zoom.",
+    control: "number",
+    keywords: ["leading", "spacing"],
+    defaultText: () => String(DEFAULT_FONTS.code.lineHeight),
+    changed: () => codeFont().lineHeight !== DEFAULT_FONTS.code.lineHeight,
+    reset: () => setCodeFont({ lineHeight: DEFAULT_FONTS.code.lineHeight }),
+  },
+  {
+    key: "fonts.code.ligatures",
+    part: "fonts",
+    title: "Ligatures",
+    description: "Draw programming ligatures such as -> and => when the font has them.",
+    control: "switch",
+    keywords: ["liga", "calt", "symbols"],
+    defaultText: () => (DEFAULT_FONTS.code.ligatures ? "On" : "Off"),
+    changed: () => codeFont().ligatures !== DEFAULT_FONTS.code.ligatures,
+    reset: () => setCodeFont({ ligatures: DEFAULT_FONTS.code.ligatures }),
+  },
+  {
+    key: "fonts.reading.family",
+    part: "fonts",
+    title: "Reading font",
+    description: "Rendered Markdown's prose, its headings and its quotes.",
+    control: "font",
+    keywords: ["family", "typeface", "serif", "fallback", "fallbacks"],
+    defaultText: () => DEFAULT_FONTS.reading.family,
+    changed: () => readingFont().family !== DEFAULT_FONTS.reading.family,
+    reset: () => setReadingFont({ family: DEFAULT_FONTS.reading.family }),
+  },
+  {
+    key: "fonts.reading.size",
+    part: "fonts",
+    title: "Reading font size",
+    description: "The size of rendered Markdown's prose, in points, before zoom.",
+    control: "number",
+    keywords: ["text size"],
+    defaultText: () => String(DEFAULT_FONTS.reading.size),
+    changed: () => readingFont().size !== DEFAULT_FONTS.reading.size,
+    reset: () => setReadingFont({ size: DEFAULT_FONTS.reading.size }),
+  },
+  {
+    key: "fonts.reading.lineHeight",
+    part: "fonts",
+    title: "Reading line height",
+    description: "The height of a line of prose, in points, before zoom.",
+    control: "number",
+    keywords: ["leading", "spacing"],
+    defaultText: () => String(DEFAULT_FONTS.reading.lineHeight),
+    changed: () => readingFont().lineHeight !== DEFAULT_FONTS.reading.lineHeight,
+    reset: () => setReadingFont({ lineHeight: DEFAULT_FONTS.reading.lineHeight }),
+  },
+  {
+    key: "fonts.reading.width",
+    part: "fonts",
+    title: "Reading width",
+    description: "How wide rendered Markdown's column is.",
+    control: "width",
+    keywords: ["column", "measure", "narrow", "wide"],
+    defaultText: () => READING_WIDTHS.find((w) => w.id === DEFAULT_FONTS.reading.width)?.label ?? "Medium",
+    changed: () => readingFont().width !== DEFAULT_FONTS.reading.width,
+    reset: () => setReadingFont({ width: DEFAULT_FONTS.reading.width }),
+  },
+  {
+    key: "fonts.uiSize",
+    part: "fonts",
+    title: "Interface font size",
+    description: "The tree, panels and palette, in points, before zoom.",
+    control: "number",
+    keywords: ["ui", "text size"],
+    defaultText: () => String(DEFAULT_FONTS.uiSize),
+    changed: () => fontSettings().uiSize !== DEFAULT_FONTS.uiSize,
+    reset: () => setUiFontSize(DEFAULT_FONTS.uiSize),
+  },
+  {
+    key: "ui.zoom",
+    part: "fonts",
+    title: "Zoom",
+    description: "Scales every size in the app on top of the settings above.",
+    control: "zoom",
+    keywords: ["scale", "level", "100%", "reset"],
+    defaultText: () => "100%",
+    changed: () => zoomLevel() !== 1,
+    reset: resetZoom,
+  },
+
+  // Code.
+  {
+    key: "highlighter",
+    part: "code",
+    title: "Highlighter",
+    description: "Giallo uses the theme's VS Code colors; nsh draws its built-in palette.",
+    control: "choice",
+    keywords: ["giallo", "nsh", "syntax", "colors", "highlighting"],
+    defaultText: () => "Giallo",
+    changed: () => highlighter() !== DEFAULT_SETTINGS.highlighter,
+    reset: () => setHighlighter(DEFAULT_SETTINGS.highlighter),
+  },
+
+  // About: the app, its licenses and its settings file.
+  {
+    key: "about.info",
+    part: "about",
+    title: "Comonad",
+    description: "A reading-first code browser for the age of AI coding agents.",
+    control: "info",
+    keywords: ["version", "build", "name", "app"],
+  },
+  {
+    key: "about.file",
+    part: "about",
+    title: "Settings file",
+    description: "Where settings.json lives.",
+    control: "action",
+    keywords: ["path", "json", "reveal", "folder"],
+  },
+  {
+    key: "about.licenses",
+    part: "about",
+    title: "Third-party licenses",
+    description: "Every crate, grammar, theme and asset the app ships.",
+    control: "action",
+    keywords: ["notices", "credits", "giallo", "epl"],
+  },
+];
+
+/** The rows of one part, in order. */
+export function rowsInPart(part: SettingsPart): SettingRow[] {
+  return SETTING_ROWS.filter((row) => row.part === part);
+}
+
+/** Whether `row` matches `query`, by its name and description (case ignored). */
+export function rowMatches(row: SettingRow, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (q.length === 0) return true;
+  const part = SETTINGS_PARTS.find((p) => p.id === row.part)?.title ?? "";
+  const words = [row.title, row.description, ...(row.keywords ?? []), part, row.key].join(" ").toLowerCase();
+  return q.split(/\s+/).every((word) => words.includes(word));
+}
+
+/** The limits of the numeric rows, by key. */
+export const NUMBER_LIMITS: Record<string, { min: number; max: number }> = {
+  "fonts.code.size": FONT_LIMITS.codeSize,
+  "fonts.code.lineHeight": FONT_LIMITS.codeLineHeight,
+  "fonts.reading.size": FONT_LIMITS.readingSize,
+  "fonts.reading.lineHeight": FONT_LIMITS.readingLineHeight,
+  "fonts.uiSize": FONT_LIMITS.uiSize,
+};
+
+/** The reading widths, for the width row. */
+export const READING_WIDTH_OPTIONS: readonly { id: ReadingWidth; label: string }[] = READING_WIDTHS;
+
+/** The appearance choices. */
+export const APPEARANCE_OPTIONS: readonly { id: Appearance; label: string; detail: string }[] = [
+  { id: "system", label: "System", detail: "Follow the system" },
+  { id: "light", label: "Light", detail: "Always light" },
+  { id: "dark", label: "Dark", detail: "Always dark" },
+];
+
+/** The highlighter choices. */
+export const HIGHLIGHTER_OPTIONS: readonly { id: Highlighter; label: string; detail: string }[] = [
+  { id: "giallo", label: "Giallo", detail: "The theme's VS Code colors" },
+  { id: "nsh", label: "nsh", detail: "nsh's built-in palette" },
+];
+
+/** The recent-files line's value. */
+export const RECENT_FILES_VALUE = `${RECENT_LIMIT} per folder`;
