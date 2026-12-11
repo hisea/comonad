@@ -81,6 +81,9 @@ interface ExtraWindow {
 }
 const extraWindows = signal<readonly ExtraWindow[]>([]);
 let nextExtraWindow = 0;
+// The main folder is being looked up: a second folder asked for meanwhile
+// gets a window of its own, and the main window keeps the first.
+let openingMainFolder = false;
 
 // The windows opening requests may reuse, registered by each folder view.
 const openWindows = signal<readonly OpenWindow[]>([]);
@@ -97,8 +100,10 @@ const openHost: OpenHost = {
       if (target.file) mainRequest.set(target);
       return;
     }
-    if (openFolder() === null) {
+    if (openFolder() === null && !openingMainFolder) {
+      openingMainFolder = true;
       void setOpenFolder(target.folder).then((opened) => {
+        openingMainFolder = false;
         if (!opened) {
           showOpenNotice(`Cannot open ${target.folder}`);
           return;
