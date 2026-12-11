@@ -42,6 +42,8 @@ pub struct GitWorktree {
     pub short: String,
     /// The path is gone: a pruned worktree, or one whose folder was deleted.
     pub missing: bool,
+    /// This is the worktree the reader is in.
+    pub current: bool,
     /// Why git considers it prunable, when it says so.
     pub prunable: String,
     /// Uncommitted files (staged, unstaged and untracked together).
@@ -450,7 +452,7 @@ pub(crate) fn overview(folder: &str) -> Result<GitOverview, String> {
     let (current_worktree, dirty) = worktrees(&root)?;
     let current = current_worktree
         .iter()
-        .find(|w| same_path(&w.path, &root))
+        .find(|w| w.current)
         .cloned();
     let (branches, remotes) = branches(&root, branch.as_deref())?;
     Ok(GitOverview {
@@ -514,6 +516,7 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
                 head: String::new(),
                 short: String::new(),
                 missing: false,
+                current: false,
                 prunable: String::new(),
                 dirty: 0,
             });
@@ -537,8 +540,17 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
     }
     let mut current_dirty = 0;
     let count = list.len();
+    let root_canonical = std::fs::canonicalize(root).ok();
     for w in &mut list {
         w.missing = !Path::new(&w.path).is_dir();
+        // The same folder can be named with or without a resolved symlink
+        // (`/tmp` and `/private/tmp` on macOS), so compare both ways once.
+        w.current = same_path(&w.path, root)
+            || root_canonical.as_ref().is_some_and(|canonical| {
+                std::fs::canonicalize(&w.path)
+                    .map(|path| &path == canonical)
+                    .unwrap_or(false)
+            });
     }
     // A normal repository has a handful of worktrees: read each one's dirty
     // state. Thousands (agents at work) would mean thousands of `git status`
@@ -551,7 +563,7 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
             }
         }
     }
-    if let Some(w) = list.iter_mut().find(|w| same_path(&w.path, root)) {
+    if let Some(w) = list.iter_mut().find(|w| w.current) {
         if count > 50 && !w.missing && !w.bare {
             w.dirty = worktree_dirty(&w.path);
         }

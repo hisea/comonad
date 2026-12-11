@@ -130,6 +130,9 @@ struct Session {
     recent_worktrees: Vec<String>,
     recent_branches: Vec<String>,
     recent_remotes: Vec<String>,
+    /// The dirty counts read so far, so a keystroke never repeats `git status`
+    /// for a worktree it already asked about.
+    dirty: HashMap<String, u32>,
 }
 
 fn sessions() -> &'static Mutex<HashMap<String, Session>> {
@@ -162,18 +165,17 @@ fn begin(
         remote_total: overview.remotes.len() as u32,
     };
     let mut session = Session {
+        dirty: initial_dirty(&overview),
         overview,
         recent_worktrees,
         recent_branches,
         recent_remotes,
     };
-    // A small repository's worktrees were all read already; a huge one read
-    // only the current one, so read the rows the picker draws.
-    if session.overview.worktrees.len() > 50 {
-        session.fill_displayed_dirty();
-    }
+    // The rows open at once: no `git status` for the worktrees they draw. The
+    // first query reads the dirty counts and fills them in, so a repository
+    // with thousands of worktrees still opens the picker within its budget.
     let listing = PickerListing {
-        rows: session.rows("", agent_open, 0),
+        rows: session.rows("", agent_open, 0, false),
         ..listing
     };
     sessions()
@@ -183,22 +185,47 @@ fn begin(
     Ok(listing)
 }
 
+/// The dirty counts `overview` already read: every worktree of a small
+/// repository, or only the current one of a huge one.
+fn initial_dirty(overview: &GitOverview) -> HashMap<String, u32> {
+    if overview.worktrees.len() <= 50 {
+        overview
+            .worktrees
+            .iter()
+            .map(|w| (w.path.clone(), w.dirty))
+            .collect()
+    } else {
+        overview
+            .worktrees
+            .iter()
+            .filter(|w| w.current)
+            .map(|w| (w.path.clone(), w.dirty))
+            .collect()
+    }
+}
+
 fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<PickerRow> {
-    let sessions = sessions().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(session) = sessions.get(id) else {
+    let mut sessions = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(session) = sessions.get_mut(id) else {
         return Vec::new();
     };
-    session.rows(query, agent_open, limit)
+    session.rows(query, agent_open, limit, true)
 }
 
 impl Session {
-    fn rows(&self, query: &str, agent_open: bool, limit: usize) -> Vec<PickerRow> {
+    fn rows(
+        &mut self,
+        query: &str,
+        agent_open: bool,
+        limit: usize,
+        with_dirty: bool,
+    ) -> Vec<PickerRow> {
         if self.overview.state != "ok" {
             return Vec::new();
         }
         let query = query.trim();
         if query.is_empty() {
-            self.empty_rows(agent_open)
+            self.empty_rows(agent_open, with_dirty)
         } else {
             self.ranked_rows(query, limit)
         }
@@ -207,10 +234,19 @@ impl Session {
     /// Worktrees, then branches, then remote branches, at the scale the
     /// popover draws: the current and recent rows first, and one summary row
     /// per group that was cut short. Typing searches every row.
-    fn empty_rows(&self, agent_open: bool) -> Vec<PickerRow> {
+    fn empty_rows(&mut self, agent_open: bool, with_dirty: bool) -> Vec<PickerRow> {
         let ordered = self.ordered_worktrees();
         let (normal, agent): (Vec<&GitWorktree>, Vec<&GitWorktree>) =
             ordered.into_iter().partition(|w| !is_agent_worktree(&w.path));
+        // A collapsed agent group must still show where the reader is.
+        let current_agent = if agent_open {
+            None
+        } else {
+            agent
+                .iter()
+                .copied()
+                .find(|w| w.current)
+        };
         let mut rows: Vec<PickerRow> = Vec::new();
         let normal_shown = normal.len().min(WORKTREE_SHOWN);
         for worktree in normal.iter().take(normal_shown) {
@@ -221,6 +257,9 @@ impl Session {
         }
         if !agent.is_empty() {
             rows.push(self.agent_row(agent.len(), agent_open));
+            if let Some(current) = current_agent {
+                rows.push(self.worktree_row(current));
+            }
             if agent_open {
                 let shown = agent.len().min(AGENT_SHOWN);
                 for worktree in agent.iter().take(shown) {
@@ -247,37 +286,72 @@ impl Session {
         if remotes.len() > shown {
             rows.push(self.more_row("remotes", remotes.len() - shown));
         }
+        if with_dirty {
+            self.fill_row_dirty(&mut rows);
+        }
         rows
     }
 
-    /// The dirty counts of the worktrees the empty picker draws, read only
-    /// for those rows: a repository with thousands of agent worktrees does not
-    /// run `git status` thousands of times just to open the popover.
-    fn fill_displayed_dirty(&mut self) {
-        let ordered: Vec<(String, bool)> = self
-            .ordered_worktrees()
-            .into_iter()
-            .map(|w| (w.path.clone(), is_agent_worktree(&w.path)))
-            .collect();
-        let (normal, agent): (Vec<(String, bool)>, Vec<(String, bool)>) =
-            ordered.into_iter().partition(|(_, agent)| !*agent);
-        let mut shown: Vec<&String> = normal
+    /// Reads the dirty counts of the worktree rows drawn, in parallel and
+    /// only once each: a keystroke never repeats `git status` for a worktree
+    /// it already asked about.
+    fn fill_row_dirty(&mut self, rows: &mut [PickerRow]) {
+        let paths: Vec<String> = rows
             .iter()
-            .take(WORKTREE_SHOWN)
-            .map(|(path, _)| path)
+            .filter(|row| row.kind == "worktree")
+            .map(|row| row.key.clone())
             .collect();
-        shown.extend(agent.iter().take(AGENT_SHOWN).map(|(path, _)| path));
-        for path in shown {
-            if let Some(worktree) = self.overview.worktrees.iter_mut().find(|w| &w.path == path) {
-                if !worktree.missing && !worktree.bare {
-                    worktree.dirty = git::worktree_dirty(&worktree.path);
+        self.fill_dirty(&paths);
+        for row in rows.iter_mut().filter(|row| row.kind == "worktree") {
+            if let Some(dirty) = self.dirty.get(&row.key) {
+                row.dirty = *dirty;
+            }
+        }
+    }
+
+    fn fill_dirty(&mut self, paths: &[String]) {
+        let mut todo: Vec<String> = Vec::new();
+        for path in paths {
+            if self.dirty.contains_key(path) {
+                continue;
+            }
+            match self.overview.worktrees.iter().find(|w| &w.path == path) {
+                Some(worktree) if !worktree.missing && !worktree.bare => todo.push(path.clone()),
+                _ => {
+                    self.dirty.insert(path.clone(), 0);
                 }
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        let mut found: Vec<(String, u32)> = Vec::new();
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = todo
+                .iter()
+                .map(|path| scope.spawn(move || (path.clone(), git::worktree_dirty(path))))
+                .collect();
+            for handle in handles {
+                if let Ok(result) = handle.join() {
+                    found.push(result);
+                }
+            }
+        });
+        for (path, dirty) in found {
+            self.dirty.insert(path.clone(), dirty);
+            if let Some(worktree) = self
+                .overview
+                .worktrees
+                .iter_mut()
+                .find(|w| w.path == path)
+            {
+                worktree.dirty = dirty;
             }
         }
     }
 
     /// The best `limit` rows for `query`, best first.
-    fn ranked_rows(&self, query: &str, limit: usize) -> Vec<PickerRow> {
+    fn ranked_rows(&mut self, query: &str, limit: usize) -> Vec<PickerRow> {
         let mut candidates: Vec<PickerRow> = Vec::new();
         for worktree in &self.overview.worktrees {
             candidates.push(self.worktree_row(worktree));
@@ -289,21 +363,23 @@ impl Session {
             candidates.push(self.branch_row(branch, "remote"));
         }
         let texts: Vec<String> = candidates.iter().map(|row| row.text.clone()).collect();
-        quick_open::rank_texts(&texts, query, limit)
+        let mut rows: Vec<PickerRow> = quick_open::rank_texts(&texts, query, limit)
             .into_iter()
             .map(|ranked| {
                 let mut row = candidates[ranked.index].clone();
                 row.positions = ranked.positions;
                 row
             })
-            .collect()
+            .collect();
+        self.fill_row_dirty(&mut rows);
+        rows
     }
 
     fn ordered_worktrees(&self) -> Vec<&GitWorktree> {
         let mut list: Vec<&GitWorktree> = self.overview.worktrees.iter().collect();
         list.sort_by(|a, b| {
-            let a_current = git::same_path(&a.path, &self.overview.root);
-            let b_current = git::same_path(&b.path, &self.overview.root);
+            let a_current = a.current;
+            let b_current = b.current;
             b_current
                 .cmp(&a_current)
                 .then_with(|| self.worktree_rank(a).cmp(&self.worktree_rank(b)))
@@ -380,7 +456,7 @@ impl Session {
             prunable: worktree.prunable.clone(),
             dirty: worktree.dirty,
             remote: false,
-            current: git::same_path(&worktree.path, &self.overview.root),
+            current: worktree.current,
             subject,
             author,
             date,
