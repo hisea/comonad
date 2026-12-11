@@ -70,7 +70,7 @@ export function parseProperties(source: string): Property[] | null {
       const inner = rest.slice(1, -1).trim();
       const values = inner === "" ? [] : splitList(inner);
       if (values === null) return null;
-      props.push({ key, kind: "list", values });
+      props.push({ key, kind: listKind(key), values });
       i++;
       continue;
     }

@@ -32,6 +32,8 @@ function fakeVault(notes: Record<string, string>): VaultState {
       const path = notes[name];
       return { path: path ?? null, anchor: null, name, note: false };
     },
+    backlinks: async () => [],
+    unlinked: async () => [],
     text: () => null,
     load: async () => null,
     dispose: () => {},
@@ -286,6 +288,18 @@ test("properties parse text, lists, links, tags, dates and checkboxes", async ()
   ]);
   expect(props?.[1].values).toEqual(["home", "obsidian/vault"]);
   expect(props?.[3].checked).toBe(false);
+});
+
+test("an inline YAML tag list is tags, not a plain list", async () => {
+  const { parseProperties } = await import("./Properties");
+  const props = parseProperties(
+    ["---", "tags: [home, obsidian/vault]", "tag: [single]", "aliases: [Start, Dashboard]", "---"].join("\n"),
+  );
+  expect(props?.map((p) => [p.key, p.kind, p.values])).toEqual([
+    ["tags", "tags", ["home", "obsidian/vault"]],
+    ["tag", "tags", ["single"]],
+    ["aliases", "list", ["Start", "Dashboard"]],
+  ]);
 });
 
 test("invalid YAML is not read as properties", async () => {

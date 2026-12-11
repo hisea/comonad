@@ -19,8 +19,9 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and worktree; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
 - **Read Markdown**: rendered view for agent-generated plans, specs and reports.
 - **Read Obsidian vaults**: wikilinks, embeds, callouts, properties, tags and Obsidian's inline
-  syntax render in the Markdown view, and links resolve across the vault; reading only, never
-  creating or changing a note.
+  syntax render in the Markdown view, and links resolve across the vault. A Backlinks panel shows
+  the notes that link to the open note, with each link's line, and on request the notes that
+  mention its name or aliases as plain text; reading only, never creating or changing a note.
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, so they never conflict with the agent's edits.
@@ -42,8 +43,9 @@ The decisions behind these principles are recorded in [docs/decisions.md](docs/d
 Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` holds folder
 opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
 reading, disk sync and editing, `src/code/` the code view and find, `src/markdown/` rendered
-Markdown and diagrams, `src/diff/` changes and diffs, `src/annotations/` the annotation model,
-store, export and MCP connect UI, and `src/search/` Quick Open, the fuzzy matcher and search.
+Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/` changes and diffs,
+`src/annotations/` the annotation model, store, export and MCP connect UI, and `src/search/`
+Quick Open, the fuzzy matcher and search.
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
 `docs/`, `vendor/` and `ext/comonad-native/` stay where they are. `src/open/` resolves files the
 system, a `comonad://` link or the command line asks for and the windows that show them.

@@ -15,6 +15,14 @@ contributors and coding agents: follow them, and propose a change here before wo
   location pill says where the reader is looking, and the Changes panel's base chooser says what
   the changes are compared with. Listing worktrees and branches, and loading a branch of 100,000
   files, run in `ext/comonad-native`, off the UI thread.
+- **Backlinks.** The Backlinks panel lists the notes that link to the open Markdown note, by
+  wikilink, embed or standard Markdown link, grouped by note and with the link's line. Its second
+  section lists notes that mention the note's name or aliases as plain text, computed only when
+  it is opened. The link index is built with the vault's name index in `comonad-native`, off the
+  UI thread, uses that vault's one resolver, and follows each changed file so a note added,
+  edited, renamed or removed on disk shows within a second. A vault of 20,000 notes and 200,000
+  links indexes under two seconds, backlinks show under 50 ms and unlinked mentions answer under
+  a second.
 - **Obsidian vaults are read well, and only read.** A folder is a vault when it or an ancestor holds
   `.obsidian/`; the attachment folder is read from `.obsidian/app.json`. Wikilinks, embeds, callouts,
   inline syntax, properties and aliases render as Obsidian shows them, and names resolve as Obsidian

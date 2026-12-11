@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
 import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
-import { lookupFor, resolveEntry, vaultFor, isImageName, type VaultState } from "./vault";
+import { vaultFor, isImageName, type VaultState } from "./vault";
 
 /** Waits until `ready`, or fails after five seconds. */
 async function until(ready: () => boolean, ms = 5000): Promise<void> {
@@ -241,12 +241,11 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
     // The budget the task sets.
     expect(elapsed).toBeLessThan(1000);
 
-    const lookup = lookupFor(index.entries);
     const at = performance.now();
     const rounds = 1000;
     for (let i = 0; i < rounds; i++) {
-      const target = resolveEntry(lookup, `Note ${i * 17 % count}`, "", true);
-      if (!target) throw new Error("not found");
+      const target = Vault.resolve(index.id, `Note ${i * 17 % count}`, "", true);
+      if (!target.path) throw new Error("not found");
     }
     const per = (performance.now() - at) / rounds;
     console.log(`vault resolve: ${per.toFixed(4)} ms per link`);
