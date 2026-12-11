@@ -1,0 +1,7 @@
+{
+  "name": "comonad",
+  "private": true,
+  "devDependencies": {
+    "material-icon-theme": "5.40.0"
+  }
+}

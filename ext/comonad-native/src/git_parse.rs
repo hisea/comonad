@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 pub struct Change {
     /// Its path in the open folder, "/" separated.
     pub path: String,
-    /// `added`, `modified`, `deleted` or `renamed`.
+    /// `added`, `untracked`, `modified`, `deleted` or `renamed`.
     pub kind: String,
     /// A renamed file's old path; empty when it has none.
     pub from: String,
@@ -33,7 +33,7 @@ impl GitParse {
         Later::new(async move { Ok::<_, String>(parse_name_status(&out, &prefix)) })
     }
 
-    /// Parses `git ls-files -z` output, as added files.
+    /// Parses `git ls-files -z` output, as untracked files.
     pub fn untracked(out: String, prefix: String) -> Later<Vec<Change>> {
         Later::new(async move { Ok::<_, String>(parse_untracked(&out, &prefix)) })
     }
@@ -92,7 +92,7 @@ fn parse_status(out: &str, prefix: &str) -> Vec<Change> {
         }
         let kind = r.as_bytes()[0];
         match kind {
-            b'?' => changes.push(change(in_folder(prefix, &r[2..]), "added", None)),
+            b'?' => changes.push(change(in_folder(prefix, &r[2..]), "untracked", None)),
             b'1' => {
                 let Some(f) = fields(r, 8) else { continue };
                 let bytes = f[1].as_bytes();
@@ -185,7 +185,7 @@ pub(crate) fn parse_name_status(out: &str, prefix: &str) -> Vec<Change> {
 fn parse_untracked(out: &str, prefix: &str) -> Vec<Change> {
     out.split('\0')
         .filter(|p| !p.is_empty())
-        .map(|p| change(in_folder(prefix, p), "added", None))
+        .map(|p| change(in_folder(prefix, p), "untracked", None))
         .collect()
 }
 
@@ -212,7 +212,7 @@ fn recreated(changes: Vec<Change>) -> Vec<Change> {
         .collect();
     let back: HashSet<String> = changes
         .iter()
-        .filter(|c| c.kind == "added" && deleted.contains(&c.path))
+        .filter(|c| (c.kind == "added" || c.kind == "untracked") && deleted.contains(&c.path))
         .map(|c| c.path.clone())
         .collect();
     if back.is_empty() {
@@ -220,7 +220,7 @@ fn recreated(changes: Vec<Change>) -> Vec<Change> {
     }
     changes
         .into_iter()
-        .filter(|c| !(c.kind == "added" && back.contains(&c.path)))
+        .filter(|c| !((c.kind == "added" || c.kind == "untracked") && back.contains(&c.path)))
         .map(|c| {
             if c.kind == "deleted" && back.contains(&c.path) {
                 Change {
@@ -249,9 +249,18 @@ mod tests {
         let changes = parse_status(out, "app/");
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0].path, "new file.rs");
-        assert_eq!(changes[0].kind, "added");
+        assert_eq!(changes[0].kind, "untracked");
         assert_eq!(changes[1].path, "src/main.rs");
         assert_eq!(changes[1].kind, "modified");
+    }
+
+    #[test]
+    fn a_staged_deletion_back_as_an_untracked_file_is_modified() {
+        let out = "1 D. N... 100644 000000 000000 a 0 f.txt\0? f.txt\0";
+        let changes = parse_status(out, "");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].path, "f.txt");
+        assert_eq!(changes[0].kind, "modified");
     }
 
     #[test]

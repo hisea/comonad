@@ -1,0 +1,82 @@
+import { expect, test } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import {
+  type MaterialIconManifest,
+  trimMaterialIcons,
+} from "./fileIconData";
+import {
+  fileIcon,
+  folderIcon,
+  materialIconVersion,
+  openFolderIcon,
+} from "./fileIcons";
+import { materialIconData } from "./material-icons.generated";
+import { materialIconUrls } from "./material-icon-urls.generated";
+
+const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname);
+
+test("a file resolves by exact name, then longest extension, then language, then the default", () => {
+  expect(fileIcon("package.json")).toBe("nodejs.svg");
+  expect(fileIcon(".autorc", { light: true })).toBe("auto_light.svg");
+  expect(fileIcon("README.md")).toBe("readme.svg");
+  expect(fileIcon("Dockerfile")).toBe("docker.svg");
+  expect(fileIcon(".gitignore")).toBe("git.svg");
+  expect(fileIcon("CLAUDE.md")).toBe("claude.svg");
+  expect(fileIcon("foo.test.ts")).toBe("test-ts.svg");
+  expect(fileIcon("foo.ts")).toBe("typescript.svg");
+  expect(fileIcon("styles.css")).toBe("css.svg");
+  expect(fileIcon("script", { languageId: "typescript" })).toBe("typescript.svg");
+  expect(fileIcon("notes.unknown")).toBe("file.svg");
+  expect(fileIcon("LICENSE-ish.unknown")).toBe("file.svg");
+  expect(fileIcon("Cargo.toml", { light: true })).toBe("toml_light.svg");
+  expect(fileIcon("example.toml", { light: true })).toBe("toml_light.svg");
+});
+
+test("a folder resolves by name, with the open and light forms", () => {
+  expect(folderIcon("src", false)).toBe("folder-src.svg");
+  expect(folderIcon("src", true)).toBe("folder-src-open.svg");
+  expect(folderIcon("unknown-folder", false)).toBe("folder.svg");
+  expect(folderIcon("unknown-folder", true)).toBe("folder-open.svg");
+  expect(folderIcon("jinja", false, { light: true })).toBe("folder-jinja_light.svg");
+  expect(folderIcon("jinja", true, { light: true })).toBe("folder-jinja-open_light.svg");
+  expect(openFolderIcon("folder-gitea-workflows.clone.svg")).toBe("folder-gitea-workflows-open.clone.svg");
+  expect(openFolderIcon("folder-jinja_light.svg")).toBe("folder-jinja-open_light.svg");
+});
+
+test("the generated tables and the copied SVGs match the pinned package", async () => {
+  const rootPackage = JSON.parse(await fs.readFile(path.join(ROOT, "package.json"), "utf8")) as {
+    devDependencies?: Record<string, string>;
+  };
+  expect(rootPackage.devDependencies?.["material-icon-theme"]).toBe("5.40.0");
+  const packageRoot = path.join(ROOT, "node_modules/material-icon-theme");
+  const packageJson = JSON.parse(await fs.readFile(path.join(packageRoot, "package.json"), "utf8")) as {
+    version: string;
+  };
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(packageRoot, "dist/material-icons.json"), "utf8"),
+  ) as MaterialIconManifest;
+  const expected = trimMaterialIcons(manifest, packageJson.version);
+  expect(materialIconVersion).toBe(packageJson.version);
+  expect(materialIconData).toEqual(expected.data);
+  expect(Object.keys(materialIconUrls).sort()).toEqual([...expected.icons]);
+  expect((await fs.readdir(path.join(ROOT, "src/files/icons"))).sort()).toEqual([...expected.icons]);
+});
+
+test("10,000 file names resolve within the icon lookup budget", () => {
+  const names: string[] = [];
+  const extensions = ["ts", "tsx", "rs", "py", "json", "md", "css", "test.ts", "toml"];
+  for (let i = 0; i < 10_000; i++) {
+    names.push(`file-${i}.${extensions[i % extensions.length]}`);
+  }
+  const started = performance.now();
+  let found = 0;
+  for (const name of names) {
+    if (materialIconUrls[fileIcon(name)] !== undefined) found++;
+  }
+  const elapsed = performance.now() - started;
+  console.log(`icon lookup: ${names.length} names in ${elapsed.toFixed(1)} ms`);
+  expect(found).toBe(names.length);
+  // A few map reads per row: 10,000 lookups stay well under a frame's worth of work.
+  expect(elapsed).toBeLessThan(100);
+});
