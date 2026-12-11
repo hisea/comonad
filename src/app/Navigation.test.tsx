@@ -345,8 +345,9 @@ test("switching files stays at about today's speed", async () => {
     times.push(performance.now() - start);
   }
   const median = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
-  // About 0.1-0.2 s today headless; slower than this is a regression.
-  expect(median).toBeLessThan(500);
+  console.log(`file switch median: ${median.toFixed(0)} ms`);
+  // About 0.1-0.2 s headless (docs/performance.md): 250 ms is the budget.
+  expect(median).toBeLessThan(250);
   await removeCopy(dir);
   await removeCopy(data);
 });

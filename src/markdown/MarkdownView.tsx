@@ -42,7 +42,7 @@ import { blockAtLine, followBlock, type MdBlock, splitMarkdown } from "./blocks"
 import { MERMAID_EXTENSION, mermaidSource } from "./diagrams";
 import { blockDocuments } from "./documents";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
-import { linkTarget } from "./links";
+import { imagePath, linkTarget } from "./links";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./marks";
@@ -141,6 +141,8 @@ export function MarkdownView(props: {
   onAnchorLine?: (line: number | null) => void;
   /** A link to another file of the folder was pressed: open it, then go to `anchor`. */
   onOpenFile?: (file: string, anchor: string | null) => void;
+  /** An image of the folder was pressed: open it in the image viewer. */
+  onOpenImage?: (file: string) => void;
   /** The source line at the top of the view, as it scrolls. */
   onTopLine?: (line: number) => void;
   /** The file's path relative to the folder: its annotations are stored by it. */
@@ -574,6 +576,10 @@ export function MarkdownView(props: {
                           classes={CLASSES}
                           styles={readingTextStyles()}
                           onLinkPress={(e) => void openLink(e.url)}
+                          onImagePress={(e) => {
+                            const local = imagePath(e.image.src, props.file, props.root);
+                            if (local) props.onOpenImage?.(local);
+                          }}
                         />
                       )}
                     </Each>

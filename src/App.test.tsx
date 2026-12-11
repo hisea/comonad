@@ -111,7 +111,8 @@ test("selecting a file shows its text in a read-only editor", async () => {
 test("a file that is not text shows a message instead of the editor", async () => {
   const app = await openFixture();
   await app.press("text:image.png");
-  await app.waitFor("text:This file is not text.");
+  // An image is not text: the editor does not open for it.
+  await app.waitFor("text:image.png");
   expect(app.shows("id:code-editor")).toBe(false);
 });
 

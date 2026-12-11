@@ -70,6 +70,13 @@ test("the editor's font follows the steps, the level is shown, and reset returns
   await app.waitFor("id:zoom-notice", { state: "gone", timeout: 3000 });
 });
 
+test("a reset at 100% is saved too", async () => {
+  const app = await openApp(FIXTURE);
+  await app.keyboard.press("mod+0");
+  // An explicit reset is kept even when the level was already 100%, so a late saved level cannot win.
+  await app.waitUntil(() => app.storage().zoom === "1");
+});
+
 test("the saved level opens in another folder and at a larger size", async () => {
   const first = await openApp(FIXTURE);
   await openZeta(first);

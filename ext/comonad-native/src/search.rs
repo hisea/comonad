@@ -585,12 +585,17 @@ fn hit(file: &str, line_number: u32, line: &str, start: usize, end: usize, score
         file: file.to_owned(),
         line: line_number,
         text,
-        match_start: (prefix_units + clipped_start - from) as u32,
-        match_end: (prefix_units + clipped_end - from) as u32,
-        column: chars[..start_char].iter().map(|c| c.len_utf16() as u32).sum(),
-        length: chars[start_char..end_char].iter().map(|c| c.len_utf16() as u32).sum(),
+        match_start: (prefix_units + utf16_len(&chars[from..clipped_start])) as u32,
+        match_end: (prefix_units + utf16_len(&chars[from..clipped_end])) as u32,
+        column: utf16_len(&chars[..start_char]) as u32,
+        length: utf16_len(&chars[start_char..end_char]) as u32,
         score,
     }
+}
+
+/// The number of UTF-16 units `chars` takes, as TSX strings count their offsets.
+fn utf16_len(chars: &[char]) -> usize {
+    chars.iter().map(|c| c.len_utf16()).sum()
 }
 
 /// `pattern` against `path`; see `Search.filter_paths`.
@@ -625,6 +630,12 @@ fn glob_path(pattern: &str, path: &str) -> bool {
 /// A wildcard match: `*` and `?` stay within a path component, `**` crosses
 /// them, and `[...]` is a class (`[!...]` or `[^...]` negates it).
 fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    // `**/` may stand for no directories at all, as it does in git's globs.
+    if let Some(rest) = pattern.strip_prefix(b"**/") {
+        if glob(rest, text) {
+            return true;
+        }
+    }
     let (mut p, mut t) = (0, 0);
     let mut star: Option<(usize, usize, bool)> = None;
     while t < text.len() {

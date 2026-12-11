@@ -15,6 +15,9 @@ import { openFile, type OpenFile, type SaveResult } from "./openFile";
 /** A caret or selection in the editor, lines and columns from 0. */
 export const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
 
+/** How an image is zoomed: fitted to the view, or a scale (1 is actual pixels). */
+export type ImageZoom = number | "fit";
+
 /** How many steps of undo one file keeps. Older steps are dropped. */
 export const UNDO_STEPS = 100;
 
@@ -52,6 +55,9 @@ export interface FileSession {
   /** The line (from 0) at the top of the view, as it was last shown. */
   topLine(): number;
   setTopLine(line: number): void;
+  /** How an image is zoomed: fitted, or a scale (1 is actual pixels). */
+  imageZoom(): ImageZoom;
+  setImageZoom(zoom: ImageZoom): void;
   /** The file's find query and bar. */
   readonly find: FindSession;
   /** Changes the editor's text from a user edit. */
@@ -81,6 +87,7 @@ export function fileSession(file: string): FileSession {
   const find = findSession();
   let base = "";
   let top = 0;
+  let zoom: ImageZoom = "fit";
 
   const diskText = () => open.text() ?? "";
   const unsaved = computed(() => buffer() !== null);
@@ -268,6 +275,8 @@ export function fileSession(file: string): FileSession {
     setSelection: (next) => selection.set(next),
     topLine: () => top,
     setTopLine: (line) => (top = Math.max(0, line)),
+    imageZoom: () => zoom,
+    setImageZoom: (next) => (zoom = next),
     find,
     edit,
     undo,

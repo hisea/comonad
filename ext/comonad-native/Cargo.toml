@@ -14,6 +14,13 @@ sha2 = "0.11"
 # VS Code themes, used unmodified under EUPL-1.2. The app never patches it.
 giallo = { version = "0.6.0", features = ["dump"] }
 serde_json = "1"
+base64 = "0.22"
+# An image's pixel size from its header only: no decoder, so a huge image is
+# guarded before it is shown (images.rs).
+imagesize = { version = "0.15", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+# A fallback for formats a platform's own decoder may not read (BMP, ICO):
+# turned into PNG in Rust, off the UI thread.
+image = { version = "0.25", default-features = false, features = ["bmp", "ico", "png"] }
 regex = "1"
 log = "0.4"
 

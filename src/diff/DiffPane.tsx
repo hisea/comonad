@@ -40,6 +40,8 @@ import { compileQuery, findMatches, firstFrom, lineOf, lineStarts, type Match } 
 import { type DiffContent, followFileDiff, nearestHunk } from "./fileDiff";
 import type { Git } from "./git";
 import { markdownBlocks } from "../markdown/mdBlocks";
+import { ImageDiff } from "../images/ImageDiff";
+import { isImage } from "../images/image";
 
 /** The keys that go through the changes of the diff, and through the changed files. */
 export const DIFF_KEYS = {
@@ -148,6 +150,10 @@ export function DiffPane(props: {
   onOpenAt: (line: number) => void;
   onFile: (step: 1 | -1) => void;
 }) {
+  // An image is not a text diff: its two versions are shown as pictures.
+  if (isImage(props.change.path)) {
+    return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} />;
+  }
   const source = followFileDiff(props.git, props.folder, props.change, props.base);
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
@@ -535,7 +541,8 @@ export function DiffPane(props: {
     const n = ++goN;
     diff.setSelectedLines({ side, start: line, end: line });
     for (let tries = 0; tries < 2; tries++) {
-      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded);
+      // The rows are as tall as the code font, which follows the font setting and the zoom.
+      const at = diffLineY(hunks, await diff.hunkBounds(), side, line, untracked(layout), expanded, codeFontLine());
       if (n !== goN) return;
       if ("y" in at) {
         diff.setScrollOffset({ x: 0, y: Math.max(0, at.y - viewport / 3) });

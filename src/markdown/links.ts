@@ -78,23 +78,24 @@ function isObject(node: unknown): node is Record<string, unknown> {
   return typeof node === "object" && node !== null && !Array.isArray(node);
 }
 
-/** `node` (a document or a part of one) with `fn` applied to every image in it. */
-function mapImages<T>(node: T, fn: (image: Record<string, unknown>) => unknown): T {
+/** `node` (a document or a part of one) with `fn` applied to every image in it; `inLink` says the image is already inside a link. */
+function mapImages<T>(node: T, fn: (image: Record<string, unknown>, inLink: boolean) => unknown, inLink = false): T {
   if (Array.isArray(node)) {
     let changed = false;
     const out = node.map((x) => {
-      const y = mapImages(x, fn);
+      const y = mapImages(x, fn, inLink);
       if (y !== x) changed = true;
       return y;
     });
     return (changed ? out : node) as T;
   }
   if (!isObject(node)) return node;
-  if (node.type === "image" && typeof node.src === "string") return fn(node) as T;
+  if (node.type === "image" && typeof node.src === "string") return fn(node, inLink) as T;
+  const linked = inLink || node.type === "link";
   let out: Record<string, unknown> | null = null;
   for (const [k, v] of Object.entries(node)) {
     if (typeof v !== "object" || v === null) continue;
-    const w = mapImages(v, fn);
+    const w = mapImages(v, fn, linked);
     if (w !== v) (out ??= { ...node })[k] = w;
   }
   return (out ?? node) as T;
@@ -106,8 +107,12 @@ function mapImages<T>(node: T, fn: (image: Record<string, unknown>) => unknown):
  * is not fetched.
  */
 export function resolveImages(doc: TextViewDocument, file: string, root: string | null): TextViewDocument {
-  return mapImages(doc, (image) => {
+  return mapImages(doc, (image, inLink) => {
     const local = imagePath(image.src as string, file, root);
+    if (local && !inLink) {
+      // A press on a local image is a press on a link to it: the app opens it.
+      return { type: "link", url: image.src as string, content: [{ ...image, src: local }] };
+    }
     if (local) return { ...image, src: local };
     const alt = typeof image.alt === "string" && image.alt.trim() ? image.alt.trim() : "image";
     return { type: "emphasis", content: [{ type: "text", text: `[${alt}]` }] };

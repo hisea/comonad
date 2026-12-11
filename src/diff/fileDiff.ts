@@ -163,6 +163,7 @@ export function followFileDiff(git: Git, folder: string, change: Change, base: B
       if (!c) return null;
       if (c.kind === "text") return textSide(c.text, c.bom === true);
       if (c.kind === "binary") return { kind: "binary" };
+      if (c.kind === "image") return { kind: "binary" };
       if (c.kind === "tooLarge") return { kind: "huge" };
       return { kind: "error", message: `Cannot read the file: ${c.message}` };
     });
