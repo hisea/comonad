@@ -21,6 +21,7 @@ import {
 } from "./diagrams";
 import mermaidUrl from "../../vendor/mermaid/mermaid.min.js?url";
 import { activeThemeId } from "../app/settings";
+import { codeInputStyle } from "../app/fonts";
 import { scaledSize, zoomLevel } from "../app/zoom";
 
 // The engine: a hidden web view, made the first time a diagram is drawn.
@@ -235,7 +236,7 @@ export function Diagram(props: {
       <If
         when={svg()}
         else={
-          <Text testID={`${props.testID}-source`} class="pr-20 font-mono text-(length:--text-code) leading-[1.5556] text-foreground">
+          <Text testID={`${props.testID}-source`} class="pr-20 font-mono text-foreground" style={codeInputStyle()}>
             {props.source}
           </Text>
         }

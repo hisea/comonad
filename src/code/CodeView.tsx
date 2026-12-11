@@ -35,7 +35,7 @@ import {
 } from "./highlight";
 import type { FileSession } from "../files/session";
 import { highlighter } from "../app/settings";
-import { scaledLine, scaledSize, zoomLevel } from "../app/zoom";
+import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
 
 /** A plain message in place of the editor. */
 function Message(props: { text: string }) {
@@ -143,9 +143,10 @@ function TextView(props: {
   let ignoreScrollUntil = 0;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(scrollTimer));
-  // The editor's text follows the zoom; the line at the top stays there as its rows grow or shrink.
-  const editorFont = computed(() => scaledSize(13, zoomLevel()));
-  const editorLine = computed(() => scaledLine(20, zoomLevel()));
+  // The editor's text follows the font settings and the zoom; the line at
+  // the top stays there as its rows grow or shrink.
+  const editorFont = computed(() => codeFontSize());
+  const editorLine = computed(() => codeFontLine());
   let lastLineHeight = untracked(editorLine);
   effect(() => {
     const lineHeight = editorLine();
@@ -423,16 +424,19 @@ function TextView(props: {
             }, 0);
           }}
           class="flex-1"
+          fontFamily={codeFontFamily()}
           fontSize={editorFont()}
           lineHeight={editorLine()}
           value={props.value}
           language={path.basename(props.file)}
           highlighting={highlighter() === "nsh" || tooLarge()}
-          styles={
-            parse()
-              ? { content: { color: highlightTextColor(parse()!, colorScheme() === "dark") } }
-              : undefined
-          }
+          styles={{
+            ...codeEditorStyles(),
+            content: {
+              ...codeEditorStyles().content,
+              ...(parse() ? { color: highlightTextColor(parse()!, colorScheme() === "dark") } : {}),
+            },
+          }}
           readOnly={!props.editable}
           onChange={(e) => props.onEdit(e.value)}
           onScroll={() => {
@@ -904,8 +908,13 @@ function FileView(props: {
                 oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
                 newValue={s.value()}
                 language={name}
-                fontSize={scaledSize(13, zoomLevel())}
-                lineHeight={scaledLine(20, zoomLevel())}
+                fontFamily={codeFontFamily()}
+                fontSize={codeFontSize()}
+                lineHeight={codeFontLine()}
+                styles={{
+                  content: { fontFeatureSettings: codeFontFeatures() },
+                  line: { fontFeatureSettings: codeFontFeatures() },
+                }}
               />
             </If>
             <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>

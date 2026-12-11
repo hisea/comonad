@@ -7,6 +7,7 @@ import { batch, cleanup, computed, keymap, Scroll, signal, Text, View } from "ns
 import { Button, Input } from "nsh/base";
 import { absoluteIn } from "../annotations/paths";
 import type { Git } from "../diff/git";
+import { codeInputStyle } from "../app/fonts";
 import type { FileIndex } from "./fileIndex";
 import {
   folderSearchSource,
@@ -63,7 +64,7 @@ function HitRow(props: { hit: SearchHit; fuzzy: boolean; onOpen: () => void }) {
           {`${hit().file}:${hit().line + 1}`}
         </Text>
       </If>
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>
         <If when={!props.fuzzy}>
           <Text class="text-muted-foreground">{`${hit().line + 1}  `}</Text>
         </If>
@@ -248,6 +249,7 @@ export function SearchPanel(props: {
           ref={(r) => (input = r)}
           accessibilityLabel="Search in files"
           class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+          style={codeInputStyle()}
           placeholder="Search in files"
           value={query()}
           autoFocus
