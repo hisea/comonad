@@ -1,0 +1,168 @@
+// The system's fonts and the font settings as the views read them: a missing
+// family falls back to the platform's default, with a note in Settings, and
+// every size follows the app-wide zoom on top of its setting.
+
+import { signal } from "nsh";
+import type { TextViewStyles } from "nsh/base";
+import { Fonts } from "comonad-native";
+import {
+  codeFeatures,
+  DEFAULT_FONTS,
+  readingHeading,
+  readingWidth,
+  scaledCodeLine,
+  scaledCodeSize,
+  scaledReadingLine,
+  scaledReadingSize,
+  SUGGESTED_CODE_FONTS,
+  SUGGESTED_READING_FONTS,
+} from "./fontModel";
+import { fontSettings } from "./settings";
+import { zoomLevel } from "./zoom";
+
+/** What the system says it has; `null` until the scan is done. */
+const installed = signal<{ families: readonly string[]; monospace: readonly string[] } | null>(null);
+
+let started = false;
+
+/** Reads the system's fonts once, in the background. */
+export async function loadInstalledFonts(): Promise<void> {
+  if (started) return;
+  started = true;
+  try {
+    const list = await Fonts.list();
+    installed.set({ families: list.families, monospace: list.monospace });
+  } catch (e) {
+    console.warn("fonts", e);
+  }
+}
+
+/** Every family the system has, or `null` while it is not known. */
+export function installedFonts(): { families: readonly string[]; monospace: readonly string[] } | null {
+  return installed();
+}
+
+/** Whether `family` is one the system has. Unknown while the scan runs: then it is trusted. */
+export function fontExists(family: string): boolean {
+  const name = family.trim();
+  if (name.length === 0) return true;
+  if (/^(system|system-ui|monospace|serif|sans-serif|cursive|fantasy)$/i.test(name)) return true;
+  const list = installed();
+  if (!list) return true;
+  return list.families.some((known) => known.toLowerCase() === name.toLowerCase());
+}
+
+/** The code font family to use: `null` is the platform's monospaced font. */
+export function codeFontFamily(): string | null {
+  const family = fontSettings().code.family.trim();
+  return family.length > 0 && fontExists(family) ? family : null;
+}
+
+/** The reading font family to use: `null` is the system font. */
+export function readingFontFamily(): string | null {
+  const family = fontSettings().reading.family.trim();
+  return family.length > 0 && family.toLowerCase() !== "system" && fontExists(family) ? family : null;
+}
+
+/** The code font size, with the zoom on top of the setting. */
+export function codeFontSize(): number {
+  return scaledCodeSize(fontSettings(), zoomLevel());
+}
+
+/** The code view's row height, with the zoom on top of the setting. */
+export function codeFontLine(): number {
+  return scaledCodeLine(fontSettings(), zoomLevel());
+}
+
+/** The reading font size, with the zoom on top of the setting. */
+export function readingFontSize(): number {
+  return scaledReadingSize(fontSettings(), zoomLevel());
+}
+
+/** The reading line height, with the zoom on top of the setting. */
+export function readingFontLine(): number {
+  return scaledReadingLine(fontSettings(), zoomLevel());
+}
+
+/** The OpenType features code is drawn with (ligatures on or off). */
+export function codeFontFeatures(): string {
+  return codeFeatures(fontSettings().code.ligatures);
+}
+
+/** The style of an input that shows code. */
+export function codeInputStyle(): { fontFamily?: string; fontSize: number; lineHeight: number; fontFeatureSettings: string } {
+  const family = codeFontFamily();
+  return {
+    ...(family ? { fontFamily: family } : {}),
+    fontSize: codeFontSize(),
+    lineHeight: codeFontLine(),
+    fontFeatureSettings: codeFontFeatures(),
+  };
+}
+
+/** The code font's styles for the editor: its content and rows, with ligatures. */
+export function codeEditorStyles(): { content: { fontFeatureSettings: string }; line: { fontFeatureSettings: string } } {
+  const features = codeFontFeatures();
+  return { content: { fontFeatureSettings: features }, line: { fontFeatureSettings: features } };
+}
+
+/** Rendered Markdown's typography: the reading face, its heading scale, and the code font for its code. */
+export function readingTextStyles(): TextViewStyles {
+  const fonts = fontSettings();
+  const zoom = zoomLevel();
+  const readingFamily = readingFontFamily();
+  const codeFamily = codeFontFamily();
+  const features = codeFontFeatures();
+  const reading = {
+    ...(readingFamily ? { fontFamily: readingFamily } : {}),
+    fontSize: readingFontSize(),
+    lineHeight: readingFontLine(),
+  };
+  const code = {
+    ...(codeFamily ? { fontFamily: codeFamily } : {}),
+    fontSize: codeFontSize(),
+    fontFeatureSettings: features,
+  };
+  return {
+    root: reading,
+    heading1: readingHeading(1, fonts, zoom),
+    heading2: readingHeading(2, fonts, zoom),
+    heading3: readingHeading(3, fonts, zoom),
+    heading4: readingHeading(4, fonts, zoom),
+    heading5: readingHeading(5, fonts, zoom),
+    heading6: readingHeading(6, fonts, zoom),
+    code,
+    keyboard: code,
+    codeBlockCode: { ...code, lineHeight: codeFontLine() },
+  };
+}
+
+/** The width of rendered Markdown's column, in points. */
+export function readingColumnWidth(): number {
+  return readingWidth(fontSettings().reading.width);
+}
+
+/** The code font suggestions: the system's monospaced families, else today's short list. */
+export function codeFontSuggestions(): readonly string[] {
+  const list = installed()?.monospace;
+  return list && list.length > 0 ? list.slice(0, 8) : SUGGESTED_CODE_FONTS;
+}
+
+/** The reading font suggestions: the system, serif faces, and free text. */
+export function readingFontSuggestions(): readonly string[] {
+  return SUGGESTED_READING_FONTS;
+}
+
+/** The family a code setting asks for that the system does not have, or `null`. */
+export function missingCodeFont(): string | null {
+  const family = fontSettings().code.family.trim();
+  return family.length > 0 && !fontExists(family) ? family : null;
+}
+
+/** The family a reading setting asks for that the system does not have, or `null`. */
+export function missingReadingFont(): string | null {
+  const family = fontSettings().reading.family.trim();
+  return family.length > 0 && family.toLowerCase() !== "system" && !fontExists(family) ? family : null;
+}
+
+export { DEFAULT_FONTS, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS };

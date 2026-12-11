@@ -50,9 +50,20 @@ live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and 
 palette's "Color theme" command previews them as the selection moves (Escape puts the previous
 one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists both.
 
-Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`, and
-keys a later task adds. An unreadable or invalid file falls back to the defaults with a quiet
-notice and is left untouched until the user changes a setting.
+Settings live in one `settings.json` in the app's data directory: `theme`, `appearance` and
+`fonts` (the code, reading and interface fonts). An unreadable or invalid file falls back to
+the defaults with a quiet notice and is left untouched until the user changes a setting.
+
+Fonts are chosen in Settings (cmd+,) and from the palette ("Code font size", "Reading font",
+"Interface font size", ...). The code font — family, size, line height and ligatures — applies
+to the code view, the diff view, code in Markdown and the find and search fields that show code;
+the reading font and its line height and column width apply to rendered Markdown, and its code
+blocks use the code font; the interface size applies to the tree, panels and palette. All sizes
+apply live and scale with the app-wide zoom (cmd+= / cmd+-). A family the system does not have
+falls back to the platform's default and says so quietly in Settings. The system's installed
+monospaced families are listed in `ext/comonad-native/src/fonts.rs`; when that list is not
+available the code font offers SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code and
+Consolas.
 
 nsh supplies the widget theming: `setTheme` takes shadcn/ui design tokens for both appearances
 and `setColorScheme` selects the appearance, so the tree, panels, palette, Markdown, diff view

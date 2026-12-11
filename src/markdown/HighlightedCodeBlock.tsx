@@ -14,6 +14,7 @@ import {
   type HighlightSession,
 } from "../code/highlight";
 import { highlighter } from "../app/settings";
+import { codeInputStyle } from "../app/fonts";
 
 /** Larger fences render plain: a Markdown block has no scroll window of its own. */
 const MAX_MARKDOWN_FENCE_LINES = 2_000;
@@ -210,7 +211,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
             <View class="flex-row">
               <Each of={line()}>
                 {(span) => (
-                  <Text class="font-mono text-[13.5px] leading-[21px] text-foreground" style={span().style}>
+                  <Text class="font-mono text-foreground" style={{ ...codeInputStyle(), ...span().style }}>
                     {span().text}
                   </Text>
                 )}
