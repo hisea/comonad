@@ -138,9 +138,30 @@ test("an insertion at a position is stale when its surroundings are gone", () =>
   expect(r.stale).toBe(true);
 });
 
-test("anchorAll anchors each annotation", () => {
+test("anchorAll anchors each annotation", async () => {
   const kept = make(at(8, 4, 8, 19));
   const lost = { ...make(at(3, 12, 3, 24)), id: "a2" };
-  const results = anchorAll([kept, lost], FILE.replace("input.trim()", "input"));
+  const results = await anchorAll([kept, lost], FILE.replace("input.trim()", "input"));
   expect(results.map((r) => r.stale)).toEqual([false, true]);
+});
+
+test("100 annotations are re-anchored in a 26,000-line file in under 100 ms", async () => {
+  const lines = Array.from({ length: 26_000 }, (_, i) => `  pub fn feature_${i}(value: usize) -> usize { value + ${i} }`);
+  const text = lines.join("\n");
+  const annotations = Array.from({ length: 100 }, (_, i) =>
+    createAnnotation({
+      path: "big.rs",
+      text,
+      id: `a${i}`,
+      now: new Date(0),
+      range: { start: { line: i * 250 + 10, column: 2 }, end: { line: i * 250 + 10, column: 20 } },
+      content: { kind: "comment", text: "note" },
+    }),
+  );
+  const started = performance.now();
+  const found = await anchorAll(annotations, text + "\nextra\n");
+  const elapsed = performance.now() - started;
+  console.log(`anchorAll: 100 annotations in 26,000 lines in ${elapsed.toFixed(1)} ms`);
+  expect(found.every((r) => !r.stale)).toBe(true);
+  expect(elapsed).toBeLessThan(100);
 });

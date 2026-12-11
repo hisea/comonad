@@ -83,7 +83,16 @@ function describe(content: Exclude<DiffContent, Texts>): string {
 
 /** The rendered new version of a Markdown file, the blocks the change touched marked. */
 function MarkdownChanges(props: { texts: Texts }) {
-  const blocks = () => markdownBlocks(props.texts.oldText, props.texts.newText);
+  const blocks = signal<Awaited<ReturnType<typeof markdownBlocks>>>([]);
+  effect(() => {
+    let live = true;
+    void markdownBlocks(props.texts.oldText, props.texts.newText).then((next) => {
+      if (live) blocks.set(next);
+    });
+    return () => {
+      live = false;
+    };
+  });
   return (
     <Scroll testID="diff-markdown" class="flex-1 bg-background">
       <View class="gap-3 p-6" selectable>
@@ -260,10 +269,23 @@ export function DiffPane(props: {
   // The file's annotations, found in the file as the diff shows it; resolved ones are not shown.
   const path = props.change.path;
   const mine = computed(() => props.notes.all().filter((a) => a.path === path && a.status !== "resolved"));
-  const live = computed(() => {
+  const anchored = signal<Awaited<ReturnType<typeof anchorAll>>>([]);
+  effect(() => {
+    const list = mine();
     const t = shown();
-    return t ? anchorAll(mine(), t.newText).filter((r) => !r.stale).map((r) => r.annotation) : [];
+    if (!t) {
+      anchored.set([]);
+      return;
+    }
+    let live = true;
+    void anchorAll(list, t.newText).then((next) => {
+      if (live) anchored.set(next);
+    });
+    return () => {
+      live = false;
+    };
   });
+  const live = computed(() => anchored().filter((r) => !r.stale).map((r) => r.annotation));
   // As the code view does when it reads the file: the store follows the file.
   effect(() => {
     const t = shown();

@@ -32,10 +32,10 @@ test("the walk stops at its limit", async () => {
   await removeCopy(dir);
 });
 
-test("git's NUL-separated output is read as relative paths", () => {
-  expect(parseGitFiles("a.ts\0src/b.ts\0")).toEqual(["a.ts", "src/b.ts"]);
-  expect(parseGitFiles("a.ts\r\nsrc/b.ts\n")).toEqual(["a.ts", "src/b.ts"]);
-  expect(parseGitFiles("")).toEqual([]);
+test("git's NUL-separated output is read as relative paths", async () => {
+  expect(await parseGitFiles("a.ts\0src/b.ts\0")).toEqual(["a.ts", "src/b.ts"]);
+  expect(await parseGitFiles("a.ts\r\nsrc/b.ts\n")).toEqual(["a.ts", "src/b.ts"]);
+  expect(await parseGitFiles("")).toEqual([]);
 });
 
 test("path:line is parsed, and a colon without a number stays a path", () => {

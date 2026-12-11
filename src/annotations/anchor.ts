@@ -10,6 +10,7 @@
 // alone, the longest piece of it around the position that still occurs. So is
 // a comment on removed code: its quote is the removed text, not in the file.
 
+import { Anchors } from "comonad-native";
 import {
   type Annotation,
   type Position,
@@ -46,10 +47,34 @@ export function anchor<A extends Annotation>(annotation: A, text: string, starts
   return { annotation: same ? annotation : { ...annotation, range, before, after }, stale: false };
 }
 
-/** Finds each of `annotations` in `text`, a version of their file. */
-export function anchorAll<A extends Annotation>(annotations: readonly A[], text: string): Anchored<A>[] {
-  const starts = lineStarts(text);
-  return annotations.map((a) => anchor(a, text, starts));
+/** Finds each of `annotations` in `text`, a version of their file, in Rust (`Anchors`): a large file with many annotations is otherwise a long loop of string searches on the UI thread. */
+export async function anchorAll<A extends Annotation>(annotations: readonly A[], text: string): Promise<Anchored<A>[]> {
+  if (annotations.length === 0) return [];
+  const found = await Anchors.anchorAll(
+    annotations.map((a) => ({
+      startLine: a.range.start.line,
+      startColumn: a.range.start.column,
+      quote: a.quote,
+      before: a.before,
+      after: a.after,
+      removed: isRemoved(a),
+    })),
+    text,
+  );
+  return annotations.map((a, i) => {
+    const r = found[i];
+    if (!r || r.stale) return { annotation: a, stale: true };
+    const range = {
+      start: { line: r.startLine, column: r.startColumn },
+      end: { line: r.endLine, column: r.endColumn },
+    };
+    const same =
+      comparePositions(range.start, a.range.start) === 0 &&
+      comparePositions(range.end, a.range.end) === 0 &&
+      r.before === a.before &&
+      r.after === a.after;
+    return { annotation: same ? a : { ...a, range, before: r.before, after: r.after }, stale: false };
+  });
 }
 
 /** How much of the file an annotation covers: its quote, or nothing for a comment on removed code. */

@@ -104,16 +104,16 @@ test("anchorFile moves annotations with their text, and marks the ones gone as s
   notes.add(comment("c", 2));
   notes.add({ ...comment("other", 0), path: "y.txt" });
 
-  notes.anchorFile("x.txt", "new\na\nb\n");
+  await notes.anchorFile("x.txt", "new\na\nb\n");
   const b = notes.all().find((a) => a.id === "b")!;
   expect(b.range.start.line).toBe(2);
   expect([...notes.stale()]).toEqual(["c"]);
 
   // Back again: no longer stale.
-  notes.anchorFile("x.txt", TEXT);
+  await notes.anchorFile("x.txt", TEXT);
   expect([...notes.stale()]).toEqual([]);
 
-  notes.anchorFile("x.txt", "z\n");
+  await notes.anchorFile("x.txt", "z\n");
   notes.remove("b");
   expect([...notes.stale()]).toEqual(["c"]);
 });
@@ -200,7 +200,7 @@ test("a save keeps what another process changed in the store meanwhile", async (
   // The agent marks "a" handled; before the app has seen it, the user marks "b" sent and the app moves "a".
   await markHandled(files, "a", "Fixed it.");
   notes.setStatus(["b"], "sent");
-  notes.anchorFile("x.txt", "new\n" + TEXT);
+  await notes.anchorFile("x.txt", "new\n" + TEXT);
   await notes.saved();
 
   const stored = (await loadAnnotations(DIR, FOLDER, files)).annotations;
