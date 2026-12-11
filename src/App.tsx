@@ -1167,7 +1167,7 @@ function FolderView(props: {
           </Text>
           <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
           <Text testID="folder-path" class="line-clamp-1 max-w-[240px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            <Text testID="folder-path-foreground">{props.path}</Text>
+            <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{props.path}</Text>
           </Text>
           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
         </Button>
