@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { COLOR_THEMES, type ThemeColors } from "./theme";
+import { COLOR_THEMES, NEUTRAL_DARK, type ThemeColors } from "./theme";
+import { importThemeColors } from "./themeImport";
 
 /** A color's channels, from `#rrggbb` or `#rrggbbaa`. */
 function rgb(color: string): [number, number, number] {
@@ -83,4 +84,26 @@ test("annotation titles and suggestion lines stay readable on every theme", () =
       true,
     ]);
   });
+});
+
+test("an imported theme's colors map onto the app's UI tokens", () => {
+  const mapped = importThemeColors(
+    [
+      { key: "editor.background", value: "#101010" },
+      { key: "editor.foreground", value: "#eeeeee" },
+      { key: "sideBar.background", value: "#0b0e11" },
+      { key: "button.background", value: "#4c7899" },
+      { key: "panel.border", value: "#333333" },
+      { key: "editor.findMatchBackground", value: "#ffcc0080" },
+    ],
+    NEUTRAL_DARK,
+  );
+  expect(mapped.background).toBe("#101010");
+  expect(mapped.foreground).toBe("#eeeeee");
+  expect(mapped.card).toBe("#0b0e11");
+  expect(mapped.primary).toBe("#4c7899");
+  expect(mapped.border).toBe("#333333");
+  expect(mapped.find).toBe("#ffcc0080");
+  // A color the theme did not give keeps the built-in base.
+  expect(mapped.destructive).toBe(NEUTRAL_DARK.destructive);
 });

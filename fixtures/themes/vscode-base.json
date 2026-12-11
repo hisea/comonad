@@ -1,0 +1,14 @@
+{
+  "name": "Fixture VS Code Base",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#101418",
+    "editor.foreground": "#d8dee9",
+    "sideBar.background": "#0b0e11",
+    "button.background": "#4c7899",
+    "focusBorder": "#5e81ac"
+  },
+  "tokenColors": [
+    { "scope": "keyword", "settings": { "foreground": "#ff8800" } }
+  ]
+}

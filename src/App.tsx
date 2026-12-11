@@ -3,6 +3,8 @@ import { Button } from "nsh/base";
 import { Application, isAvailable, Menu, Window } from "nsh/desktop";
 import path from "path";
 import { openSettings, Settings, toggleSettings } from "./app/SettingsView";
+import { About, aboutOpen, openAbout } from "./app/AboutView";
+import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
 import {
   activeThemeId,
   appearance,
@@ -951,6 +953,12 @@ function App() {
       <If when={settingsOpen()}>
         <Settings />
       </If>
+      <If when={licensesOpen()}>
+        <Licenses />
+      </If>
+      <If when={aboutOpen()}>
+        <About />
+      </If>
     </View>
   );
 }
@@ -976,6 +984,13 @@ if (isAvailable) {
         // Through the registry, so a command picked here is remembered as recently run too.
         onSelect: () => void commands.run(command.id),
       })),
+    },
+    {
+      label: "Help",
+      submenu: [
+        { label: "Third-party licenses", onSelect: openLicenses },
+        { label: "About Comonad", onSelect: openAbout },
+      ],
     },
   ]);
 }

@@ -19,6 +19,7 @@ pub mod images;
 pub mod mcp;
 pub mod quick_open;
 pub mod search;
+pub mod themes;
 pub mod tree_watch;
 
 use nsh_core::file_dialog::OpenDialog;
@@ -36,6 +37,7 @@ fn native(registry: &mut Registry) {
         .module::<images::Images>()
         .module::<fonts::Fonts>()
         .module::<highlight::Highlight>()
+        .module::<themes::Themes>()
         .module::<search::Search>()
         .module::<quick_open::QuickOpen>()
         .module::<changed_lines::ChangedLines>()

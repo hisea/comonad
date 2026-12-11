@@ -25,7 +25,14 @@ contributors and coding agents: follow them, and propose a change here before wo
   later becomes closed-source or paid, reconsider arborium (MIT / Apache-2.0) or another license from
   giallo's author. The comparison is in `docs/highlight-spike.md`.
 - **Themes.** VS Code and Zed theme files are supported. Code colors come through giallo; Zed's syntax
-  colors are mapped to TextMate scopes.
+  colors are mapped to TextMate scopes. Theme files live in a `themes` folder in the app's data directory
+  ("Install theme from file…", "Open themes folder"); invalid files are listed in Settings with the reason.
+- **giallo is the default highlighter.** `settings.json`'s `highlighter` is `giallo` (default) or `nsh`
+  (nsh's built-in palette, also the fallback for text over 4 MiB). The diff view keeps nsh's colors until
+  its own view can style ranges.
+- **Third-party notices.** `THIRDPARTYNOTICES.md` and the in-app licenses page list every bundled crate,
+  grammar, theme and asset with its license; the page is reachable from Settings and About. The list is
+  generated and `nsh test` fails when a new dependency has no entry.
 - **Fonts.** Settings hold a code font (family, size, line height, ligatures), a reading font for
   rendered Markdown (family, size, line height, column width) and an interface size separate from
   the code size. They apply live, and the app-wide zoom scales on top of them. A family the system

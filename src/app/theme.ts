@@ -1,9 +1,10 @@
 // The app's color themes: one set of UI tokens for the light appearance and
-// one for the dark, plus the syntax theme each names for the code highlighter
-// (wired in by T-0034). nsh's `setTheme` takes the tokens; the appearance is
-// nsh's own (`setColorScheme`), so `dark:` classes and the widgets follow it.
+// one for the dark, plus the giallo syntax theme each names. nsh's `setTheme`
+// takes the tokens; the appearance is nsh's own (`setColorScheme`), so `dark:`
+// classes and the widgets follow it. Built-ins are listed here; themes the
+// user installs are added from their files (`themeStore.ts`).
 
-import type { Theme } from "nsh";
+import { signal, type Theme } from "nsh";
 import { DEFAULT_FONTS, round1 } from "./fontModel";
 import { themeForZoom } from "./zoom";
 
@@ -47,14 +48,23 @@ export interface ThemeColors {
   "sidebar-ring": string;
 }
 
-/** A built-in color theme: its name, its UI tokens and its giallo themes. */
+/** A giallo (VS Code TextMate) theme registered under `name`. */
+export interface SyntaxTheme {
+  name: string;
+}
+
+/** A color theme: its UI tokens and the giallo themes for its code. */
 export interface ColorTheme {
-  id: ThemeId;
+  id: string;
   name: string;
   light: ThemeColors;
   dark: ThemeColors;
-  /** The giallo (VS Code TextMate) theme names for the two appearances. */
-  syntax: { light: string; dark: string };
+  /** The giallo theme names for the two appearances. */
+  syntax: { light: SyntaxTheme; dark: SyntaxTheme };
+  /** Built-in, or read from a theme file the user installed. */
+  source: "builtin" | "imported";
+  /** An imported theme's file (not set for the built-ins). */
+  file?: string;
 }
 
 /** shadcn's `neutral`: the look the app had before themes, kept as "Comonad". */
@@ -383,23 +393,63 @@ export const COLOR_THEMES: readonly ColorTheme[] = [
     name: "Comonad",
     light: NEUTRAL_LIGHT,
     dark: NEUTRAL_DARK,
-    syntax: { light: "comonad-vscode-light-plus", dark: "comonad-vscode-dark-plus" },
+    syntax: { light: { name: "comonad-vscode-light-plus" }, dark: { name: "comonad-vscode-dark-plus" } },
+    source: "builtin",
   },
-  { id: "github", name: "GitHub", light: GITHUB_LIGHT, dark: GITHUB_DARK, syntax: { light: "github-light", dark: "github-dark" } },
+  {
+    id: "github",
+    name: "GitHub",
+    light: GITHUB_LIGHT,
+    dark: GITHUB_DARK,
+    syntax: { light: { name: "github-light" }, dark: { name: "github-dark" } },
+    source: "builtin",
+  },
   {
     id: "solarized",
     name: "Solarized",
     light: SOLARIZED_LIGHT,
     dark: SOLARIZED_DARK,
-    syntax: { light: "solarized-light", dark: "solarized-dark" },
+    syntax: { light: { name: "solarized-light" }, dark: { name: "solarized-dark" } },
+    source: "builtin",
   },
-  { id: "one", name: "One", light: ONE_LIGHT, dark: ONE_DARK, syntax: { light: "one-light", dark: "one-dark-pro" } },
-  { id: "nord", name: "Nord", light: NORD_LIGHT, dark: NORD_DARK, syntax: { light: "nord", dark: "nord" } },
+  {
+    id: "one",
+    name: "One",
+    light: ONE_LIGHT,
+    dark: ONE_DARK,
+    syntax: { light: { name: "one-light" }, dark: { name: "one-dark-pro" } },
+    source: "builtin",
+  },
+  {
+    id: "nord",
+    name: "Nord",
+    light: NORD_LIGHT,
+    dark: NORD_DARK,
+    syntax: { light: { name: "nord" }, dark: { name: "nord" } },
+    source: "builtin",
+  },
 ];
+
+const imported = signal<readonly ColorTheme[]>([]);
+
+/** Replaces the imported themes (theme files are read when the app starts and after an install). */
+export function setImportedThemes(themes: readonly ColorTheme[]): void {
+  imported.set(themes);
+}
+
+/** The imported themes (reactive), sorted by name. */
+export function importedThemes(): readonly ColorTheme[] {
+  return imported();
+}
+
+/** Every theme the app can show (reactive): the built-ins, then the imported ones. */
+export function themes(): readonly ColorTheme[] {
+  return [...COLOR_THEMES, ...imported()];
+}
 
 /** The theme with `id`, or the default when it is not one of the app's. */
 export function themeById(id: string): ColorTheme {
-  return COLOR_THEMES.find((theme) => theme.id === id) ?? COLOR_THEMES[0];
+  return themes().find((theme) => theme.id === id) ?? COLOR_THEMES[0];
 }
 
 /** The app's theme for the zoom level `level` and UI font size `uiSize`: its scaled text tokens and both appearances' colors. */
