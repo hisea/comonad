@@ -42,6 +42,12 @@ regression.
 | Giallo visible slice | 80 lines, 1,000 scroll windows | — | 0.1 total (release) | under 1,000 for 200 windows in `nsh test` |
 | File diff | 26,000 lines, 52 changes | nsh's `DiffView` | 163.5 native release, 239 to open headless | under 5,000 to open |
 | Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
+| File icon lookup | 10,000 names | — | 15.5 | under 100 |
+| Files tree with icons | 10,000 entries in one folder | — | first rows around 0.5 s; 1,000 pt scroll around 1.3 s | under 1,500 first, under 2,000 scrolled |
+
+Icons stay in TSX: the generated Material Icon Theme tables make a row's icon two or three map
+reads (exact name, then the longest extension, then language, then the default), never a regex,
+and every SVG the tables use is imported once and reused.
 
 The Rust crate is built with `opt-level = 0` by `nsh test` (nsh's own development
 profile), so the Rust numbers above are deliberately the pessimistic ones.

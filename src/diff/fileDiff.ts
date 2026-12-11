@@ -106,7 +106,7 @@ async function baseRev(git: Git, base: Base): Promise<{ rev: string } | { messag
  * no such file (or there is no commit yet).
  */
 export async function baseBlob(git: Git, base: Base, change: Change): Promise<{ id: string | null } | { message: string }> {
-  if (change.kind === "added") return { id: null };
+  if (change.kind === "added" || change.kind === "untracked") return { id: null };
   const r = await baseRev(git, base);
   if ("message" in r) return r;
   const out = await git(["rev-parse", "--verify", "--quiet", blobSpec(r.rev, change.from ?? change.path)]);

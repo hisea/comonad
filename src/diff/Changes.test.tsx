@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { NEUTRAL_LIGHT } from "../app/theme";
 
 // The headless engine cannot start processes (nsh 0.9.0), so git's answers
 // are stood in for: `process.run` answers from a table of recorded output,
@@ -83,13 +84,14 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
 
   await app.press("id:toggle-changes");
   await app.waitFor("id:changes-panel");
+  expect(app.shows("id:change-icon:README.md")).toBe(true);
   expect(app.texts()).toContain("4 files");
   expect(app.texts()).toContain("HEAD (uncommitted)");
   // In path order, renames with where they came from.
   expect(app.accessibility("id:change:README.md")?.label).toBe("Modified: README.md");
   expect(app.accessibility("id:change:Zeta.toml")?.label).toBe("Renamed: Zeta.toml");
   expect(app.texts()).toContain("← Old name.toml");
-  expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Added: src/main.rs");
+  expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Untracked: src/main.rs");
   expect(app.accessibility("id:change:src/removed.rs")?.label).toBe("Deleted: src/removed.rs");
   // A file pressed shows its diff in place of the code view, a deleted one too; the row is marked as the one shown.
   await app.press("id:change:src/main.rs");
@@ -105,6 +107,29 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   // Markdown shows rendered.
   await app.waitFor("text:A fixture folder for the tests.");
   expect(app.shows("id:diff-pane")).toBe(false);
+});
+
+test("a changed file and its collapsed folder take their kind's colors; the selection wins", async () => {
+  const git = fakeGit(FIXTURE, { "rev-parse --show-prefix": { stdout: "\n" }, [STATUS]: { stdout: FIXTURE_STATUS } });
+  const app = await openWith(git);
+  await app.waitFor("id:changed:README.md");
+  expect(app.shows("id:icon:README.md")).toBe(true);
+  expect(app.shows("id:icon:src")).toBe(true);
+  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:Zeta.toml")?.color).toBe(NEUTRAL_LIGHT["change-renamed"] + "ff");
+  // The folder holds changed files and is closed: its name still says so.
+  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
+  expect(app.shows("text:main.rs")).toBe(false);
+
+  await app.press("id:file-tree >> text:src");
+  await app.waitFor("id:changed:main.rs");
+  expect(app.accessibility("id:changed:main.rs")?.label).toBe("Untracked");
+  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(NEUTRAL_LIGHT["change-untracked"] + "ff");
+
+  await app.press("id:file-tree >> text:README.md");
+  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.color === NEUTRAL_LIGHT["accent-foreground"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(NEUTRAL_LIGHT["accent-foreground"] + "ff");
 });
 
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {
@@ -158,7 +183,7 @@ test("the base switches to a branch's merge base and to a commit", async () => {
   await app.waitFor("id:change:docs/notes.txt", { timeout: 2500 });
   expect(app.texts()).toContain("Branch main");
   expect(app.shows("id:change:README.md")).toBe(false);
-  expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Added: src/main.rs");
+  expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Untracked: src/main.rs");
   expect(app.shows("id:base-chooser")).toBe(false);
 
   await app.press("id:base-toggle");

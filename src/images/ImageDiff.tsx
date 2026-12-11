@@ -153,7 +153,7 @@ export function ImageDiff(props: {
     freshConfirmed.set(false);
 
     void (async () => {
-      if (change.kind !== "added") {
+      if (change.kind !== "added" && change.kind !== "untracked") {
         try {
           const blob = await baseBlob(props.git, base, change);
           if ("message" in blob) {
@@ -217,7 +217,7 @@ export function ImageDiff(props: {
   });
 
   const beforeNote = computed(() => {
-    if (props.change.kind === "added") return "New file";
+    if (props.change.kind === "added" || props.change.kind === "untracked") return "New file";
     if (oldMissing()) return "Not in the base";
     return "Reading the base version…";
   });

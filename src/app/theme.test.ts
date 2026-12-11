@@ -76,6 +76,16 @@ test("diff row tints keep the code readable on every theme", () => {
   });
 });
 
+test("change colors read on the sidebar and the selected row", () => {
+  eachTheme((theme, c, scheme) => {
+    for (const token of ["change-added", "change-untracked", "change-modified", "change-renamed", "change-deleted"] as const) {
+      const at = `${theme.id} ${scheme} ${token}`;
+      expect([`${at} sidebar`, contrast(c[token], c.sidebar) >= 3]).toEqual([`${at} sidebar`, true]);
+      expect([`${at} selected`, contrast(c[token], c.accent) >= 3]).toEqual([`${at} selected`, true]);
+    }
+  });
+});
+
 test("annotation titles and suggestion lines stay readable on every theme", () => {
   eachTheme((theme, c, scheme) => {
     const card = blend(c.muted, c.background, 0.6);
@@ -114,6 +124,12 @@ test("an imported theme's colors map onto the app's UI tokens", () => {
   expect(mapped.primary).toBe("#4c7899");
   expect(mapped.border).toBe("#333333");
   expect(mapped.find).toBe("#ffcc0080");
+  expect(mapped["change-modified"]).toBe(NEUTRAL_DARK["change-modified"]);
+  expect(
+    importThemeColors([{ key: "gitDecoration.modifiedResourceForeground", value: "#d18616" }], NEUTRAL_DARK)[
+      "change-modified"
+    ],
+  ).toBe("#d18616");
   // A color the theme did not give keeps the built-in base.
   expect(mapped.destructive).toBe(NEUTRAL_DARK.destructive);
 });

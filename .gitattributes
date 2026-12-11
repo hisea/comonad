@@ -1,3 +1,6 @@
 vendor/** -diff linguist-vendored
 src/app/licenses.json linguist-generated -diff
 THIRDPARTYNOTICES.md linguist-generated -diff
+src/files/material-icons.generated.ts linguist-generated -diff
+src/files/material-icon-urls.generated.ts linguist-generated -diff
+src/files/icons/** linguist-generated -diff

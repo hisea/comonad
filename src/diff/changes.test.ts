@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import {
+  changedFolders,
   changesByPath,
   parseBranches,
   parseLog,
@@ -45,9 +46,9 @@ test("parseStatus: every kind, against HEAD, relative to the folder", async () =
   expect(await parseStatus(STATUS_APP, "app/")).toEqual([
     { path: "gone.rs", kind: "deleted" },
     { path: "moved-in.txt", kind: "added" },
-    { path: "new file.rs", kind: "added" },
+    { path: "new file.rs", kind: "untracked" },
     { path: "src/main.rs", kind: "modified" },
-    { path: "src/ünï.rs", kind: "added" },
+    { path: "src/ünï.rs", kind: "untracked" },
     { path: "staged.rs", kind: "added" },
     // tmp.rs (added, then deleted from the working tree) is in neither HEAD nor the folder.
     { path: "日本 ü.txt", kind: "renamed", from: "old.txt" },
@@ -116,8 +117,8 @@ test("parseNameStatus and parseUntracked: against a branch's merge base", async 
     { path: "日本 ü.txt", kind: "renamed", from: "old.txt" },
   ]);
   expect(await parseUntracked(UNTRACKED_APP, "app/")).toEqual([
-    { path: "new file.rs", kind: "added" },
-    { path: "src/ünï.rs", kind: "added" },
+    { path: "new file.rs", kind: "untracked" },
+    { path: "src/ünï.rs", kind: "untracked" },
   ]);
   expect(await parseNameStatus("C75\0a.rs\0b.rs\0T\0link\0U\0c.rs\0")).toEqual([
     { path: "b.rs", kind: "added" },
@@ -147,6 +148,19 @@ test("changesByPath keys absolute paths in NFC", async () => {
   const decomposed = "ü.rs"; // "ü" as u + combining diaeresis
   const map = changesByPath("/r", [{ path: `src/${decomposed}`, kind: "added" }]);
   expect(map.get("/r/src/ü.rs".normalize("NFC"))).toBe("added");
+});
+
+test("changedFolders names every folder above a changed file, under the root", () => {
+  const map = changesByPath("/r", [
+    { path: "src/a/b.rs", kind: "modified" },
+    { path: "docs/readme.md", kind: "deleted" },
+  ]);
+  expect([...changedFolders(map, "/r")].sort()).toEqual([
+    "/r",
+    "/r/docs",
+    "/r/src",
+    "/r/src/a",
+  ]);
 });
 
 /** A `Git` answering from a table of recorded outputs, by the arguments joined with spaces; it records the calls. */
@@ -186,9 +200,9 @@ test("readChanges against a branch diffs from the merge base and adds untracked 
     changes: [
       { path: "gone.rs", kind: "deleted" },
       { path: "moved-in.txt", kind: "added" },
-      { path: "new file.rs", kind: "added" },
+      { path: "new file.rs", kind: "untracked" },
       { path: "src/main.rs", kind: "modified" },
-      { path: "src/ünï.rs", kind: "added" },
+      { path: "src/ünï.rs", kind: "untracked" },
       { path: "staged.rs", kind: "added" },
       { path: "日本 ü.txt", kind: "renamed", from: "old.txt" },
     ],
