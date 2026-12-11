@@ -89,6 +89,25 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
   });
 }
 
+/** `range` without `cut`, as the parts before and after it. */
+function subtractRange(range: Range, cut: Range): Range[] {
+  if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
+  const out: Range[] = [];
+  if (comparePositions(range.start, cut.start) < 0) out.push({ start: range.start, end: cut.start });
+  if (comparePositions(cut.end, range.end) < 0) out.push({ start: cut.end, end: range.end });
+  return out;
+}
+
+/** `decorations` without their text styles over `ranges`: an annotation's text color and strike win. */
+function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
+  if (ranges.length === 0) return [...decorations];
+  return decorations.flatMap((decoration) => {
+    let parts = [decoration.range];
+    for (const range of ranges) parts = parts.flatMap((part) => subtractRange(part, range));
+    return parts.map((range) => ({ ...decoration, range }));
+  });
+}
+
 /** Asks the code view to scroll to an annotation (`n` tells two asks for the same one apart). */
 export interface Reveal {
   id: string;
@@ -264,11 +283,18 @@ function TextView(props: {
     if (r) ids.add(r);
     return ids;
   });
-  const decorations = computed(() => [
-    ...colored(),
-    ...props.decorations,
-    ...annotationDecorations(live(), lines(), draftRange()),
-  ]);
+  const decorations = computed(() => {
+    // A deletion's red text and strike are the app's, not the highlighter's:
+    // token styles there would override them, since an inline style wins over a class.
+    const deletions = live()
+      .filter((a) => a.kind === "deletion")
+      .map((a) => a.range);
+    return [
+      ...withoutTokenStyles(colored(), deletions),
+      ...props.decorations,
+      ...annotationDecorations(live(), lines(), draftRange()),
+    ];
+  });
   const blocks = computed(() => {
     const d = draft();
     const r = draftRange();

@@ -152,6 +152,43 @@ test("a built-in theme's code colors come from its giallo syntax theme", async (
   await removeCopy(data);
 }, 60_000);
 
+test("a deletion keeps its red text and strike over highlighted tokens", async () => {
+  const dir = path.join(WORK, `highlight-deletion-${Date.now()}`);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "one.rs"), "pub fn main() {}\n");
+  const data = await tempData("highlight-deletion");
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: native(dir, data),
+  });
+  try {
+    await app.waitFor("id:file-tree");
+    await app.press("text:one.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("text:pub fn main() {}");
+    const keyword = "id:code-editor >> text:pub >> nth=0";
+    await app.wait(500);
+    const tokenColor = app.spanStyle(keyword).color;
+    expect(tokenColor).toBeTruthy();
+
+    await app.keyboard.press("mod+a");
+    await app.keyboard.press("mod+alt+d");
+    await app.waitFor("id:annotation-form");
+    await app.keyboard.press("mod+enter");
+    await app.waitFor("id:annotation-form", { state: "gone" });
+    await app.waitFor("id:annotated:one.rs");
+
+    await app.waitUntil(() => app.spanStyle(keyword).color !== tokenColor, { timeout: 3000 });
+    expect(app.spanStyle(keyword).lineThrough).toBe(true);
+  } finally {
+    app.dispose();
+    await removeCopy(dir);
+    await removeCopy(data);
+  }
+});
+
 test("the Settings switch changes the highlighter and keeps it in settings.json", async () => {
   const data = await tempData("highlight-switch");
   const app = await open("../App.tsx", {
