@@ -6,8 +6,9 @@ import { mount, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { HighlightedCodeBlock } from "../../src/markdown/HighlightedCodeBlock";
-import { setHighlighter } from "../../src/app/settings";
+import { setThemeId, setHighlighter } from "../../src/app/settings";
 
+setThemeId("comonad");
 setHighlighter("giallo");
 
 const document = {

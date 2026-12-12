@@ -47,7 +47,11 @@ reading, disk sync and editing, `src/code/` the code view and find, `src/editor/
 commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part,
 `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
 changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
-`src/search/` Quick Open, the fuzzy matcher and search.
+`src/search/` Quick Open, the fuzzy matcher and search. The file icon set's table is
+`src/files/comonadIconData.ts`, its SVG sources are in `src/files/comonad-icons/` (written by
+`scripts/comonad-icons.ts`), and `src/files/FileIcon.tsx` draws them tinted; Material Icon Theme
+stays as the alternative set. `src/app/reading-fonts/` holds the bundled Newsreader files and
+their license.
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
 `docs/`, `vendor/` and `ext/comonad-native/` stay where they are. `src/open/` resolves files the
 system, a `comonad://` link or the command line asks for and the windows that show them.
@@ -91,9 +95,20 @@ The command hands the path to the running app through the `comonad://` link (or 
 
 
 Appearance is System (the default), Light or Dark; System follows the system's own changes
-live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and Nord. The
-palette's "Color theme" command previews them as the selection moves (Escape puts the previous
-one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists both.
+live. Three designed themes ship, each with a light and a dark variant: Paper (serif reading,
+warm paper), Instrument (flat, cool and precise) and Night (layered dark tones with one teal
+accent). Comonad, GitHub, Solarized, One and Nord ship too. The theme for the light appearance
+and the theme for the dark one are settings of their own, as VS Code's preferred light and dark
+themes are; Paper is the light default and Night the dark one. Screenshots of the six
+variants are in `docs/screenshots/`. The palette's "Color theme"
+command previews the themes for the appearance now shown as the selection moves (Escape puts
+the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists the
+themes for each.
+
+File icons are Comonad's own set by default: one 16 px grid, a folded-corner file silhouette, a
+small mark per type and a calm category palette tinted by the active theme. Settings' "File
+icons" row chooses Comonad, Material Icon Theme or None, and the same icons appear in the tree,
+Changes, Quick Open and the panels' rows.
 
 Settings is a page of its own (cmd+,), as in VS Code and Zed: General, Appearance, Fonts, Code,
 Keyboard Shortcuts and About down the left, the chosen part's rows on the right. Each setting is
@@ -102,13 +117,14 @@ default". A search field matches rows across every part, "Modified" shows only t
 differ from their defaults, and "Open settings.json" shows the file in the code view. Escape or
 Close puts the folder, its tree and its open file back as they were.
 
-Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`,
-`highlighter`, `fonts` (the code, reading and interface fonts), `autoIndent`, `autoClose`,
-`keymap` (the base keymap, `vscode` or `vim`) and `confirmDelete` (whether deleting a file in the
-tree asks first). Each change is written at once. An unreadable or invalid file falls back to the
-defaults with a quiet notice and is left untouched until the user changes a setting; editing the
-file by hand reloads the page, and a file that no longer parses shows the notice until a setting
-is changed.
+Settings live in one `settings.json` in the app's data directory: `themeLight` and `themeDark`,
+`appearance`, `fileIcons` (`comonad`, `material` or `none`), `highlighter`, `fonts` (the code,
+reading and interface fonts), `autoIndent`, `autoClose`, `keymap` (the base keymap, `vscode` or
+`vim`) and `confirmDelete` (whether deleting a file in the tree asks first). An older file's
+`theme` still loads as both preferences until the next change writes them. Each change is
+written at once. An unreadable or invalid file falls back to the defaults with a quiet notice
+and is left untouched until the user changes a setting; editing the file by hand reloads the
+page, and a file that no longer parses shows the notice until a setting is changed.
 
 ## Editing and shortcuts
 
@@ -147,7 +163,10 @@ list of fallbacks: add one from the same list, remove one, or move it up and dow
 — family, size, line height and ligatures — applies to the code view, the diff view, code in
 Markdown and the find and search fields that show code; the reading font and its line height and
 column width apply to rendered Markdown, and its code blocks use the code font; the interface
-size applies to the tree, panels and palette. All sizes apply live and scale with the app-wide
+size applies to the tree, panels and palette. While the reading font is still the system
+default, Paper reads in Newsreader (bundled under the SIL Open Font License) and the other
+themes keep the system's reading face; choosing a family overrides both. All sizes apply live
+and scale with the app-wide
 zoom (cmd+= / cmd+-). A family the system does not have falls back to the platform's default, is
 kept in the list and says so quietly in Settings. The system's installed monospaced families are
 listed in `ext/comonad-native/src/fonts.rs`; when that list is not available the code font offers
@@ -167,15 +186,16 @@ VS Code and Zed theme files can be installed: put them in the `themes` folder in
 directory, or use "Install theme from file…" and "Open themes folder" in Settings. VS Code
 themes are read as JSONC, with `include`; Zed themes have their `syntax` captures mapped to
 TextMate scopes (`ext/comonad-native/src/themes.rs`), and both formats have their UI colors
-mapped to the five themes' tokens (`src/app/themeImport.ts`). Invalid files are listed in
-Settings with the reason. The five built-in themes keep their UI token sets and name a bundled
-or giallo-built-in VS Code theme for code: Dark+/Light+ for Comonad, and GitHub, Solarized, One
-and Nord's own.
+mapped to the built-in themes' tokens (`src/app/themeImport.ts`). Invalid files are listed in
+Settings with the reason. The built-in themes keep their UI token sets and name a bundled
+or giallo-built-in VS Code theme for code: Paper, Instrument and Night name Comonad's own
+syntax themes (one per variant); Dark+/Light+ for Comonad, and GitHub, Solarized, One and Nord's
+own.
 
 nsh supplies the widget theming: `setTheme` takes shadcn/ui design tokens for both appearances
 and `setColorScheme` selects the appearance, so the tree, panels, palette, Markdown and nsh's
-own components follow without per-component restyling. `src/app/theme.ts` holds the five token
-sets and the giallo syntax theme each names.
+own components follow without per-component restyling. `src/app/theme.ts` holds the built-in
+token sets and the giallo syntax theme each names.
 
 ## Third-party licenses
 
@@ -185,6 +205,9 @@ generated by `cargo run --bin licenses` in `ext/comonad-native`; `nsh test` fail
 dependency has no entry. giallo is listed as used unmodified under EUPL-1.2, with version 0.6.0
 and the link to its source. The toolbar's icons are Lucide's (ISC, 1.90.0), bundled as SVGs by
 `bun scripts/lucide-icons.ts`; only the icons the app uses are shipped, tinted by the theme.
+Comonad's file and folder icons are its own drawings, generated as SVGs by
+`bun scripts/comonad-icons.ts` and tinted by the theme's category tokens. Newsreader (OFL-1.1) is
+bundled for Paper's reading face, with its license in `src/app/reading-fonts/OFL.txt`.
 
 ## Annotations over MCP
 

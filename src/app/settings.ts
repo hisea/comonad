@@ -24,11 +24,18 @@ import { refreshThemes } from "./themeStore";
 /** How the app follows the system's appearance. */
 export type Appearance = "system" | "light" | "dark";
 
+/** Which file icon set the tree, Change List and Quick Open draw. */
+export type FileIconTheme = "comonad" | "material" | "none";
+
 /** What `settings.json` holds. */
 export interface AppSettings {
-  /** A built-in theme's id or an imported theme's (`imported:<file name>`). */
-  theme: string;
+  /** The theme for the light appearance: a built-in id or an imported theme's (`imported:<file name>`). */
+  themeLight: string;
+  /** The theme for the dark appearance. */
+  themeDark: string;
   appearance: Appearance;
+  /** The file icon set. */
+  fileIcons: FileIconTheme;
   /** The code highlighter. */
   highlighter: Highlighter;
   /** The code, reading and UI fonts. */
@@ -51,8 +58,10 @@ export type BaseKeymap = "vscode" | "vim";
 
 /** The defaults, also when no settings file exists or it cannot be read. */
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "comonad",
+  themeLight: "paper",
+  themeDark: "night",
   appearance: "system",
+  fileIcons: "comonad",
   highlighter: "giallo",
   fonts: DEFAULT_FONTS,
   confirmDelete: true,
@@ -86,9 +95,24 @@ export function settings(): AppSettings {
   return current();
 }
 
-/** The color theme in use (reactive). */
+/** The color theme in use for the light appearance (reactive). */
+export function themeLightId(): string {
+  return current().themeLight;
+}
+
+/** The color theme in use for the dark appearance (reactive). */
+export function themeDarkId(): string {
+  return current().themeDark;
+}
+
+/** The color theme in use for the appearance now shown (reactive). */
 export function activeThemeId(): string {
-  return current().theme;
+  return colorScheme() === "dark" ? themeDarkId() : themeLightId();
+}
+
+/** The file icon set in use (reactive). */
+export function fileIconTheme(): FileIconTheme {
+  return current().fileIcons;
 }
 
 /** The code highlighter in use (reactive). */
@@ -144,8 +168,7 @@ function readTheme(value: unknown): string | null {
   return typeof value === "string" && themes().some((theme) => theme.id === value) ? value : null;
 }
 
-/** A highlighter the app has, or null when the value is not one. */
-function readHighlighter(value: unknown): Highlighter | null {
+/** A highlighter the app has, or null when the value is not one. */function readHighlighter(value: unknown): Highlighter | null {
   return value === "giallo" || value === "nsh" ? value : null;
 }
 
@@ -164,6 +187,11 @@ function readBoolean(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
+/** A file icon set the app has, or null when the value is not one. */
+export function readFileIconTheme(value: unknown): FileIconTheme | null {
+  return value === "comonad" || value === "material" || value === "none" ? value : null;
+}
+
 /** The settings a valid file describes, or `null` when it is not one. */
 function parseSettings(text: string): { settings: AppSettings; raw: Record<string, unknown> } | null {
   let value: unknown;
@@ -173,8 +201,14 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
     return null;
   }
   if (!isRecord(value)) return null;
-  const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
+  // An older file named one theme for both appearances. It still loads, and
+  // the next change writes the two preferences in its place.
+  const legacy = value.theme === undefined ? null : readTheme(value.theme);
+  if (value.theme !== undefined && legacy === null) return null;
+  const light = value.themeLight === undefined ? (legacy ?? DEFAULT_SETTINGS.themeLight) : readTheme(value.themeLight);
+  const dark = value.themeDark === undefined ? (legacy ?? DEFAULT_SETTINGS.themeDark) : readTheme(value.themeDark);
   const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
+  const icons = value.fileIcons === undefined ? DEFAULT_SETTINGS.fileIcons : readFileIconTheme(value.fileIcons);
   const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
   const confirm =
     value.confirmDelete === undefined
@@ -185,13 +219,15 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const map = value.keymap === undefined ? DEFAULT_SETTINGS.keymap : readBaseKeymap(value.keymap);
   const indent = value.autoIndent === undefined ? DEFAULT_SETTINGS.autoIndent : readBoolean(value.autoIndent);
   const close = value.autoClose === undefined ? DEFAULT_SETTINGS.autoClose : readBoolean(value.autoClose);
-  if (theme === null || mode === null || code === null || confirm === null || map === null || indent === null || close === null) {
+  if (light === null || dark === null || mode === null || icons === null || code === null || confirm === null || map === null || indent === null || close === null) {
     return null;
   }
   return {
     settings: {
-      theme,
+      themeLight: light,
+      themeDark: dark,
       appearance: mode,
+      fileIcons: icons,
       highlighter: code,
       fonts: readFonts(value.fonts),
       confirmDelete: confirm,
@@ -295,12 +331,15 @@ export function watchSettingsFile(): void {
 
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
+  const { theme: _legacyTheme, ...rest } = raw;
   return JSON.stringify(
     {
-      ...raw,
+      ...rest,
       version: 1,
-      theme: next.theme,
+      themeLight: next.themeLight,
+      themeDark: next.themeDark,
       appearance: next.appearance,
+      fileIcons: next.fileIcons,
       highlighter: next.highlighter,
       fonts: next.fonts,
       confirmDelete: next.confirmDelete,
@@ -335,8 +374,10 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
   const next = { ...current(), ...patch };
   if (
     !force &&
-    next.theme === current().theme &&
+    next.themeLight === current().themeLight &&
+    next.themeDark === current().themeDark &&
     next.appearance === current().appearance &&
+    next.fileIcons === current().fileIcons &&
     next.highlighter === current().highlighter &&
     next.confirmDelete === current().confirmDelete &&
     next.autoIndent === current().autoIndent &&
@@ -353,10 +394,26 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
   writeSettings(next);
 }
 
-/** Chooses a color theme; `persist: false` is a live preview, not a change of the file. */
+/** Chooses the color theme for the appearance now shown; `persist: false` is a live preview. */
 export function setThemeId(id: string, options: { persist?: boolean; force?: boolean } = {}): void {
   const theme = themeById(id);
-  change({ theme: theme.id }, options.persist !== false, options.force === true);
+  const patch = colorScheme() === "dark" ? { themeDark: theme.id } : { themeLight: theme.id };
+  change(patch, options.persist !== false, options.force === true);
+}
+
+/** Chooses the color theme for the light appearance. */
+export function setLightThemeId(id: string): void {
+  change({ themeLight: themeById(id).id }, true);
+}
+
+/** Chooses the color theme for the dark appearance. */
+export function setDarkThemeId(id: string): void {
+  change({ themeDark: themeById(id).id }, true);
+}
+
+/** Chooses the file icon set. */
+export function setFileIconTheme(value: FileIconTheme): void {
+  change({ fileIcons: value }, true);
 }
 
 /** Chooses the code highlighter; the code view reparses with it. */

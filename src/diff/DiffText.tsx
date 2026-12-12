@@ -22,6 +22,7 @@ import {
   type EditorRef,
 } from "nsh/base";
 import { activeThemeId } from "../app/settings";
+import { codeSelectionStyles } from "../app/fonts";
 import { themeById } from "../app/theme";
 import {
   type HighlightInfo,
@@ -458,6 +459,7 @@ function DiffTextEditor(props: {
         fontSize={props.fontSize}
         lineHeight={props.lineHeight}
         styles={{
+          ...codeSelectionStyles(),
           content: {
             paddingLeft: props.contentPaddingLeft,
             fontFeatureSettings: props.fontFeatures,
@@ -622,7 +624,7 @@ function DiffGutter(props: {
               <Text
                 testID={n().testID}
                 accessibilityLabel={n().label}
-                class="w-full pr-2 text-right text-muted-foreground"
+                class="w-full pr-2 text-right tabular-nums text-muted-foreground"
                 style={{
                   fontFamily: props.fontFamily ?? undefined,
                   fontSize: props.fontSize,

@@ -76,9 +76,17 @@ contributors and coding agents: follow them, and propose a change here before wo
   EUPL-1.2. Ship its license notice, its version and a link to its source with the app. If the app
   later becomes closed-source or paid, reconsider arborium (MIT / Apache-2.0) or another license from
   giallo's author. The comparison is in `docs/highlight-spike.md`.
-- **Themes.** VS Code and Zed theme files are supported. Code colors come through giallo; Zed's syntax
-  colors are mapped to TextMate scopes. Theme files live in a `themes` folder in the app's data directory
-  ("Install theme from file…", "Open themes folder"); invalid files are listed in Settings with the reason.
+- **Themes.** Paper, Instrument and Night ship as designed themes, each with a light and a dark
+  variant so every theme works in both appearances. Paper is the default for light and Night for
+  dark; Comonad, GitHub, Solarized, One and Nord ship too. Settings keeps a theme for light and a
+  theme for dark separately, as VS Code's preferred light and dark themes do. Each variant defines
+  every UI token and names its own shipped TextMate theme for giallo. Paper reads rendered Markdown
+  in Newsreader (bundled, OFL-1.1) while the reading font is still the system default; the others
+  keep the current reading face. File and folder icons are Comonad's own set by default (16 px grid,
+  1.5 px strokes, category tints); Settings chooses Comonad, Material Icon Theme or None. VS Code and
+  Zed theme files are supported, with code colors through giallo; Zed's syntax colors are mapped to
+  TextMate scopes. Theme files live in a `themes` folder in the app's data directory ("Install theme
+  from file…", "Open themes folder"); invalid files are listed in Settings with the reason.
 - **giallo is the default highlighter.** `settings.json`'s `highlighter` is `giallo` (default) or `nsh`
   (nsh's built-in palette, also the fallback for text over 4 MiB). nsh 0.9.0's `DiffView` has no
   per-range styling API, so the diff view is Comonad's own: an `Editor` with giallo colors, its line
