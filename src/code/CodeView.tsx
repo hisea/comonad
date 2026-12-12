@@ -1297,7 +1297,8 @@ function FileView(props: {
           category: "File",
           key: SAVE_KEY,
           keyOptions: { when: "always" },
-          when: () => showsText() && s.editable(),
+          // A preview checkbox makes an unsaved edit while editing is off: Save must still work.
+          when: () => showsText() && (s.editable() || s.unsaved()),
           run: () => void s.save(),
         },
         {

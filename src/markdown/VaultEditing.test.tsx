@@ -123,3 +123,87 @@ test("an Obsidian note is editable, and its vault sees the edit on save, not whi
     await removeCopy(data);
   }
 });
+
+test("a standard link with spaces in its path is rewritten whole", async () => {
+  const folder = await copyFixture("vault-spaces", OBSIDIAN_FIXTURE);
+  const data = await tempData("vault-spaces-data");
+  await fs.writeFile(path.join(folder, "Old Note.md"), "# Old\n");
+  await fs.writeFile(
+    path.join(folder, "Links.md"),
+    '# Links\n\n[read](Old Note.md)\n',
+  );
+  const app = await start(folder, data);
+  let asked: string | null = null;
+  app.onDialog((dialog) => {
+    asked = dialog.title ?? "";
+    return "Update links";
+  });
+  try {
+    await app.press("id:file-tree >> text:Old Note.md");
+    await app.waitFor("id:markdown-view");
+    await app.wait(500);
+    await app.press("role:treeitem[Old Note.md]");
+    await app.wait(500);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:tree-name-input");
+    await app.clear("id:tree-name-input");
+    await app.type("id:tree-name-input", "New.md");
+    await app.submit("id:tree-name-input");
+    await app.waitUntil(() => asked !== null);
+    await app.wait(600);
+    const links = await fs.readFile(path.join(folder, "Links.md"), "utf8");
+    expect(links).toContain("[read](New.md)");
+    expect(links).not.toContain("New.md Note.md");
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("a rename that fails leaves the vault's links exactly as they were", async () => {
+  const folder = await copyFixture("vault-fail", OBSIDIAN_FIXTURE);
+  const data = await tempData("vault-fail-data");
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 900,
+    colorScheme: "light",
+    modules: {
+      "comonad-native": {
+        ...native(folder, data)["comonad-native"],
+        "FileOps.rename": () => {
+          throw new Error("permission denied");
+        },
+      },
+    },
+  });
+  await app.waitFor("id:file-tree");
+  let asked: string | null = null;
+  app.onDialog((dialog) => {
+    asked = dialog.title ?? "";
+    return "Update links";
+  });
+  try {
+    const before = await fs.readFile(path.join(folder, "Note With Spaces.md"), "utf8");
+    await app.press("id:file-tree >> text:Note.md");
+    await app.waitFor("id:markdown-view");
+    await app.wait(500);
+    await app.press("role:treeitem[Note.md]");
+    await app.wait(500);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:tree-name-input");
+    await app.clear("id:tree-name-input");
+    await app.type("id:tree-name-input", "Renamed.md");
+    await app.submit("id:tree-name-input");
+    await app.waitUntil(() => asked !== null);
+    await app.wait(500);
+    expect(await fs.exists(path.join(folder, "Note.md"))).toBe(true);
+    expect(await fs.readFile(path.join(folder, "Note With Spaces.md"), "utf8")).toBe(before);
+    expect(await fs.readFile(path.join(folder, "Home.md"), "utf8")).toContain("[[Note]]");
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});

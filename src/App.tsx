@@ -1190,36 +1190,32 @@ function FolderView(props: {
 
   /** Renames or moves an entry, and remembers the reverse for mod+z in the tree. */
   const applyRename = async (from: string, to: string, remember = true): Promise<string | null> => {
-    // A note renamed in a vault: count the links that point at it, and offer
-    // to update them, showing the count first, as Obsidian does. The links are
-    // rewritten while the old name is still on disk, so they resolve.
+    // A note renamed in a vault: prepare the links that point at it, show how
+    // many there are, then write them only once the file has moved. A failed
+    // rename drops the prepared text, so every link stays as it was.
     const note = /\.(md|markdown)$/i.test(from) && /\.(md|markdown)$/i.test(to);
     const links = note ? vaultFor(props.path, from) : null;
     links?.pauseRefresh();
-    let linkCount = 0;
-    if (links) {
-      try {
-        linkCount = await links.linkCount(from);
-      } catch {
-        linkCount = 0;
-      }
-    }
+    const plan = links ? await links.prepareRenameLinks(from, to) : null;
     let update = false;
-    if (links && linkCount > 0 && note) {
+    if (links && plan && plan.links > 0 && note) {
       const oldName = path.basename(from).replace(/\.(md|markdown)$/i, "");
       // After the rename's input has closed: the Return that submitted it must
       // not reach the dialog that asks about the links.
       await new Promise((resolve) => setTimeout(resolve, 50));
-      update = await offerLinkUpdate(linkCount, oldName);
-      if (update) await links.renameLinks(from, to);
+      update = await offerLinkUpdate(plan.links, oldName);
     }
     const error = await renameEntry(props.path, from, to);
     if (error) {
-      // The rename did not happen: the links named a note that is still here.
-      if (update && links) await links.renameLinks(to, from);
+      if (plan) links?.discardRenameLinks(plan.id);
       links?.resumeRefresh();
       links?.release();
       return error;
+    }
+    if (plan) {
+      if (update) await links?.applyRenameLinks(plan.id);
+      else links?.discardRenameLinks(plan.id);
+      if (update) links?.refresh();
     }
     followMove(from, to);
     if (remember) {
@@ -1229,7 +1225,6 @@ function FolderView(props: {
         return undone;
       });
     }
-    if (update && links) links.refresh();
     links?.resumeRefresh();
     links?.release();
     return null;

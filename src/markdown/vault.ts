@@ -46,6 +46,10 @@ export interface VaultState {
   linkCount: (path: string) => Promise<number>;
   /** Rewrites the links to the note at `from` so they point at `to` (both absolute), after a rename. */
   renameLinks: (from: string, to: string) => Promise<{ files: number; links: number }>;
+  /** Prepares those updates without writing: apply them once the rename succeeded, or discard them. */
+  prepareRenameLinks: (from: string, to: string) => Promise<{ id: string; files: number; links: number }>;
+  applyRenameLinks: (plan: string) => Promise<{ files: number; links: number }>;
+  discardRenameLinks: (plan: string) => void;
   /** Resolves a note link's path and anchor from `from`, the note that links. */
   resolve(name: string, anchor: string | null, from: string): WikiTarget;
   /** Resolves an embed's file by name; images and other attachments are not notes. */
@@ -204,6 +208,18 @@ export function vaultFor(root: string | null, file: string): VaultState {
         const id = current.id;
         if (!id) return Promise.resolve({ files: 0, links: 0 });
         return Vault.renameLinks(id, from, to).catch(() => ({ files: 0, links: 0 }));
+      },
+      prepareRenameLinks(from, to) {
+        const id = current.id;
+        if (!id) return Promise.resolve({ id: "", files: 0, links: 0 });
+        return Vault.prepareRenameLinks(id, from, to).catch(() => ({ id: "", files: 0, links: 0 }));
+      },
+      applyRenameLinks(plan) {
+        if (!plan) return Promise.resolve({ files: 0, links: 0 });
+        return Vault.applyRenameLinks(plan).catch(() => ({ files: 0, links: 0 }));
+      },
+      discardRenameLinks(plan) {
+        if (plan) Vault.discardRenameLinks(plan);
       },
       resolve(name, anchor, from) {
         if (name.trim() === "") {

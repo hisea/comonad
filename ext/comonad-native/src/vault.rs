@@ -59,6 +59,16 @@ pub struct VaultLinkUpdate {
     pub links: u32,
 }
 
+/// A prepared link update: the rewritten notes are kept in the module until
+/// the rename succeeds, so a failed rename leaves every link as it was.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultLinkPlan {
+    /// Names the plan for `apply_rename_links` and `discard_rename_links`.
+    pub id: String,
+    pub files: u32,
+    pub links: u32,
+}
+
 /// A file a link can name: a note (`.md`, with its aliases) or an attachment.
 #[derive(Clone, Debug, JsObject)]
 pub struct VaultEntry {
@@ -467,6 +477,34 @@ impl Vault {
                 .await
                 .map_err(|e| e.to_string())?
         })
+    }
+
+    /// Prepares the link updates a rename needs, without writing anything:
+    /// `apply_rename_links` writes them once the file has moved, and
+    /// `discard_rename_links` drops them when it did not.
+    pub fn prepare_rename_links(id: String, from_rel: String, to_rel: String) -> Later<VaultLinkPlan> {
+        Later::new(async move {
+            blocking(move || prepare_rename_links(&id, &from_rel, &to_rel))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// Writes a prepared link update, and forgets it.
+    pub fn apply_rename_links(plan: String) -> Later<VaultLinkUpdate> {
+        Later::new(async move {
+            blocking(move || apply_rename_links(&plan))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// Forgets a prepared link update without writing it.
+    pub fn discard_rename_links(plan: String) {
+        link_plans()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&plan);
     }
 
     /// Forgets an index.
@@ -1810,10 +1848,7 @@ fn rewrite_links(
         if path_key(&path) != old_abs {
             continue;
         }
-        let end = raw.find(char::is_whitespace).unwrap_or(raw.len());
-        let suffix = &raw[end..];
-        let anchor = raw[..end].find('#').map(|at| &raw[at..end]).unwrap_or("");
-        let next = format!("{}{}{}", relative_link(rel, new_rel), anchor, suffix);
+        let next = rewritten_destination(raw, rel, new_rel);
         edits.push((destination.start(), destination.end(), next));
     }
     for cap in reference_def_re().captures_iter(&visible) {
@@ -1823,10 +1858,7 @@ fn rewrite_links(
         if path_key(&path) != old_abs {
             continue;
         }
-        let end = raw.find(char::is_whitespace).unwrap_or(raw.len());
-        let suffix = &raw[end..];
-        let anchor = raw[..end].find('#').map(|at| &raw[at..end]).unwrap_or("");
-        let next = format!("{}{}{}", relative_link(rel, new_rel), anchor, suffix);
+        let next = rewritten_destination(raw, rel, new_rel);
         edits.push((destination.start(), destination.end(), next));
     }
     if edits.is_empty() {
@@ -1849,56 +1881,60 @@ fn rewrite_links(
     (out, count)
 }
 
-fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdate, String> {
-    // Read the index under its lock, then write the notes it names without it.
-    let updates = {
-        let all = indexes();
-        let state = all.lock().unwrap_or_else(|e| e.into_inner());
-        let index = state.get(id).ok_or_else(|| "no vault index".to_owned())?;
-        let root = PathBuf::from(&index.root);
-        let old_rel = rel_from_root(&index.root, from_rel);
-        let new_rel = rel_from_root(&index.root, to_rel);
-        let Some(old) = index.entries.get(&old_rel) else {
-            return Ok(VaultLinkUpdate { files: 0, links: 0 });
-        };
-        let old_abs = path_key(&old.entry.path);
-        let new_name = new_rel.rsplit('/').next().unwrap_or(&new_rel);
-        let new_base = new_name
-            .strip_suffix(".md")
-            .or_else(|| new_name.strip_suffix(".markdown"))
-            .unwrap_or(new_name)
-            .to_owned();
-        let mut updates: Vec<(std::path::PathBuf, String, u32)> = Vec::new();
-        for (rel, stored) in &index.entries {
-            if rel == &old_rel {
-                continue;
-            }
-            let points = stored.links.iter().any(|link| {
-                resolve_raw(link, &index.lookup, &index.attachment, rel)
-                    .map(|path| path_key(&path) == old_abs)
-                    .unwrap_or(false)
-            });
-            if !points {
-                continue;
-            }
-            let path = Path::new(&stored.entry.path);
-            let text = read_text(path);
-            let (next, count) = rewrite_links(
-                &text,
-                &root,
-                rel,
-                &old_rel,
-                &new_rel,
-                &new_base,
-                &index.lookup,
-                &index.attachment,
-            );
-            if count > 0 {
-                updates.push((path.to_path_buf(), next, count));
-            }
-        }
-        updates
+fn collect_link_updates(
+    id: &str,
+    from_rel: &str,
+    to_rel: &str,
+) -> Result<Vec<(std::path::PathBuf, String, u32)>, String> {
+    let all = indexes();
+    let state = all.lock().unwrap_or_else(|e| e.into_inner());
+    let index = state.get(id).ok_or_else(|| "no vault index".to_owned())?;
+    let root = PathBuf::from(&index.root);
+    let old_rel = rel_from_root(&index.root, from_rel);
+    let new_rel = rel_from_root(&index.root, to_rel);
+    let Some(old) = index.entries.get(&old_rel) else {
+        return Ok(Vec::new());
     };
+    let old_abs = path_key(&old.entry.path);
+    let new_name = new_rel.rsplit('/').next().unwrap_or(&new_rel);
+    let new_base = new_name
+        .strip_suffix(".md")
+        .or_else(|| new_name.strip_suffix(".markdown"))
+        .unwrap_or(new_name)
+        .to_owned();
+    let mut updates: Vec<(std::path::PathBuf, String, u32)> = Vec::new();
+    for (rel, stored) in &index.entries {
+        if rel == &old_rel {
+            continue;
+        }
+        let points = stored.links.iter().any(|link| {
+            resolve_raw(link, &index.lookup, &index.attachment, rel)
+                .map(|path| path_key(&path) == old_abs)
+                .unwrap_or(false)
+        });
+        if !points {
+            continue;
+        }
+        let path = Path::new(&stored.entry.path);
+        let text = read_text(path);
+        let (next, count) = rewrite_links(
+            &text,
+            &root,
+            rel,
+            &old_rel,
+            &new_rel,
+            &new_base,
+            &index.lookup,
+            &index.attachment,
+        );
+        if count > 0 {
+            updates.push((path.to_path_buf(), next, count));
+        }
+    }
+    Ok(updates)
+}
+
+fn write_updates(updates: Vec<(std::path::PathBuf, String, u32)>) -> VaultLinkUpdate {
     let mut files = 0;
     let mut links = 0;
     for (path, text, count) in updates {
@@ -1907,7 +1943,79 @@ fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdat
             links += count;
         }
     }
-    Ok(VaultLinkUpdate { files, links })
+    VaultLinkUpdate { files, links }
+}
+
+fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdate, String> {
+    let updates = collect_link_updates(id, from_rel, to_rel)?;
+    Ok(write_updates(updates))
+}
+
+fn link_plans() -> &'static Mutex<HashMap<String, Vec<(std::path::PathBuf, String, u32)>>> {
+    static PLANS: OnceLock<Mutex<HashMap<String, Vec<(std::path::PathBuf, String, u32)>>>> =
+        OnceLock::new();
+    PLANS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_plan_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    format!("links-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn prepare_rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkPlan, String> {
+    let updates = collect_link_updates(id, from_rel, to_rel)?;
+    let files = updates.len() as u32;
+    let links = updates.iter().map(|(_, _, count)| *count).sum();
+    let plan = next_plan_id();
+    link_plans()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(plan.clone(), updates);
+    Ok(VaultLinkPlan { id: plan, files, links })
+}
+
+fn apply_rename_links(plan: &str) -> Result<VaultLinkUpdate, String> {
+    let updates = link_plans()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(plan)
+        .ok_or_else(|| "no link plan".to_owned())?;
+    Ok(write_updates(updates))
+}
+
+fn rewritten_destination(raw: &str, rel: &str, new_rel: &str) -> String {
+    let (destination, suffix) = split_destination(raw);
+    let angle = raw.trim_start().starts_with('<');
+    let anchor = destination
+        .find('#')
+        .map(|at| destination[at..].to_string())
+        .unwrap_or_default();
+    let next = format!("{}{}", relative_link(rel, new_rel), anchor);
+    if angle {
+        format!("<{}>{}", next, suffix)
+    } else {
+        format!("{}{}", next, suffix)
+    }
+}
+
+/// The destination in `raw`, and what follows it (a title), read as
+/// `markdown_destination` reads them: spaces are part of a path unless a title
+/// starts after them, and `<...>` holds a path with its title after it.
+fn split_destination(raw: &str) -> (String, String) {
+    let text = raw.trim();
+    if let Some(rest) = text.strip_prefix('<') {
+        if let Some(end) = rest.find('>') {
+            return (rest[..end].to_string(), rest[end + 1..].to_string());
+        }
+    }
+    let end = text.find(char::is_whitespace).unwrap_or(text.len());
+    let after = &text[end..];
+    let rest = after.trim_start();
+    if rest.is_empty() || rest.starts_with('"') || rest.starts_with('\'') || rest.starts_with('(') {
+        (text[..end].to_string(), after.to_string())
+    } else {
+        (text.to_string(), String::new())
+    }
 }
 
 fn rel_from_root(root: &str, path: &str) -> String {

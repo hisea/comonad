@@ -29,6 +29,9 @@ function fakeVault(notes: Record<string, string>): VaultState {
     anchors: async () => [],
     linkCount: async () => 0,
     renameLinks: async () => ({ files: 0, links: 0 }),
+    prepareRenameLinks: async () => ({ id: "", files: 0, links: 0 }),
+    applyRenameLinks: async () => ({ files: 0, links: 0 }),
+    discardRenameLinks: () => {},
     resolve(name, anchor) {
       const path = notes[name];
       return { path: path ?? null, anchor, name, note: true };

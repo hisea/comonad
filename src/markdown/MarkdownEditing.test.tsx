@@ -230,6 +230,14 @@ test("a press on a task's box in the preview edits the source, unsaved", async (
     await app.keyboard.press("mod+shift+v");
     await app.waitFor("id:code-editor");
     expect(editor(app)).toBe("# Note\n\n- [x] task\n");
+
+    // The advertised Save key works on that edit, though editing was off when
+    // the preview's box was pressed.
+    await app.keyboard.press("mod+shift+v");
+    await app.waitFor("id:markdown-view");
+    await app.keyboard.press("mod+s");
+    await app.waitUntil(() => app.shows("id:save") === false);
+    expect(await fs.readFile(path.join(folder, "note.md"), "utf8")).toBe("# Note\n\n- [x] task\n");
   } finally {
     app.dispose();
     await removeCopy(folder);
