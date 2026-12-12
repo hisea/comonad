@@ -92,6 +92,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     // note keeps its place instead of turning stale against main's file.
     await app.press("id:copy-for-agent");
     await app.waitFor("id:copy-notice");
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `agent`"));
     const onAgent = app.clipboard() ?? "";
     expect(onAgent).toContain("Branch `agent`, commit `");
     expect(onAgent).toContain("Comment on line 2");
@@ -110,6 +111,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     expect(app.texts()).toContain("Main's worktree is dirty.");
     await app.press("id:copy-for-agent");
     await app.waitFor("id:copy-notice");
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `main`"));
     const onMainAgain = app.clipboard() ?? "";
     expect(onMainAgain).toContain("Branch `main`, commit `");
     expect(onMainAgain).toContain("Main's worktree is dirty.");
@@ -124,7 +126,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:branch-back");
     await app.waitFor("id:branch-banner", { state: "gone" });
     await app.waitFor("label:Annotations of main");
-    expect(app.texts()).toContain("On the main branch.");
+    await app.waitUntil(() => app.texts().includes("On the main branch."));
   } finally {
     await GitRepo.fixtureCleanup(`${root}-agent`);
     await GitRepo.fixtureCleanup(root);
