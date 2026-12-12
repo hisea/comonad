@@ -315,6 +315,30 @@ static void measure(NSDictionary *step) {
   }];
 }
 
+#pragma mark - The foreground
+
+// On a locked screen no window is visible or key, and the app would behave as
+// one in the background: it takes no shortcuts. The probe tells it it is in
+// front, which is where the measurement belongs.
+static NSUInteger visibleState(id self, SEL cmd) { return NSWindowOcclusionStateVisible; }
+static BOOL yes(id self, SEL cmd) { return YES; }
+static NSWindow *frontWindow(id self, SEL cmd) { return mainWindow(); }
+
+static void becomeForeground(void) {
+  NSWindow *w = mainWindow();
+  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(isKeyWindow)), (IMP)yes);
+  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(isMainWindow)), (IMP)yes);
+  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(occlusionState)), (IMP)visibleState);
+  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(isActive)), (IMP)yes);
+  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(keyWindow)), (IMP)frontWindow);
+  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(mainWindow)), (IMP)frontWindow);
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
+  [center postNotificationName:NSWindowDidBecomeMainNotification object:w];
+  [center postNotificationName:NSWindowDidBecomeKeyNotification object:w];
+  [center postNotificationName:NSWindowDidChangeOcclusionStateNotification object:w];
+}
+
 #pragma mark - The plan
 
 static void run(void) {
@@ -338,6 +362,7 @@ static void run(void) {
     result[@"refreshHz"] = @(w.screen.maximumFramesPerSecond);
     result[@"visible"] = @((w.occlusionState & NSWindowOcclusionStateVisible) != 0);
     result[@"key"] = @(w.isKeyWindow);
+    if (!w.isKeyWindow) becomeForeground();
   });
   for (NSDictionary *step in plan[@"steps"]) {
     NSString *op = step[@"op"];
