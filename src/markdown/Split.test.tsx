@@ -188,8 +188,9 @@ test("the source and the preview scroll together, both ways", async () => {
 
     // Source to preview: the preview's first block follows the source's line.
     await app.scroll("id:code-editor", 6000);
-    await app.wait(500);
-    expect(app.shows("id:markdown-list >> text:A long plan")).toBe(false);
+    // The preview follows a frame or so later; a loaded machine may take
+    // longer than a fixed wait.
+    await app.waitUntil(() => !app.shows("id:markdown-list >> text:A long plan"), { timeout: 10_000 });
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();
@@ -197,10 +198,17 @@ test("the source and the preview scroll together, both ways", async () => {
     // Preview to source: a scroll of the preview brings the source to the
     // same line, so the source's rows show that section's heading.
     await app.scroll("id:markdown-list", 6000);
-    await app.wait(500);
+    await app.waitUntil(
+      () =>
+        (app.accessibility("id:markdown-list")?.children ?? [])
+          .filter((c) => c.role === "header")
+          .map((c) => c.name)
+          .some((name) => name.startsWith("Section")),
+      { timeout: 10_000 },
+    );
     const later = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name).find((name) => name.startsWith("Section"));
     expect(later).toBeTruthy();
-    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`), { timeout: 3000 });
+    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`), { timeout: 10_000 });
   } finally {
     app.dispose();
     await removeCopy(folder);
