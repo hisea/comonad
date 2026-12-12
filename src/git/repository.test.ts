@@ -31,6 +31,18 @@ async function removeTree(dir: string): Promise<void> {
   await fs.rmdir(dir);
 }
 
+/** The dirty counts the picker reads in the background, until every path has one. */
+async function dirtyCounts(id: string, paths: readonly string[], timeout = 5000): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    for (const update of Picker.dirty(id)) counts.set(update.path, update.dirty);
+    if (paths.every((path) => counts.has(path))) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return counts;
+}
+
 /** Makes one fabricated agent worktree real, so git can read it. */
 async function materializeAgent(root: string, index: number, dirty = false): Promise<string> {
   const name = path.basename(root);
@@ -59,9 +71,12 @@ test("overview: worktrees, branches and remote-less repository, in the picker's 
   const id = `overview-dirty-${Date.now()}`;
   await Picker.begin(id, root, [], [], []);
   const rows = await Picker.query(id, "", true, 50);
+  // The rows come back with no counts, which are read in the background.
+  expect(rows.filter((row) => row.kind === "worktree").every((row) => row.dirty === 0)).toBe(true);
+  const counts = await dirtyCounts(id, [root, agent]);
   Picker.finish(id);
-  expect(rows.find((row) => row.kind === "worktree" && row.key === root)!.dirty).toBeGreaterThan(0);
-  expect(rows.find((row) => row.kind === "worktree" && row.key === agent)!.dirty).toBe(0);
+  expect(counts.get(root)!).toBeGreaterThan(0);
+  expect(counts.get(agent)).toBe(0);
   expect(o.branches.map((b) => b.name).sort()).toEqual(["agent", "main"]);
   expect(o.branches.find((b) => b.name === "main")!.current).toBe(true);
   expect(o.branches.find((b) => b.name === "agent")!.commit.subject).toBe("Agent changes");
@@ -176,10 +191,11 @@ test("a search reads the dirty state of a worktree outside the display cap", asy
   const id = `picker-agent-dirty-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   await Picker.begin(id, root, [], [], []);
   const found = await Picker.query(id, "agent-14", true, 50);
-  Picker.finish(id);
   const row = found.find((row) => row.kind === "worktree" && row.name === "agent-14");
   expect(row).toBeDefined();
-  expect(row!.dirty).toBeGreaterThan(0);
+  const counts = await dirtyCounts(id, [row!.key]);
+  Picker.finish(id);
+  expect(counts.get(row!.key)!).toBeGreaterThan(0);
   await GitRepo.fixtureCleanup(root);
   await GitRepo.fixtureCleanup(
     path.join(path.dirname(root), ".operad-worktrees", `${path.basename(root)}-agents`),

@@ -462,7 +462,8 @@ impl GitRepo {
 /// cache must start none of them.
 static GIT_RUNS: AtomicU64 = AtomicU64::new(0);
 
-/// The git commands run so far (see `GIT_RUNS`).
+/// The git commands run so far (see `GIT_RUNS`); a test reads it.
+#[cfg(test)]
 fn git_runs() -> u64 {
     GIT_RUNS.load(Ordering::Relaxed)
 }

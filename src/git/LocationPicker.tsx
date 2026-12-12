@@ -17,6 +17,9 @@ import {
 /** The most remote rows shown before "type to filter". */
 export const REMOTE_SHOWN = 6;
 
+/** How often the picker takes in the dirty counts read in the background. */
+export const DIRTY_POLL_MS = 120;
+
 /** The rows the native picker returns for one query. */
 type Listing = Awaited<ReturnType<typeof Picker.begin>>;
 type Row = Listing["rows"][number];
@@ -266,6 +269,28 @@ export function LocationPicker(props: {
       },
     );
   });
+
+  // The worktrees' dirty counts are read by the native picker in the
+  // background: the rows came at once with the counts already known, and the
+  // ones that arrive later are put into the rows they belong to, so typing
+  // and expanding never wait for a `git status`. Only the rows whose count
+  // changed are made again.
+  const pollDirty = () => {
+    const updates = Picker.dirty(session);
+    if (updates.length === 0) return;
+    const known = new Map(updates.map((update) => [update.path, update.dirty]));
+    let changed = false;
+    const next = rows().map((row) => {
+      if (row.kind !== "worktree") return row;
+      const dirty = known.get(row.key);
+      if (dirty === undefined || dirty === row.dirty) return row;
+      changed = true;
+      return { ...row, dirty };
+    });
+    if (changed) rows.set(next);
+  };
+  const dirtyTimer = setInterval(pollDirty, DIRTY_POLL_MS);
+  cleanup(() => clearInterval(dirtyTimer));
 
   const at = computed(() => (rows().length === 0 ? 0 : Math.min(selected(), rows().length - 1)));
   // Why there is nothing to draw: the folder is not a repository, or reading
