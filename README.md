@@ -102,6 +102,10 @@ themselves:
 COMONAD_PERF_STRICT=1 nsh test
 ```
 
+Two runs of the suite may share `/tmp/comonad-tests` at the same time. Give
+every folder and file a test creates a name of its own run (`copyFixture` and
+`tempData` do), and lock a fixture that runs share while building it.
+
 ## Opening files from the system and the terminal
 
 Comonad opens Markdown, the source-code files the code view highlights, plain text, JSON/YAML/TOML and the image formats the image viewer shows. The list lives in one place, `nsh.json`'s `fileTypes`; macOS shows Comonad in Finder's Open With for those types, and double-clicking one opens it. A file opens in a window for its git repository root (or its parent folder outside a repository), with the file open and selected in the tree. A window already showing that folder is reused and brought to the front; another folder opens another window. A path that does not exist shows a quiet notice and changes nothing.

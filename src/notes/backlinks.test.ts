@@ -122,7 +122,7 @@ test("backlinks work in any folder of Markdown notes, outside a vault", async ()
       Vault.close(index.id);
     }
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -185,7 +185,7 @@ test("an alias edit re-resolves unchanged links through the new aliases", async 
     expect(links.some((l) => l.rel === "Other.md")).toBe(true);
   } finally {
     Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -226,7 +226,7 @@ test("a note added in a new folder, changed and renamed updates the index withou
     expect(links.length).toBe(0);
   } finally {
     Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -256,7 +256,7 @@ test("a wikilink and an embed of the same name resolve to different files", asyn
     ]);
   } finally {
     Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -316,7 +316,7 @@ test("renaming a folder back and deleting it leaves no stale reverse-index entri
     expect(check().links).toBe(0);
   } finally {
     Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -407,20 +407,6 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     for (const [kind, ms] of Object.entries(best)) expectWithinBudget(`backlinks refresh: ${kind} one note`, ms, 1000);
     Vault.close(index.id);
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
-
-/** Removes a test folder. */
-async function rm(dir: string): Promise<void> {
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  for (let i = 0; i < entries.length; i += 100) {
-    await Promise.all(
-      entries.slice(i, i + 100).map((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? rm(p) : fs.unlink(p);
-      }),
-    );
-  }
-  await fs.rmdir(dir);
-}

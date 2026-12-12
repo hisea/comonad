@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
-import { removeCopy, WORK, open, test, bestOf, expectWithinBudget, PERF_HEADROOM } from "../testing/testing";
+import { removeCopy, WORK, open, test, bestOf, expectWithinBudget, PERF_HEADROOM, waitFor } from "../testing/testing";
 
 // The worktree switch at the scale the owner reported it: a main worktree and
 // five linked ones (two beside the repository, three agent worktrees under
@@ -43,12 +43,20 @@ beforeAll(async () => {
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   data = path.join(WORK, `switch-data-${stamp}`);
   await fs.mkdir(data, { recursive: true });
-  const built = await fs.stat(path.join(FIXTURE, ".git")).catch(() => null);
-  if (built?.isDirectory()) {
-    root = (await fs.readFile(RESOLVED, "utf8")).trim();
-  } else {
-    root = await GitRepo.fixtureSwitch(FIXTURE, FILES, NORMAL, AGENT);
-    await fs.writeFile(RESOLVED, `${root}\n`);
+  // Another run of the suite may be building the same fixture: one builds, the
+  // others wait for it. RESOLVED is written last, so its presence says the
+  // fixture is complete.
+  const lock = `${FIXTURE}.lock`;
+  await waitFor(() => fs.mkdir(lock).then(() => true, () => false), { timeout: 200_000, what: `the lock ${lock}` });
+  try {
+    if (await fs.stat(RESOLVED).catch(() => null)) {
+      root = (await fs.readFile(RESOLVED, "utf8")).trim();
+    } else {
+      root = await GitRepo.fixtureSwitch(FIXTURE, FILES, NORMAL, AGENT);
+      await fs.writeFile(RESOLVED, `${root}\n`);
+    }
+  } finally {
+    await fs.rmdir(lock);
   }
 }, 240_000);
 
@@ -143,7 +151,9 @@ test("switching back to a worktree shown before shows its tree at once, then ref
 
   // A file the worktree gains while the reader is away: the tree shown when
   // coming back is the one it had, and the refresh that follows brings this.
-  const late = path.join(normal(0), "late.txt");
+  // The fixture is shared with other runs of the suite, so the name is this run's.
+  const lateName = `late-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`;
+  const late = path.join(normal(0), lateName);
   await fs.writeFile(late, "late\n");
 
   await app.press("id:location-pill");
@@ -153,6 +163,6 @@ test("switching back to a worktree shown before shows its tree at once, then ref
   expect(app.shows("id:tree-loading")).toBe(false);
   expect(app.shows("id:file-tree >> text:src")).toBe(true);
   // The refresh follows, so a file added on disk shows.
-  await app.waitFor("id:file-tree >> text:late.txt");
+  await app.waitFor(`id:file-tree >> text:${lateName}`);
   await fs.unlink(late);
 }, 240_000);

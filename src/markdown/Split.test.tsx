@@ -207,16 +207,15 @@ test("the source and the preview scroll together, both ways", async () => {
     // Preview to source: a scroll of the preview brings the source to the
     // same line, so the source's rows show that section's heading.
     await app.scroll("id:markdown-list", 6000);
-    await app.waitUntil(
-      () =>
-        (app.accessibility("id:markdown-list")?.children ?? [])
-          .filter((c) => c.role === "header")
-          .map((c) => c.name)
-          .some((name) => name.startsWith("Section"))
-    );
-    const later = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name).find((name) => name.startsWith("Section"));
-    expect(later).toBeTruthy();
-    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`));
+    // The heading is read again on each look: one read right after the scroll
+    // may be from before the two sides have settled.
+    await app.waitUntil(() => {
+      const later = (app.accessibility("id:markdown-list")?.children ?? [])
+        .filter((c) => c.role === "header")
+        .map((c) => c.name)
+        .find((name) => name.startsWith("Section"));
+      return later !== undefined && app.shows(`id:code-editor >> text:## ${later}`);
+    });
   } finally {
     app.dispose();
     await removeCopy(folder);

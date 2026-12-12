@@ -55,7 +55,7 @@ test("a vault nested below the open folder is found from the opened note", async
     expect(state.resolve("Note", null, note).path).toBe(path.join(vault, "Note.md"));
     state.release();
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -115,10 +115,10 @@ test("notes in different vaults under one window root get different sessions, al
       expect(second.resolve("Other", null, outside2Note).path).toBe(path.join(dir2, "Other.md"));
       second.release();
     } finally {
-      await rm(dir2);
+      await removeCopy(dir2);
     }
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -135,7 +135,7 @@ test("outside a vault, the open folder is indexed even when the note is in a sub
     expect(index.entries.some((e) => e.rel === "notes/Note.md")).toBe(true);
   } finally {
     await Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -254,20 +254,6 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
     expectWithinBudget("vault resolve, per link", resolved.ms / rounds, 1);
     await Vault.close(index!.id);
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
-
-/** Removes a test folder. */
-async function rm(dir: string): Promise<void> {
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  for (let i = 0; i < entries.length; i += 100) {
-    await Promise.all(
-      entries.slice(i, i + 100).map((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? rm(p) : fs.unlink(p);
-      }),
-    );
-  }
-  await fs.rmdir(dir);
-}

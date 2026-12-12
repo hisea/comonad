@@ -496,7 +496,7 @@ test("the version changes when the store changes, and not before anything is wri
 });
 
 test("the store of the app's data directory is where both the app and comonad-mcp look", async () => {
-  const dir = "/tmp/comonad-tests/store-test";
+  const dir = `/tmp/comonad-tests/store-test-${crypto.randomUUID()}`;
   const scope = repoScope("main");
   await saveAnnotations(dir, scope, sample());
   expect((await loadAnnotations(dir, scope)).annotations.length).toBe(3);
