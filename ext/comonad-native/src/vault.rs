@@ -1844,22 +1844,28 @@ fn rewrite_links(
     for cap in markdown_link_re().captures_iter(&visible) {
         let Some(destination) = cap.get(3) else { continue };
         let raw = &text[destination.start()..destination.end()];
-        let Some(path) = markdown_target(root, rel, raw) else { continue };
+        let Some(parsed) = parse_markdown_destination(raw) else { continue };
+        let Some(path) = markdown_target(root, rel, &parsed.target) else { continue };
         if path_key(&path) != old_abs {
             continue;
         }
-        let next = rewritten_destination(raw, rel, new_rel);
-        edits.push((destination.start(), destination.end(), next));
+        let Some((start, end, next)) = rewritten_destination(raw, rel, new_rel) else {
+            continue;
+        };
+        edits.push((destination.start() + start, destination.start() + end, next));
     }
     for cap in reference_def_re().captures_iter(&visible) {
         let Some(destination) = cap.get(2) else { continue };
         let raw = &text[destination.start()..destination.end()];
-        let Some(path) = markdown_target(root, rel, raw) else { continue };
+        let Some(parsed) = parse_markdown_destination(raw) else { continue };
+        let Some(path) = markdown_target(root, rel, &parsed.target) else { continue };
         if path_key(&path) != old_abs {
             continue;
         }
-        let next = rewritten_destination(raw, rel, new_rel);
-        edits.push((destination.start(), destination.end(), next));
+        let Some((start, end, next)) = rewritten_destination(raw, rel, new_rel) else {
+            continue;
+        };
+        edits.push((destination.start() + start, destination.start() + end, next));
     }
     if edits.is_empty() {
         return (text.to_owned(), 0);
@@ -1983,39 +1989,27 @@ fn apply_rename_links(plan: &str) -> Result<VaultLinkUpdate, String> {
     Ok(write_updates(updates))
 }
 
-fn rewritten_destination(raw: &str, rel: &str, new_rel: &str) -> String {
-    let (destination, suffix) = split_destination(raw);
-    let angle = raw.trim_start().starts_with('<');
+/// Where a new destination replaces the old one in `raw`, and what it becomes.
+/// Only the destination changes: `<...>` and a title stay as they were, and a
+/// bare destination that gains spaces is written in `<...>`.
+fn rewritten_destination(
+    raw: &str,
+    rel: &str,
+    new_rel: &str,
+) -> Option<(usize, usize, String)> {
+    let destination = parse_markdown_destination(raw)?;
     let anchor = destination
+        .target
         .find('#')
-        .map(|at| destination[at..].to_string())
+        .map(|at| destination.target[at..].to_string())
         .unwrap_or_default();
     let next = format!("{}{}", relative_link(rel, new_rel), anchor);
-    if angle {
-        format!("<{}>{}", next, suffix)
+    let replacement = if !destination.angled && next.chars().any(char::is_whitespace) {
+        format!("<{}>", next)
     } else {
-        format!("{}{}", next, suffix)
-    }
-}
-
-/// The destination in `raw`, and what follows it (a title), read as
-/// `markdown_destination` reads them: spaces are part of a path unless a title
-/// starts after them, and `<...>` holds a path with its title after it.
-fn split_destination(raw: &str) -> (String, String) {
-    let text = raw.trim();
-    if let Some(rest) = text.strip_prefix('<') {
-        if let Some(end) = rest.find('>') {
-            return (rest[..end].to_string(), rest[end + 1..].to_string());
-        }
-    }
-    let end = text.find(char::is_whitespace).unwrap_or(text.len());
-    let after = &text[end..];
-    let rest = after.trim_start();
-    if rest.is_empty() || rest.starts_with('"') || rest.starts_with('\'') || rest.starts_with('(') {
-        (text[..end].to_string(), after.to_string())
-    } else {
-        (text.to_string(), String::new())
-    }
+        next
+    };
+    Some((destination.start, destination.end, replacement))
 }
 
 fn rel_from_root(root: &str, path: &str) -> String {
@@ -2356,7 +2350,7 @@ fn markdown_link_re() -> &'static Regex {
 fn reference_def_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?m)^ {0,3}\[([^\]\n]+)\]:[ \t]*(\S+)").expect("reference definition regex")
+        Regex::new(r"(?m)^ {0,3}\[([^\]\n]+)\]:[ \t]*(.*)$").expect("reference definition regex")
     })
 }
 
@@ -2379,7 +2373,9 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
     for cap in reference_def_re().captures_iter(&visible) {
         let whole = cap.get(0).expect("whole definition");
         let label = cap[1].trim().to_lowercase();
-        definitions.insert(label, cap[2].trim().to_owned());
+        if let Some(destination) = parse_markdown_destination(&cap[2]) {
+            definitions.insert(label, destination.target);
+        }
         spans.push((whole.start() as u32, whole.end() as u32));
     }
     for cap in wiki_re().captures_iter(&visible) {
@@ -2421,10 +2417,10 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         if cap.get(1).is_some() {
             continue;
         }
-        let Some(destination) = markdown_destination(&cap[3]) else {
+        let Some(destination) = parse_markdown_destination(&cap[3]) else {
             continue;
         };
-        let Some(path) = markdown_target(root, rel, &destination) else {
+        let Some(path) = markdown_target(root, rel, &destination.target) else {
             continue;
         };
         if !is_note_path(&path) {
@@ -2438,7 +2434,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             end,
             key,
             target: RawTarget::Markdown(path),
-            anchor: destination_anchor(&cap[3]),
+            anchor: destination_anchor(&destination.target),
             excerpt,
         });
     }
@@ -2456,10 +2452,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         let Some(destination) = definitions.get(&label.trim().to_lowercase()) else {
             continue;
         };
-        let Some(destination) = markdown_destination(destination) else {
-            continue;
-        };
-        let Some(path) = markdown_target(root, rel, &destination) else {
+        let Some(path) = markdown_target(root, rel, destination) else {
             continue;
         };
         if !is_note_path(&path) {
@@ -2473,7 +2466,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             end,
             key,
             target: RawTarget::Markdown(path),
-            anchor: destination_anchor(&destination),
+            anchor: destination_anchor(destination),
             excerpt,
         });
     }
@@ -2507,10 +2500,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         if cap.get(1).is_some() {
             continue;
         }
-        let Some(destination) = markdown_destination(destination) else {
-            continue;
-        };
-        let Some(path) = markdown_target(root, rel, &destination) else {
+        let Some(path) = markdown_target(root, rel, destination) else {
             continue;
         };
         if !is_note_path(&path) {
@@ -2524,7 +2514,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             end,
             key,
             target: RawTarget::Markdown(path),
-            anchor: destination_anchor(&destination),
+            anchor: destination_anchor(destination),
             excerpt,
         });
     }
@@ -2549,33 +2539,93 @@ fn destination_anchor(destination: &str) -> Option<String> {
     }
 }
 
-fn markdown_destination(raw: &str) -> Option<String> {
+/// A standard Markdown destination, read as CommonMark and Obsidian write
+/// it: `<...>` holds a destination with spaces, or a bare destination ends
+/// where its optional title begins. Obsidian also writes a path with spaces
+/// without brackets, so a bare destination keeps them when no title follows.
+#[derive(Clone, Debug, PartialEq)]
+struct MarkdownDestination {
+    /// Where the destination starts in the text it was parsed from.
+    start: usize,
+    /// Where it ends, before a closing bracket and any title.
+    end: usize,
+    /// The destination itself, with `<...>` stripped and escapes decoded.
+    target: String,
+    /// Whether it was written in `<...>`.
+    angled: bool,
+}
+
+fn parse_markdown_destination(raw: &str) -> Option<MarkdownDestination> {
+    let lead = raw.len() - raw.trim_start().len();
     let text = raw.trim();
     if text.is_empty() {
         return None;
     }
     if let Some(rest) = text.strip_prefix('<') {
-        let end = rest.find('>')?;
-        return Some(percent_decode(&rest[..end]));
+        let close = rest.find('>')?;
+        let target = &rest[..close];
+        if target.is_empty() {
+            return None;
+        }
+        return Some(MarkdownDestination {
+            start: lead + 1,
+            end: lead + 1 + close,
+            target: percent_decode(target),
+            angled: true,
+        });
     }
-    let end = text.find(char::is_whitespace).unwrap_or(text.len());
-    let rest = text[end..].trim_start();
-    // A title (quoted or in parentheses) follows the destination; a space
-    // inside a destination is part of a path, as Obsidian writes it.
-    let destination = if rest.is_empty()
-        || rest.starts_with('"')
-        || rest.starts_with('\'')
-        || rest.starts_with('(')
-    {
-        &text[..end]
-    } else {
-        text
+    let end = bare_destination_end(text);
+    if end == 0 {
+        return None;
+    }
+    Some(MarkdownDestination {
+        start: lead,
+        end: lead + end,
+        target: percent_decode(&text[..end]),
+        angled: false,
+    })
+}
+
+fn bare_destination_end(text: &str) -> usize {
+    if let Some(space) = text.find(char::is_whitespace) {
+        let rest = text[space..].trim_start();
+        if rest.is_empty() || starts_title(rest) {
+            return space;
+        }
+        if let Some(title) = title_start(text) {
+            return text[..title].trim_end().len();
+        }
+    }
+    text.trim_end().len()
+}
+
+fn starts_title(text: &str) -> bool {
+    matches!(text.chars().next(), Some('"' | '\'' | '('))
+}
+
+fn title_start(text: &str) -> Option<usize> {
+    let mut after_space = false;
+    for (at, c) in text.char_indices() {
+        if after_space && starts_title(&text[at..]) && is_title(&text[at..]) {
+            return Some(at);
+        }
+        after_space = c.is_whitespace();
+    }
+    None
+}
+
+fn is_title(text: &str) -> bool {
+    let text = text.trim_end();
+    let Some(open) = text.chars().next() else {
+        return false;
     };
-    if destination.is_empty() {
-        None
-    } else {
-        Some(percent_decode(destination))
-    }
+    let close = match open {
+        '"' => '"',
+        '\'' => '\'',
+        '(' => ')',
+        _ => return false,
+    };
+    text.len() > open.len_utf8() && text.ends_with(close)
 }
 
 fn markdown_target(root: &Path, from_rel: &str, destination: &str) -> Option<String> {
@@ -2967,5 +3017,66 @@ mod tests {
         let text = "[text][target]\n\n[target]: Target.md\n";
         let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
         assert_eq!(links.len(), 1);
+    }
+
+    #[test]
+    fn angled_and_titled_links_are_indexed_and_rewritten() {
+        let text = "[a](<Old Note.md>)\n[b](Old Note.md \"title\")\n[c](<Old Note.md> 'title')\n[d][old]\n\n[old]: <Old Note.md> \"t\"\n";
+        let root = Path::new("/vault");
+        let (links, _) = parse_links(text, root, "Home.md");
+        assert_eq!(links.len(), 4);
+        assert!(links.iter().all(|link| {
+            matches!(&link.target, RawTarget::Markdown(path) if path == "/vault/Old Note.md")
+        }));
+
+        let (next, count) = rewrite_links(
+            text,
+            root,
+            "Home.md",
+            "Old Note.md",
+            "New Note.md",
+            "New Note",
+            &Lookup::default(),
+            "",
+        );
+        assert_eq!(count, 4);
+        assert_eq!(
+            next,
+            "[a](<New Note.md>)\n[b](<New Note.md> \"title\")\n[c](<New Note.md> 'title')\n[d][old]\n\n[old]: <New Note.md> \"t\"\n"
+        );
+    }
+
+    #[test]
+    fn a_bare_titled_link_keeps_its_title_and_becomes_angled_when_needed() {
+        let text = "[read](Old.md \"title\")\n";
+        let root = Path::new("/vault");
+        let (links, _) = parse_links(text, root, "Home.md");
+        assert_eq!(links.len(), 1);
+
+        let (next, count) = rewrite_links(
+            text,
+            root,
+            "Home.md",
+            "Old.md",
+            "New Note.md",
+            "New Note",
+            &Lookup::default(),
+            "",
+        );
+        assert_eq!(count, 1);
+        assert_eq!(next, "[read](<New Note.md> \"title\")\n");
+
+        let (next, count) = rewrite_links(
+            text,
+            root,
+            "Home.md",
+            "Old.md",
+            "New.md",
+            "New",
+            &Lookup::default(),
+            "",
+        );
+        assert_eq!(count, 1);
+        assert_eq!(next, "[read](New.md \"title\")\n");
     }
 }
