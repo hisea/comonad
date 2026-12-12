@@ -632,14 +632,17 @@ export function FileTree(props: {
           if (ref) rows.set(id, { ref, folder: item.folder });
           else rows.delete(id);
         }}
-        onPressDown={(e) => {
+        // The raw touch, not `onPressDown`: on a real host a row that hears
+        // presses takes them from the Tree, which then never selects (and so
+        // never opens) the file. A touch is only heard, never claimed.
+        onTouchStart={(e) => {
           if (id.endsWith(CUT) || id.startsWith(NEW) || props.watch === false) return;
           // A press makes the tree the place the explorer keys act on.
           tree?.focus();
           setEditorFocus(scope(), false);
           setTreeHasFocus(scope(), true);
           rowPressedAt = Date.now();
-          drag = { item: { ...item, id }, start: e.pagePosition };
+          drag = { item: { ...item, id }, start: { x: e.pageX, y: e.pageY } };
           dragging.set(false);
           dropTarget.set(null);
         }}
