@@ -3,6 +3,15 @@
 Product and technical decisions made by the project owner, newest first. They are binding for
 contributors and coding agents: follow them, and propose a change here before working against one.
 
+## 2026-12-12
+
+- **Replace stays in one file.** Find and replace works in the open file only, including
+  Replace All within it, through the editor so it is unsaved until saved and undoable. Folder
+  search finds and opens matches; there is no Replace All across files. This narrows "Editing is a
+  full second use" (2026-12-11) to keep replace simple. The vim mode follows it: `:s` and `:%s`
+  act on the current file only, with no `:cdo`, `:bufdo` or other multi-file substitute, and it has
+  no macros (`q`, `@`).
+
 ## 2026-12-11
 
 - **Editing is a full second use.** Reading stays first, but editing is no longer kept to small
@@ -10,7 +19,8 @@ contributors and coding agents: follow them, and propose a change here before wo
   or auto-save. This replaces "Editing is kept for small changes" (2026-12-09) and the Obsidian
   entry's "Nothing here creates or edits a note" (Markdown notes can now be edited; the vault's
   index and links follow the edits). It covers: file operations in the tree (new, rename, move,
-  duplicate, delete to the trash); find and replace in a file and across the folder; the editor's
+  duplicate, delete to the trash); find and replace in a file (search
+  across the folder finds, it does not replace); the editor's
   full command set (multiple carets, line moves, comments, folding) with VS Code's keys; Markdown
   editing with a source and preview split; a vim mode about as complete as VS Code's Vim extension
   and Zed's vim mode; and keybindings the user can change, from a base keymap of either VS Code or
