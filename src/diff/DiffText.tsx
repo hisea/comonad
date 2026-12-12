@@ -1194,7 +1194,7 @@ export function DiffText(props: {
   const echoes = scrollEchoes<DiffSide>();
   const syncScroll = (from: DiffSide, y: number) => {
     const offset = Math.max(0, y);
-    if (echoes.echoed(from, offset)) return;
+    if (echoes.echoed(from, offset) || !echoes.leads(from, performance.now())) return;
     const target = from === "old" ? "new" : "old";
     // Already there, or already asked to go there: no report would come back.
     if ((target === "old" ? scrollOld() : scrollNew()) === offset) return;

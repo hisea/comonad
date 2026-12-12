@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { scrollEchoes } from "./scrollEcho";
+import { LEAD_HOLD_MS, scrollEchoes } from "./scrollEcho";
 
 test("late reports of earlier asks are echoes, so the two sides never ping-pong", () => {
   const echoes = scrollEchoes<"new">();
@@ -23,4 +23,15 @@ test("reports the editor merged into one pass over the earlier asks", () => {
   for (const y of [10, 20, 30]) echoes.asked("new", y);
   expect(echoes.echoed("new", 30)).toBe(true);
   expect(echoes.echoed("new", 10)).toBe(false);
+});
+
+test("the side the reader scrolls keeps the lead, so a stray report cannot pull it back", () => {
+  const echoes = scrollEchoes<"old" | "new">();
+  expect(echoes.leads("new", 1000)).toBe(true);
+  expect(echoes.leads("old", 1000 + LEAD_HOLD_MS - 1)).toBe(false);
+  // Each of the lead side's own reports holds it anew.
+  expect(echoes.leads("new", 1100)).toBe(true);
+  expect(echoes.leads("old", 1100 + LEAD_HOLD_MS - 1)).toBe(false);
+  // Once it rests, the reader may take the other side.
+  expect(echoes.leads("old", 1100 + LEAD_HOLD_MS)).toBe(true);
 });
