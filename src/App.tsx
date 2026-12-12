@@ -1,4 +1,4 @@
-import { batch, Clipboard, cleanup, colorScheme, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
+import { batch, Clipboard, cleanup, colorScheme, computed, effect, host, keymap, lifecycle, mount, Notifications, reduceMotion, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
@@ -2295,7 +2295,7 @@ effect(() => {
   };
   Scrollbar.setTheme({
     mode: "hover",
-    motion: { enter: 140, exit: 140, idle: 900 },
+    motion: reduceMotion() ? undefined : { enter: 140, exit: 140, idle: 900 },
     vertical: customVerticalScrollbarSuppressed() ? null : look,
     horizontal: { ...look, class: "h-2 px-0.5 pb-0.5" },
   });
