@@ -492,6 +492,14 @@ function DiffTextEditor(props: {
   );
 }
 
+/** The wrapper the view measures its content's origin through, exposed for its test's spies. */
+export interface DiffMeasureWrapper {
+  measure(): Promise<{
+    pagePosition: { x: number; y: number };
+    bounds: { size: { width: number; height: number } };
+  } | null>;
+}
+
 /** What the app's diff view offers its pane. */
 export interface DiffTextRef {
   readonly node: { focus(): void };
@@ -731,11 +739,16 @@ export function DiffText(props: {
     size: { width: number; height: number };
   }) => void;
   onRef?: (ref: DiffTextRef) => void;
-  /** The scroll path's timing, for its test: synchronous handler work and measures. */
-  onScrollWork?: (work: { calls: number; maxMs: number; measures: number }) => void;
+  /** Every scroll handler call's synchronous cost, for its test: the last call and the worst so far. */
+  onScrollWork?: (work: { calls: number; lastMs: number; maxMs: number }) => void;
+  /** The handles the view measures through, for its test to spy on before scrolling. */
+  onMeasureHandles?: (handles: {
+    editor: (side: DiffSide) => EditorRef | undefined;
+    wrapper: DiffMeasureWrapper | undefined;
+  }) => void;
 }) {
   const result = signal<NativeDiff | null>(null);
-  const scrollWork = { calls: 0, maxMs: 0, measures: 0 };
+  const scrollWork = { calls: 0, lastMs: 0, maxMs: 0 };
   const reportScrollWork = () => props.onScrollWork?.({ ...scrollWork });
   const expanded = signal<ExpandedGaps>(new Map());
   const selected = signal<DiffLineRange | null>(null);
@@ -747,14 +760,8 @@ export function DiffText(props: {
   const viewport = signal(0);
   const origin = signal({ unified: 0, old: 0, new: 0 });
   const editorReady = signal(0);
-  let wrapper:
-    | {
-        measure(): Promise<{
-          pagePosition: { x: number; y: number };
-          bounds: { size: { width: number; height: number } };
-        } | null>;
-      }
-    | undefined;
+  const wrapperReady = signal(0);
+  let wrapper: DiffMeasureWrapper | undefined;
   const topLine = signal(0);
   let pending: Promise<NativeDiff> | null = null;
   let currentKey = "";
@@ -988,8 +995,6 @@ export function DiffText(props: {
     work: number,
     tries = 0,
   ) => {
-    scrollWork.measures++;
-    reportScrollWork();
     const w = wrapper;
     if (!at || !w || table.rows.length === 0) return;
     const row = table.rows.find((r) => r.kind !== "removed" && r.line === 0);
@@ -1196,12 +1201,31 @@ export function DiffText(props: {
     if (side !== "unified") syncScroll(side, e.offset.y);
     const elapsed = performance.now() - started;
     scrollWork.calls++;
+    scrollWork.lastMs = elapsed;
     if (elapsed > scrollWork.maxMs) scrollWork.maxMs = elapsed;
     reportScrollWork();
   };
 
+  // The handles the test spies on, once the refs exist: any added measurement
+  // call on the scroll path goes through them and fails the test.
+  effect(() => {
+    editorReady();
+    wrapperReady();
+    props.onMeasureHandles?.({
+      editor: (side) => (side === "old" ? oldEditor : newEditor),
+      wrapper,
+    });
+  });
+
   return (
-    <View testID={props.testID ?? "diff-view"} ref={(at) => (wrapper = at)} class="relative flex-1">
+    <View
+      testID={props.testID ?? "diff-view"}
+      ref={(at) => {
+        wrapper = at;
+        wrapperReady.set(wrapperReady() + 1);
+      }}
+      class="relative flex-1"
+    >
       <If when={props.layout === "split"}>
         <View class="flex-1 flex-row">
           <View class="relative flex-1 border-r border-border">
