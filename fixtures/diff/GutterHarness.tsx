@@ -48,7 +48,7 @@ mount(() => (
         )}
       </If>
       <If when={STATS}>
-        <View class="absolute right-2 top-2 z-20">
+        <View class="absolute left-2 top-2 z-20">
           <Button
             testID="show-gutter-stats"
             onPress={() => workText.set(`${work.calls}|${work.maxMs}|${work.measures}`)}

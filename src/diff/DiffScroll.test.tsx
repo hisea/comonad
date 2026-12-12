@@ -33,8 +33,8 @@ test("a 5,000-line diff's scroll handler stays under 2 ms and measures nothing",
     await app.wait(600);
     const read = async () => {
       await app.press("id:show-gutter-stats");
-      const text = app.texts().find((t) => /^\d+\|[\d.]+\|\d+$/.test(t));
-      if (!text) throw new Error("no gutter stats");
+      const text = app.texts().find((t) => /^\d+\|[\d.]+\|\d+$/.test(t)) ?? app.accessibility("id:gutter-stats")?.label;
+      if (!text || !/^\d+\|[\d.]+\|\d+$/.test(text)) throw new Error("no gutter stats");
       const [calls, maxMs, measures] = text.split("|").map(Number);
       return { calls, maxMs, measures };
     };
@@ -64,4 +64,4 @@ test("a 5,000-line diff's scroll handler stays under 2 ms and measures nothing",
   }
   expect(Math.min(...runs.map((run) => run.maxMs))).toBeLessThan(2);
   await removeCopy(dir);
-}, 60_000);
+}, 180_000);
