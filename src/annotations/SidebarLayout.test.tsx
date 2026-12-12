@@ -25,20 +25,27 @@ function native(root: string, data: string) {
   };
 }
 
-/** Opens the fixture with one pending annotation (or none) and the Annotations panel showing. */
-async function openPanel(name: string, withNote: boolean): Promise<{ app: App; dir: string; data: string }> {
+/** Opens the fixture with one annotation (pending or already sent) or none, and the Annotations panel showing. */
+async function openPanel(
+  name: string,
+  withNote: boolean,
+  status: "pending" | "sent" = "pending",
+): Promise<{ app: App; dir: string; data: string }> {
   const dir = await copyFixture(name);
   const data = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   await fs.mkdir(data, { recursive: true });
   if (withNote) {
     const text = await fs.readFile(path.join(dir, "src/main.rs"), "utf8");
-    const note = createAnnotation({
-      id: "sidebar-note",
-      path: "src/main.rs",
-      text,
-      range: { start: { line: 2, column: 0 }, end: { line: 2, column: 28 } },
-      content: { kind: "comment", text: "Why a String?" },
-    });
+    const note = {
+      ...createAnnotation({
+        id: "sidebar-note",
+        path: "src/main.rs",
+        text,
+        range: { start: { line: 2, column: 0 }, end: { line: 2, column: 28 } },
+        content: { kind: "comment", text: "Why a String?" },
+      }),
+      status,
+    };
     await saveAnnotations(`${data}/annotations`, await resolveScope(dir), [note]);
   }
   const app = await open("../App.tsx", {
@@ -143,6 +150,26 @@ for (const width of [220, 480]) {
     }
   });
 }
+
+test("a sent annotation's row keeps its status text whole at the minimum width", async () => {
+  const { app, dir, data } = await openPanel("sidebar-layout-sent", true, "sent");
+  try {
+    await setWidth(app, 220);
+    expect(app.texts()).toContain("sent");
+    // The action buttons are icons, so the row's own text is not squeezed.
+    const row = app.layout("id:panel:src/main.rs:3")!;
+    const sent = app.layout("id:sent:src/main.rs:3")!;
+    expect(sent.clipped).toBe(false);
+    expect(sent.width).toBeGreaterThanOrEqual(20);
+    expect(row.width).toBeGreaterThanOrEqual(140);
+    expect(app.layout("id:unsend:src/main.rs:3")!.width).toBeLessThanOrEqual(30);
+    expect(app.layout("id:resolve:src/main.rs:3")!.width).toBeLessThanOrEqual(30);
+  } finally {
+    app.dispose();
+    await removeCopy(dir);
+    await removeCopy(data);
+  }
+});
 
 test("with nothing to copy the action stays one line and the reason is its tooltip", async () => {
   const { app, dir, data } = await openPanel("sidebar-layout-empty", false);

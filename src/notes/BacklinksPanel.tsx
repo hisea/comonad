@@ -19,7 +19,7 @@ function Excerpt(props: { text: string; start: number; end: number; testID?: str
   const match = () => props.text.slice(props.start, props.end);
   const after = () => props.text.slice(props.end);
   return (
-    <Text testID={props.testID} class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+    <Text testID={props.testID} class="min-w-0 line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
       {before()}
       <Text class="font-medium text-blue-600 dark:text-blue-400">{match()}</Text>
       {after()}

@@ -722,17 +722,17 @@ export function AnnotationsPanel(props: {
                           onPress={() => props.onSelect(a())}
                           class={`min-w-0 flex-1 gap-0.5 overflow-hidden rounded-sm px-2 py-1 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
                         >
-                          <View class="min-w-0 flex-row gap-1.5">
-                            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
-                            <Text class={`text-(length:--text-xs) leading-[1.3333] ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
+                          <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+                            <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
+                            <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
                             <If when={a().status === "sent"}>
-                              <Text testID={`sent:${rowId(a())}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">sent</Text>
+                              <Text testID={`sent:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">sent</Text>
                             </If>
                             <If when={isHandled(a())}>
-                              <Text testID={`handled:${rowId(a())}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">handled</Text>
+                              <Text testID={`handled:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">handled</Text>
                             </If>
                             <If when={props.notes.stale().has(a().id)}>
-                              <Text class="text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
+                              <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
                             </If>
                           </View>
                           <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
@@ -740,30 +740,30 @@ export function AnnotationsPanel(props: {
                           </Text>
                         </Button>
                         <If when={a().status === "sent"}>
-                          <SmallButton
+                          <IconButton
                             testID={`unsend:${rowId(a())}`}
-                            label="Pending"
-                            accessibilityLabel="Set back to pending"
+                            name="arrow-left"
+                            label="Set back to pending"
                             onPress={() => props.notes.setStatus([a().id], "pending")}
                           />
-                          <SmallButton
+                          <IconButton
                             testID={`resolve:${rowId(a())}`}
-                            label="Handled"
-                            accessibilityLabel="Mark handled"
+                            name="check"
+                            label="Mark handled"
                             onPress={() => props.notes.setStatus([a().id], "resolved")}
                           />
                         </If>
                         <If when={isHandled(a())}>
-                          <SmallButton
+                          <IconButton
                             testID={`panel-reopen:${rowId(a())}`}
-                            label="Reopen"
-                            accessibilityLabel="Reopen handled annotation"
+                            name="refresh-cw"
+                            label="Reopen handled annotation"
                             onPress={() => props.notes.reopen(a().id)}
                           />
-                          <SmallButton
+                          <IconButton
                             testID={`panel-delete:${rowId(a())}`}
-                            label="Delete"
-                            accessibilityLabel="Delete handled annotation"
+                            name="x"
+                            label="Delete handled annotation"
                             onPress={() => props.notes.remove(a().id)}
                           />
                         </If>

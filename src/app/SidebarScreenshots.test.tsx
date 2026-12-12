@@ -21,6 +21,22 @@ const FOLDER = path.join(ROOT, "fixtures/sample");
 
 type App = Awaited<ReturnType<typeof open>>;
 
+/** The commit a loose or packed ref names. */
+async function refCommit(common: string, ref: string): Promise<string> {
+  try {
+    return (await fs.readFile(path.join(common, ref), "utf8")).trim();
+  } catch {
+    // Git's maintenance packs loose refs into packed-refs.
+    const packed = await fs.readFile(path.join(common, "packed-refs"), "utf8");
+    for (const line of packed.split("\n")) {
+      if (line === "" || line.startsWith("#") || line.startsWith("^")) continue;
+      const [commit, name] = line.trim().split(/\s+/);
+      if (name === ref) return commit;
+    }
+    throw new Error(`cannot find ${ref}`);
+  }
+}
+
 /** The folder's annotation scope, read from the worktree's `.git` file and refs (no native module in a test file on the host). */
 async function worktreeScope(folder: string): Promise<Scope> {
   const dot = path.join(ROOT, ".git");
@@ -48,7 +64,7 @@ async function worktreeScope(folder: string): Promise<Scope> {
     };
   }
   const ref = head.replace(/^ref:\s*/, "");
-  const commit = (await fs.readFile(path.join(common, ref), "utf8")).trim();
+  const commit = await refCommit(common, ref);
   return {
     state: "ok",
     message: "",
