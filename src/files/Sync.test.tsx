@@ -71,7 +71,7 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
   await app.waitUntil(() => app.value("id:code-editor") === text);
 
   await fs.unlink(file);
-  await app.waitFor("label:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("label:Deleted or renamed on disk: showing the last text read");
   expect(app.value("id:code-editor")).toBe(text);
   // It stays: it does not go away by itself.
   await app.wait(1500);
@@ -79,7 +79,7 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
 
   // Re-created as it was: in step again, no notice.
   await fs.writeFile(file, text);
-  await app.waitFor("id:status:changed", { state: "gone", timeout: 1000 });
+  await app.waitFor("id:status:changed", { state: "gone" });
   expect(app.value("id:code-editor")).toBe(text);
   await removeCopy(dir);
 });
@@ -90,7 +90,7 @@ test("the gone notice goes when another file is opened", async () => {
   await app.press("text:README.md");
   await app.waitFor("id:markdown-view");
   await fs.rename(`${dir}/README.md`, `${dir}/README.old.md`);
-  await app.waitFor("id:status:changed", { timeout: 1000 });
+  await app.waitFor("id:status:changed");
   await app.press("text:Zeta.toml");
   await app.waitFor("id:status:changed", { state: "gone" });
   await removeCopy(dir);
@@ -106,9 +106,9 @@ test("the tree follows the disk, keeping open folders and the selection, and mar
 
   await fs.writeFile(`${dir}/src/added.rs`, "fn added() {}\n");
   await fs.unlink(`${dir}/Zeta.toml`);
-  await app.waitFor("text:added.rs", { timeout: 3000 });
-  await app.waitFor("text:Zeta.toml", { state: "gone", timeout: 3000 });
-  await app.waitFor("id:recent:added.rs", { timeout: 3000 });
+  await app.waitFor("text:added.rs");
+  await app.waitFor("text:Zeta.toml", { state: "gone" });
+  await app.waitFor("id:recent:added.rs");
 
   // Still expanded, still selected.
   expect(app.shows("text:main.rs")).toBe(true);

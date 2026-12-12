@@ -130,10 +130,10 @@ test("the panel follows a note added and renamed on disk within a second", async
     await app.waitFor("id:backlinks-panel");
     await app.waitFor("id:backlink-group:Home.md");
     await fs.writeFile(path.join(dir, "New.md"), "# New\n\n[[Note With Spaces]]\n");
-    await app.waitFor("id:backlink-group:New.md", { timeout: 3000 });
+    await app.waitFor("id:backlink-group:New.md");
     await fs.rename(path.join(dir, "New.md"), path.join(dir, "Renamed.md"));
-    await app.waitFor("id:backlink-group:Renamed.md", { timeout: 3000 });
-    await app.waitFor("id:backlink-group:New.md", { state: "gone", timeout: 3000 });
+    await app.waitFor("id:backlink-group:Renamed.md");
+    await app.waitFor("id:backlink-group:New.md", { state: "gone" });
   } finally {
     await removeCopy(dir);
   }

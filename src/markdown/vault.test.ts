@@ -10,37 +10,15 @@ import {
   test,
   bestOf,
   expectWithinBudget,
+  waitFor,
+  refreshUntil,
 } from "../testing/testing";
 import { vaultFor, isImageName, type VaultState } from "./vault";
-
-/** Waits until `ready`, or fails after five seconds. */
-async function until(ready: () => boolean, ms = 5000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!ready()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
-
-/** Refreshes until `done` holds or five seconds pass, as the app's half-second polling does. */
-async function refreshed(
-  id: string,
-  done: (change: Awaited<ReturnType<typeof Vault.refresh>>) => boolean,
-  ms = 5000,
-): Promise<Awaited<ReturnType<typeof Vault.refresh>>> {
-  const end = Date.now() + ms;
-  let change = await Vault.refresh(id);
-  while (!done(change) && Date.now() < end) {
-    await new Promise((r) => setTimeout(r, 50));
-    change = await Vault.refresh(id);
-  }
-  return change;
-}
 
 /** A vault state whose index is there. */
 async function loaded(file: string): Promise<VaultState> {
   const state = vaultFor(path.dirname(file), file);
-  await until(() => state.version() > 0);
+  await waitFor(() => state.version() > 0);
   return state;
 }
 
@@ -72,7 +50,7 @@ test("a vault nested below the open folder is found from the opened note", async
     await Vault.close(index.id);
 
     const state = vaultFor(dir, note);
-    await until(() => state.version() > 0);
+    await waitFor(() => state.version() > 0);
     expect(state.root).toBe(vault);
     expect(state.resolve("Note", null, note).path).toBe(path.join(vault, "Note.md"));
     state.release();
@@ -97,7 +75,7 @@ test("notes in different vaults under one window root get different sessions, al
   try {
     // Outside first, released, then the vault before its 500 ms timer fires.
     const outside = vaultFor(dir, outsideNote);
-    await until(() => outside.version() > 0);
+    await waitFor(() => outside.version() > 0);
     expect(outside.root).toBe(dir);
     expect(outside.resolve("Other", null, outsideNote).path).toBe(path.join(dir, "Other.md"));
     outside.release();
@@ -105,7 +83,7 @@ test("notes in different vaults under one window root get different sessions, al
     const inside = vaultFor(dir, vaultNote);
     expect(inside).not.toBe(outside);
     expect(inside.root).toBe(vault);
-    await until(() => inside.version() > 0);
+    await waitFor(() => inside.version() > 0);
     expect(inside.resolve("Note", null, vaultNote).path).toBe(path.join(vault, "Note.md"));
 
     // A second note in the same vault shares the session.
@@ -126,14 +104,14 @@ test("notes in different vaults under one window root get different sessions, al
     await fs.writeFile(path.join(dir2, "Other.md"), "# Other\n");
     try {
       const first = vaultFor(dir2, vault2Note);
-      await until(() => first.version() > 0);
+      await waitFor(() => first.version() > 0);
       expect(first.root).toBe(vault2);
       first.release();
 
       const second = vaultFor(dir2, outside2Note);
       expect(second).not.toBe(first);
       expect(second.root).toBe(dir2);
-      await until(() => second.version() > 0);
+      await waitFor(() => second.version() > 0);
       expect(second.resolve("Other", null, outside2Note).path).toBe(path.join(dir2, "Other.md"));
       second.release();
     } finally {
@@ -221,10 +199,10 @@ test("the index follows files added while the folder is open", async () => {
   const index = await Vault.index(dir, "");
   try {
     await fs.writeFile(path.join(dir, "New Note.md"), "# New\n");
-    const change = await refreshed(index.id, (c) => c.entries.some((e) => e.rel === "New Note.md"));
+    const change = await refreshUntil(() => Vault.refresh(index.id), (c) => c.entries.some((e) => e.rel === "New Note.md"));
     expect(change.entries.some((e) => e.rel === "New Note.md")).toBe(true);
     await fs.unlink(path.join(dir, "New Note.md"));
-    const again = await refreshed(index.id, (c) => c.removed.includes("New Note.md"));
+    const again = await refreshUntil(() => Vault.refresh(index.id), (c) => c.removed.includes("New Note.md"));
     expect(again.removed).toContain("New Note.md");
   } finally {
     await Vault.close(index.id);
@@ -262,8 +240,7 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
         if (index) await Vault.close(index.id);
       },
     });
-    index = indexed.result;
-    expect(index.entries.length).toBe(count);
+    expect(index!.entries.length).toBe(count);
     // The budget the task sets.
     expectWithinBudget(`vault index: ${count} notes`, indexed.ms, 1000);
 
@@ -275,7 +252,7 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
       }
     });
     expectWithinBudget("vault resolve, per link", resolved.ms / rounds, 1);
-    await Vault.close(index.id);
+    await Vault.close(index!.id);
   } finally {
     await rm(dir);
   }

@@ -226,7 +226,7 @@ test("a file recreated on disk while Keep mine's confirmation is open is not wri
   await app.waitFor("id:status:conflict");
 
   await app.press("id:keep-mine");
-  await app.waitFor("id:save-notice", { timeout: 3000 });
+  await app.waitFor("id:save-notice");
   expect(await fs.readFile(file, "utf8")).toBe(THEIRS);
   // Still in conflict, now with the new file, and the edit stays.
   await app.waitFor("id:status:conflict");
@@ -294,7 +294,7 @@ test("a change on disk back to where the edits began ends the conflict", async (
   const { app, dir, file } = await openNotes("state-back");
   await conflict(app, file);
   await fs.writeFile(file, NOTES);
-  await app.waitFor("id:status:unsaved", { timeout: 1000 });
+  await app.waitFor("id:status:unsaved");
   expect(app.shows("id:conflict-bar")).toBe(false);
   expect(editor(app)).toBe(NOTES + "Mine.");
   await removeCopy(dir);
@@ -303,11 +303,11 @@ test("a change on disk back to where the edits began ends the conflict", async (
 test("changed on disk without edits: reloaded, then in step again", async () => {
   const { app, dir, file } = await openNotes("state-reload");
   await fs.writeFile(file, THEIRS);
-  await app.waitFor("id:status:changed", { timeout: 1000 });
+  await app.waitFor("id:status:changed");
   expect(app.accessibility("id:status:changed")?.label).toBe("Changed on disk: reloaded");
   expect(editor(app)).toBe(THEIRS);
   expect(app.shows("id:conflict-bar")).toBe(false);
-  await app.waitFor("id:status:inStep", { timeout: 5000 });
+  await app.waitFor("id:status:inStep");
   await removeCopy(dir);
 });
 

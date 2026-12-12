@@ -98,7 +98,7 @@ test("with nothing pending, Copy for agent is disabled and says why", async () =
 
   // One pending annotation enables it.
   await annotate(app, 2, "m", "Why a String?");
-  await app.waitUntil(() => app.enabled("id:copy-for-agent"), { timeout: 2000 });
+  await app.waitUntil(() => app.enabled("id:copy-for-agent"));
   await removeCopy(dir);
 });
 

@@ -53,4 +53,4 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
   } finally {
     Picker.finish(id);
   }
-}, 60_000);
+});

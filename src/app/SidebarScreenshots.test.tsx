@@ -147,7 +147,7 @@ for (const scheme of ["light", "dark"] as const) {
         await app.waitFor("id:file-tree");
         await app.press("id:toggle-annotations");
         await app.waitFor("id:annotations-panel");
-        await app.waitUntil(() => app.texts().includes("1 pending"), { timeout: 5000 });
+        await app.waitUntil(() => app.texts().includes("1 pending"));
         await setWidth(app, width);
         await app.wait(600);
         try {

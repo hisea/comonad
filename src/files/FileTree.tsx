@@ -909,10 +909,12 @@ export function FileTree(props: {
           openMenu(selectedItem(), e.pagePosition);
         }}
         onAction={(e) => {
-          // Return on a file renames it on macOS. (A double press reports it
-          // too, right after the press that selected the row.)
+          // Return on a file renames it on macOS. A double press reports it
+          // too. While the explorer keys are the tree's, Return is their
+          // binding, so this is a press: the time since it alone does not say
+          // so, as opening the file in between can take longer on a busy machine.
           const id = e.id;
-          if (platform.os !== "macos" || Date.now() - rowPressedAt < 300) return;
+          if (platform.os !== "macos" || treeKeysActive() || Date.now() - rowPressedAt < 300) return;
           if (!id || folders.has(id) || id.endsWith(CUT) || id.startsWith(NEW) || id.startsWith(RENAME)) return;
           selected.set(id);
           beginRename(id);

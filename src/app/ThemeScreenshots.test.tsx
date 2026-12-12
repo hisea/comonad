@@ -79,7 +79,7 @@ for (const variant of VARIANTS) {
       await app.waitFor("id:quick-input");
       await app.type("id:quick-input", path.basename(variant.file));
       await app.keyboard.press("enter");
-      await app.waitFor(variant.file.endsWith(".md") ? "id:markdown-view" : "id:code-editor", { timeout: 8000 });
+      await app.waitFor(variant.file.endsWith(".md") ? "id:markdown-view" : "id:code-editor");
       if (variant.theme !== "paper") {
         await app.press("id:toggle-search");
         await app.waitFor("id:search-files-panel");

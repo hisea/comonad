@@ -1,7 +1,16 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK, open, test, bestOf, expectWithinBudget } from "../testing/testing";
+import {
+  copyFixture,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+  waitFor,
+} from "../testing/testing";
 import { settingKeys } from "./settings";
 import { SETTING_ROWS } from "./settingsSchema";
 import { filterFontChoices, fontChoices } from "./FontPicker";
@@ -68,16 +77,17 @@ async function untilSaved(
   data: string,
   check: (values: Record<string, unknown>) => boolean,
 ): Promise<void> {
-  const end = Date.now() + 5000;
-  while (Date.now() < end) {
-    try {
-      if (check(await saved(data))) return;
-    } catch {
-      // Not written yet, or between two writes: look again.
-    }
-    await app.wait(25);
-  }
-  throw new Error(`settings.json did not match: ${await saved(data).then((v) => JSON.stringify(v))}`);
+  await waitFor(
+    async () => {
+      try {
+        return check(await saved(data));
+      } catch {
+        // Not written yet, or between two writes: look again.
+        return false;
+      }
+    },
+    { app, what: "settings.json matching" },
+  );
 }
 
 async function part(app: App, name: string): Promise<void> {

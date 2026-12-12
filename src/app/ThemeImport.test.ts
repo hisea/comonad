@@ -94,7 +94,7 @@ test("an imported theme colors the code and the UI, and settings select it", asy
   expect(app.spanStyle("id:code-editor >> text:fn >> nth=0").color).toBe("#ff8800ff");
   app.dispose();
   await removeCopy(data);
-}, 60_000);
+});
 
 test("Settings lists an invalid theme file with the reason", async () => {
   const data = await tempData("theme-invalid-file");

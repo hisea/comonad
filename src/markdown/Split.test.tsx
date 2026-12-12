@@ -199,7 +199,7 @@ test("the source and the preview scroll together, both ways", async () => {
     await app.scroll("id:code-editor", 6000);
     // The preview follows a frame or so later; a loaded machine may take
     // longer than a fixed wait.
-    await app.waitUntil(() => !app.shows("id:markdown-list >> text:A long plan"), { timeout: 10_000 });
+    await app.waitUntil(() => !app.shows("id:markdown-list >> text:A long plan"));
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();
@@ -212,12 +212,11 @@ test("the source and the preview scroll together, both ways", async () => {
         (app.accessibility("id:markdown-list")?.children ?? [])
           .filter((c) => c.role === "header")
           .map((c) => c.name)
-          .some((name) => name.startsWith("Section")),
-      { timeout: 10_000 },
+          .some((name) => name.startsWith("Section"))
     );
     const later = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name).find((name) => name.startsWith("Section"));
     expect(later).toBeTruthy();
-    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`), { timeout: 10_000 });
+    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`));
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -236,7 +235,7 @@ test("find works in split, with the source's editor stepping the matches", async
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-bar");
     await app.type("id:find-input", "Section 5: the parser work");
-    await app.waitUntil(() => app.texts().some((t) => /\d+ of \d+/.test(t)), { timeout: 3000 });
+    await app.waitUntil(() => app.texts().some((t) => /\d+ of \d+/.test(t)));
     expect(app.texts().some((t) => /1 of \d+/.test(t))).toBe(true);
     // Going to a match scrolls the source to it; the preview follows.
     await app.keyboard.press("enter");

@@ -181,7 +181,7 @@ test("a deletion keeps its red text and strike over highlighted tokens", async (
     await app.waitFor("id:annotation-form", { state: "gone" });
     await app.waitFor("id:annotated:one.rs");
 
-    await app.waitUntil(() => app.spanStyle(keyword).color !== tokenColor, { timeout: 3000 });
+    await app.waitUntil(() => app.spanStyle(keyword).color !== tokenColor);
     expect(app.spanStyle(keyword).lineThrough).toBe(true);
   } finally {
     app.dispose();
@@ -219,7 +219,7 @@ test("the Markdown harness gives code blocks giallo's colors", async () => {
   });
   await app.waitFor("id:markdown-view");
   const code = 'fn main() {\n    let answer = 42;\n    println!("The answer is {answer}");\n}';
-  await app.waitUntil(() => app.spanStyle(`text:${code}`).color === "#0000ffff", { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle(`text:${code}`).color === "#0000ffff");
   expect(app.spanStyle(`text:${code}`).color).toBe("#0000ffff");
   app.dispose();
 });
@@ -230,11 +230,11 @@ test("an annotated rendered code block keeps its inline annotation marks", async
     width: 800,
     height: 400,
   });
-  await app.waitUntil(() => app.spanStyle("text:fn").color === "#ff0000ff", { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle("text:fn").color === "#ff0000ff");
   const style = app.spanStyle("text:fn");
   expect(style.color).toBe("#ff0000ff");
   expect(style.lineThrough).toBe(true);
-  await app.waitUntil(() => app.spanStyle("text: main() {}").color === "#000000ff", { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle("text: main() {}").color === "#000000ff");
   app.dispose();
 });
 
@@ -249,7 +249,7 @@ test("unstyled rendered Markdown code uses the highlighter theme's foreground", 
     host: { params: { file: path.join(dir, "plain.md"), root: dir, engine: "giallo" } },
   });
   await app.waitFor("text:plain identifier");
-  await app.waitUntil(() => app.spanStyle("text:plain identifier").color === "#000000ff", { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle("text:plain identifier").color === "#000000ff");
   expect(app.spanStyle("text:plain identifier").color).toBe("#000000ff");
   app.dispose();
   await removeCopy(dir);

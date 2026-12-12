@@ -76,15 +76,15 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:toggle-annotations");
     await app.waitFor("id:annotations-panel");
     await app.waitFor("label:Annotations of main");
-    await app.waitUntil(() => app.texts().includes("2 pending"), { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().includes("2 pending"));
 
     // The agent's branch, browsed read-only from the same worktree, has its own set.
     await app.press("id:location-pill");
     await app.waitFor("id:location-branch:agent");
     await app.press("id:location-branch:agent");
-    await app.waitFor("id:branch-banner", { timeout: 15000 });
-    await app.waitFor("label:Annotations of agent", { timeout: 5000 });
-    await app.waitUntil(() => app.texts().includes("1 pending"), { timeout: 10_000 });
+    await app.waitFor("id:branch-banner");
+    await app.waitFor("label:Annotations of agent");
+    await app.waitUntil(() => app.texts().includes("1 pending"));
     expect(app.texts()).toContain("On the agent branch.");
     expect(app.texts()).not.toContain("On the main branch.");
 
@@ -93,7 +93,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:copy-for-agent");
     // The notice of an earlier copy may still be on screen: wait for the
     // clipboard itself to hold this copy.
-    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `agent`, commit `"), { timeout: 10_000 });
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `agent`, commit `"));
     const onAgent = app.clipboard() ?? "";
     expect(onAgent).toContain("Branch `agent`, commit `");
     expect(onAgent).toContain("Comment on line 2");
@@ -111,7 +111,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     expect(app.texts()).toContain("2 pending");
     expect(app.texts()).toContain("Main's worktree is dirty.");
     await app.press("id:copy-for-agent");
-    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `main`, commit `"), { timeout: 10_000 });
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Branch `main`, commit `"));
     const onMainAgain = app.clipboard() ?? "";
     expect(onMainAgain).toContain("Branch `main`, commit `");
     expect(onMainAgain).toContain("Main's worktree is dirty.");

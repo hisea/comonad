@@ -14,7 +14,7 @@ import {
   test,
   bestOf,
   expectWithinBudget,
-  waitFor,
+  refreshUntil,
 } from "../testing/testing";
 
 function note(name: string): string {
@@ -29,8 +29,7 @@ async function refreshWithin(
   done: (change: VaultChange) => boolean,
 ): Promise<{ change: VaultChange; elapsed: number }> {
   const started = performance.now();
-  let change!: VaultChange;
-  await waitFor(async () => done((change = await Vault.refresh(id))), { what: "the vault following the change" });
+  const change = await refreshUntil(() => Vault.refresh(id), done);
   return { change, elapsed: performance.now() - started };
 }
 

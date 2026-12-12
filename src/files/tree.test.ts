@@ -141,4 +141,4 @@ test("a 12,000-entry directory lists and polls in under 200 ms, and an idle poll
     }
     await fs.rmdir(dir);
   }
-}, 120_000);
+});

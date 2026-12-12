@@ -201,7 +201,7 @@ test("on a reload, annotations follow their text; stale ones go to the bar, wher
   const text = await fs.readFile(file, "utf8");
   const edited = "// one\n// two\n" + text.replace('greet("agent")', 'greet("user")');
   await fs.writeFile(file, edited);
-  await app.waitUntil(() => app.value("id:code-editor") === edited, { timeout: 2000 });
+  await app.waitUntil(() => app.value("id:code-editor") === edited);
 
   await app.waitFor("id:annotation:5");
   expect(app.shows("id:annotation:3")).toBe(false);

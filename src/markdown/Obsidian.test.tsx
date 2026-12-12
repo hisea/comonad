@@ -39,7 +39,7 @@ async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
 /** Scrolls Home to its end, so the list mounts every row the tests read there. */
 async function toEnd(app: App): Promise<void> {
   await app.scroll("id:markdown-list", 10_000);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")), { timeout: 10_000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")));
 }
 
 function top(app: App, selector: string): number {
@@ -169,7 +169,7 @@ test("a wikilink opens its note; a missing one is dimmed and says so", async () 
 test("a tag opens Search in Files with the tag", async () => {
   const app = await openHome();
   await app.scroll("id:markdown-list", 10_000);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")), { timeout: 10_000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")));
   await app.press("text:#nested/tags");
   await app.waitFor("id:search-files-panel");
   expect(app.value("id:search-files-input")).toBe("#nested/tags");

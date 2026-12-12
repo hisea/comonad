@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Search, type SearchOptions } from "comonad-native";
-import { copyFixture, removeCopy, test, bestOf, expectWithinBudget } from "../testing/testing";
+import { copyFixture, removeCopy, test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
 import { FileIndex } from "./fileIndex";
 import {
   folderSearchSource,
@@ -192,14 +192,6 @@ function hooksFor() {
   };
 }
 
-async function until(condition: () => boolean, timeout = 2_000): Promise<void> {
-  const started = Date.now();
-  while (!condition()) {
-    if (Date.now() - started > timeout) throw new Error("condition did not happen");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 test("large files are left out before the git hit cap, so a later small file shows", async () => {
   const calls: string[] = [];
   const git = ((args: readonly string[]) => {
@@ -266,7 +258,7 @@ test("a git search streams matches before grep exits", async () => {
   };
   const { hooks, updates } = hooksFor();
   const search = searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
-  await until(() => updates.some((update) => !update.done && update.hits.length > 0));
+  await waitFor(() => updates.some((update) => !update.done && update.hits.length > 0));
   expect(updates[updates.length - 1].hits[0].file).toBe("small.txt");
   release();
   expect((await search).state).toBe("ok");
@@ -423,7 +415,7 @@ test("streaming parses each complete record once and equals a one-shot parse", a
   expect(fuzzyParsed.join("")).toBe(output);
   expect(fuzzyParsed.reduce((count, chunk) => count + chunk.split("\n").length - 1, 0)).toBe(records.length);
   expect(fuzzyStream.hits).toEqual(fuzzyOneShot);
-}, 10_000);
+});
 
 
 test("a stale index refresh excludes a large untracked file", async () => {

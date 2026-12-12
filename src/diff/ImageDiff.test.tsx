@@ -166,7 +166,7 @@ test("a changed image shows the base's picture and the file's side by side with 
   await app.waitFor("id:change:sample.png");
   await app.press("id:change:sample.png");
   await app.waitFor("id:image-diff");
-  await app.waitUntil(() => app.texts().includes("64 × 64 · 3.2 KB · PNG"), { timeout: 2000 });
+  await app.waitUntil(() => app.texts().includes("64 × 64 · 3.2 KB · PNG"));
   expect(app.texts()).toContain("32 × 32 · 100 B · PNG");
   expect(app.shows("id:image-diff-old")).toBe(true);
   expect(app.shows("id:image-diff-new")).toBe(true);

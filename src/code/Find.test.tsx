@@ -64,7 +64,7 @@ function editor(app: App): string {
 }
 
 async function countIs(app: App, want: string | RegExp): Promise<void> {
-  await app.waitUntil(() => (typeof want === "string" ? count(app) === want : want.test(count(app))), { timeout: 3000 });
+  await app.waitUntil(() => (typeof want === "string" ? count(app) === want : want.test(count(app))));
 }
 
 async function find(app: App, text: string): Promise<void> {
@@ -255,12 +255,12 @@ test("rendered Markdown: a match far down is scrolled into view", async () => {
   expect(app.shows("text:Section 60: the parser work")).toBe(false);
   await find(app, "Section 60:");
   await countIs(app, "1 of 1");
-  await app.waitFor("text:Section 60: the parser work", { timeout: 3000 });
+  await app.waitFor("text:Section 60: the parser work");
   // And back to the top with the next match of another query.
   await app.clear("id:find-input");
   await app.type("id:find-input", "A long plan");
   await countIs(app, "1 of 1");
-  await app.waitFor("text:A long plan", { timeout: 3000 });
+  await app.waitFor("text:A long plan");
 });
 
 test("rendered Markdown: a match in a Mermaid diagram's source reveals its card", async () => {

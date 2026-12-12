@@ -114,7 +114,7 @@ test("the change letter, the unsaved dot and the conflict mark center on the nam
       await app.waitFor("id:code-editor");
       await edit(app, "mine");
       await fs.writeFile(path.join(dir, "Zeta.toml"), 'name = "theirs"\n');
-      await app.waitFor("id:conflict:Zeta.toml", { timeout: 1500 });
+      await app.waitFor("id:conflict:Zeta.toml");
       centered(app, "id:conflict:Zeta.toml", "id:name:Zeta.toml");
       centered(app, "id:changed:Zeta.toml", "id:name:Zeta.toml");
     } finally {

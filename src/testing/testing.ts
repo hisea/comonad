@@ -30,13 +30,27 @@ export function test(name: string, body: () => void | Promise<void>, timeout: nu
 
 type App = Awaited<ReturnType<typeof openApp>>;
 
-/** `nsh/test`'s `open`; the app's `waitFor` and `waitUntil` last `WAIT_TIMEOUT` unless told otherwise. */
+/**
+ * `nsh/test`'s `open`, for an app that may still be loading: `waitFor` and
+ * `waitUntil` last `WAIT_TIMEOUT` unless told otherwise, and `press` and
+ * `rightClick` wait for their target to show.
+ */
 export async function open(...args: Parameters<typeof openApp>): Promise<App> {
   const app = await openApp(...args);
   const waitForView = app.waitFor.bind(app);
   const waitUntil = app.waitUntil.bind(app);
   app.waitFor = (selector, options) => waitForView(selector, { timeout: WAIT_TIMEOUT, ...options });
   app.waitUntil = (condition, options) => waitUntil(condition, { timeout: WAIT_TIMEOUT, ...options });
+  const press = app.press.bind(app);
+  app.press = async (selector, options) => {
+    await app.waitFor(selector);
+    await press(selector, options);
+  };
+  const rightClick = app.rightClick.bind(app);
+  app.rightClick = async (selector, ...rest) => {
+    await app.waitFor(selector);
+    await rightClick(selector, ...rest);
+  };
   return app;
 }
 
@@ -56,6 +70,28 @@ export async function waitFor(
     if (app) await app.wait(10);
     else await new Promise((resolve) => setTimeout(resolve, 10));
   }
+}
+
+/**
+ * Calls `refresh` (the vault's) until what its reports add up to satisfies
+ * `done`: the watcher may report one change's parts in separate refreshes.
+ */
+export async function refreshUntil<C extends { entries: unknown[]; removed: string[] }>(
+  refresh: () => Promise<C>,
+  done: (change: C) => boolean,
+): Promise<C> {
+  let total: C | undefined;
+  await waitFor(
+    async () => {
+      const next = await refresh();
+      total = total
+        ? { ...next, entries: total.entries.concat(next.entries), removed: total.removed.concat(next.removed) }
+        : next;
+      return done(total);
+    },
+    { what: "the vault following the change" },
+  );
+  return total!;
 }
 
 // Timing. A budget is a product requirement, stated for a quiet machine:

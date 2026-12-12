@@ -211,13 +211,13 @@ test("the diff follows the file and the base, and stays at the change it was at"
   const file = path.join(dir, "src", "main.rs");
   const text = (await fs.readFile(file, "utf8")) as string;
   await fs.writeFile(file, text.replace("fn main() {", "// Added by the agent.\nfn main() {"));
-  await app.waitUntil(() => app.texts().includes("// Added by the agent."), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("// Added by the agent."));
   await app.waitUntil(() => position(app) === "Change 3 of 3");
   expect(app.texts()).toContain("+3 −2");
 
   // The base changes (a commit): its main.rs has the first line as the file has it now.
   Object.assign(git.answers, blob("src/main.rs", "aaa2", MAIN_BASE.replace("// A small Rust file.", "// A small Rust file for Comonad's tests.")));
-  await app.waitUntil(() => app.texts().includes("+2 −1"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("+2 −1"));
   await app.waitUntil(() => position(app) === "Change 2 of 2");
 });
 
@@ -239,7 +239,7 @@ test("a refresh keeps the change scrolled to, not the one last gone to by keyboa
   // The reader scrolls down to the last change, then the file changes above the first one.
   await app.scroll("id:diff-view", 4000);
   await fs.writeFile(file, ["line 0 changed", ...changed.slice(1)].join("\n") + "\n");
-  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false, { timeout: 3000 });
+  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false);
   // The change scrolled to (the third, or the second near it), not the first plus one.
   expect(["Change 3 of 4", "Change 4 of 4"]).toContain(position(app));
 });
@@ -358,7 +358,7 @@ test("find in the diff: the new text by default, the old one on demand; a collap
   await app.clear("id:find-input");
   await app.type("id:find-input", "needle");
   await app.waitUntil(() => findCount(app) === "1 of 1");
-  await app.waitUntil(() => app.texts().includes("fn needle() {}"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("fn needle() {}"));
   expect(app.texts()).not.toContain("// changed here");
   // The view scrolled there: its new number is drawn beside it.
   await app.waitUntil(() => app.shows("id:diff-number:new:200"));
@@ -393,22 +393,22 @@ test("find in the diff keeps each occurrence's place on a line, not only the lin
   await app.type("id:find-input", "foo");
   await app.waitUntil(() => findCount(app) === "1 of 2");
   const at = () => app.accessibility("id:diff-find-match")?.label ?? "";
-  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 1"));
 
   // The second occurrence is another match, not the same line again.
   await app.keyboard.press("mod+g");
   await app.waitUntil(() => findCount(app) === "2 of 2");
-  await app.waitUntil(() => at().includes("column 5"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 5"));
   await app.keyboard.press("mod+g");
   await app.waitUntil(() => findCount(app) === "1 of 2");
-  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 1"));
 
   // A line selected in the diff fills the query with its text.
   await app.keyboard.press("escape");
   await app.waitFor("id:find-bar", { state: "gone" });
   await app.press("text:foo foo");
   await app.keyboard.press("mod+f");
-  await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
+  await app.waitUntil(() => app.value("id:find-input") === "foo foo");
   await removeCopy(dir);
 });
 
@@ -428,7 +428,7 @@ test("side by side keeps its two editors scrolled together", async () => {
   // Scrolling the old side moves the new side to the same row: both the old
   // line and the new changed line at 180 are on screen.
   await app.scroll("id:diff-editor-old", 3200);
-  await app.waitUntil(() => app.texts().includes("line 180 changed"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("line 180 changed"));
   expect(app.texts()).toContain("line 180");
   await removeCopy(dir);
 });
@@ -450,7 +450,7 @@ test("a scroll on the other side right after a synced scroll still moves both", 
   // real input, not the echo of the first move, so the old side follows.
   await app.scroll("id:diff-editor-old", 3200);
   await app.scroll("id:diff-editor-new", -1600);
-  await app.waitUntil(() => app.texts().includes("line 100 changed"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("line 100 changed"));
   expect(app.texts()).toContain("line 100");
   await removeCopy(dir);
 });
@@ -494,7 +494,7 @@ test("switching the color theme recolors an open diff", async () => {
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   await app.waitFor("id:theme-palette", { state: "gone" });
-  await app.waitUntil(() => app.spanStyle(token).color !== before, { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle(token).color !== before);
   expect(app.spanStyle(token).color).not.toBe(before);
   await removeCopy(dir);
 });
@@ -628,7 +628,7 @@ test("every drawn number sits on its row and none covers another, at the top and
   await app.wait(300);
   expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
   await removeCopy(dir);
-}, 30_000);
+});
 
 test("a 26,000-line diff with scattered changes opens within today's budget", async () => {
   const base = Array.from({ length: 26_000 }, (_, i) => `fn line_${i}() { let value = ${i}; }`);

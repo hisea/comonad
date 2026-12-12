@@ -6,7 +6,7 @@ import { type Annotation, type Status, createAnnotation } from "./model";
 import { copyForAgent } from "./copy";
 import { type Scope } from "./scope";
 import { saveAnnotations } from "./store";
-import { FIXTURE, test } from "../testing/testing";
+import { FIXTURE, test, waitFor } from "../testing/testing";
 
 const note = (id: string): Annotation =>
   createAnnotation({
@@ -84,11 +84,6 @@ function repoScope(branch: string, commit: string): Scope {
   };
 }
 
-async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await new Promise((r) => setTimeout(r, 5));
-  expect(condition()).toBe(true);
-}
-
 test("copy takes only the shown branch's pending annotations, and names it at the top", async () => {
   const root = `/tmp/comonad-tests/copy-scope-${crypto.randomUUID()}`;
   const folder = `${root}/project`;
@@ -117,7 +112,7 @@ test("copy takes only the shown branch's pending annotations, and names it at th
   let at = main;
   const notes = folderAnnotations(folder, { dir, resolve: async () => at, pollMs: 0 });
   try {
-    await until(() => notes.loaded() && notes.all().length === 1);
+    await waitFor(() => notes.loaded() && notes.all().length === 1);
     let copied = "";
     await copyForAgent(notes, async (text) => {
       copied = text;
@@ -129,7 +124,7 @@ test("copy takes only the shown branch's pending annotations, and names it at th
 
     at = feature;
     await notes.refreshScope();
-    await until(() => notes.loaded() && notes.all().map((a) => a.id).join() === "feature-note");
+    await waitFor(() => notes.loaded() && notes.all().map((a) => a.id).join() === "feature-note");
     await copyForAgent(notes, async (text) => {
       copied = text;
       return "written";

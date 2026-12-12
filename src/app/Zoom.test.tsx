@@ -80,7 +80,7 @@ test("the editor's font follows the steps, the level is shown, and reset returns
   await app.waitUntil(() => app.storage().zoom === "1");
 
   // The notice goes by itself.
-  await app.waitFor("id:zoom-notice", { state: "gone", timeout: 3000 });
+  await app.waitFor("id:zoom-notice", { state: "gone" });
 });
 
 test("a reset at 100% is saved too", async () => {

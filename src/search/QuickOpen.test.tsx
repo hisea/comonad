@@ -142,13 +142,13 @@ test("the file list follows the tree's disk sync without a rescan on each keystr
   await app.waitFor("id:quick-open", { state: "gone" });
 
   await fs.writeFile(`${dir}/added.txt`, "added\n");
-  await app.waitFor("text:added.txt", { timeout: 3000 });
+  await app.waitFor("text:added.txt");
   await openQuick(app);
   await app.type("id:quick-input", "added");
   await app.waitFor("id:quick:added.txt");
 
   await fs.unlink(`${dir}/Zeta.toml`);
-  await app.waitFor("text:Zeta.toml", { state: "gone", timeout: 3000 });
+  await app.waitFor("text:Zeta.toml", { state: "gone" });
   await app.clear("id:quick-input");
   await app.type("id:quick-input", "zeta");
   await app.waitFor("id:quick:Zeta.toml", { state: "gone" });

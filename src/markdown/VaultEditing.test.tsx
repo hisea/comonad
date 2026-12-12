@@ -117,7 +117,7 @@ test("an Obsidian note is editable, and its vault sees the edit on save, not whi
     await app.wait(300);
     expect(await fs.readFile(path.join(folder, "Note With Spaces.md"), "utf8")).toContain("[[Fold]]");
     await backlinks(app, "Fold.md");
-    await app.waitFor("id:backlink-group:Note With Spaces.md", { timeout: 5000 });
+    await app.waitFor("id:backlink-group:Note With Spaces.md");
   } finally {
     app.dispose();
     await removeCopy(folder);
