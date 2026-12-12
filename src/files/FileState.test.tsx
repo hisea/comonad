@@ -158,6 +158,8 @@ test("Compare shows the disk's version against mine, and the editor comes back",
   await app.press("id:compare");
   await app.waitFor("id:compare-view");
   expect(app.shows("text:Hide comparison")).toBe(true);
+  // The comparison's lines arrive after the view does.
+  await app.waitUntil(() => app.texts().join("\n").includes("Theirs, written by the agent."));
   const texts = app.texts().join("\n");
   expect(texts).toContain("Theirs, written by the agent.");
   expect(texts).toContain("Mine.");
