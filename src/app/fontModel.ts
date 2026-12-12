@@ -57,7 +57,7 @@ export const SUGGESTED_CODE_FONTS: readonly string[] = [
 ];
 
 /** The reading font suggestions: the system, two serif faces, or free text. */
-export const SUGGESTED_READING_FONTS: readonly string[] = ["System", "New York", "Georgia"];
+export const SUGGESTED_READING_FONTS: readonly string[] = ["System", "Newsreader", "New York", "Georgia"];
 
 /** The widths of rendered Markdown's column, in points. */
 export const READING_WIDTHS: readonly { id: ReadingWidth; label: string; width: number }[] = [

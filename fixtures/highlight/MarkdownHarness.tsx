@@ -5,10 +5,11 @@ import { host, mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import fs from "fs/promises";
 import { MarkdownView } from "../../src/markdown/MarkdownView";
-import { setHighlighter, type Highlighter } from "../../src/app/settings";
+import { setThemeId, setHighlighter, type Highlighter } from "../../src/app/settings";
 
 const FILE = String(host.params.file ?? "");
 const ROOT = String(host.params.root ?? FILE.slice(0, FILE.lastIndexOf("/")));
+setThemeId("comonad");
 setHighlighter(String(host.params.engine ?? "nsh") as Highlighter);
 const text = signal<string | null>(null);
 void fs.readFile(FILE, "utf8").then((t) => text.set(t));

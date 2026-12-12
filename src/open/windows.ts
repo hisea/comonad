@@ -24,6 +24,8 @@ export interface OpenWindow {
 
 /** What opening requests do to the app's windows, for tests to stand in for. */
 export interface OpenHost {
+  /** Launch parameters an embedding host passed (`nsh/host`); none in a normal window. */
+  params?: Readonly<Record<string, unknown>>;
   /** The windows there are now, in opening order. */
   windows(): readonly OpenWindow[];
   /** Opens a window for `target`'s folder and brings it to the front. */

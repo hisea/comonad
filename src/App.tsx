@@ -1,5 +1,5 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
-import { AlertDialog, Button, Tooltip } from "nsh/base";
+import { batch, Clipboard, cleanup, colorScheme, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
+import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
@@ -34,10 +34,14 @@ import {
   confirmDelete,
   settingsNotice,
   settingsOpen,
+  themeDarkId,
+  themeLightId,
   toggleLightDark,
 } from "./app/settings";
 import { loadInstalledFonts } from "./app/fonts";
-import { themeFor } from "./app/theme";
+import { customVerticalScrollbarSuppressed } from "./app/scrollbars";
+import "./app/readingFonts";
+import { themeById, themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
@@ -113,6 +117,7 @@ import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from 
 import { readFileContent } from "./files/file";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
 import { folderTrail, type FolderTrail } from "./app/folderTrail";
+import { vaultFor } from "./markdown/vault";
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
@@ -155,6 +160,7 @@ function registerOpenWindow(window: OpenWindow): () => void {
 
 /** Opens a window for `target`'s folder, or shows it in the main window when none is open. */
 const openHost: OpenHost = {
+  params: host.params,
   windows: () => openWindows(),
   create(target) {
     if (openFolder() === target.folder) {
@@ -201,8 +207,10 @@ function defaultSettingsText(): string {
   return JSON.stringify(
     {
       version: 1,
-      theme: d.theme,
+      themeLight: d.themeLight,
+      themeDark: d.themeDark,
       appearance: d.appearance,
+      fileIcons: d.fileIcons,
       highlighter: d.highlighter,
       fonts: d.fonts,
       confirmDelete: d.confirmDelete,
@@ -347,6 +355,20 @@ const APP_COMMANDS: readonly AppCommand[] = [
     run: zoomIn,
   },
 ];
+
+/** Asks whether to update the vault's links after a note's rename; says whether the user chose to. */
+async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
+  const { action } = await AlertDialog.show({
+    title: `Update ${count === 1 ? "1 link" : `${count} links`} to ${name}?`,
+    description: `The vault's notes that link to ${name} will name its new path.`,
+    actions: [
+      { id: "update", label: "Update links" },
+      { id: "skip", label: "Skip" },
+    ],
+    closeOnEscape: true,
+  });
+  return action === "update";
+}
 
 function EmptyState() {
   return (
@@ -1170,8 +1192,33 @@ function FolderView(props: {
 
   /** Renames or moves an entry, and remembers the reverse for mod+z in the tree. */
   const applyRename = async (from: string, to: string, remember = true): Promise<string | null> => {
+    // A note renamed in a vault: prepare the links that point at it, show how
+    // many there are, then write them only once the file has moved. A failed
+    // rename drops the prepared text, so every link stays as it was.
+    const note = /\.(md|markdown)$/i.test(from) && /\.(md|markdown)$/i.test(to);
+    const links = note ? vaultFor(props.path, from) : null;
+    links?.pauseRefresh();
+    const plan = links ? await links.prepareRenameLinks(from, to) : null;
+    let update = false;
+    if (links && plan && plan.links > 0 && note) {
+      const oldName = path.basename(from).replace(/\.(md|markdown)$/i, "");
+      // After the rename's input has closed: the Return that submitted it must
+      // not reach the dialog that asks about the links.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      update = await offerLinkUpdate(plan.links, oldName);
+    }
     const error = await renameEntry(props.path, from, to);
-    if (error) return error;
+    if (error) {
+      if (plan) links?.discardRenameLinks(plan.id);
+      links?.resumeRefresh();
+      links?.release();
+      return error;
+    }
+    if (plan) {
+      if (update) await links?.applyRenameLinks(plan.id);
+      else links?.discardRenameLinks(plan.id);
+      if (update) links?.refresh();
+    }
     followMove(from, to);
     if (remember) {
       fileUndo.push(async () => {
@@ -1180,6 +1227,8 @@ function FolderView(props: {
         return undone;
       });
     }
+    links?.resumeRefresh();
+    links?.release();
     return null;
   };
 
@@ -1670,9 +1719,10 @@ function FolderView(props: {
     ], props.windowId),
   );
 
-  // Command+K starts this window's chord: Command+K Z toggles its focus mode.
-  // In the main window, Command+K alone still opens the palette, as its former
-  // alias did, after the chord's moment.
+  // Command+K starts this window's chord: Command+K Z toggles its focus mode,
+  // Command+K V splits a Markdown preview, and Command+K alone wraps the
+  // selection in a link when the Markdown source has one. In the main window,
+  // otherwise, it still opens the palette, as its former alias did.
   const paletteChord = signal(false);
   let chordTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(chordTimer));
@@ -1682,6 +1732,8 @@ function FolderView(props: {
     chordTimer = setTimeout(() => {
       if (!untracked(paletteChord)) return;
       paletteChord.set(false);
+      // A selection in a Markdown source becomes a link (Obsidian's Command+K).
+      if (commands.run("markdown.link", props.windowId)) return;
       // A changed or removed palette shortcut takes this fallback with it.
       if (hasEntry(keybindings(), "palette.commands")) return;
       openPalette("commands", props.windowId);
@@ -1714,6 +1766,11 @@ function FolderView(props: {
           paletteChord.set(false);
           layout.focusMode.update((on) => !on);
         },
+        v: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+          commands.run("markdown.split", props.windowId);
+        },
         escape: () => {
           clearTimeout(chordTimer);
           paletteChord.set(false);
@@ -1731,7 +1788,7 @@ function FolderView(props: {
 
   return (
     <View
-      class="flex-1 bg-background"
+      class="flex-1 bg-window"
       onKeyUp={(e) => {
         // A key release is heard: on a desktop, wait for ctrl itself to come up.
         releasesSeen = true;
@@ -1748,8 +1805,8 @@ function FolderView(props: {
       <If when={!layout.focusMode() || toolbarRevealed()}>
         <View
           testID="toolbar"
-          class={`h-9 flex-row items-center gap-1 border-b border-border px-2 ${
-            layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 bg-background shadow-sm" : ""
+          class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
+            layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
           }`}
           onMouseLeave={() => layout.focusMode() && toolbarRevealed.set(false)}
         >
@@ -1871,7 +1928,7 @@ function FolderView(props: {
       </If>
       <View class={`flex-1 flex-row ${layout.focusMode() ? "justify-center" : ""}`}>
         <If when={!layout.focusMode() && layout.treeOpen()}>
-          <View testID="tree-pane" class="flex-row border-r border-border" style={{ width: layout.treeWidth() }}>
+          <View testID="tree-pane" class="flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
               <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
                 {() => (
@@ -1920,7 +1977,11 @@ function FolderView(props: {
           </View>
         </If>
         <View class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
-          <View class={layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1"}>
+          <View
+            class={`${layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1 bg-background"} ${
+              activeThemeId() === "night" ? "shadow-lg" : ""
+            }`}
+          >
         <If
           when={diffPath()}
           else={
@@ -1943,6 +2004,7 @@ function FolderView(props: {
               commit={browsing()?.sha ?? null}
               short={browsing()?.short ?? null}
               onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
+              recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
                 if (awaitingAnchor !== file) memory.scroll(file, line);
@@ -2097,7 +2159,7 @@ function FolderView(props: {
 function App() {
   cleanup(bindCommands(APP_COMMANDS, null));
   return (
-    <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
+    <View testID="app-root" class="flex-1 bg-window text-(length:--text-base)">
       <AppKeys scope="main" />
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
@@ -2189,7 +2251,25 @@ void loadZoom();
 void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
-effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));
+effect(() => setTheme(themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontSettings().uiSize)));
+
+// One thin, themed scroll bar look for every scroll view: the track clear, a
+// small rounded thumb in the theme's border color, fading in and out only
+// when motion is welcome.
+effect(() => {
+  const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
+  const look = {
+    class: "w-2 py-0.5 pr-0.5",
+    thumbClass: "w-1 rounded-full",
+    thumbStyle: { backgroundColor: colors["muted-foreground"], opacity: 0.55 },
+  };
+  Scrollbar.setTheme({
+    mode: "hover",
+    motion: { enter: 140, exit: 140, idle: 900 },
+    vertical: customVerticalScrollbarSuppressed() ? null : look,
+    horizontal: { ...look, class: "h-2 px-0.5 pb-0.5" },
+  });
+});
 
 // The Edit menu is the commands' Edit and Selection categories, and the View
 // menu is zoom; both follow the keys, including the user's changes.

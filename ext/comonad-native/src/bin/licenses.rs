@@ -67,6 +67,22 @@ fn main() {
     // The assets this repository vendors, with their licenses.
     let extras = [
         (
+            "Comonad syntax themes",
+            "1.0.0",
+            "theme",
+            "Proprietary",
+            "https://comonad.app",
+            "vendor/themes/LICENSE.comonad.txt",
+        ),
+        (
+            "Newsreader",
+            "26",
+            "asset",
+            "OFL-1.1",
+            "https://github.com/productiontype/Newsreader",
+            "src/app/reading-fonts/OFL.txt",
+        ),
+        (
             "VS Code Dark+ and Light+ themes",
             "2026-12-10",
             "theme",

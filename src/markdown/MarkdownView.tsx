@@ -46,12 +46,14 @@ import { imagePath, linkTarget } from "./links";
 import { headingSlug, MISSING_SCHEME, NOTE_SCHEME, stripObsidian, TAG_SCHEME } from "./obsidian";
 import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
 import { Properties } from "./Properties";
-import { vaultFor } from "./vault";
+import { vaultFor, type VaultState } from "./vault";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./marks";
 import { placeSelection, type RenderedSelection } from "./selection";
 import { type BlockMap, blockMap, markDocument } from "./sourceMap";
+import type { MarkdownSplitter } from "./split";
+import { taskLineOf } from "./tasks";
 import { highlighter } from "../app/settings";
 import { zoomLevel } from "../app/zoom";
 import { codeFontLine, readingColumnWidth, readingFontLine, readingTextStyles } from "../app/fonts";
@@ -93,7 +95,7 @@ const CLASSES: TextViewClasses = {
   tableCell: "px-3 py-1.5",
   tableHeaderCell: "font-semibold",
   tableHead: "bg-muted/60",
-  link: "text-blue-600 dark:text-blue-400",
+  link: "text-primary underline decoration-primary/40",
   rule: "border-border",
   // An annotation's highlight has a tint of each appearance's own (`markdown/marks.ts`): the text keeps its color.
   highlight: "text-foreground",
@@ -164,14 +166,26 @@ export function MarkdownView(props: {
   commit?: string;
   /** The file's find: the rendered text is searched block by block. */
   find?: FindSession | null;
+  /** Its blocks, shared with the source's editing helpers. */
+  splitter?: MarkdownSplitter | null;
+  /** The vault its links resolve in (made here when not given). */
+  vault?: VaultState | null;
+  /** A scroll asked for by the source beside it (`n` tells asks apart). */
+  sync?: { line: number; n: number } | null;
+  /** A task's box was pressed: the source line to change, and whether it is now done. */
+  onTaskToggle?: (line: number, checked: boolean) => void;
+  /** The find bar's keys reach the source beside it: this view only marks the matches. */
+  activeFind?: boolean;
 }) {
-  const vault = vaultFor(props.root, props.file);
-  cleanup(() => vault.release());
+  const vault = props.vault ?? vaultFor(props.root, props.file);
+  cleanup(() => {
+    if (!props.vault) vault.release();
+  });
   const docs = blockDocuments(props.file, props.root, vault);
   // `open`'s test storage can be seeded after this module loaded: read the
   // setting again as the view appears.
   const blocks = computed(() => {
-    const next = splitMarkdown(stripObsidian(props.text));
+    const next = props.splitter ? props.splitter.blocks(props.text) : splitMarkdown(stripObsidian(props.text));
     docs.update(next);
     return next;
   });
@@ -472,7 +486,7 @@ export function MarkdownView(props: {
   });
   effect(() => {
     const find = props.find;
-    if (!find) return;
+    if (!find || props.activeFind === false) return;
     return find.attach({
       result: () => {
         const f = found();
@@ -544,6 +558,19 @@ export function MarkdownView(props: {
     setTimeout(() => {
       const index = blockAtLine(blocks(), Math.max(0, g.line));
       list?.scrollToIndex({ index, animated: false });
+    }, 0);
+  });
+
+  // The source beside this preview scrolled: the block at its line goes to
+  // the top. The scroll is its own, not a reading position.
+  let syncN = -1;
+  effect(() => {
+    const s = props.sync;
+    if (!s || s.n === syncN) return;
+    syncN = s.n;
+    setTimeout(() => {
+      headingUntil = Date.now() + 200;
+      list?.scrollToIndex({ index: blockAtLine(blocks(), Math.max(0, s.line)), animated: false });
     }, 0);
   });
 
@@ -654,6 +681,10 @@ export function MarkdownView(props: {
                               styles={readingTextStyles()}
                               onLinkPress={(e) => void openLink(e.url)}
                               onImagePress={(e) => ui.onImagePress(e.image)}
+                              onTaskPress={(e) => {
+                                const line = taskLineOf(b().source, e.index);
+                                if (line >= 0) props.onTaskToggle?.(b().startLine + line, e.checked);
+                              }}
                             />
                           )}
                         </Each>

@@ -3,7 +3,7 @@
 // state. Every toolbar, header, banner and image-view action uses it, so the
 // chrome stays quiet and one shape serves later tasks too.
 
-import { keymap, Text, View } from "nsh";
+import { keymap, reduceMotion, Text, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Icon, type IconTone } from "./Icon";
 import type { IconName } from "./iconNames";
@@ -51,14 +51,14 @@ export function IconButton(props: {
       onPress={props.onPress}
       tooltip={
         <Tooltip delay={300}>
-          <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+          <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-lg">
             <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">{hint()}</Text>
           </View>
         </Tooltip>
       }
-      class={`relative items-center justify-center rounded-md p-1 hover:bg-accent ${
-        props.pressed ? "bg-accent" : ""
-      } ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
+      class={`relative items-center justify-center rounded-md p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
+        reduceMotion() ? "" : "transition-colors duration-150 ease-out"
+      } ${props.pressed ? "bg-accent" : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
     >
       <Icon
         name={props.name}
@@ -67,8 +67,8 @@ export function IconButton(props: {
         testID={props.testID ? `${props.testID}-icon` : undefined}
       />
       <If when={badge() !== null}>
-        <View class="absolute -top-1 -right-1 min-w-3 items-center rounded-full bg-primary px-0.5" testID={props.testID ? `${props.testID}-badge` : undefined}>
-          <Text class="text-(length:--text-xs) leading-[1] font-medium text-primary-foreground">{`${badge()}`}</Text>
+        <View class="absolute -top-1 -right-1 h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1" testID={props.testID ? `${props.testID}-badge` : undefined}>
+          <Text class="text-[10px] leading-[1] font-semibold tabular-nums text-primary-foreground">{`${badge()}`}</Text>
         </View>
       </If>
       <If when={props.dot && badge() === null}>

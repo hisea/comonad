@@ -2,8 +2,8 @@
 // family falls back to the platform's default, with a note in Settings, and
 // every size follows the app-wide zoom on top of its setting.
 
-import { signal } from "nsh";
-import type { TextViewStyles } from "nsh/base";
+import { colorScheme, signal } from "nsh";
+import type { EditorStyles, TextViewStyles } from "nsh/base";
 import { Fonts } from "comonad-native";
 import {
   codeFeatures,
@@ -18,7 +18,9 @@ import {
   SUGGESTED_CODE_FONTS,
   SUGGESTED_READING_FONTS,
 } from "./fontModel";
-import { fontSettings } from "./settings";
+import { fontSettings, activeThemeId } from "./settings";
+import { themeById } from "./theme";
+import { NEWSREADER_FAMILY } from "./readingFonts";
 import { zoomLevel } from "./zoom";
 
 /** What the system says it has; `null` until the scan is done. */
@@ -52,7 +54,11 @@ export function familyExists(family: string): boolean {
   if (name.length === 0) return true;
   const list = installed();
   if (!list) return true;
-  return GENERIC.test(name) || list.families.some((known) => known.toLowerCase() === name.toLowerCase());
+  return (
+    GENERIC.test(name) ||
+    name.toLowerCase() === NEWSREADER_FAMILY.toLowerCase() ||
+    list.families.some((known) => known.toLowerCase() === name.toLowerCase())
+  );
 }
 
 /** Whether `family` is one the system has. Unknown while the scan runs: then it is trusted. */
@@ -75,7 +81,13 @@ export function codeFontFamily(): string | null {
 /** The reading font family to use: `null` is the system font. */
 export function readingFontFamily(): string | null {
   const family = fontSettings().reading.family.trim();
-  return family.length > 0 && family.toLowerCase() !== "system" && fontExists(family) ? family : null;
+  if (family.length === 0 || family.toLowerCase() === "system") {
+    // A theme may name the reading face it is designed around; Paper's serif.
+    const preferred = themeById(activeThemeId()).readingFont;
+    if (preferred === undefined) return null;
+    return preferred === "Newsreader" ? NEWSREADER_FAMILY : preferred;
+  }
+  return fontExists(family) ? family : null;
 }
 
 /** The code font size, with the zoom on top of the setting. */
@@ -120,6 +132,16 @@ export function codeEditorStyles(): { content: { fontFeatureSettings: string }; 
   return { content: { fontFeatureSettings: features }, line: { fontFeatureSettings: features } };
 }
 
+/** The editor's selection, caret and line-number colors, from the theme tokens. */
+export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber"> {
+  const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
+  return {
+    selection: { backgroundColor: colors.selection },
+    caret: { backgroundColor: colors.caret },
+    lineNumber: { color: colors["muted-foreground"] },
+  };
+}
+
 /** Rendered Markdown's typography: the reading face, its heading scale, and the code font for its code. */
 export function readingTextStyles(): TextViewStyles {
   const fonts = fontSettings();
@@ -162,7 +184,7 @@ export function codeFontSuggestions(): readonly string[] {
   return list && list.length > 0 ? list.slice(0, 8) : SUGGESTED_CODE_FONTS;
 }
 
-/** The reading font suggestions: the system, serif faces, and free text. */
+/** The reading font suggestions: the system, Newsreader, serif faces, and free text. */
 export function readingFontSuggestions(): readonly string[] {
   return SUGGESTED_READING_FONTS;
 }
@@ -176,7 +198,10 @@ export function missingCodeFont(): string | null {
 /** The family a reading setting asks for that the system does not have, or `null`. */
 export function missingReadingFont(): string | null {
   const family = fontSettings().reading.family.trim();
-  return family.length > 0 && family.toLowerCase() !== "system" && !fontExists(family) ? family : null;
+  if (family.length === 0 || family.toLowerCase() === "system" || family.toLowerCase() === NEWSREADER_FAMILY.toLowerCase()) {
+    return null;
+  }
+  return !fontExists(family) ? family : null;
 }
 
 export { DEFAULT_FONTS, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS };

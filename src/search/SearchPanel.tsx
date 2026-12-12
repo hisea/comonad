@@ -59,7 +59,7 @@ function HitText(props: { hit: SearchHit; class?: string; testID?: string }) {
       <Text>{before()}</Text>
       <Text
         testID={props.testID}
-        class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-400/30"
+        class="rounded-sm bg-find text-foreground"
       >
         {match()}
       </Text>

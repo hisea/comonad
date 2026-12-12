@@ -17,11 +17,21 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Backlinks or Annotations, one at a time, chosen by its icon strip or the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and the folder's name, with the full path, worktree and commit in its tooltip; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
-- **Read Markdown**: rendered view for agent-generated plans, specs and reports.
+- **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode.
 - **Read Obsidian vaults**: wikilinks, embeds, callouts, properties, tags and Obsidian's inline
-  syntax render in the Markdown view, and links resolve across the vault. A Backlinks panel shows
-  the notes that link to the open note, with each link's line, and on request the notes that
-  mention its name or aliases as plain text; reading only, never creating or changing a note.
+  syntax render in the Markdown view, and links resolve across the vault. Notes are editable: on save
+  the vault's name and link index follows (not on every keystroke), and the Backlinks panel shows the
+  notes that link to the open note, with each link's line, and on request the notes that mention its
+  name or aliases as plain text. Renaming a note offers to update the vault's links to it, with the
+  count first. Typing `[[` completes notes by name and alias, recent first, `#` after `[[Note` its
+  headings, `^` its block ids, `![[` attachments, `#` in the text existing tags, and a standard link's
+  `](` the folder's paths.
+- **Edit Markdown comfortably**: list and task items continue on Return (an empty item ends the
+  list), Tab and Shift+Tab indent them, `cmd+B`/`I`/`E` and `cmd+shift+X` wrap the selection in
+  bold, italic, code and strike, `cmd+K` makes a link, `cmd+enter` or a press on the preview's box
+  ticks a task, a pasted address over a selection becomes a link, and Tab formats a table as it
+  moves between cells. Every one is an unsaved edit, as typing is; the disk is still the source of
+  truth and saving is by hand.
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
@@ -48,7 +58,11 @@ reading, disk sync and editing, `src/code/` the code view and find, `src/editor/
 commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part,
 `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
 changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
-`src/search/` Quick Open, the fuzzy matcher and search.
+`src/search/` Quick Open, the fuzzy matcher and search. The file icon set's table is
+`src/files/comonadIconData.ts`, its SVG sources are in `src/files/comonad-icons/` (written by
+`scripts/comonad-icons.ts`), and `src/files/FileIcon.tsx` draws them tinted; Material Icon Theme
+stays as the alternative set. `src/app/reading-fonts/` holds the bundled Newsreader files and
+their license.
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
 `docs/`, `vendor/` and `ext/comonad-native/` stay where they are. `src/open/` resolves files the
 system, a `comonad://` link or the command line asks for and the windows that show them.
@@ -92,9 +106,20 @@ The command hands the path to the running app through the `comonad://` link (or 
 
 
 Appearance is System (the default), Light or Dark; System follows the system's own changes
-live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and Nord. The
-palette's "Color theme" command previews them as the selection moves (Escape puts the previous
-one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists both.
+live. Three designed themes ship, each with a light and a dark variant: Paper (serif reading,
+warm paper), Instrument (flat, cool and precise) and Night (layered dark tones with one teal
+accent). Comonad, GitHub, Solarized, One and Nord ship too. The theme for the light appearance
+and the theme for the dark one are settings of their own, as VS Code's preferred light and dark
+themes are; Paper is the light default and Night the dark one. Screenshots of the six
+variants are in `docs/screenshots/`. The palette's "Color theme"
+command previews the themes for the appearance now shown as the selection moves (Escape puts
+the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists the
+themes for each.
+
+File icons are Comonad's own set by default: one 16 px grid, a folded-corner file silhouette, a
+small mark per type and a calm category palette tinted by the active theme. Settings' "File
+icons" row chooses Comonad, Material Icon Theme or None, and the same icons appear in the tree,
+Changes, Quick Open and the panels' rows.
 
 Settings is a page of its own (cmd+,), as in VS Code and Zed: General, Appearance, Fonts, Code,
 Keyboard Shortcuts and About down the left, the chosen part's rows on the right. Each setting is
@@ -103,13 +128,14 @@ default". A search field matches rows across every part, "Modified" shows only t
 differ from their defaults, and "Open settings.json" shows the file in the code view. Escape or
 Close puts the folder, its tree and its open file back as they were.
 
-Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`,
-`highlighter`, `fonts` (the code, reading and interface fonts), `autoIndent`, `autoClose`,
-`keymap` (the base keymap, `vscode` or `vim`) and `confirmDelete` (whether deleting a file in the
-tree asks first). Each change is written at once. An unreadable or invalid file falls back to the
-defaults with a quiet notice and is left untouched until the user changes a setting; editing the
-file by hand reloads the page, and a file that no longer parses shows the notice until a setting
-is changed.
+Settings live in one `settings.json` in the app's data directory: `themeLight` and `themeDark`,
+`appearance`, `fileIcons` (`comonad`, `material` or `none`), `highlighter`, `fonts` (the code,
+reading and interface fonts), `autoIndent`, `autoClose`, `keymap` (the base keymap, `vscode` or
+`vim`) and `confirmDelete` (whether deleting a file in the tree asks first). An older file's
+`theme` still loads as both preferences until the next change writes them. Each change is
+written at once. An unreadable or invalid file falls back to the defaults with a quiet notice
+and is left untouched until the user changes a setting; editing the file by hand reloads the
+page, and a file that no longer parses shows the notice until a setting is changed.
 
 ## Editing and shortcuts
 
@@ -158,7 +184,10 @@ list of fallbacks: add one from the same list, remove one, or move it up and dow
 — family, size, line height and ligatures — applies to the code view, the diff view, code in
 Markdown and the find and search fields that show code; the reading font and its line height and
 column width apply to rendered Markdown, and its code blocks use the code font; the interface
-size applies to the tree, panels and palette. All sizes apply live and scale with the app-wide
+size applies to the tree, panels and palette. While the reading font is still the system
+default, Paper reads in Newsreader (bundled under the SIL Open Font License) and the other
+themes keep the system's reading face; choosing a family overrides both. All sizes apply live
+and scale with the app-wide
 zoom (cmd+= / cmd+-). A family the system does not have falls back to the platform's default, is
 kept in the list and says so quietly in Settings. The system's installed monospaced families are
 listed in `ext/comonad-native/src/fonts.rs`; when that list is not available the code font offers
@@ -178,15 +207,16 @@ VS Code and Zed theme files can be installed: put them in the `themes` folder in
 directory, or use "Install theme from file…" and "Open themes folder" in Settings. VS Code
 themes are read as JSONC, with `include`; Zed themes have their `syntax` captures mapped to
 TextMate scopes (`ext/comonad-native/src/themes.rs`), and both formats have their UI colors
-mapped to the five themes' tokens (`src/app/themeImport.ts`). Invalid files are listed in
-Settings with the reason. The five built-in themes keep their UI token sets and name a bundled
-or giallo-built-in VS Code theme for code: Dark+/Light+ for Comonad, and GitHub, Solarized, One
-and Nord's own.
+mapped to the built-in themes' tokens (`src/app/themeImport.ts`). Invalid files are listed in
+Settings with the reason. The built-in themes keep their UI token sets and name a bundled
+or giallo-built-in VS Code theme for code: Paper, Instrument and Night name Comonad's own
+syntax themes (one per variant); Dark+/Light+ for Comonad, and GitHub, Solarized, One and Nord's
+own.
 
 nsh supplies the widget theming: `setTheme` takes shadcn/ui design tokens for both appearances
 and `setColorScheme` selects the appearance, so the tree, panels, palette, Markdown and nsh's
-own components follow without per-component restyling. `src/app/theme.ts` holds the five token
-sets and the giallo syntax theme each names.
+own components follow without per-component restyling. `src/app/theme.ts` holds the built-in
+token sets and the giallo syntax theme each names.
 
 ## Third-party licenses
 
@@ -196,6 +226,9 @@ generated by `cargo run --bin licenses` in `ext/comonad-native`; `nsh test` fail
 dependency has no entry. giallo is listed as used unmodified under EUPL-1.2, with version 0.6.0
 and the link to its source. The toolbar's icons are Lucide's (ISC, 1.90.0), bundled as SVGs by
 `bun scripts/lucide-icons.ts`; only the icons the app uses are shipped, tinted by the theme.
+Comonad's file and folder icons are its own drawings, generated as SVGs by
+`bun scripts/comonad-icons.ts` and tinted by the theme's category tokens. Newsreader (OFL-1.1) is
+bundled for Paper's reading face, with its license in `src/app/reading-fonts/OFL.txt`.
 
 ## Annotations over MCP
 

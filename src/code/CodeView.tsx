@@ -1,11 +1,15 @@
-import { batch, cleanup, colorScheme, computed, effect, Notifications, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, Clipboard, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
 import { Replace } from "comonad-native";
 import {
   AlertDialog,
   Button,
   Editor,
   type EditorBlock,
+  type EditorCompletionItem,
+  type EditorCompletionRequest,
   type EditorDecoration,
+  type EditorEdit,
+  type EditorRange,
   type EditorRef,
   type EditorSearch,
   type EditorSearchResult,
@@ -25,7 +29,9 @@ import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
 import { isImage, isSvg } from "../images/image";
 import { type FileState, STATE_DOT_CLASS, stateText } from "../files/fileState";
+import { Icon, type IconTone } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
+import type { IconName } from "../app/iconNames";
 import { bindCommands } from "../app/commands";
 import { type AnchorRequest, MarkdownView } from "../markdown/MarkdownView";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
@@ -39,17 +45,23 @@ import {
   type HighlightSession,
 } from "./highlight";
 import type { FileSession } from "../files/session";
+import { blockAtLine, type MdBlock } from "../markdown/blocks";
+import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
+import { continueAfterNewline, indentListLine, indentUnit, linkMarkdown, looksLikeUrl, makeTask, setTaskChecked, tableAt, tableTab, toggleTask, wrapSelection } from "../markdown/editing";
+import { MarkdownSplitter } from "../markdown/split";
+import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
 import { highlighter, activeThemeId, autoClose, autoIndent } from "../app/settings";
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
 import { themeById } from "../app/theme";
-import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
+import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize, codeSelectionStyles } from "../app/fonts";
 
-/** A plain message in place of the editor. */
-function Message(props: { text: string }) {
+/** A plain message in place of the editor, with an optional quiet icon. */
+function Message(props: { text: string; icon?: IconName; tone?: IconTone }) {
   return (
-    <View class="flex-1 items-center justify-center bg-background p-6">
+    <View class="flex-1 items-center justify-center gap-3 bg-background p-6">
+      {props.icon ? <Icon name={props.icon} tone={props.tone ?? "muted"} size={24} /> : null}
       <Text testID="code-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
         {props.text}
       </Text>
@@ -173,6 +185,14 @@ function TextView(props: {
   /** Undo and redo through the file's own history, which outlives this editor. */
   onUndo: () => void;
   onRedo: () => void;
+  /** A Markdown file's source: its editing helpers apply, and the preview's completion is offered. */
+  markdown?: boolean;
+  /** The file's blocks, for the list and fence the helpers read. */
+  blocksOf?: (text: string) => readonly MdBlock[];
+  /** Completion is offered as text is typed (a Markdown source). */
+  completion?: boolean;
+  completionTriggers?: readonly string[];
+  onCompletionRequest?: (event: EditorCompletionRequest) => void;
 }) {
   let editor: EditorRef | undefined;
   // The app's editor commands act on this editor while its file is shown, and
@@ -351,8 +371,229 @@ function TextView(props: {
     return annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
   });
 
-  const startDraft = (kind: Kind) => {
-    if (!props.notes) return;
+  // A Markdown file's source: Return continues its list, Tab indents an item,
+  // a selection is wrapped by the keys, a task's box toggles and a pasted
+  // address over a selection becomes a link. The helpers only change the
+  // editor's text: it is the file's unsaved edit, as any typing is.
+  const markdownEditing = () => props.markdown === true && props.editable && props.active;
+  const blockKindAt = (line: number): string | null => {
+    const blocks = props.blocksOf?.(props.value) ?? [];
+    return blocks[blockAtLine(blocks, line)]?.kind ?? null;
+  };
+  const lineOf = (line: number): string => props.value.split("\n")[line] ?? "";
+  const replaceLine = (line: number, text: string) => {
+    const old = lineOf(line);
+    editor?.edit([{ range: { start: { line, column: 0 }, end: { line, column: old.length } }, text }]);
+    const at = { line, column: text.length };
+    editor?.setSelections([{ anchor: at, head: at }]);
+  };
+  // The editor's own edits, then the Markdown continuation Return needs: it
+  // runs after the edit, so a completion list still accepts Return.
+  const handleEdit = (next: string) => {
+    if (!props.markdown || !props.editable) {
+      props.onEdit(next);
+      return;
+    }
+    const adjusted = continueAfterNewline(props.value, next, blockKindAt);
+    if (!adjusted) {
+      props.onEdit(next);
+      return;
+    }
+    props.onEdit(adjusted.text);
+    setTimeout(() => {
+      const at = adjusted.caret;
+      editor?.setSelections([{ anchor: at, head: at }]);
+    }, 0);
+  };
+  const indentOnTab = async (back: boolean) => {
+    const ed = editor;
+    if (!ed) return;
+    const selections = await ed.selections();
+    if (selections.length === 0) return;
+    const lines = props.value.split("\n");
+    // One caret in a table: the table is aligned and the caret goes to the next cell.
+    if (selections.length === 1 && selections[0].anchor.line === selections[0].head.line) {
+      const caret = selections[0].head;
+      const table = tableAt(lines, caret.line);
+      const moved = table ? tableTab(lines, caret.line, caret.column, back) : null;
+      if (table && moved) {
+        ed.edit([
+          {
+            range: { start: { line: table.start, column: 0 }, end: { line: table.end, column: lines[table.end].length } },
+            text: moved.lines.join("\n"),
+          },
+        ]);
+        const at = { line: moved.line, column: moved.column };
+        ed.setSelections([{ anchor: at, head: at }]);
+        return;
+      }
+    }
+    const unit = indentUnit(props.value);
+    const wanted = new Set<number>();
+    for (const s of selections) {
+      const from = Math.min(s.anchor.line, s.head.line);
+      const to = Math.max(s.anchor.line, s.head.line);
+      for (let line = from; line <= to; line++) wanted.add(line);
+    }
+    const edits: EditorEdit[] = [];
+    for (const line of wanted) {
+      const old = lines[line] ?? "";
+      const next = indentListLine(old, back ? -1 : 1, unit);
+      if (next !== null && next !== old) edits.push({ range: { start: { line, column: 0 }, end: { line, column: old.length } }, text: next });
+    }
+    if (edits.length > 0) ed.edit(edits);
+  };
+  const wrapWith = async (before: string, after: string) => {
+    const ed = editor;
+    if (!ed) return;
+    const selections = await ed.selections();
+    const edits: EditorEdit[] = selections.map((s) => {
+      const start = s.anchor.line < s.head.line || (s.anchor.line === s.head.line && s.anchor.column <= s.head.column) ? s.anchor : s.head;
+      const end = start === s.anchor ? s.head : s.anchor;
+      const selected = start.line === end.line && start.column === end.column ? "" : rangeText(props.value, { start, end });
+      return { range: { start, end }, text: wrapSelection(selected, before, after) };
+    });
+    if (edits.length > 0) ed.edit(edits);
+  };
+  const insertLink = async (url = "") => {
+    const ed = editor;
+    if (!ed) return;
+    const selections = await ed.selections();
+    const edits: EditorEdit[] = selections.map((s) => {
+      const start = s.anchor.line < s.head.line || (s.anchor.line === s.head.line && s.anchor.column <= s.head.column) ? s.anchor : s.head;
+      const end = start === s.anchor ? s.head : s.anchor;
+      const selected = start.line === end.line && start.column === end.column ? "" : rangeText(props.value, { start, end });
+      return { range: { start, end }, text: linkMarkdown(selected, url) };
+    });
+    if (edits.length > 0) ed.edit(edits);
+  };
+  const pasteLink = async () => {
+    const ed = editor;
+    if (!ed) return;
+    let text = "";
+    try {
+      text = (await Clipboard.readText()).trim();
+    } catch {
+      text = "";
+    }
+    if (!looksLikeUrl(text)) {
+      ed.run("paste");
+      return;
+    }
+    await insertLink(text);
+  };
+  const toggleTaskAtCaret = async () => {
+    const ed = editor;
+    if (!ed) return;
+    const selections = await ed.selections();
+    const s = selections[selections.length - 1];
+    if (!s) return;
+    const line = lineOf(s.head.line);
+    // A task's box toggles; a list item without one gets one; other text becomes a task.
+    const next = /\[[^\]\n]\]/.test(line) ? toggleTask(line) : makeTask(line);
+    if (next !== null && next !== line) replaceLine(s.head.line, next);
+  };
+  if (props.markdown) {
+    cleanup(
+      bindCommands(
+        [
+          // Enter is not bound: the editor's completion list accepts with it,
+          // and the list continuation follows the edit in `handleEdit`.
+          {
+            id: "markdown.list.indent",
+            title: "Indent List Item",
+            category: "Markdown",
+            key: "tab",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void indentOnTab(false),
+          },
+          {
+            id: "markdown.list.outdent",
+            title: "Outdent List Item",
+            category: "Markdown",
+            key: "shift+tab",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void indentOnTab(true),
+          },
+          {
+            id: "markdown.bold",
+            title: "Bold",
+            category: "Markdown",
+            key: "mod+b",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void wrapWith("**", "**"),
+          },
+          {
+            id: "markdown.italic",
+            title: "Italic",
+            category: "Markdown",
+            key: "mod+i",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void wrapWith("*", "*"),
+          },
+          {
+            id: "markdown.code",
+            title: "Inline Code",
+            category: "Markdown",
+            key: "mod+e",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void wrapWith("`", "`"),
+          },
+          {
+            id: "markdown.strike",
+            title: "Strikethrough",
+            category: "Markdown",
+            key: "mod+shift+x",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void wrapWith("~~", "~~"),
+          },
+          {
+            id: "markdown.link",
+            title: "Insert Link",
+            category: "Markdown",
+            scope: "editor",
+            when: () => markdownEditing() && selected(),
+            run: () => void insertLink(),
+          },
+          {
+            id: "markdown.task.toggle",
+            title: "Toggle Task",
+            category: "Markdown",
+            key: "mod+enter",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: markdownEditing,
+            run: () => void toggleTaskAtCaret(),
+          },
+          {
+            id: "markdown.paste.link",
+            title: "Paste as Link",
+            category: "Markdown",
+            key: "mod+v",
+            keyOptions: { when: "always", overFocused: true },
+            scope: "editor",
+            when: () => markdownEditing() && selected(),
+            run: () => void pasteLink(),
+          },
+        ],
+        props.scope,
+      ),
+    );
+  }
+
+  const startDraft = (kind: Kind) => {    if (!props.notes) return;
     const s = ordered(selection());
     const empty = comparePositions(s.start, s.end) === 0;
     if (kind !== "insertion" && empty) return;
@@ -523,16 +764,21 @@ function TextView(props: {
           language={editorLanguage(props.file, parse()?.language)}
           autoIndent={autoIndent()}
           autoClose={autoClose()}
+          completion={props.completion === true}
+          completionTriggerCharacters={props.completionTriggers ? [...props.completionTriggers] : undefined}
+          onCompletionRequest={(e) => props.onCompletionRequest?.(e)}
           highlighting={highlighter() === "nsh" || tooLarge()}
+          classes={{ lineNumber: "tabular-nums" }}
           styles={{
             ...codeEditorStyles(),
+            ...codeSelectionStyles(),
             content: {
               ...codeEditorStyles().content,
               ...(parse() ? { color: highlightTextColor(parse()!, colorScheme() === "dark") } : {}),
             },
           }}
           readOnly={!props.editable}
-          onChange={(e) => props.onEdit(e.value)}
+          onChange={(e) => handleEdit(e.value)}
           onFocus={() => {
             if (props.active) setEditorFocus(props.scope, true);
           }}
@@ -579,18 +825,28 @@ function TextView(props: {
   );
 }
 
-/** The Markdown view control: rendered, source, and (later) split, as one segmented icon control. */
-function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode) => void }) {
+/** The Markdown view control: preview, split and source, as one segmented icon control. */
+function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode) => void; split?: boolean }) {
   return (
     <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
       <IconButton
         testID="view-rendered"
         name="book-open"
-        label="Rendered"
+        label="Preview"
         shortcut={MARKDOWN_TOGGLE_KEY}
         pressed={props.current === "rendered"}
         onPress={() => props.onMode("rendered")}
       />
+      <If when={props.split !== false}>
+        <IconButton
+          testID="view-split"
+          name="columns-2"
+          label="Split"
+          shortcutLabel={`${keymap.label("mod+k")} V`}
+          pressed={props.current === "split"}
+          onPress={() => props.onMode("split")}
+        />
+      </If>
       <IconButton
         testID="view-source"
         name="code"
@@ -671,6 +927,8 @@ function FileHeader(props: {
   /** A Markdown file: how it is shown; `null` for other files. */
   mode: MarkdownMode | null;
   onMode: (mode: MarkdownMode) => void;
+  /** The mode control has a Split button (a Markdown file; an SVG preview has none). */
+  split?: boolean;
   /** A read-only branch file: the line that says why it cannot be edited. */
   readOnly?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
@@ -731,7 +989,7 @@ function FileHeader(props: {
           onPress={props.edit.onSave}
         />
       </If>
-      <If when={props.mode}>{(mode) => <ModeSegment current={mode()} onMode={props.onMode} />}</If>
+      <If when={props.mode}>{(mode) => <ModeSegment current={mode()} onMode={props.onMode} split={props.split} />}</If>
       <If when={props.edit.canEdit && !props.readOnly}>
         <IconButton
           testID="toggle-edit"
@@ -766,7 +1024,7 @@ export function isMarkdown(file: string): boolean {
 }
 
 /** How a Markdown file is shown. */
-export type MarkdownMode = "rendered" | "source";
+export type MarkdownMode = "rendered" | "source" | "split";
 
 /** Switches a Markdown file between rendered and source. */
 export const MARKDOWN_TOGGLE_KEY = "mod+shift+v";
@@ -861,6 +1119,8 @@ function FileView(props: {
   short?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
   onReveal?: (file: string) => void;
+  /** The folder's recent files, most recent first: notes come first in a vault's completion. */
+  recent?: readonly string[];
 }) {
   const s = props.session;
   const file = s.file;
@@ -920,34 +1180,82 @@ function FileView(props: {
 
   // A Markdown file opens rendered, the edits included; its source is the
   // code view, which can be edited. The editor stays mounted (hidden) while
-  // the file is rendered. Switching keeps the source line at the top of the view.
+  // the file is rendered, or beside the preview in split. Switching keeps the
+  // source line at the top of the view.
   const markdown = isMarkdown(file);
   let editor: EditorRef | undefined;
+  // The source's blocks, shared by the preview: a keystroke splits only the
+  // block around it, so the preview follows at once.
+  const splitter = markdown ? new MarkdownSplitter() : null;
+  const vault = markdown ? vaultFor(props.root, file) : null;
+  cleanup(() => vault?.release());
+  const blocksOf = (text: string) => splitter?.blocks(text) ?? [];
+  const onCompletionRequest = (event: EditorCompletionRequest) => {
+    if (!vault) return;
+    const host = { file, root: props.root, vault, recent: props.recent ?? [] };
+    void completionItems(host, s.value(), event)
+      .then((items) => editor?.presentCompletions(event.id, items))
+      .catch(() => {});
+  };
+  const split = computed(() => markdown && showsText() && s.mode() === "split");
+  const previewing = computed(() => markdown && showsText() && (s.mode() === "rendered" || s.mode() === "split"));
+  const sourceActive = computed(() => split() || (!previewing() && !comparing()));
+  // Scroll sync in split: a scroll on one side brings the other to the same
+  // source line; the scroll it causes is not taken as another move.
+  const syncAsk = signal<{ line: number; n: number } | null>(null);
+  let syncFrom: "source" | "preview" | null = null;
+  let syncUntil = 0;
+  let lastSourceLine = -1;
+  let lastPreviewLine = -1;
+  const sourceMoved = (line: number) => {
+    const moved = line !== lastSourceLine;
+    lastSourceLine = line;
+    s.setTopLine(line);
+    props.onTopLine?.(file, line);
+    // An edit changes the content's height without scrolling: it is no sync.
+    if (!split() || !moved) return;
+    if (syncFrom === "preview" && Date.now() < syncUntil) return;
+    syncFrom = "source";
+    syncUntil = Date.now() + 250;
+    syncAsk.update((ask) => ({ line, n: (ask?.n ?? 0) + 1 }));
+  };
+  const previewMoved = (line: number) => {
+    const moved = line !== lastPreviewLine;
+    lastPreviewLine = line;
+    s.setTopLine(line);
+    props.onTopLine?.(file, line);
+    if (!split() || !moved) return;
+    if (syncFrom === "source" && Date.now() < syncUntil) return;
+    syncFrom = "preview";
+    syncUntil = Date.now() + 250;
+    editor?.scrollToLine(Math.max(0, line));
+  };
   const setMode = async (next: MarkdownMode) => {
     if (next === s.mode()) return;
-    if (next === "rendered") {
-      let line = s.topLine();
-      try {
-        if (editor) line = (await editor.visibleRange()).start.line;
-      } catch {
-        // Not laid out: the last line known is close enough.
-      }
-      s.setTopLine(line);
-      s.setMode("rendered");
-      return;
+    // Split and source both show the editor: take its top line as the place.
+    let line = s.topLine();
+    try {
+      // The editor's own top line only when it is laid out (shown, or beside the preview).
+      if (editor && (s.mode() !== "rendered" || split())) line = (await editor.visibleRange()).start.line;
+    } catch {
+      // Not laid out: the last line known is close enough.
     }
-    s.setMode("source");
-    if (editor && s.topLine() > 0) {
-      // Into view from below: the line lands at the top.
-      editor.scrollToLine(Math.max(0, s.value().split("\n").length - 1));
-      editor.scrollToLine(s.topLine());
+    s.setTopLine(line);
+    s.setMode(next);
+    if (next !== "rendered" && editor) {
+      // From the preview: into view from below, the line lands at the top.
+      if (next === "split" || s.topLine() > 0) {
+        editor.scrollToLine(Math.max(0, s.value().split("\n").length - 1));
+        editor.scrollToLine(s.topLine());
+      }
+      if (next === "split") syncAsk.update((ask) => ({ line: s.topLine(), n: (ask?.n ?? 0) + 1 }));
     }
   };
 
   const toggle = () => {
     if (!s.canEdit()) return;
-    // Editing is in the source.
-    if (!s.editable()) {
+    // Editing is in the source; a split keeps its preview beside it.
+    if (!s.editable() && s.mode() === "rendered") {
       void setMode("source");
       askForNotifications();
     }
@@ -1066,7 +1374,8 @@ function FileView(props: {
           category: "File",
           key: SAVE_KEY,
           keyOptions: { when: "always" },
-          when: () => showsText() && s.editable(),
+          // A preview checkbox makes an unsaved edit while editing is off: Save must still work.
+          when: () => showsText() && (s.editable() || s.unsaved()),
           run: () => void s.save(),
         },
         {
@@ -1095,6 +1404,14 @@ function FileView(props: {
           keyOptions: { when: "always" },
           when: () => markdown || svg,
           run: () => void setMode(s.mode() === "rendered" ? "source" : "rendered"),
+        },
+        {
+          id: "markdown.split",
+          title: "Split Markdown Preview",
+          category: "View",
+          // Reached through the Command+K chord, as Command+K V in VS Code.
+          when: () => markdown,
+          run: () => void setMode("split"),
         },
       ],
       props.scope,
@@ -1144,6 +1461,7 @@ function FileView(props: {
         }}
         mode={markdown || svg ? (showsText() ? s.mode() : null) : null}
         onMode={(m) => void setMode(m)}
+        split={markdown}
         readOnly={props.branch ? `at ${props.short ?? ""} · editing is off` : null}
         onReveal={props.onReveal}
       />
@@ -1166,41 +1484,84 @@ function FileView(props: {
                 <If when={find.open() && !comparing()}>
                   <FindBar
                     find={find}
-                    editable={s.editable() && !rendered(s.mode(), markdown, showsText())}
+                    editable={s.editable() && (!markdown || s.mode() !== "rendered")}
                     onReplace={() => void replaceOne()}
                     onReplaceAll={() => void replaceAll()}
                   />
                 </If>
-                {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
-                <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>
-                  <TextView
-                    scope={props.scope}
-                    file={file}
-                    path={relative}
-                    value={s.value()}
-                    text={s.text()}
-                    editable={s.editable()}
-                    onEdit={(next) => s.edit(next)}
-                    decorations={decorations()}
-                    notes={props.notes}
-                    reveal={props.reveal}
-                    filter={props.filter}
-                    branch={props.branch ?? undefined}
-                    commit={props.commit ?? undefined}
-                    onEditor={(e) => (editor = e)}
-                    goTo={props.goTo}
-                    active={!rendered(s.mode(), markdown, showsText()) && !comparing()}
-                    find={find}
-                    selection={s.selection()}
-                    onSelection={(selection) => s.setSelection(selection)}
-                    onUndo={() => s.undo()}
-                    onRedo={() => s.redo()}
-                    topLine={s.topLine()}
-                    onTopLine={(line) => {
-                      s.setTopLine(line);
-                      props.onTopLine?.(file, line);
-                    }}
-                  />
+                {/* The editor stays mounted: shown as code, hidden under the preview, or beside it in split. */}
+                <View class={split() ? "flex-1 flex-row" : "flex-1"}>
+                  <View class={!sourceActive() ? "hidden" : split() ? "flex-1 min-w-0 border-r border-border" : "flex-1"}>
+                    <TextView
+                      scope={props.scope}
+                      file={file}
+                      path={relative}
+                      value={s.value()}
+                      text={s.text()}
+                      editable={s.editable()}
+                      onEdit={(next) => s.edit(next)}
+                      decorations={decorations()}
+                      notes={props.notes}
+                      reveal={props.reveal}
+                      filter={props.filter}
+                      branch={props.branch ?? undefined}
+                      commit={props.commit ?? undefined}
+                      onEditor={(e) => (editor = e)}
+                      goTo={props.goTo}
+                      active={sourceActive()}
+                      find={find}
+                      selection={s.selection()}
+                      onSelection={(selection) => s.setSelection(selection)}
+                      onUndo={() => s.undo()}
+                      onRedo={() => s.redo()}
+                      topLine={s.topLine()}
+                      onTopLine={sourceMoved}
+                      markdown={markdown}
+                      blocksOf={blocksOf}
+                      completion={markdown && s.editable()}
+                      completionTriggers={COMPLETION_TRIGGERS}
+                      onCompletionRequest={onCompletionRequest}
+                    />
+                  </View>
+                  <If when={previewing() && !comparing()}>
+                    <View class={split() ? "flex-1 min-w-0" : "flex-1"}>
+                      <MarkdownView
+                        scope={props.scope}
+                        file={file}
+                        root={props.root}
+                        text={s.text()}
+                        changedLines={open.changedLines()}
+                        startLine={untracked(s.topLine)}
+                        goToLine={props.goTo}
+                        anchor={props.anchor}
+                        onAnchorLine={(line) => {
+                          if (line !== null) s.setTopLine(line);
+                          props.onAnchorLine?.(file, line);
+                        }}
+                        onOpenFile={props.onOpenFile}
+                        onOpenTag={props.onOpenTag}
+                        onTopLine={previewMoved}
+                        path={relative}
+                        notes={props.notes}
+                        filter={props.filter}
+                        branch={props.branch ?? undefined}
+                        commit={props.commit ?? undefined}
+                        find={find}
+                        onOpenImage={(p) => props.onOpenFile?.(p, null)}
+                        splitter={splitter}
+                        vault={vault}
+                        sync={split() ? syncAsk() : null}
+                        activeFind={!split()}
+                        onTaskToggle={(line, checked) => {
+                          const lines = s.value().split("\n");
+                          const next = setTaskChecked(lines[line] ?? "", checked);
+                          if (next === null) return;
+                          lines[line] = next;
+                          s.edit(lines.join("\n"));
+                        }}
+                      />
+                    </View>
+                  </If>
                 </View>
                 <If when={comparing()}>
                   {/* The disk's version on the left, mine on the right. */}
@@ -1217,35 +1578,6 @@ function FileView(props: {
                     annotations={[]}
                     annotationHeight={() => 0}
                     renderAnnotation={() => <View />}
-                  />
-                </If>
-                <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>
-                  <MarkdownView
-                    scope={props.scope}
-                    file={file}
-                    root={props.root}
-                    text={s.text()}
-                    changedLines={open.changedLines()}
-                    startLine={untracked(s.topLine)}
-                    goToLine={props.goTo}
-                    anchor={props.anchor}
-                    onAnchorLine={(line) => {
-                      if (line !== null) s.setTopLine(line);
-                      props.onAnchorLine?.(file, line);
-                    }}
-                    onOpenFile={props.onOpenFile}
-                    onOpenTag={props.onOpenTag}
-                    onTopLine={(line) => {
-                      s.setTopLine(line);
-                      props.onTopLine?.(file, line);
-                    }}
-                    path={relative}
-                    notes={props.notes}
-                    filter={props.filter}
-                    branch={props.branch ?? undefined}
-                    commit={props.commit ?? undefined}
-                    find={find}
-                    onOpenImage={(p) => props.onOpenFile?.(p, null)}
                   />
                 </If>
               </If>
@@ -1271,11 +1603,6 @@ function FileView(props: {
       </If>
     </View>
   );
-}
-
-/** Whether a Markdown file is shown rendered. */
-function rendered(mode: MarkdownMode, markdown: boolean, showsText: boolean): boolean {
-  return markdown && showsText && mode === "rendered";
 }
 
 /** The open file: the editor for text, a plain message for anything else. */
@@ -1305,11 +1632,13 @@ export function CodeView(props: {
   short?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
   onReveal?: (file: string) => void;
+  /** The folder's recent files, most recent first: notes come first in completion. */
+  recent?: readonly string[];
 }) {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
     <View class="flex-1">
-      <If when={props.session} else={<Message text="No file open" />}>
+      <If when={props.session} else={<Message text="No file open" icon="book-open" />}>
         {(session) => (
           <Each of={[session().file]}>
             {(f) => (
@@ -1330,6 +1659,7 @@ export function CodeView(props: {
                 commit={props.commit}
                 short={props.short}
                 onReveal={props.onReveal}
+                recent={props.recent}
               />
             )}
           </Each>
