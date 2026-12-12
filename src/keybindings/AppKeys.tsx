@@ -9,6 +9,7 @@ import { editorCommands } from "../editor/editorCommands";
 import { codeViewKeymap } from "../editor/baseKeymap";
 import { bindVimKeys, vimActive } from "../vim/layer";
 import { bindAppKeys, bindingsSignature } from "./bind";
+import { keybindings } from "./store";
 
 export function AppKeys(props: { scope: string }) {
   // The editor commands act on this window's code view, not another's.
@@ -36,6 +37,7 @@ export function AppKeys(props: { scope: string }) {
     const target = vimActive(props.scope);
     if (!target) return;
     const insert = target.inserting();
+    keybindings();
     return untracked(() => bindVimKeys(target, insert));
   });
   cleanup(() => {

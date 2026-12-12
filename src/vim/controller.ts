@@ -11,7 +11,9 @@ import type { LineChange, Pos } from "./buffer";
 import { commentTokens } from "./comments";
 import { Vim } from "./engine";
 import type { Selection, VimHost, VimOptions, VimStatus } from "./host";
+import { matchMapping, type MappingAction, type VimMapping } from "./mappings";
 import type { TextRange } from "./objects";
+import { commands } from "../app/commands";
 import { recall, registers, remember, setVimFocus, vimApp, vimOptions } from "./store";
 
 /** The file behind an editor that can be changed. */
@@ -52,6 +54,9 @@ export interface VimSurface {
 
 const TAB_SIZE = 4;
 
+/** How long a chord waits for its next key. */
+const CHORD_MS = 1000;
+
 export class VimController implements VimHost {
   readonly vim: Vim;
   /** What the status line shows (reactive). */
@@ -77,6 +82,75 @@ export class VimController implements VimHost {
       cursors: [{ line: 0, column: 0 }],
       options: this.vim.options,
     });
+  }
+
+  /** The user's mappings, as the key layer read them. */
+  mappings: readonly VimMapping[] = [];
+  private chord: { stroke: string; key: string | null }[] = [];
+  private chordTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** A keystroke of the key layer: part of a mapping, or vim's `key`. */
+  press(stroke: string, key: string | null): void {
+    const mode = untracked(this.shown)?.mode ?? "normal";
+    const insert = mode === "insert";
+    // What is typed on the command line, or as a command's argument, is not mapped.
+    const argument = this.chord.length === 0 && (untracked(this.shown)?.pending ?? "") !== "";
+    const mapped = mode === "command" || argument || this.mappings.length === 0 ? null : mode;
+    let pressed = [...this.chord, { stroke, key }];
+    let found = mapped === null ? null : matchMapping(this.mappings, pressed.map((p) => p.stroke), mapped);
+    if (!found?.exact && !found?.longer && this.chord.length > 0) {
+      this.endChord(insert);
+      pressed = [{ stroke, key }];
+      found = mapped === null ? null : matchMapping(this.mappings, [stroke], mapped);
+    }
+    clearTimeout(this.chordTimer);
+    if (found?.exact) {
+      this.chord = [];
+      void this.run(found.exact.action, insert ? pressed.slice(0, -1).map((p) => p.key) : []);
+      return;
+    }
+    if (found?.longer) {
+      this.chord = pressed;
+      if (insert) this.type(key);
+      this.chordTimer = setTimeout(() => this.endChord(insert), CHORD_MS);
+      return;
+    }
+    if (insert) this.type(key);
+    else if (key !== null) void this.key(key);
+  }
+
+  /** A chord left unfinished: its keys are vim's after all (in insert mode they were typed). */
+  private endChord(insert: boolean): void {
+    clearTimeout(this.chordTimer);
+    const held = this.chord;
+    this.chord = [];
+    if (insert) return;
+    for (const { key } of held) if (key !== null) void this.key(key);
+  }
+
+  /** In insert mode, a key vim bound that is not its own still types. */
+  private type(key: string | null): void {
+    if (key === null) return;
+    if (key.length === 1) this.surface.editor()?.insert(key);
+    else void this.key(key);
+  }
+
+  /** Runs a mapping, first taking back what its earlier keys typed. */
+  private async run(action: MappingAction, typed: readonly (string | null)[]): Promise<void> {
+    const text = typed.filter((key): key is string => key !== null && key.length === 1).join("");
+    if (text) {
+      await this.enqueue(() => this.follow());
+      const { line, column } = this.vim.head;
+      // Something else was typed in between: it was no chord.
+      if (!this.vim.buffer.line(line).slice(0, column).endsWith(text)) return;
+      for (let i = 0; i < text.length; i++) await this.key("<BS>");
+    }
+    if ("command" in action) {
+      const command = commands.unique(this.surface.scope).find((c) => c.id === action.command);
+      if (command) commands.runCommand(command, this.surface.scope);
+      return;
+    }
+    for (const key of action.keys) await this.key(key);
   }
 
   /** Takes a key, after the ones before it. */

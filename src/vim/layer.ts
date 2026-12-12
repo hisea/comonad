@@ -8,8 +8,10 @@ import { aboutOpen } from "../app/AboutView";
 import { licensesOpen } from "../app/LicensesView";
 import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
+import { keybindings } from "../keybindings/store";
 import type { VimController } from "./controller";
-import { COMMAND_KEYS, INSERT_KEYS } from "./keys";
+import { COMMAND_KEYS, INSERT_KEYS, vimKeyOf } from "./keys";
+import { vimMappings } from "./mappings";
 import { vimFocus } from "./store";
 
 /** Where `mod` is Control, these stay copy, close and open while typing. */
@@ -21,14 +23,22 @@ export function vimActive(scope: string): VimController | null {
   return vimFocus(scope);
 }
 
-/** Binds vim's keys for `controller`; returns the unbind function. */
+/** Binds vim's keys for `controller`, and the user's mappings; returns the unbind function. */
 export function bindVimKeys(controller: VimController, insert: boolean): () => void {
   const mac = platform.os === "macos";
-  const keys = insert ? INSERT_KEYS.filter(([stroke]) => mac || !APP_KEYS.has(stroke)) : COMMAND_KEYS;
+  const mappings = vimMappings(keybindings());
+  controller.mappings = mappings;
+  const keys = new Map<string, string | null>(
+    insert ? INSERT_KEYS.filter(([stroke]) => mac || !APP_KEYS.has(stroke)) : COMMAND_KEYS,
+  );
+  // A mapping's keys are heard too: in insert mode they still type.
+  for (const mapping of mappings) {
+    for (const stroke of mapping.strokes) if (!keys.has(stroke)) keys.set(stroke, vimKeyOf(stroke));
+  }
   const unbinds: (() => void)[] = [];
   for (const [stroke, key] of keys) {
     try {
-      unbinds.push(keymap.bind(stroke, () => void controller.key(key), { when: "always", overFocused: true, repeat: true }));
+      unbinds.push(keymap.bind(stroke, () => controller.press(stroke, key), { when: "always", overFocused: true, repeat: true }));
     } catch (e) {
       console.warn("vim", stroke, e);
     }

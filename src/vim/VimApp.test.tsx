@@ -44,10 +44,11 @@ async function temp(name: string, files: Record<string, string>): Promise<string
   return dir;
 }
 
-async function start(files: Record<string, string>, settings: Record<string, unknown> = {}) {
+async function start(files: Record<string, string>, settings: Record<string, unknown> = {}, bindings: unknown[] = []) {
   const folder = await temp("vim-app", files);
   const data = await temp("vim-data", {
     "settings.json": JSON.stringify({ keymap: "vim", vimClipboard: false, ...settings }) + "\n",
+    "keybindings.json": JSON.stringify(bindings) + "\n",
   });
   const app = await open("../App.tsx", {
     platform: "macos",
@@ -68,7 +69,7 @@ async function start(files: Record<string, string>, settings: Record<string, unk
     await removeCopy(folder);
     await removeCopy(data);
   };
-  return { app, folder, done };
+  return { app, folder, data, done };
 }
 
 /** Opens `file` with the code view focused. */
@@ -274,6 +275,35 @@ test("Ctrl+O and Ctrl+I go back and forward over jumps", async () => {
     await app.wait(100);
     await keys(app, "x");
     await app.waitUntil(() => editor(app).includes("\nine 150\n"));
+  } finally {
+    await done();
+  }
+});
+
+test("keybindings.json remaps vim keys by mode: jk leaves insert mode", async () => {
+  const { app, done } = await start({ "a.txt": TEXT }, {}, [
+    { key: "j k", command: "vim.escape", when: "vim.mode == insert" },
+    { key: "shift+h", command: "vim.remap", args: { keys: "^" }, when: "vim.mode == normal" },
+  ]);
+  try {
+    await show(app, "a.txt");
+    await keys(app, "i");
+    await app.waitUntil(() => mode(app) === "INSERT");
+    await app.keyboard.press("j");
+    await app.wait(30);
+    await app.keyboard.press("k");
+    await app.waitUntil(() => mode(app) === "NORMAL");
+    expect(editor(app)).toBe(TEXT);
+    // A "j" alone is typed, and stays.
+    await keys(app, "i");
+    await app.keyboard.press("j");
+    await app.wait(30);
+    await keys(app, "x<Esc>");
+    await app.waitUntil(() => mode(app) === "NORMAL");
+    expect(editor(app).startsWith("jxalpha")).toBe(true);
+    // H is remapped to ^ in normal mode.
+    await keys(app, "$Hx");
+    await app.waitUntil(() => editor(app).startsWith("xalpha"));
   } finally {
     await done();
   }
