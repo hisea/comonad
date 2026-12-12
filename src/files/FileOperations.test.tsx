@@ -445,7 +445,8 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.type("id:tree-name-input", "temp.txt");
     await app.submit("id:tree-name-input");
     await until(app, async () => fs.exists(`${folder}/temp.txt`));
-    await app.press("role:treeitem[temp.txt]");
+    await app.press("id:tree-row:temp.txt");
+    await app.wait(50);
     await app.keyboard.press("mod+z");
     await until(app, async () => !(await fs.exists(`${folder}/temp.txt`)));
 
@@ -453,7 +454,8 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.rightClick("text:README.md");
     await app.chooseMenuItem("Duplicate");
     await until(app, async () => fs.exists(`${folder}/README copy.md`));
-    await app.press("role:treeitem[README copy.md]");
+    await app.press("id:tree-row:README copy.md");
+    await app.wait(50);
     await app.keyboard.press("mod+z");
     await until(app, async () => !(await fs.exists(`${folder}/README copy.md`)));
 
@@ -465,7 +467,8 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.type("id:tree-name-input", "renamed.txt");
     await app.submit("id:tree-name-input");
     await until(app, async () => fs.exists(`${folder}/renamed.txt`));
-    await app.press("role:treeitem[renamed.txt]");
+    await app.press("id:tree-row:renamed.txt");
+    await app.wait(50);
     await app.keyboard.press("mod+z");
     await until(app, async () => (await fs.exists(`${folder}/notes.txt`)) && !(await fs.exists(`${folder}/renamed.txt`)));
   } finally {

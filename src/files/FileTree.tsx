@@ -9,7 +9,7 @@ import { KIND_MARK } from "../diff/ChangesPanel";
 import { FileIcon } from "./FileIcon";
 import { setTreeHasFocus, treeHasFocus } from "./treeFocus";
 import { settingsOpen } from "../app/settings";
-import { editorHasFocus } from "../editor/target";
+import { editorHasFocus, setEditorFocus } from "../editor/target";
 import { Icon, iconSize } from "../app/Icon";
 import { STATE_CLASS, STATE_DOT_CLASS } from "./fileState";
 import {
@@ -617,6 +617,7 @@ export function FileTree(props: {
           if (id.endsWith(CUT) || id.startsWith(NEW) || props.watch === false) return;
           // A press makes the tree the place the explorer keys act on.
           tree?.focus();
+          setEditorFocus(scope(), false);
           setTreeHasFocus(scope(), true);
           rowPressedAt = Date.now();
           drag = { item: { ...item, id }, start: e.pagePosition };
@@ -638,6 +639,7 @@ export function FileTree(props: {
         }}
         onContextMenu={(e) => {
           tree?.focus();
+          setEditorFocus(scope(), false);
           setTreeHasFocus(scope(), true);
           rowContextAt = Date.now();
           openMenu({ ...item, id }, e.pagePosition);
@@ -802,7 +804,10 @@ export function FileTree(props: {
   return (
     <View
       class="flex-1"
-      onFocusIn={() => setTreeHasFocus(scope(), true)}
+      onFocusIn={() => {
+        setEditorFocus(scope(), false);
+        setTreeHasFocus(scope(), true);
+      }}
       onFocusOut={() => setTreeHasFocus(scope(), false)}
       onContextMenu={(e) => {
         if (Date.now() - rowContextAt < 100) return;
