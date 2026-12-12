@@ -7,6 +7,8 @@
 import { computed, List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
+import { Icon, iconSize } from "../app/Icon";
+import { SidebarTitle } from "../app/SidebarTitle";
 import type { BacklinksState } from "./backlinks";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -98,6 +100,8 @@ export function BacklinksPanel(props: {
   file: string | null;
   state: BacklinksState;
   onOpen: (file: string, line: number) => void;
+  /** Closes the sidebar, from the title row's button. */
+  onClose: () => void;
 }) {
   const note = () => props.file !== null && MARKDOWN.test(props.file);
   const backlinkRows = computed(() =>
@@ -128,14 +132,13 @@ export function BacklinksPanel(props: {
   };
   return (
     <View testID="backlinks-panel" class="flex-1">
-      <View testID="backlinks-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Backlinks</Text>
-        <If when={note() && props.state.count() > 0}>
-          <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {props.state.count() === 1 ? "1 link" : `${props.state.count()} links`}
-          </Text>
-        </If>
-      </View>
+      <SidebarTitle
+        testID="backlinks-header"
+        title="Backlinks"
+        badge={note() && props.state.count() > 0 ? (props.state.count() === 1 ? "1 link" : `${props.state.count()} links`) : null}
+        badgeTestID="backlinks-count"
+        onClose={props.onClose}
+      />
       <If
         when={note()}
         else={
@@ -179,9 +182,7 @@ export function BacklinksPanel(props: {
             onPress={() => props.state.toggleUnlinked()}
             class="w-full flex-row items-center gap-1.5 px-3 py-1.5 hover:bg-accent"
           >
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {props.state.unlinkedOpen() ? "▾" : "▸"}
-            </Text>
+            <Icon name={props.state.unlinkedOpen() ? "chevron-down" : "chevron-right"} size={iconSize() * 0.75} class="flex-none" />
             <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
           </Button>
           <If when={props.state.unlinkedOpen()}>

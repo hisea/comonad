@@ -111,8 +111,11 @@ test("one right sidebar view at a time, and choosing the open view's icon closes
 
   await app.press("id:toggle-changes");
   await app.waitFor("id:changes-panel");
-  // The sidebar's own strip switches views too, and toggles the open one.
-  await app.press("id:sidebar-view:annotations");
+  // The toolbar's icons are the sidebar's only switcher; the panel's first row
+  // is its title with the close button.
+  expect(app.shows("id:sidebar-strip")).toBe(false);
+  expect(app.count("id:sidebar-view:annotations")).toBe(0);
+  await app.press("id:toggle-annotations");
   await app.waitFor("id:annotations-panel");
   await app.waitFor("id:changes-panel", { state: "gone" });
   noText(app, ["Edit", "Save", "Connect an agent"]);
@@ -120,7 +123,7 @@ test("one right sidebar view at a time, and choosing the open view's icon closes
   await app.hover("id:connect-agent");
   await app.wait(400);
   expect(app.texts().some((text) => text === "Connect an agent")).toBe(true);
-  await app.press("id:sidebar-view:annotations");
+  await app.press("id:sidebar-close");
   await app.waitFor("id:sidebar", { state: "gone" });
 
   // mod+alt+b brings back the view it last showed.

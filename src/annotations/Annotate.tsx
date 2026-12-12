@@ -3,11 +3,12 @@
 // panel of all of them. Text colors are set on every Text (see App.tsx).
 
 import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
+import { SidebarTitle } from "../app/SidebarTitle";
 import type { AgentConfig } from "./connect";
-import { COPY_HINT } from "./copy";
+import { COPY_KEY } from "./copy";
 import { anchor, anchorAll } from "./anchor";
 import type { FolderAnnotations } from "./folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./draw";
@@ -552,6 +553,8 @@ export function AnnotationsPanel(props: {
   onShowConnect: (open: boolean) => void;
   onSelect: (a: Annotation) => void;
   onCopy: () => void;
+  /** Closes the sidebar, from the title row's button. */
+  onClose: () => void;
 }) {
   const groups = computed(() => byFile(props.notes.all().filter((a) => shownBy(props.filter, a))));
   const handled = computed(() => props.notes.all().filter(isHandled).length);
@@ -559,31 +562,52 @@ export function AnnotationsPanel(props: {
   const pending = computed(() => props.notes.all().filter((a) => a.status === "pending").length);
   const scopeMenu = signal(false);
   const shownScope = computed(() => props.notes.scope());
+  const scopeName = computed(() => (shownScope() ? scopeLabel(shownScope()!) : "the folder"));
   const currentName = computed(() => {
     const s = props.notes.currentScope();
     return s ? scopeLabel(s) : "the folder";
   });
+  /** The scope's kind, as the row's icon: a branch, or a commit on a detached HEAD. */
+  const scopeIcon = computed(() => (shownScope()?.branch ? "git-branch" : "circle-dot"));
   return (
     <View testID="annotations-panel" class="flex-1">
-      <View testID="annotations-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Annotations</Text>
-        <Text testID="pending-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${pending()} pending`}</Text>
+      <SidebarTitle
+        testID="annotations-header"
+        title="Annotations"
+        badge={pending() > 0 ? `${pending()} pending` : null}
+        badgeTestID="pending-count"
+        onClose={props.onClose}
+      />
+      <View testID="annotations-scope" class="border-b border-border px-3 py-1.5">
         <Button
           testID="scope-pill"
-          accessibilityLabel={`Annotations of ${shownScope() ? scopeLabel(shownScope()!) : "the folder"}`}
+          accessibilityLabel={`Annotations of ${scopeName()}`}
+          tooltip={
+            <Tooltip delay={300}>
+              <View class="max-w-[360px] rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                <Text testID="scope-name-full" class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">
+                  {scopeName()}
+                </Text>
+              </View>
+            </Tooltip>
+          }
           onPress={() => {
             const open = !scopeMenu();
             scopeMenu.set(open);
             if (open) void props.notes.loadScopes();
           }}
-          class="max-w-[240px] flex-row items-center gap-1 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+          class="w-full min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border border-border px-2 py-1 hover:bg-accent"
         >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">◆</Text>
-          <Text testID="scope-name" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
-            {shownScope() ? scopeLabel(shownScope()!) : "…"}
+          <Icon testID="scope-kind" name={scopeIcon()} size={iconSize() * 0.75} class="flex-none" />
+          <Text
+            testID="scope-name"
+            style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+            class="min-w-0 flex-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
+          >
+            {scopeName()}
           </Text>
           <If when={!props.notes.viewingCurrent()}>
-            <Text testID="scope-older" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">older</Text>
+            <Text testID="scope-older" class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">older</Text>
           </If>
           <Icon testID="scope-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
         </Button>
@@ -596,10 +620,10 @@ export function AnnotationsPanel(props: {
               scopeMenu.set(false);
               void props.notes.showCurrent();
             }}
-            class="flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent"
+            class="w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent"
           >
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Now</Text>
-            <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{currentName()}</Text>
+            <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Now</Text>
+            <Text style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }} class="min-w-0 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{currentName()}</Text>
           </Button>
           <Each of={props.notes.scopes()}>
             {(s) => (
@@ -610,12 +634,12 @@ export function AnnotationsPanel(props: {
                     if (shownScope() && scopeKey(shownScope()!) === scopeKey(s().scope)) return;
                     void props.notes.viewScope(s().scope);
                   }}
-                  class={`flex-1 flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent ${
+                  class={`min-w-0 flex-1 flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent ${
                     shownScope() && scopeKey(shownScope()!) === scopeKey(s().scope) ? "bg-accent" : ""
                   }`}
                 >
-                  <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{scopeLabel(s().scope)}</Text>
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                  <Text style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }} class="min-w-0 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{scopeLabel(s().scope)}</Text>
+                  <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                     {`${s().scope.short} · ${s().pending} pending`}
                   </Text>
                 </Button>
@@ -641,23 +665,20 @@ export function AnnotationsPanel(props: {
           </View>
         )}
       </If>
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-        <Button
+      <View testID="annotation-actions" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
+        <IconButton
           testID="copy-for-agent"
-          accessibilityLabel="Copy for agent"
+          name="clipboard-copy"
+          label="Copy for agent"
+          showLabel
+          labelClass="text-primary-foreground"
+          shortcut={COPY_KEY}
+          tooltip={pending() === 0 ? "No pending annotations to copy" : undefined}
           disabled={pending() === 0}
+          tone="on-primary"
+          class="min-w-0 flex-row gap-1.5 rounded-md bg-primary px-2 py-1 hover:bg-primary/90"
           onPress={props.onCopy}
-          class="flex-row items-center gap-1.5 rounded-sm bg-primary px-2 py-1 active:bg-primary/90 disabled:opacity-50"
-        >
-          <Icon name="clipboard-copy" tone="on-primary" size={14} />
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Copy for agent</Text>
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground/70">{COPY_HINT}</Text>
-        </Button>
-        <If when={pending() === 0}>
-          <Text testID="copy-disabled-reason" class="flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            No pending annotations to copy
-          </Text>
-        </If>
+        />
         <View class="flex-1" />
         <IconButton
           testID="connect-agent"
@@ -678,7 +699,14 @@ export function AnnotationsPanel(props: {
       </If>
       <If
         when={groups().length > 0}
-        else={<Text testID="no-annotations" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{NONE_SHOWN[props.filter]}</Text>}
+        else={
+          <View testID="no-annotations" class="flex-1 items-center justify-center gap-1 px-4 py-6">
+            <Text class="text-center text-(length:--text-sm) leading-[1.4286] text-foreground">{NONE_SHOWN[props.filter]}</Text>
+            <Text testID="no-annotations-hint" class="text-center text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+              Select code, then choose Comment, Suggest deletion or Suggest insertion.
+            </Text>
+          </View>
+        }
       >
         <Scroll class="flex-1">
           <Each of={groups()}>
