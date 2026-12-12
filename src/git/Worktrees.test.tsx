@@ -160,6 +160,7 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.waitFor("id:branch-banner", { timeout: 15000 });
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await app.waitFor("id:location-read-only");
+  await app.waitFor("id:file-tree >> text:src");
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:file-tree >> text:main.txt");
   await app.press("id:file-tree >> text:main.txt");
@@ -325,5 +326,45 @@ test("a branch comparison shows the branch's own image, not the worktree's file"
   await app.waitFor("id:image-diff-new");
   expect(app.texts()).toContain("1 × 1 · 68 B · PNG");
   expect(app.texts()).toContain("New file");
+  await cleanup(root, agent);
+});
+
+const HOLD_MS = 60_000;
+
+test("the file restored after a switch does not replace a diff chosen meanwhile", async () => {
+  const { root, agent } = await fixture("restore-diff");
+  const status = "1 .M N... 100644 100644 100644 abc abc readme.txt\0";
+  // The restore is held on the app's manual clock, so it stays pending until
+  // the test moves the time past it.
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 760,
+    clock: {},
+    host: { params: { restoreDelayMs: HOLD_MS } },
+    modules: appModules(root, fakeGit(status, [])),
+  });
+  await app.waitFor("id:file-tree");
+  const switchTo = async (folder: string) => {
+    await app.press("id:location-pill");
+    await app.waitFor(`id:location-worktree:${folder}`);
+    await app.press(`id:location-worktree:${folder}`);
+  };
+  // The other worktree is visited once, so its changes show at once next time.
+  await switchTo(agent);
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:readme.txt");
+  await switchTo(root);
+  await app.press("id:file-tree >> text:readme.txt");
+  await app.waitUntil(() => app.value("id:code-editor") === "one\ntwo\ndirty\n");
+
+  await switchTo(agent);
+  if (!app.shows("id:change:readme.txt")) await app.press("id:toggle-changes");
+  await app.press("id:change:readme.txt");
+  expect(app.shows("id:diff-view")).toBe(true);
+  // The disk answers in real time; then the hold runs out.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await app.wait(HOLD_MS + 100);
+  expect(app.shows("id:diff-view")).toBe(true);
   await cleanup(root, agent);
 });

@@ -123,7 +123,7 @@ import {
   rememberChanges,
   rememberRepository,
 } from "./app/folderCache";
-import { cancelSwitch, measureSwitch, switchSettled } from "./app/switchTiming";
+import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
 
 // A file the system, a link or the command line asked the main window to
@@ -930,7 +930,10 @@ function FolderView(props: {
   // Back from a folder switch: the file it left there is shown again.
   const pendingVisit = props.trail.takePending(props.path);
   if (pendingVisit?.file) {
-    setTimeout(() => showFile(pendingVisit.file!, { line: pendingVisit.line }), 0);
+    setTimeout(() => {
+      // A file opened in the meantime is the newer choice.
+      if (openFile() === null) showFile(pendingVisit.file!, { line: pendingVisit.line });
+    }, 0);
   }
 
   const disposeBranch = () => {
@@ -1071,9 +1074,10 @@ function FolderView(props: {
       } catch {
         isFile = false;
       }
-      if (!isFile) return;
-      props.trail.update(worktree.path, target, line);
-      props.onRequest({ folder: worktree.path, file: target, line, column: 0 });
+      await holdRestore();
+      // A file opened here while the disk answered is the newer choice.
+      if (!isFile || !props.trail.awaitingFile(worktree.path)) return;
+      props.onRequest({ folder: worktree.path, file: target, line, column: 0, restore: true });
     });
   };
 
@@ -1161,6 +1165,11 @@ function FolderView(props: {
     // starts them leaves the editor without its text.
     setTimeout(() => {
       if (disposed || props.request() !== request) return;
+      // A file, a diff or a branch chosen while the disk answered is newer.
+      if (request.restore && (openFile() !== null || diffPath() !== null || browsing() !== null)) {
+        props.onRequest(null);
+        return;
+      }
       if (request.branch) {
         void (async () => {
           const result = repository() ?? (await readRepository(props.path));
@@ -1960,7 +1969,7 @@ function FolderView(props: {
       </If>
       <View class={`flex-1 flex-row ${layout.focusMode() ? "justify-center" : ""}`}>
         <If when={!layout.focusMode() && layout.treeOpen()}>
-          <View testID="tree-pane" class="flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
+          <View testID="tree-pane" class="relative z-10 flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
               <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
                 {() => (
@@ -2009,7 +2018,7 @@ function FolderView(props: {
             />
           </View>
         </If>
-        <View class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
+        <View testID="center-pane" class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
           <View
             class={`${layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1 bg-background"} ${
               activeThemeId() === "night" ? "shadow-lg" : ""
@@ -2083,18 +2092,9 @@ function FolderView(props: {
         <If when={!layout.focusMode() && sidebarView() !== null}>
           <View
             testID="sidebar-pane"
-            class="flex-row border-l border-border"
+            class="relative z-10 flex-row border-l border-border"
             style={{ width: layout.sidebarWidth() }}
           >
-            <ResizeHandle
-              testID="sidebar-resize"
-              side="sidebar"
-              start={() => layout.sidebarWidth()}
-              reset={SIDEBAR_DEFAULT}
-              min={SIDEBAR_MIN}
-              max={SIDEBAR_MAX}
-              onWidth={(width) => layout.sidebarWidth.set(width)}
-            />
             <Sidebar>
               <If when={sidebarView() === "changes"}>
                 <ChangesPanel
@@ -2141,6 +2141,15 @@ function FolderView(props: {
                 />
               </If>
             </Sidebar>
+            <ResizeHandle
+              testID="sidebar-resize"
+              side="sidebar"
+              start={() => layout.sidebarWidth()}
+              reset={SIDEBAR_DEFAULT}
+              min={SIDEBAR_MIN}
+              max={SIDEBAR_MAX}
+              onWidth={(width) => layout.sidebarWidth.set(width)}
+            />
           </View>
         </If>
       </View>
