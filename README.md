@@ -37,7 +37,6 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
 - **Edit**: the editor's full command set with VS Code's keys — multiple carets, line moves, comments, folding, sort and transform, selection and subword moves — plus Go to Line (`ctrl+G`), auto-indent, auto-closing brackets, and keybindings the user can change in `keybindings.json`. Find and replace in the open file (`cmd+F`, replace with `cmd+alt+F` / `ctrl+H`): match case, whole word, Rust regex with `$1` and `${name}` groups, preserve case and find in selection; replace all is one undo step. Manual save only, with clear and timely status when the file on disk differs from what you see.
-- **Replace across the folder**: the Search panel's replace field (`cmd+shift+H`) previews each match's replacement inline, dismisses a match or a file, replaces in one file or all (naming the matches and files, and skipping a file changed since the search), and offers one undo for the whole replace all. Matches in files open in the app become unsaved edits there, so unsaved work is respected; the rest are written to disk.
 - **Work with files in the tree**: New File and New Folder (a nested name such as `a/b/c.ts` creates the folders), Rename, Duplicate, Delete to the system trash, Move by dragging onto a folder, Copy Path, Copy Relative Path and Reveal in Finder/Explorer, from the context menu and VS Code's explorer keys. A new file opens in edit mode; a renamed or moved file keeps its place, unsaved edits and history, and its annotations move with it. `mod+z` in the tree undoes the last operation, including a delete where the platform's trash can put it back.
 
 ## Principles
@@ -158,12 +157,8 @@ palette's place. Go to Matching Bracket is in the palette and on `cmd+shift+\` /
 Find and replace keeps the file on disk as the source of truth. In the open file, the find bar's
 replace row (`cmd+alt+F` on macOS, `ctrl+H` elsewhere) offers replace and replace all with match
 case, whole word, Rust regex (`$1` and `${name}` groups), preserve case and find in selection;
-replace all is one edit, one undo step. In the Search panel, `cmd+shift+H` shows the replace field
-and previews every match's replacement inline; a match or a file can be dismissed, one file can be
-replaced, or all can be replaced after a confirmation naming the match and file counts. Replacements
-go into open files' unsaved edits, and files not open are written to disk; a file that changed since
-the search is skipped and reported. "Undo replace all" puts every file back while none changed
-since. Include and exclude globs and the search's size limits apply.
+replace all is one edit, one undo step. Folder search stays find-only: it opens a hit at its line
+and folder replace is not offered.
 
 `keybindings.json` sits beside `settings.json` in the app's data directory. It is VS Code's format:
 an array of `{ "key", "command", "when"? }`; the last entry for a command wins, and an entry whose

@@ -324,7 +324,7 @@ export interface FileSessions {
   open(file: string): FileSession;
   /** The session of `file` if it was opened, without making one. */
   get(file: string): FileSession | null;
-  /** Every file opened in this folder, shown or not, with unsaved edits or not. */
+  /** Every file opened in the folder, shown or not. */
   all(): FileSession[];
   /** Every file with unsaved changes, for the header. */
   unsaved(): FileSession[];

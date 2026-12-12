@@ -1322,7 +1322,6 @@ function FileView(props: {
         q.text,
         find.replacement(),
         replaceOptions(),
-        [],
         replaceScope(),
       );
       if (result.count > 0) s.edit(result.text);

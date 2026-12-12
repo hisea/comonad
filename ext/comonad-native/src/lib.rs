@@ -312,9 +312,9 @@ pub struct SaveOutcome {
 
 /// The size and mtime the caller read the file with.
 #[derive(Clone, Copy)]
-pub(crate) struct Expected {
-    pub(crate) size: f64,
-    pub(crate) mtime_ms: f64,
+struct Expected {
+    size: f64,
+    mtime_ms: f64,
 }
 
 impl Expected {
@@ -341,7 +341,7 @@ enum Step {
 
 /// How a save went, when it did not fail.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Outcome {
+enum Outcome {
     /// The new file is at the path, with this size and mtime.
     Written { size: f64, mtime_ms: f64 },
     /// Refused, with why: nothing was written over another program's file.
@@ -376,7 +376,7 @@ fn changed(path: &str) -> Outcome {
     Outcome::Conflict(format!("{path} changed on disk since it was read"))
 }
 
-pub(crate) fn save(path: &str, text: &str, expected: Expected) -> Saved {
+fn save(path: &str, text: &str, expected: Expected) -> Saved {
     save_with(path, text, expected, &|_| {})
 }
 

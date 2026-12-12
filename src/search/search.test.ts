@@ -4,7 +4,6 @@ import { Search, type SearchOptions } from "comonad-native";
 import { copyFixture, removeCopy } from "../testing/testing";
 import { FileIndex } from "./fileIndex";
 import {
-  filesWithMatches,
   folderSearchSource,
   gitPathspecs,
   parseGlobs,
@@ -85,6 +84,16 @@ test("exact, case, whole-word and regex matching work on git output and text", a
   expect((await Search.textExact(text, "needle", { ...PLAIN, matchCase: true }, 10)).length).toBe(2);
   expect((await Search.textExact(text, "needle", { ...PLAIN, wholeWord: true }, 10)).length).toBe(2);
   expect((await Search.textExact(text, "there$", { ...PLAIN, regex: true }, 10)).length).toBe(1);
+});
+
+test("every non-overlapping match on a line is a hit of its own", async () => {
+  const line = "needle and needle";
+  const hits = await Search.textExact(line, "needle", PLAIN, 10);
+  expect(hits.map((hit) => hit.column)).toEqual([0, 11]);
+  expect(hits.map((hit) => hit.length)).toEqual([6, 6]);
+
+  const git = await Search.grepExact(record("a.ts", 1, 1, line), "needle", PLAIN, 10);
+  expect(git.map((hit) => hit.column)).toEqual([0, 11]);
 });
 
 test("fuzzy lines are ranked with Quick Open's scoring across files", async () => {
@@ -199,30 +208,6 @@ async function until(condition: () => boolean, timeout = 2_000): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
-
-test("filesWithMatches asks git for every matching file, with the search's modes and globs", async () => {
-  const calls: string[] = [];
-  const git = ((args: readonly string[]) => {
-    calls.push(args.join(" "));
-    if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
-    if (args.includes("-l")) return Promise.resolve({ code: 0, stdout: "src/a.ts\0src/b.ts\0", stderr: "" });
-    return Promise.resolve({ code: 1, stdout: "", stderr: "" });
-  }) as Git;
-  const { hooks } = hooksFor();
-  const found = await filesWithMatches(
-    sourceWith(git, ["src/a.ts", "src/b.ts"], ["src/a.ts", "src/b.ts", "large.txt"]),
-    { ...PLAIN_REQUEST, wholeWord: true, globs: "" },
-    hooks,
-  );
-  expect(found.error).toBe(null);
-  expect(found.files).toEqual(["src/a.ts", "src/b.ts"]);
-  const grep = calls.find((call) => call.startsWith("grep "))!;
-  expect(grep).toContain("-l");
-  expect(grep).toContain("-w");
-  expect(grep).toContain("-F");
-  expect(grep).toContain(" -- . ");
-  expect(grep).toContain(":(exclude,literal)large.txt");
-});
 
 test("large files are left out before the git hit cap, so a later small file shows", async () => {
   const calls: string[] = [];
