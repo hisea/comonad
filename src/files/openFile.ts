@@ -139,6 +139,9 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   const changes = signal<readonly LineChange[]>([]);
 
   let seen: string | null = null;
+  // The file was just renamed or moved by the app: its new path has not been
+  // read yet, but its text is still the text the edits began from.
+  let relocated = false;
   let closed = false;
   let pollTimer: number | undefined;
   let noticeTimer: number | undefined;
@@ -170,6 +173,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
     const next = await readFileContent(path);
     if (closed) return;
     const before = content();
+    relocated = false;
     if (before === null || before.kind === "error") {
       // The first read, or the first since one failed: nothing to compare with.
       seen = sig;
@@ -280,7 +284,8 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       let stats: { size: number; mtimeMs: number };
       try {
         stats = await fs.stat(path);
-        if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
+        // A move just made: the new path holds the same text, and was not read yet.
+        if (seen === null ? !relocated : signature(stats) !== seen) return { kind: "conflict" };
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
@@ -296,6 +301,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
+      relocated = false;
       return saved(text, bom, written);
     });
 
@@ -368,6 +374,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
     // The next poll reads the file at its new path, even when its size and
     // mtime are the same as the old one's.
     seen = null;
+    relocated = true;
     // A poll of the old path marked it gone just before the move: the session
     // follows the file, with its edits unsaved rather than in conflict.
     if (state() === "gone") state.set("inStep");

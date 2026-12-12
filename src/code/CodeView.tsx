@@ -38,6 +38,7 @@ import {
   type HighlightSession,
 } from "./highlight";
 import type { FileSession } from "../files/session";
+import { treeHasFocus } from "../files/treeFocus";
 import { highlighter, activeThemeId } from "../app/settings";
 import { themeById } from "../app/theme";
 import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
@@ -936,9 +937,13 @@ function FileView(props: {
   });
 
   // The file's own undo history, so it still works after another file was shown.
-  keymap.bind("mod+z", () => {
-    if (s.editable() && !find.open()) s.undo();
-  }, { when: "always", overFocused: true });
+  // The tree's file operation undo has mod+z while the tree has the focus.
+  effect(() => {
+    if (treeHasFocus()) return;
+    return keymap.bind("mod+z", () => {
+      if (s.editable() && !find.open()) s.undo();
+    }, { when: "always", overFocused: true });
+  });
   keymap.bind("mod+shift+z", () => {
     if (s.editable() && !find.open()) s.redo();
   }, { when: "always", overFocused: true });

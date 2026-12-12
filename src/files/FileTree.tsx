@@ -1,12 +1,13 @@
 import { cleanup, computed, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
 import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
-import type { InputRef } from "nsh";
+import type { InputRef, ViewRef } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
 import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import { FileIcon } from "./FileIcon";
+import { treeHasFocus } from "./treeFocus";
 import { STATE_CLASS } from "./fileState";
 import {
   copyName,
@@ -21,6 +22,8 @@ import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMI
 const CUT = "\u0000cut";
 /** The id of the inline row a New File or New Folder is being named in. */
 const NEW = "\u0000new:";
+/** The temporary id of the row being renamed, so the tree makes the row again with its input. */
+const RENAME = "\u0000rename:";
 /** How far the pointer moves before a press in the tree becomes a drag. */
 const DRAG_THRESHOLD = 4;
 /** How long the pointer rests on a folder while dragging before it opens. */
@@ -119,10 +122,10 @@ export function FileTree(props: {
   const selected = signal<string | null>(null);
   const recent = signal<ReadonlySet<string>>(new Set());
   const editing = signal<Editing | null>(null);
-  const treeFocused = signal(false);
   const dropTarget = signal<string | null>(null);
   const dragging = signal(false);
   const notice = signal<string | null>(null);
+  const rows = new Map<string, { ref: ViewRef; folder: boolean }>();
   const folders = new Set<string>();
   const watcher = `tree-${Date.now()}-${nextWatcher++}`;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -254,7 +257,7 @@ export function FileTree(props: {
 
   const beginNew = (dir: string, kind: "new-file" | "new-folder") => {
     if (props.watch === false) return;
-    const parent = folders.has(dir) ? dir : path.dirname(dir);
+    const parent = dir === props.root || folders.has(dir) ? dir : path.dirname(dir);
     if (parent !== props.root && !expanded().includes(parent)) {
       expanded.update((current) => [...new Set([...current, parent])]);
     }
@@ -398,8 +401,9 @@ export function FileTree(props: {
 
   const selectedItem = (): TreeEntry | null => {
     const id = selected();
-    if (!id || id === props.root || id.startsWith(NEW)) return null;
-    return { id, label: path.basename(id), depth: 0, folder: folders.has(id), disabled: false };
+    const real = id?.startsWith(RENAME) ? id.slice(RENAME.length) : id;
+    if (!real || real === props.root || real.startsWith(NEW)) return null;
+    return { id: real, label: path.basename(real), depth: 0, folder: folders.has(real), disabled: false };
   };
 
   const beginNewSelected = (kind: "new-file" | "new-folder") => {
@@ -418,16 +422,21 @@ export function FileTree(props: {
     if (item) void remove(item);
   };
 
-  // The keys of VS Code's explorer, while the tree has the focus.
+  // The keys of VS Code's explorer. A focused editor or input keeps its own
+  // (when: "notEditing"); overFocused puts Return, F2 and Delete before the
+  // tree's own Return action.
   effect(() => {
-    if (!treeFocused() || editing() || props.watch === false) return;
+    if (editing() || props.watch === false) return;
     return keymap.bind(
       {
         f2: () => {
           if (platform.os !== "macos") beginRenameSelected();
         },
         enter: () => {
-          if (platform.os === "macos") beginRenameSelected();
+          const id = selected();
+          if (platform.os === "macos" && id && !folders.has(id) && !id.endsWith(CUT) && !id.startsWith(NEW) && !id.startsWith(RENAME)) {
+            beginRenameSelected();
+          }
         },
         delete: () => {
           if (platform.os !== "macos") deleteSelected();
@@ -435,11 +444,20 @@ export function FileTree(props: {
         "mod+backspace": () => {
           if (platform.os === "macos") deleteSelected();
         },
-        "mod+z": () => void undo(),
+        // Some keyboards and layouts report the Mac's delete key as Delete.
+        "mod+delete": () => {
+          if (platform.os === "macos") deleteSelected();
+        },
         "shift+f10": () => openMenu(selectedItem()),
       },
       { when: "notEditing", overFocused: true },
     );
+  });
+
+  // The tree owns mod+z while it has the focus; a file view leaves it alone then.
+  effect(() => {
+    if (!treeHasFocus() || editing() || props.watch === false) return;
+    return keymap.bind("mod+z", () => void undo(), { when: "notEditing", overFocused: true });
   });
 
   // Escape leaves a name without making anything.
@@ -471,11 +489,13 @@ export function FileTree(props: {
     const listing = listings().get(dir);
     const fresh = newHere(dir);
     if (!listing && !fresh) return undefined;
-    const items: TreeItem[] = (listing?.entries ?? []).map((e) =>
-      e.isDirectory
-        ? { id: e.path, label: e.name, children: childrenOf(e.path), expandable: true }
-        : { id: e.path, label: e.name },
-    );
+    const renaming = editing()?.kind === "rename" ? editing()!.path : null;
+    const items: TreeItem[] = (listing?.entries ?? []).map((e) => {
+      const id = renaming === e.path ? RENAME + e.path : e.path;
+      return e.isDirectory
+        ? { id, label: e.name, children: childrenOf(e.path), expandable: true }
+        : { id, label: e.name };
+    });
     if (fresh) {
       items.unshift({
         id: NEW + dir,
@@ -544,42 +564,51 @@ export function FileTree(props: {
 
   const renderItem = (item: TreeEntry) => {
     const current = editing();
+    const id = item.id.startsWith(RENAME) ? item.id.slice(RENAME.length) : item.id;
     const isNew = current !== null && current.kind !== "rename" && item.id === NEW + current.dir;
-    const renaming = current !== null && current.kind === "rename" && current.path === item.id;
-    const drop = dropTarget() === item.id;
+    const renaming = current !== null && current.kind === "rename" && current.path === id;
+    const drop = dropTarget() === id;
     return (
       <View
         testID={drop ? "drop-target" : `tree-row:${item.label}`}
         class={`flex-row items-center gap-1 py-0.5 ${drop ? "rounded-sm bg-accent ring-1 ring-primary" : ""}`}
         style={{ paddingLeft: 8 + item.depth * 12 }}
+        ref={(ref) => {
+          if (ref) rows.set(id, { ref, folder: item.folder });
+          else rows.delete(id);
+        }}
         onPressDown={(e) => {
-          if (item.id.endsWith(CUT) || item.id.startsWith(NEW) || props.watch === false) return;
-          drag = { item, start: e.pagePosition };
+          if (id.endsWith(CUT) || id.startsWith(NEW) || props.watch === false) return;
+          // A press, and a dialog's focus coming back to a row it was on, makes
+          // the tree the place the explorer keys act on.
+          treeHasFocus.set(true);
+          rowPressedAt = Date.now();
+          drag = { item: { ...item, id }, start: e.pagePosition };
+          dragging.set(false);
+          dropTarget.set(null);
+        }}
+        onMouseMove={(e) => {
+          // A press on the row can become a drag even when the row did not
+          // hear the press itself: the pointer is over it with its button down.
+          if (drag || e.pressedButton !== "left" || props.watch === false) return;
+          if (id.endsWith(CUT) || id.startsWith(NEW)) return;
+          drag = { item: { ...item, id }, start: e.pagePosition };
           dragging.set(false);
           dropTarget.set(null);
         }}
         onMouseEnter={() => {
           if (!drag || !dragging()) return;
-          const target = item.folder ? item.id : path.dirname(item.id);
-          dropTarget.set(target);
-          clearTimeout(hoverTimer);
-          if (item.folder && !expanded().includes(item.id)) {
-            hoverTimer = setTimeout(() => {
-              if (untracked(dropTarget) !== item.id || !untracked(dragging)) return;
-              expanded.update((list) => [...new Set([...list, item.id])]);
-              void load(item.id);
-            }, AUTO_EXPAND_MS);
-          }
+          hoverOver(id, item.folder);
         }}
         onContextMenu={(e) => {
           rowContextAt = Date.now();
-          openMenu(item, e.pagePosition);
+          openMenu({ ...item, id }, e.pagePosition);
         }}
       >
         <Text class="w-3 text-(length:--text-xs) leading-[1.3333] text-muted-foreground group-aria-expanded:rotate-90">
           {item.folder ? "›" : ""}
         </Text>
-        <If when={!item.id.endsWith(CUT)}>
+        <If when={!id.endsWith(CUT)}>
           <FileIcon
             testID={`icon:${item.label}`}
             name={isNew ? (current?.value || item.label) : item.label}
@@ -587,10 +616,10 @@ export function FileTree(props: {
             open={() => item.folder && expanded().includes(item.id)}
           />
         </If>
-        <If when={isNew || renaming} else={<Text testID={`name:${item.label}`} class={nameClass(item)}>{item.label}</Text>}>
+        <If when={isNew || renaming} else={<Text testID={`name:${item.label}`} class={nameClass({ ...item, id })}>{item.label}</Text>}>
           {() => (current ? nameInput(current) : <View />)}
         </If>
-        <If when={!isNew && !renaming ? changeKind(item) : undefined}>
+        <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
           {(kind) => (
             <Text
               testID={`changed:${item.label}`}
@@ -601,7 +630,7 @@ export function FileTree(props: {
             </Text>
           )}
         </If>
-        <If when={!isNew && !renaming && !item.folder && (props.annotated?.has(item.id) ?? false)}>
+        <If when={!isNew && !renaming && !item.folder && (props.annotated?.has(id) ?? false)}>
           <Text
             testID={`annotated:${item.label}`}
             accessibilityLabel="Has annotations"
@@ -610,7 +639,7 @@ export function FileTree(props: {
             ✎
           </Text>
         </If>
-        <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(item.id) ?? false) && !(props.conflict?.has(item.id) ?? false)}>
+        <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>
           <Text
             testID={`unsaved:${item.label}`}
             accessibilityLabel="Unsaved changes"
@@ -619,7 +648,7 @@ export function FileTree(props: {
             ●
           </Text>
         </If>
-        <If when={!isNew && !renaming && !item.folder && (props.conflict?.has(item.id) ?? false)}>
+        <If when={!isNew && !renaming && !item.folder && (props.conflict?.has(id) ?? false)}>
           <Text
             testID={`conflict:${item.label}`}
             accessibilityLabel="Conflict with the disk"
@@ -628,7 +657,7 @@ export function FileTree(props: {
             !
           </Text>
         </If>
-        <If when={!isNew && !renaming && !item.folder && recent().has(item.id)}>
+        <If when={!isNew && !renaming && !item.folder && recent().has(id)}>
           <Text
             testID={`recent:${item.label}`}
             accessibilityLabel="Changed in the last minute"
@@ -644,6 +673,49 @@ export function FileTree(props: {
   // A press in the tree can become a drag: the pointer is watched on the whole
   // tree, and a folder under it is the place the entry will land.
   let drag: { item: TreeEntry; start: { x: number; y: number } } | null = null;
+  let rowPressedAt = 0;
+  let hitTesting = false;
+
+  /** `id` is the place the drag would land, and a folder opens after a rest on it. */
+  const hoverOver = (id: string, folder: boolean) => {
+    const target = folder ? id : path.dirname(id);
+    dropTarget.set(target);
+    clearTimeout(hoverTimer);
+    if (!folder || expanded().includes(id)) return;
+    hoverTimer = setTimeout(() => {
+      if (untracked(dropTarget) !== target || !untracked(dragging)) return;
+      expanded.update((list) => [...new Set([...list, id])]);
+      void load(id);
+    }, AUTO_EXPAND_MS);
+  };
+
+  /** The row under a touch while it drags: a touch keeps its target, so the rows are measured. */
+  const hitTest = async (x: number, y: number) => {
+    if (!drag || hitTesting) return;
+    hitTesting = true;
+    try {
+      let found: { id: string; folder: boolean } | null = null;
+      for (const [id, row] of rows) {
+        const measured = await row.ref.measure();
+        if (!measured) continue;
+        const at = measured.pagePosition;
+        const size = measured.bounds.size;
+        if (x >= at.x && x <= at.x + size.width && y >= at.y && y <= at.y + size.height) {
+          found = { id, folder: row.folder };
+          break;
+        }
+      }
+      if (!drag) return;
+      if (found) hoverOver(found.id, found.folder);
+      else {
+        dropTarget.set(null);
+        clearTimeout(hoverTimer);
+      }
+    } finally {
+      hitTesting = false;
+    }
+  };
+
   const endDrag = () => {
     drag = null;
     dragging.set(false);
@@ -651,13 +723,11 @@ export function FileTree(props: {
     clearTimeout(hoverTimer);
     hoverTimer = undefined;
   };
-  const drop = async (e: { pressedButton: string | null; button: string | null }) => {
+  const finishDrop = async () => {
     if (!drag) return;
     const source = drag.item;
     const target = dropTarget();
     const moved = dragging();
-    // The release itself reports no held button: what matters is the drag.
-    if (e.button !== "left" && e.button !== null) return;
     endDrag();
     if (!moved || !target) return;
     if (source.folder && isAtOrUnder(target, source.id)) {
@@ -676,16 +746,28 @@ export function FileTree(props: {
     tell(`Moved to ${path.basename(target)}`);
   };
 
+  const drop = async (e: { button: string | null }) => {
+    // The release itself reports no held button: what matters is the drag.
+    if (e.button !== "left" && e.button !== null) return;
+    await finishDrop();
+  };
+
   return (
     <View
       class="flex-1"
-      onFocusIn={() => treeFocused.set(true)}
-      onFocusOut={() => treeFocused.set(false)}
+      onFocusIn={() => treeHasFocus.set(true)}
+      onFocusOut={() => treeHasFocus.set(false)}
       onContextMenu={(e) => {
         if (Date.now() - rowContextAt < 100) return;
         openMenu(null, e.pagePosition);
       }}
       onMouseMove={(e) => {
+        if (!drag && e.pressedButton === "left" && props.watch !== false) {
+          // The row's own press may not reach the app; the selected row is
+          // still what a press in the tree started on.
+          const item = selectedItem();
+          if (item) drag = { item, start: e.pagePosition };
+        }
         if (!drag) return;
         if (e.pressedButton === null) {
           endDrag();
@@ -697,16 +779,36 @@ export function FileTree(props: {
           if (Math.hypot(dx, dy) >= DRAG_THRESHOLD) dragging.set(true);
         }
       }}
-      onMouseUp={(e) => void drop(e)}
+      onMouseUp={(e) => {
+        treeHasFocus.set(true);
+        void drop(e);
+      }}
+      onTouchMove={(e) => {
+        treeHasFocus.set(true);
+        const touch = e.touches[0] ?? e;
+        if (!drag) return;
+        if (!dragging()) {
+          const dx = touch.pageX - drag.start.x;
+          const dy = touch.pageY - drag.start.y;
+          if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+          dragging.set(true);
+        }
+        void hitTest(touch.pageX, touch.pageY);
+      }}
+      onTouchEnd={(e) => {
+        const touch = e.changedTouches[0] ?? e;
+        void (async () => {
+          await hitTest(touch.pageX, touch.pageY);
+          await finishDrop();
+        })();
+      }}
       onMouseLeave={() => {
         if (drag && !dragging()) endDrag();
         else if (drag) dropTarget.set(null);
       }}
       onKeyDown={(e) => {
         const menuKey = e.key === "ContextMenu" || (e.key === "F10" && e.modifiers.shift);
-        if (menuKey && treeFocused() && !editing()) {
-          openMenu(selectedItem());
-        }
+        if (menuKey && !editing()) openMenu(selectedItem());
       }}
     >
       <Tree
@@ -721,9 +823,26 @@ export function FileTree(props: {
         renderItem={renderItem}
         onExpandedChange={(e) => expanded.set(e.expanded)}
         onExpand={(e) => void load(e.id)}
+        onContextMenu={(e) => {
+          // A right click on the row around the app's content: the selected
+          // row is the one it is about.
+          if (Date.now() - rowContextAt < 100) return;
+          rowContextAt = Date.now();
+          openMenu(selectedItem(), e.pagePosition);
+        }}
+        onAction={(e) => {
+          // Return on a file renames it on macOS. (A double press reports it
+          // too, right after the press that selected the row.)
+          const id = e.id;
+          if (platform.os !== "macos" || Date.now() - rowPressedAt < 300) return;
+          if (!id || folders.has(id) || id.endsWith(CUT) || id.startsWith(NEW) || id.startsWith(RENAME)) return;
+          selected.set(id);
+          beginRename(id);
+        }}
         onSelectedChange={(e) => {
+          treeHasFocus.set(true);
           selected.set(e.selected);
-          if (folders.has(e.selected) || e.selected.endsWith(CUT) || e.selected.startsWith(NEW)) return;
+          if (folders.has(e.selected) || e.selected.endsWith(CUT) || e.selected.startsWith(NEW) || e.selected.startsWith(RENAME)) return;
           const opened = props.onOpen(e.selected);
           // Not opened (the file cannot be opened): the open file stays selected.
           if (opened instanceof Promise) {
@@ -733,6 +852,13 @@ export function FileTree(props: {
           }
         }}
       />
+      <If when={editing()?.error}>
+        {(reason) => (
+          <Text testID="tree-name-error" class="border-t border-border px-2 py-1 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
+            {reason()}
+          </Text>
+        )}
+      </If>
       <If when={notice()}>
         {(text) => (
           <Text testID="tree-notice" class="border-t border-border px-2 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">

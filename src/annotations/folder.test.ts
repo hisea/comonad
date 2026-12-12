@@ -419,3 +419,28 @@ test("dispose stops the polling, and saved waits for queued saves", async () => 
   expect((await loadAnnotations(DIR, MAIN, files)).annotations.map((a) => a.id)).toEqual(["a"]);
   notes.dispose();
 });
+
+test("movePath follows a file or a folder rename, keeping every other annotation", () => {
+  const notes = folderAnnotations(FOLDER, { dir: null });
+  notes.add(comment("file", 0));
+  notes.add({ ...comment("inside", 0), path: "docs/guide.md" });
+  notes.add({ ...comment("nested", 0), path: "docs/deep/plan.md" });
+  notes.add({ ...comment("other", 0), path: "notes.md" });
+
+  notes.movePath("docs", "reference");
+  expect(notes.all().map((a) => [a.id, a.path])).toEqual([
+    ["file", "x.txt"],
+    ["inside", "reference/guide.md"],
+    ["nested", "reference/deep/plan.md"],
+    ["other", "notes.md"],
+  ]);
+
+  notes.movePath("x.txt", "renamed.txt");
+  expect(notes.all().map((a) => [a.id, a.path])).toEqual([
+    ["file", "renamed.txt"],
+    ["inside", "reference/guide.md"],
+    ["nested", "reference/deep/plan.md"],
+    ["other", "notes.md"],
+  ]);
+  notes.dispose();
+});

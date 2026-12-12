@@ -1200,7 +1200,7 @@ function FolderView(props: {
     const affected = sessions.all().filter((session) => isAtOrUnder(session.file, target));
     const unsaved = affected.filter((session) => session.unsaved());
     // A file with unsaved changes always asks, even when deleting asks nothing.
-    if (options.confirm && confirmDelete() || unsaved.length > 0) {
+    if ((options.confirm && confirmDelete()) || unsaved.length > 0) {
       const changes =
         unsaved.length === 0
           ? ""
