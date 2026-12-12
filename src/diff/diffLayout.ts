@@ -216,3 +216,16 @@ export function removedRows(
 export function plainBlock(block: EditorBlock): RowBlock {
   return { line: block.line, placement: block.placement ?? "below", height: block.height };
 }
+
+/** The first text line at or below `top` in a row table (a removed row steps to its new line). */
+export function topLineAt(table: DiffRowTable, top: number, fallback = 0): number {
+  const rows = visibleRows(table, top, top + 1);
+  for (const row of rows) if (row.kind !== "removed") return row.line;
+  if (top >= table.height) {
+    for (let i = table.rows.length - 1; i >= 0; i--) {
+      const row = table.rows[i];
+      if (row.kind !== "removed") return row.line;
+    }
+  }
+  return table.rows[0]?.line ?? fallback;
+}

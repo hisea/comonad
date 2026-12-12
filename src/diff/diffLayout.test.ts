@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { DiffAnnotation, DiffHunk } from "nsh/base";
-import { blockAt, buildRowTable, removedRows, visibleRows } from "./diffLayout";
+import { blockAt, buildRowTable, removedRows, topLineAt, visibleRows } from "./diffLayout";
 import { collapsedRegions, foldRanges } from "./diffRows";
 
 const hunk = (index: number, oldStart: number, oldLines: number, newStart: number, newLines: number): DiffHunk => ({
@@ -102,6 +102,9 @@ test("visible rows come from a binary search, not the whole table", () => {
   expect(visibleRows(table, 35, 55).map((r) => r.line)).toEqual([3, 4, 5]);
   expect(visibleRows(table, 35, 55, 10).map((r) => r.line)).toEqual([2, 3, 4, 5, 6]);
   expect(visibleRows(table, 1000, 1200)).toEqual([]);
+  expect(topLineAt(table, 35)).toBe(3);
+  // Past the end, where the editor can scroll with its last screen of room.
+  expect(topLineAt(table, 1000)).toBe(9);
 });
 
 test("a scroll through a 5,000-line diff with 200 hunks costs under 2 ms a step", () => {

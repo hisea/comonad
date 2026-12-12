@@ -43,6 +43,7 @@ import {
   plainBlock,
   removedRows,
   type RowBlock,
+  topLineAt,
   visibleRows,
 } from "./diffLayout";
 import { type CollapsedRegion, collapsedRegions, type ExpandedGaps } from "./diffRows";
@@ -1113,7 +1114,7 @@ export function DiffText(props: {
       }
       topLine.set(h.newStart);
       gone = index;
-      ignoreScrollUntil = Date.now() + 400;
+      ignoreScrollUntil = Date.now() + 100;
     },
     expand(gap) {
       expandGap(gap, "all");
@@ -1153,6 +1154,9 @@ export function DiffText(props: {
     if (side === "unified") scrollUnified.set(e.offset.y);
     else if (side === "old") scrollOld.set(e.offset.y);
     else scrollNew.set(e.offset.y);
+    // The change at hand follows the scroll at once, from the same table.
+    const at = topLineAt(newTable(), e.offset.y, topLine());
+    noteTop(at);
     props.onScroll?.(e);
     if (side !== "unified") syncScroll(side, e.offset.y);
   };
