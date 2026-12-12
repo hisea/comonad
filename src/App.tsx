@@ -1337,7 +1337,7 @@ function FolderView(props: {
     chordTimer = setTimeout(() => {
       if (!untracked(paletteChord)) return;
       paletteChord.set(false);
-      if (props.windowId === "main") openPalette("commands");
+      openPalette("commands", props.windowId);
     }, 500);
   };
   cleanup(keymap.bind(PALETTE_ALIAS_KEY, startChord, { when: "always", overFocused: true }));
@@ -1673,7 +1673,7 @@ function FolderView(props: {
           onCheckout={(branch) => void performCheckout(branch.name)}
         />
       </If>
-      <If when={paletteRequest()}>
+      <If when={paletteRequest(props.windowId)}>
         {(request) => (
           <QuickOpen
             request={request()}
@@ -1727,7 +1727,7 @@ function App() {
         )}
       </If>
       <If when={!openFolder()}>
-        <If when={paletteRequest()}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
+        <If when={paletteRequest("main")}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
       </If>
       <If when={zoomNotice()}>
         {(level) => (
@@ -1753,7 +1753,7 @@ function App() {
           </View>
         )}
       </If>
-      <If when={settingsNotice() && !paletteRequest() && !settingsOpen()}>
+      <If when={settingsNotice() && !paletteRequest("main") && !settingsOpen()}>
         {(notice) => (
           <View class="absolute left-0 right-0 top-2 items-center">
             <Text

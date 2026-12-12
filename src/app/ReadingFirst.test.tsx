@@ -285,7 +285,7 @@ test("the file header is breadcrumbs and a state dot; a file opens with no text 
   await app.waitFor("id:file-tree");
 });
 
-test("the focus chord acts on the window that received it", async () => {
+test("Command+K and its focus chord act on the focused window only", async () => {
   const app = await openFixture(900, 700);
   // A tree width of its own tells the main window apart from the second one.
   await app.drag("id:tree-resize", { x: 60 });
@@ -293,17 +293,39 @@ test("the focus chord acts on the window that received it", async () => {
   await app.openWithUrl(`comonad://open?target=${encodeURIComponent(MARKDOWN_FIXTURE)}`);
   await app.waitUntil(() => app.windowIds().length === 2);
   await app.waitUntil(() => app.count("id:tree-pane") === 2);
+  await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
 
-  // The second window has the focus: its tree hides, and main's (316) stays.
+  // Command+K alone opens one palette, in the second window.
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:command-palette");
+  expect(app.count("id:command-palette")).toBe(1);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:command-palette", { state: "gone" });
+
+  // The chord in the second window hides its tree, and main's (316) stays.
   await app.keyboard.press("mod+k");
   await app.keyboard.press("z");
   await app.waitUntil(() => app.count("id:tree-pane") === 1);
   expect(Math.abs(app.layout("id:tree-pane")!.width - 316) < 12).toBe(true);
-
   // The same chord there brings its tree back.
   await app.keyboard.press("mod+k");
   await app.keyboard.press("z");
   await app.waitUntil(() => app.count("id:tree-pane") === 2);
+
+  // Focus the main window: Command+K opens its palette, and only that one.
+  await app.reopen();
+  await app.waitUntil(() => app.window("main").state()?.focused === true);
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:command-palette");
+  expect(app.count("id:command-palette")).toBe(1);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:command-palette", { state: "gone" });
+
+  // The chord now hides main's tree: the second window's (256) stays.
+  await app.keyboard.press("mod+k");
+  await app.keyboard.press("z");
+  await app.waitUntil(() => app.count("id:tree-pane") === 1);
+  expect(Math.abs(app.layout("id:tree-pane")!.width - 256) < 12).toBe(true);
 });
 
 test("opening the window stays within today's budget", async () => {
