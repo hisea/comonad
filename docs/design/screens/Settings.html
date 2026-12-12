@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Paper</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9a4a2b}a:hover{color:#7a3518}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.nv{height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:6px;font-size:13px}
+.st{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid #ece4d6}
+.lb{flex:1;display:flex;flex-direction:column;gap:2px}
+.lb span:first-child{font-size:13px;font-weight:500}
+.lb span+span{font-size:12px;color:#6a5f51}
+.sel{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px 0 10px;border:1px solid #e2d9ca;border-radius:6px;background:#fff;font-size:13px;min-width:160px;box-sizing:border-box}
+.th{width:196px;border-radius:9px;border:1px solid #e2d9ca;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#fbf8f2;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#2b2722;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;background:#f4efe6;border-bottom:1px solid #e2d9ca">
+    <div style="display:flex;gap:8px;margin-right:14px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:50%;background:#e0796b"></span><span style="width:12px;height:12px;border-radius:50%;background:#e3b45a"></span><span style="width:12px;height:12px;border-radius:50%;background:#8fba6a"></span></div>
+    <span style="font-size:13px;font-weight:600">Settings</span><span style="font-size:12px;color:#6a5f51">saved as you change them · settings.json</span>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <nav aria-label="Settings sections" style="width:220px;flex:none;background:#f4efe6;border-right:1px solid #e2d9ca;padding:14px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px">
+      <label style="display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:1px solid #e2d9ca;border-radius:6px;background:#fbf8f2;margin-bottom:10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg><input aria-label="Search settings" placeholder="Search settings" style="flex:1;min-width:0;border:0;background:none;font:13px Inter,sans-serif;outline:none"></label>
+      <a class="nv" href="#" style="background:#e8dcc8;color:#2b2722;font-weight:500">Appearance</a>
+      <a class="nv" href="#" style="color:#2b2722">Reading</a>
+      <a class="nv" href="#" style="color:#2b2722">Editor</a>
+      <a class="nv" href="#" style="color:#2b2722">Keys</a>
+      <a class="nv" href="#" style="color:#2b2722">Files and git</a>
+      <a class="nv" href="#" style="color:#2b2722">Notes</a>
+      <a class="nv" href="#" style="color:#2b2722">Agents</a>
+    </nav>
+    <main style="flex:1;min-width:0;overflow:hidden;padding:30px 40px 0 56px;display:flex;gap:40px">
+      <div style="width:640px;flex:none">
+        <h1 style="font-size:22px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em">Appearance</h1>
+        <p style="margin:0 0 20px;font-size:13px;color:#6a5f51">Light and dark each have their own theme. Comonad follows the system unless you pin one.</p>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <div style="flex:1;display:flex;flex-direction:column;gap:8px"><span style="font-size:12px;font-weight:500;color:#6a5f51">In light mode</span>
+            <div style="display:flex;gap:8px">
+              <button class="th" aria-pressed="true" style="border:2px solid #9a4a2b;width:100px"><div style="height:58px;background:#fbf8f2;display:flex"><div style="width:26px;background:#f4efe6;border-right:1px solid #e2d9ca"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#8a4a6a;border-radius:2px"></span><span style="height:4px;width:50%;background:#2b2722;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#3f6b45;border-radius:2px"></span></div></div><span style="font-size:12px;font-weight:600;padding:6px 8px;text-align:left">Paper</span></button>
+              <button class="th" aria-pressed="false" style="width:100px"><div style="height:58px;background:#ffffff;display:flex"><div style="width:26px;background:#f5f6f8;border-right:1px solid #e4e7ec"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#2f5bd3;border-radius:2px"></span><span style="height:4px;width:50%;background:#1f2328;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#1a7f37;border-radius:2px"></span></div></div><span style="font-size:12px;padding:6px 8px;text-align:left">Instrument</span></button>
+              <button class="th" aria-pressed="false" style="width:100px"><div style="height:58px;background:#f3f5f7;display:flex"><div style="width:26px;background:#e9edf1;border-right:1px solid #dde2e8"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#0f766e;border-radius:2px"></span><span style="height:4px;width:50%;background:#1f2937;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#2f6f8f;border-radius:2px"></span></div></div><span style="font-size:12px;padding:6px 8px;text-align:left">Night</span></button>
+            </div>
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:8px"><span style="font-size:12px;font-weight:500;color:#6a5f51">In dark mode</span>
+            <div style="display:flex;gap:8px">
+              <button class="th" aria-pressed="false" style="width:100px"><div style="height:58px;background:#1d1a16;display:flex"><div style="width:26px;background:#24201b;border-right:1px solid #332d26"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#d9a07a;border-radius:2px"></span><span style="height:4px;width:50%;background:#e8dfd2;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#a5c79a;border-radius:2px"></span></div></div><span style="font-size:12px;padding:6px 8px;text-align:left">Paper</span></button>
+              <button class="th" aria-pressed="false" style="width:100px"><div style="height:58px;background:#16181d;display:flex"><div style="width:26px;background:#1c1f25;border-right:1px solid #2a2e36"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#7aa2f7;border-radius:2px"></span><span style="height:4px;width:50%;background:#d6dae0;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#9ece6a;border-radius:2px"></span></div></div><span style="font-size:12px;padding:6px 8px;text-align:left">Instrument</span></button>
+              <button class="th" aria-pressed="true" style="border:2px solid #9a4a2b;width:100px"><div style="height:58px;background:#14171c;display:flex"><div style="width:16px;background:#0b0d10"></div><div style="width:14px;background:#101318;border-right:1px solid #1f232a"></div><div style="flex:1;padding:9px 7px;display:flex;flex-direction:column;gap:4px"><span style="height:4px;width:70%;background:#c4b5fd;border-radius:2px"></span><span style="height:4px;width:50%;background:#e6e8eb;opacity:.5;border-radius:2px"></span><span style="height:4px;width:60%;background:#6fb3a9;border-radius:2px"></span></div></div><span style="font-size:12px;font-weight:600;padding:6px 8px;text-align:left">Night</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="st" style="margin-top:10px"><div class="lb"><span>Mode</span><span>Follow the system, or pin light or dark.</span></div><div role="group" aria-label="Mode" style="display:flex;gap:2px;padding:2px;border-radius:7px;background:#efe7da;font-size:12px"><button style="padding:4px 10px;border-radius:5px;background:#fbf8f2">System</button><button style="padding:4px 10px;border-radius:5px;color:#5d5146">Light</button><button style="padding:4px 10px;border-radius:5px;color:#5d5146">Dark</button></div></div>
+        <div class="st"><div class="lb"><span>File icons</span><span>Comonad's own set follows the theme's ink. Material is colourful.</span></div><button class="sel"><span style="flex:1;text-align:left">Comonad</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+        <div class="st"><div class="lb"><span>Interface text</span><span>Size of the toolbar, tree and panels.</span></div><button class="sel"><span style="flex:1;text-align:left">13 px</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+        <div class="st"><div class="lb"><span>Code font</span><span>Used in code, diffs and Markdown source.</span></div><button class="sel"><span style="flex:1;text-align:left;font-family:'JetBrains Mono',monospace;font-size:12px">JetBrains Mono · 13</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+        <div class="st"><div class="lb"><span>Reduce motion</span><span>Follows the system. No fades or sliding panels when on.</span></div><button role="switch" aria-checked="false" aria-label="Reduce motion" style="width:34px;height:20px;border-radius:10px;background:#d9cdb9;position:relative"><span style="position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;"></span></button></div>
+      </div>
+      <aside aria-label="Preview" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;padding-top:58px">
+        <span style="font-size:12px;font-weight:500;color:#6a5f51">Preview · follows your choices</span>
+        <div style="border:1px solid #e2d9ca;border-radius:9px;overflow:hidden;background:#fbf8f2">
+          <div style="height:22px;background:#f4efe6;border-bottom:1px solid #e2d9ca;display:flex;align-items:center;gap:5px;padding:0 8px"><span style="width:7px;height:7px;border-radius:50%;background:#e0796b"></span><span style="width:7px;height:7px;border-radius:50%;background:#e3b45a"></span><span style="width:7px;height:7px;border-radius:50%;background:#8fba6a"></span><span style="font-size:11px;color:#6a5f51;margin-left:6px">Paper · light</span></div>
+          <div style="padding:10px 12px;font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:19px;color:#2b2722"><div><span style="color:#8a4a6a">export function</span> <span style="color:#9a4a2b">rankPaths</span>(q) {</div><div>  <span style="color:#8a4a6a">return</span> q.<span style="color:#9a4a2b">trim</span>();</div><div>}</div></div>
+        </div>
+        <div style="border:1px solid #1f232a;border-radius:9px;overflow:hidden;background:#14171c">
+          <div style="height:22px;background:#0b0d10;border-bottom:1px solid #1f232a;display:flex;align-items:center;gap:5px;padding:0 8px"><span style="width:7px;height:7px;border-radius:50%;background:#e0796b"></span><span style="width:7px;height:7px;border-radius:50%;background:#e3b45a"></span><span style="width:7px;height:7px;border-radius:50%;background:#8fba6a"></span><span style="font-size:11px;color:#8b93a1;margin-left:6px">Night · dark</span></div>
+          <div style="padding:10px 12px;font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:19px;color:#e6e8eb"><div><span style="color:#c4b5fd">export function</span> <span style="color:#7dd3fc">rankPaths</span>(q) {</div><div>  <span style="color:#c4b5fd">return</span> q.<span style="color:#7dd3fc">trim</span>();</div><div>}</div></div>
+        </div>
+        <span style="font-size:12px;line-height:1.5;color:#6a5f51">The system is in light mode now, so Comonad shows Paper. When the system turns dark, it switches to Night.</span>
+      </aside>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

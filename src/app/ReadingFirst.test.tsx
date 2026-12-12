@@ -318,6 +318,25 @@ test("Command+K and its focus chord act on the focused window only", async () =>
   await app.waitUntil(() => app.count("id:tree-pane") === 2);
   await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
 
+  // Quick Open in the second window lists the second folder's files.
+  await app.keyboard.press("mod+p");
+  await app.waitFor("id:quick-open");
+  await app.type("id:quick-input", "guide");
+  await app.waitFor("id:quick:guide.md");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:quick-open", { state: "gone" });
+
+  // A command from the palette runs in the window that opened it: its tree goes, not main's.
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("id:command-palette");
+  await app.type("id:quick-input", "toggle file tree");
+  await app.waitFor("id:command:view.tree");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.count("id:tree-pane") === 1);
+  expect(Math.abs(app.layout("id:tree-pane")!.width - 316) < 12).toBe(true);
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => app.count("id:tree-pane") === 2);
+
   // Command+K alone opens one palette, in the second window.
   await app.keyboard.press("mod+k");
   await app.waitFor("id:command-palette");

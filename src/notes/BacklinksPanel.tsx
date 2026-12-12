@@ -5,6 +5,7 @@
 // the rows in view.
 
 import { computed, List, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { Button } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
 import { Icon, iconSize } from "../app/Icon";
@@ -165,6 +166,7 @@ export function BacklinksPanel(props: {
           >
             <List
               testID="backlinks-list"
+              scrollbar={themedScrollbar()}
               each={backlinkRows()}
               keyExtractor={(row) => row.key}
               class="flex-1"
@@ -207,6 +209,7 @@ export function BacklinksPanel(props: {
               >
                 <List
                   testID="unlinked-list"
+                  scrollbar={themedScrollbar()}
                   each={mentionRows()}
                   keyExtractor={(row) => row.key}
                   class="flex-1"

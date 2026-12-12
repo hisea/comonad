@@ -148,7 +148,7 @@ export function bindAppKeys(scope: string): () => void {
               // A stale binding, or one made before an overlay opened: an
               // editor command never reaches the file from outside the editor.
               if (command.scope === "editor" && (!editorKeysActive(scope) || paletteRequest() !== null)) continue;
-              if (commands.runCommand(command)) return;
+              if (commands.runCommand(command, scope)) return;
             }
           },
           options,

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Branch and worktree picker · Night</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#6fb3a9}a:hover{color:#8fc7be}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.row{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 14px;font-size:13px;box-sizing:border-box}
+.sub{font-size:12px;color:#8b93a1}
+.cap{font-size:12px;font-weight:500;color:#8b93a1;padding:10px 14px 4px;display:flex}
+.k{font-family:'JetBrains Mono',monospace;font-size:11px;color:#b3bac5;padding:1px 5px;border:1px solid #2b313a;border-radius:4px}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#14171c;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#e6e8eb;position:relative;overflow:hidden">
+  <div style="height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#0b0d10;border-bottom:1px solid #1f232a">
+    <div style="display:flex;gap:8px;margin-right:10px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:50%;background:#e0796b"></span><span style="width:12px;height:12px;border-radius:50%;background:#e3b45a"></span><span style="width:12px;height:12px;border-radius:50%;background:#8fba6a"></span></div>
+    <span style="width:28px"></span>
+    <button aria-expanded="true" aria-label="Switch branch or worktree" style="display:flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 9px;border-radius:7px;border:1px solid #6fb3a9;background:#1b2b2b">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6fb3a9" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>
+      <span style="font-size:13px;font-weight:600">main</span><span style="font-size:13px;color:#8b93a1">comonad</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 15 5-5 5 5"/></svg>
+    </button>
+  </div>
+  <div aria-hidden="true" style="position:absolute;top:41px;left:0;right:0;bottom:0;display:flex;opacity:.45"><div style="width:248px;background:#101318;border-right:1px solid #1f232a"></div><div style="flex:1"></div></div>
+  <div role="dialog" aria-label="Switch branch or worktree" style="position:absolute;left:58px;top:46px;width:520px;background:#1c2027;border:1px solid #2b313a;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.55);overflow:hidden">
+    <label style="display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid #2b313a">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+      <input aria-label="Filter branches and worktrees" placeholder="Branch or worktree" style="flex:1;background:none;border:0;font:14px Inter,sans-serif;color:#e6e8eb;outline:none">
+    </label>
+    <div class="cap"><span style="flex:1">Worktrees</span><span>open here ↵ · new window ⌘↵</span></div>
+    <div class="row" style="background:#1b2b2b">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6fb3a9" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <div style="display:flex;flex-direction:column;gap:1px;flex:1;min-width:0"><span><b style="font-weight:600">main</b> <span class="sub">~/Code/comonad</span></span><span class="sub">Keep replace to the open file · 2 h ago</span></div>
+      <span style="font-size:12px;color:#6fb3a9">current</span>
+    </div>
+    <div class="row">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#727b88" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <div style="display:flex;flex-direction:column;gap:1px;flex:1;min-width:0"><span><b style="font-weight:500">work/T-0067</b> <span class="sub">.operad-worktrees/T-0067-file-open-and-gap</span></span><span class="sub">Reproduce the tree press in the real host · 6 min ago</span></div>
+      <span style="font-size:12px;color:#fbbf24">3 changed</span>
+    </div>
+    <button class="row" style="width:100%;text-align:left;color:#b3bac5">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      <span style="flex:1">Agent worktrees</span><span class="sub">6</span>
+    </button>
+    <div class="cap" style="border-top:1px solid #2b313a;margin-top:4px;padding-top:12px"><span style="flex:1">Branches</span><span>browse read-only ↵ · check out ⌥↵</span></div>
+    <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span style="flex:1">feature/rank-cache</span><span class="sub">↑3 ↓1</span><span class="sub">yesterday</span></div>
+    <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span style="flex:1">notes/vault-links</span><span class="sub">↑1</span><span class="sub">3 days ago</span></div>
+    <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span style="flex:1;color:#8b93a1">origin/release-0.3</span><span class="sub">remote</span></div>
+    <div style="display:flex;gap:14px;padding:10px 14px;border-top:1px solid #2b313a;margin-top:4px;font-size:12px;color:#8b93a1;background:#181c22"><span><span class="k">↵</span> open</span><span><span class="k">⌘↵</span> new window</span><span><span class="k">⌥↵</span> check out</span><span style="flex:1"></span><span>Fetched 4 min ago</span></div>
+  </div>
+  <div style="position:absolute;right:48px;top:96px;width:420px;display:flex;flex-direction:column;gap:14px">
+    <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#8b93a1">What a switch looks like</div>
+    <div style="border:1px solid #1f232a;border-radius:10px;background:#101318;overflow:hidden">
+      <div style="height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #1f232a;font-size:12px"><span style="font-weight:600">work/T-0067</span><span style="color:#8b93a1">loading the tree…</span><span style="flex:1"></span><span style="width:60px;height:3px;border-radius:2px;background:#2b313a;display:flex"><span style="width:24px;height:3px;border-radius:2px;background:#6fb3a9"></span></span></div>
+      <div style="padding:12px;display:flex;flex-direction:column;gap:9px"><div style="height:9px;width:50%;background:#1c2027;border-radius:4px"></div><div style="height:9px;width:62%;background:#1c2027;border-radius:4px"></div><div style="height:9px;width:44%;background:#1c2027;border-radius:4px"></div></div>
+    </div>
+    <div style="font-size:13px;line-height:1.55;color:#b3bac5">The picker closes on the click. The toolbar names the new worktree in the same frame; the tree, changes and the file you had open fill in as they load. Back returns to the previous worktree.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

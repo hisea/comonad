@@ -2,6 +2,7 @@
 // and the choice of that base. Text colors are set on every Text (see App.tsx).
 
 import { computed, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { Icon, iconSize } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
@@ -59,7 +60,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
   };
   return (
     <View testID="base-chooser" class="max-h-80 border-b border-border">
-      <Scroll class="py-1">
+      <Scroll scrollbar={themedScrollbar()} class="py-1">
         <ChoiceButton
           testID="base:head"
           label={baseLabel(HEAD_BASE)}
@@ -191,7 +192,7 @@ export function ChangesPanel(props: {
               when={list().length > 0}
               else={<Text testID="no-changes" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">No changes</Text>}
             >
-              <Scroll class="flex-1 py-1">
+              <Scroll scrollbar={themedScrollbar()} class="flex-1 py-1">
                 <Each of={list()}>
                   {(c) => <ChangeRow change={c()} current={c().path === props.current} onOpen={props.onOpen} />}
                 </Each>

@@ -25,6 +25,7 @@ import {
   type ViewRef,
   type WheelEvent,
 } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { IconButton } from "../app/IconButton";
 import path from "path";
 import type { ImageZoom } from "../files/session";
@@ -307,6 +308,7 @@ export function ImageView(props: {
         <Scroll
           testID="image-scroll-x"
           ref={(r) => (scrollerX = r)}
+          scrollbar={themedScrollbar()}
           horizontal
           class="flex-1"
           centerContent
@@ -317,6 +319,7 @@ export function ImageView(props: {
             <Scroll
               testID="image-scroll"
               ref={(r) => (scrollerY = r)}
+              scrollbar={themedScrollbar()}
               class="flex-1"
               centerContent
               onWheel={wheelZoom}

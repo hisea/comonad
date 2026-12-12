@@ -1,4 +1,4 @@
-import { batch, Clipboard, cleanup, colorScheme, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
@@ -39,9 +39,9 @@ import {
   toggleLightDark,
 } from "./app/settings";
 import { loadInstalledFonts } from "./app/fonts";
-import { customVerticalScrollbarSuppressed } from "./app/scrollbars";
+import { customVerticalScrollbarSuppressed, themedScrollbar } from "./app/scrollbars";
 import "./app/readingFonts";
-import { themeById, themeFor } from "./app/theme";
+import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
@@ -291,7 +291,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     key: PALETTE_KEY,
     keyOptions: { when: "always", overFocused: true },
     remember: false,
-    run: () => openPalette("commands"),
+    run: (windowId) => openPalette("commands", windowId),
   },
   {
     id: "quick-open",
@@ -300,13 +300,13 @@ const APP_COMMANDS: readonly AppCommand[] = [
     key: QUICK_OPEN_KEY,
     keyOptions: { when: "always" },
     when: () => openFolder() !== null,
-    run: () => openPalette("files"),
+    run: (windowId) => openPalette("files", windowId),
   },
   {
     id: "theme.color",
     title: "Color theme",
     category: "View",
-    run: () => openPalette("themes"),
+    run: (windowId) => openPalette("themes", windowId),
   },
   {
     id: "theme.toggle",
@@ -349,7 +349,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     keyOptions: { when: "always", overFocused: true },
     when: () => openFolder() === null && !hasEntry(keybindings(), "palette.commands"),
     remember: false,
-    run: () => openPalette("commands"),
+    run: (windowId) => openPalette("commands", windowId),
   },
   {
     id: "zoom-in.shift",
@@ -1694,7 +1694,7 @@ function FolderView(props: {
         key: "ctrl+g",
         keyOptions: { when: "always", overFocused: true },
         when: () => openFile() !== null && diffPath() === null,
-        run: () => openPalette("line"),
+        run: (windowId) => openPalette("line", windowId),
       },
       {
         id: "file.new",
@@ -2285,20 +2285,11 @@ effect(() => setTheme(themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontS
 
 // One thin, themed scroll bar look for every scroll view: the track clear, a
 // small rounded thumb in the theme's border color, fading in and out only
-// when motion is welcome.
+// when motion is welcome. Views that can name their own bar pass the same
+// theme, so a text diff's platform bar leaves them alone.
 effect(() => {
-  const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
-  const look = {
-    class: "w-2 py-0.5 pr-0.5",
-    thumbClass: "w-1 rounded-full",
-    thumbStyle: { backgroundColor: colors["muted-foreground"], opacity: 0.55 },
-  };
-  Scrollbar.setTheme({
-    mode: "hover",
-    motion: { enter: 140, exit: 140, idle: 900 },
-    vertical: customVerticalScrollbarSuppressed() ? null : look,
-    horizontal: { ...look, class: "h-2 px-0.5 pb-0.5" },
-  });
+  const theme = themedScrollbar();
+  Scrollbar.setTheme(customVerticalScrollbarSuppressed() ? { ...theme, vertical: null } : theme);
 });
 
 // The Edit menu is the commands' Edit and Selection categories, and the View

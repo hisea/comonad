@@ -41,6 +41,12 @@ test("every icon is a 16 px drawing on one half-point grid with a 1.5 px stroke"
   }
 });
 
+test("an icon's mark is escaped so the SVG stays valid", async () => {
+  const html = await fs.readFile(path.join(ICON_DIR, "html.svg"), "utf8");
+  expect(html).toContain("&lt;&gt;");
+  expect(html).not.toContain("<></text>");
+});
+
 test("every icon has a URL and every file type in the table has an icon", () => {
   expect(Object.keys(comonadIconUrls).sort()).toEqual(COMONAD_ICONS.map((icon) => icon.id).sort());
   expect(COMONAD_FILE_TYPES.length).toBeGreaterThanOrEqual(60);

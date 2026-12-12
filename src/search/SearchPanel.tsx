@@ -4,6 +4,7 @@
 // and never writes it.
 
 import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { SidebarTitle } from "../app/SidebarTitle";
 import { absoluteIn } from "../annotations/paths";
@@ -310,7 +311,7 @@ export function SearchPanel(props: {
         </If>
       </View>
       <If when={hits().length > 0}>
-        <Scroll class="flex-1">
+        <Scroll scrollbar={themedScrollbar()} class="flex-1">
           <View class="py-1">
             <If when={fuzzy()}>
               <Each of={hits()}>

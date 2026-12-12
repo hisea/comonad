@@ -7,7 +7,7 @@
 // code view as an ordinary file. Escape or Close puts the folder view back as
 // it was, touching no file.
 
-import { appInfo, computed, effect, type JSX, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
+import { appInfo, computed, effect, type JSX, keymap, platform, reduceMotion, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { Themes } from "comonad-native";
 import path from "path";
@@ -65,6 +65,7 @@ import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from
 import { openLicenses } from "./LicensesView";
 import { KeybindingsSettings } from "../keybindings/KeybindingsView";
 import { resetZoom, zoomIn, zoomLabel, zoomLevel, zoomOut } from "./zoom";
+import { themedScrollbar } from "./scrollbars";
 
 /** The part open last; remembered across launches. */
 const part = signal<SettingsPart>("general");
@@ -227,7 +228,7 @@ function SwitchField(props: { testID: string; label: string; value: boolean; onC
       checked={props.value}
       onChange={(e) => props.onChange(e.checked)}
       trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary bg-primary" : "border-border bg-muted"}`}
-      thumbClass="h-4 w-4 rounded-full bg-background transition-transform checked:translate-x-4"
+      thumbClass={`h-4 w-4 rounded-full bg-background ${reduceMotion() ? "" : "transition-transform"} checked:translate-x-4`}
     />
   );
 }
@@ -785,7 +786,7 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
             )}
           </Each>
         </View>
-        <Scroll class="flex-1">
+        <Scroll scrollbar={themedScrollbar()} class="flex-1">
           <View class="gap-3 p-4">
             <Each of={groups()}>
               {(group) => (

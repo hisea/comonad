@@ -56,6 +56,24 @@ test("a window-scoped command runs the registration of the window that asks", ()
   expect(ran).toEqual(["folder-1", "main"]);
 });
 
+test("a command runs with the window that asked for it", () => {
+  const registry = new CommandRegistry();
+  const asked: string[] = [];
+  registry.register([
+    {
+      ...command("palette", "Show All Commands"),
+      run: (windowId) => {
+        asked.push(windowId);
+      },
+    },
+  ], null);
+
+  expect(registry.run("palette", "folder-1")).toBe(true);
+  expect(registry.run("palette", "main")).toBe(true);
+  expect(registry.run("palette")).toBe(true);
+  expect(asked).toEqual(["folder-1", "main", "main"]);
+});
+
 test("an empty query puts recently run commands first, then the rest by title", () => {
   const list = [command("c", "Charlie"), command("a", "Alpha"), command("b", "Bravo")];
   expect(matchingCommands("", list).map((c) => c.title)).toEqual(["Alpha", "Bravo", "Charlie"]);
