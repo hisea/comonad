@@ -4,11 +4,11 @@
   "colors": {
     "editor.background": "#14171c",
     "editor.foreground": "#d4d8de",
-    "editor.selectionBackground": "#5eead433",
+    "editor.selectionBackground": "#4cc5a433",
     "editor.lineHighlightBackground": "#181c22",
     "editorLineNumber.foreground": "#8b93a1",
     "editorLineNumber.activeForeground": "#d4d8de",
-    "editorCursor.foreground": "#5eead4",
+    "editorCursor.foreground": "#4cc5a4",
     "editorIndentGuide.background1": "#1f232a",
     "editorIndentGuide.activeBackground1": "#8b93a1"
   },
@@ -82,7 +82,7 @@
         "support.variable"
       ],
       "settings": {
-        "foreground": "#5eead4"
+        "foreground": "#4cc5a4"
       }
     },
     {
@@ -121,7 +121,7 @@
         "entity.other.attribute-name"
       ],
       "settings": {
-        "foreground": "#5eead4"
+        "foreground": "#4cc5a4"
       }
     },
     {
@@ -174,7 +174,7 @@
         "string.other.link"
       ],
       "settings": {
-        "foreground": "#5eead4",
+        "foreground": "#4cc5a4",
         "fontStyle": "underline"
       }
     },

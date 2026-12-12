@@ -231,8 +231,8 @@ function SwitchField(props: { testID: string; label: string; value: boolean; onC
       accessibilityLabel={props.label}
       checked={props.value}
       onChange={(e) => props.onChange(e.checked)}
-      trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary bg-primary" : "border-border bg-muted"}`}
-      thumbClass={`h-4 w-4 rounded-full bg-background ${reduceMotion() ? "" : "transition-transform"} checked:translate-x-4`}
+      trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary-fill bg-primary-fill" : "border-border bg-muted"}`}
+      thumbClass={`h-4 w-4 rounded-full ${props.value ? "bg-primary-fill-foreground" : "bg-background"} ${reduceMotion() ? "" : "transition-transform"} checked:translate-x-4`}
     />
   );
 }

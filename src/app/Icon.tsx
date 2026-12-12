@@ -42,7 +42,7 @@ export function Icon(props: {
       case "primary":
         return colors.primary;
       case "on-primary":
-        return colors["primary-foreground"];
+        return colors["primary-fill-foreground"];
       case "destructive":
         return colors.destructive;
       default:

@@ -391,9 +391,9 @@ function EmptyState() {
       <Button
         testID="open-folder"
         onPress={() => void chooseFolder()}
-        class="rounded-(--radius) bg-primary px-4 py-2 active:bg-primary/90"
+        class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
       >
-        <Text class="text-primary-foreground">Open Folder</Text>
+        <Text class="text-primary-fill-foreground">Open Folder</Text>
       </Button>
     </View>
   );

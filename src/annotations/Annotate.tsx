@@ -128,9 +128,9 @@ export function AnnotationForm(props: {
           testID="annotation-save"
           disabled={!props.canSave}
           onPress={props.onSave}
-          class="rounded-sm bg-primary px-3 py-1 active:bg-primary/90 disabled:opacity-50"
+          class="rounded-sm bg-primary-fill px-3 py-1 active:bg-primary-fill/90 disabled:opacity-50"
         >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Save</Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground">Save</Text>
         </Button>
         <SmallButton testID="annotation-cancel" label="Cancel" onPress={props.onCancel} />
         <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌘↩ to save, Esc to cancel</Text>
@@ -673,12 +673,12 @@ export function AnnotationsPanel(props: {
           name="clipboard-copy"
           label="Copy for agent"
           showLabel
-          labelClass="text-primary-foreground"
+          labelClass="text-primary-fill-foreground"
           shortcut={COPY_KEY}
           tooltip={pending() === 0 ? "No pending annotations to copy" : undefined}
           disabled={pending() === 0}
           tone="on-primary"
-          class="min-w-0 flex-row gap-1.5 rounded-md bg-primary px-2 py-1 hover:bg-primary/90"
+          class="min-w-0 flex-row gap-1.5 rounded-md bg-primary-fill px-2 py-1 hover:bg-primary-fill/90"
           onPress={props.onCopy}
         />
         <View class="flex-1" />
