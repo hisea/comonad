@@ -487,6 +487,88 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
   return Math.min(at, endB - 1);
 }
 
+/** The blocks of a text, and the text they came from: what an incremental split starts from. */
+export interface SplitState {
+  text: string;
+  blocks: MdBlock[];
+}
+
+/** `blocks` with each key made unique in the list, as `splitMarkdown` gives them. */
+function uniqueKeys(blocks: readonly MdBlock[]): MdBlock[] {
+  const seen = new Map<string, number>();
+  return blocks.map((block) => {
+    const h = `${block.kind[0]}${hash(block.source)}`;
+    const n = seen.get(h) ?? 0;
+    seen.set(h, n + 1);
+    return n === 0 ? { ...block, key: h } : { ...block, key: `${h}.${n}` };
+  });
+}
+
+/**
+ * The blocks of `text`, reusing `previous`'s blocks for the lines a keystroke
+ * did not touch: only the blocks around the change are split again, which
+ * keeps the preview of a large file within a keystroke's budget. The result
+ * is always what `splitMarkdown` gives, keys included.
+ */
+export function splitMarkdownIncremental(previous: SplitState | null, text: string): SplitState {
+  if (!previous) return { text, blocks: splitMarkdown(text) };
+  if (previous.text === text) return { text, blocks: previous.blocks };
+  const old = sourceLines(previous.text);
+  const next = sourceLines(text);
+  const min = Math.min(old.length, next.length);
+  let prefix = 0;
+  while (prefix < min && old[prefix] === next[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < min - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
+  // A whole file rewritten, or too short a list to find a safe window: a full split.
+  if (previous.blocks.length === 0 || (prefix === 0 && suffix === 0)) {
+    return { text, blocks: splitMarkdown(text) };
+  }
+  const blocks = previous.blocks;
+  const firstChanged = Math.min(prefix, old.length - 1);
+  const lastChanged = Math.max(firstChanged, old.length - 1 - suffix);
+  let first = blockAtLine(blocks, firstChanged);
+  if (first < 0) first = 0;
+  // A change can merge its block with the ones around it (a blank line taken
+  // out, a fence opened): both neighbours are split again too.
+  first = Math.max(0, first - 2);
+  let last = blockAtLine(blocks, lastChanged);
+  if (last < 0) last = blocks.length - 1;
+  last = Math.min(blocks.length - 1, last + 2);
+  const startLine = blocks[first].startLine;
+  const oldEndLine = blocks[last].endLine;
+  const delta = next.length - old.length;
+  const endLine = Math.min(next.length - 1, oldEndLine + delta);
+  // A window that is most of the file is cheaper split whole.
+  if (endLine - startLine + 1 > next.length * 0.8) {
+    return { text, blocks: splitMarkdown(text) };
+  }
+  const windowText = next.slice(startLine, endLine + 1).join("\n");
+  const windowBlocks = splitMarkdown(windowText).map((block) => ({
+    ...block,
+    startLine: block.startLine + startLine,
+    endLine: block.endLine + startLine,
+  }));
+  // A fence, list or quote opened by the edit can take in the lines after the
+  // window: a paragraph after a blank line would join it if so. When the
+  // sentinel joins the last block, the rest of the file is split again too.
+  if (endLine < next.length - 1) {
+    const sentinel = splitMarkdown(`${windowText}\n\n\u0000sentinel`);
+    const last = sentinel[sentinel.length - 1];
+    const closes = last !== undefined && last.source.trim() === "\u0000sentinel";
+    if (!closes) {
+      return { text, blocks: splitMarkdown(text) };
+    }
+  }
+  const before = blocks.slice(0, first);
+  const after = blocks.slice(last + 1).map((block) => ({
+    ...block,
+    startLine: block.startLine + delta,
+    endLine: block.endLine + delta,
+  }));
+  return { text, blocks: uniqueKeys([...before, ...windowBlocks, ...after]) };
+}
+
 /** The index of the block holding source line `line`, or of the nearest one after it (the last block past the end); -1 without blocks. */
 export function blockAtLine(blocks: readonly MdBlock[], line: number): number {
   if (blocks.length === 0) return -1;
