@@ -47,6 +47,11 @@ function count(app: App): string {
   return app.texts().find((t) => /^(No matches|Invalid regex|[\d,+]+ matches|\d+ of [\d,+]+)$/.test(t)) ?? "";
 }
 
+/** The code editor's text. */
+function editor(app: App): string {
+  return app.value("id:code-editor") ?? "";
+}
+
 async function countIs(app: App, want: string | RegExp): Promise<void> {
   await app.waitUntil(() => (typeof want === "string" ? count(app) === want : want.test(count(app))), { timeout: 3000 });
 }
@@ -292,6 +297,278 @@ test("a 5,000-line file stays responsive while a query is typed, and opens as fa
   } finally {
     await removeCopy(dir);
   }
+});
+
+test("replace: the row opens with mod+alt+F, replaces one and all, and all is one undo step", async () => {
+  const dir = await copyFixture("find-replace");
+  try {
+    const file = `${dir}/notes.txt`;
+    await fs.writeFile(file, "alpha beta\nALPHA beta\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "alpha");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    // The row's field has the focus: type its text without pressing it.
+    for (const c of "one") await app.keyboard.press(c);
+    await app.press("id:replace-preserve-case");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "one beta\nONE beta\n");
+    expect(await fs.readFile(file, "utf8")).toBe("alpha beta\nALPHA beta\n");
+
+    // The whole replacement is one undo step.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => editor(app) === "alpha beta\nALPHA beta\n");
+
+    // Replace one: the match the caret is on (the first).
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.keyboard.press("mod+a");
+    for (const c of "two") await app.keyboard.press(c);
+    await app.press("id:replace-one");
+    await app.waitUntil(() => editor(app) === "two beta\nALPHA beta\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: regex groups, whole word and find in selection in the open file", async () => {
+  const dir = await copyFixture("find-replace-regex");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "name: ada\nname: grace\nother: ada\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:find-regex");
+    await app.type("id:find-input", "name: (\\w+)");
+    await app.type("id:replace-input", "name=$1");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "name=ada\nname=grace\nother: ada\n");
+
+    // Find in selection: only the selected line is replaced.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => editor(app) === "name: ada\nname: grace\nother: ada\n");
+    await app.keyboard.press("mod+down");
+    await app.keyboard.press("mod+up");
+    await app.keyboard.press("down");
+    await app.keyboard.press("shift+home");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) !== "name: ada\nname: grace\nother: ada\n");
+    expect(editor(app)).toBe("name: ada\nname=grace\nother: ada\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+test("replace: find in selection keeps a partial selection's columns", async () => {
+  const dir = await copyFixture("find-replace-scope");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "one two one\nzero\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // Select only "two" on the first line.
+    await app.keyboard.press("home");
+    for (let i = 0; i < 4; i++) await app.keyboard.press("right");
+    for (let i = 0; i < 3; i++) await app.keyboard.press("shift+right");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.type("id:find-input", "o");
+    await app.type("id:replace-input", "0");
+    expect(app.value("id:replace-input")).toBe("0");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "one tw0 one\nzero\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: a caret scopes its whole line for find in selection", async () => {
+  const dir = await copyFixture("find-replace-caret");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "one two one\nzero\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // A caret on the first line: find in selection covers that line.
+    await app.keyboard.press("home");
+    await app.keyboard.press("right");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.type("id:find-input", "o");
+    await app.type("id:replace-input", "0");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "0ne tw0 0ne\nzero\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: find in selection keeps the selection Find opened with, not the hit Find moved to", async () => {
+  const dir = await copyFixture("find-replace-opened-scope");
+  try {
+    const lines = Array.from({ length: 9 }, (_, i) => `needle ${i + 1}`);
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // An existing query, closed, before the selection is made.
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "needle");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+
+    // Select lines 3 to 8, then open Find: it keeps this range.
+    await app.keyboard.press("home");
+    await app.keyboard.press("down");
+    await app.keyboard.press("down");
+    for (let i = 0; i < 5; i++) await app.keyboard.press("shift+down");
+    await app.keyboard.press("shift+end");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    expect(app.value("id:find-input")).toBe("needle");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    expect(String(app.accessibility("id:replace-in-selection")?.pressed)).toBe("true");
+    await app.type("id:replace-input", "thread");
+    await app.press("id:replace-all");
+
+    const want = [
+      "needle 1",
+      "needle 2",
+      "thread 3",
+      "thread 4",
+      "thread 5",
+      "thread 6",
+      "thread 7",
+      "thread 8",
+      "needle 9",
+    ].join("\n") + "\n";
+    await app.waitUntil(() => editor(app) === want);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+test("replace: refocusing Find or opening the replace row keeps the scope Find captured", async () => {
+  const dir = await copyFixture("find-replace-replace-row-scope");
+  try {
+    const lines = [
+      "needle 1",
+      "needle 2",
+      "needle 3",
+      "needle 4",
+      "needle 5",
+      "plain 6",
+      "needle 7",
+      "needle 8",
+      "needle 9",
+    ];
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // An existing query, closed.
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "needle");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+
+    // The caret is on a line without a match. Cmd+F moves it to line 7; a
+    // second Cmd+F only refocuses the field. Neither makes that moved match
+    // the scope, and opening the replace row keeps the caret line's scope.
+    await app.keyboard.press("home");
+    for (let i = 0; i < 5; i++) await app.keyboard.press("down");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    expect(String(app.accessibility("id:replace-in-selection")?.pressed)).toBe("true");
+    await app.type("id:replace-input", "thread");
+    await app.press("id:replace-all");
+    await app.wait(200);
+    // The scope is line 6, which has no match: nothing is replaced.
+    expect(editor(app)).toBe(lines.join("\n") + "\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+test("replace: a regex can span lines in the open file", async () => {
+  const dir = await copyFixture("find-replace-lines");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "foo\nbar\nfoo bar\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "foo\\nbar");
+    await app.press("id:find-regex");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.type("id:replace-input", "baz");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "baz\nfoo bar\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("a read-only view has no replace row, by key or in the bar", async () => {
+  const app = await openMain();
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-input");
+  expect(app.shows("id:find-replace-toggle")).toBe(false);
+  await app.keyboard.press("mod+alt+f");
+  await app.waitFor("id:find-bar");
+  expect(app.shows("id:find-replace-row")).toBe(false);
+  expect(app.shows("id:replace-preserve-case")).toBe(false);
 });
 
 test("rendered: the 5,000-line Markdown file stays responsive while a query is typed", async () => {

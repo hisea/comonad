@@ -146,3 +146,19 @@ test("more than 2,000 matches are capped, with a note", async () => {
   expect(app.texts()).toContain("Showing the first 2,000 matches; narrow the search.");
   await removeCopy(dir);
 });
+
+test("every match on a line is a result of its own", async () => {
+  const dir = await copyFixture("search-two-matches");
+  await fs.writeFile(`${dir}/search.txt`, "needle and needle\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("id:search-result:search.txt:0");
+  expect(app.count("id:search-result:search.txt:0")).toBe(2);
+  expect(app.texts()).toContain("2 results in 6 files");
+  await app.press("id:search-result:search.txt:0 >> nth=1");
+  await app.waitFor("id:code-editor");
+  await removeCopy(dir);
+});

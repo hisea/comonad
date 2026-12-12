@@ -26,6 +26,7 @@ export const ICON_NAMES = [
   "code",
   "columns-2",
   "copy",
+  "case-sensitive",
   "external-link",
   "eye",
   "file-diff",
@@ -39,8 +40,11 @@ export const ICON_NAMES = [
   "pencil",
   "plug",
   "refresh-cw",
+  "replace",
+  "replace-all",
   "save",
   "search",
+  "text-selection",
   "x",
 ] as const;
 

@@ -86,6 +86,16 @@ test("exact, case, whole-word and regex matching work on git output and text", a
   expect((await Search.textExact(text, "there$", { ...PLAIN, regex: true }, 10)).length).toBe(1);
 });
 
+test("every non-overlapping match on a line is a hit of its own", async () => {
+  const line = "needle and needle";
+  const hits = await Search.textExact(line, "needle", PLAIN, 10);
+  expect(hits.map((hit) => hit.column)).toEqual([0, 11]);
+  expect(hits.map((hit) => hit.length)).toEqual([6, 6]);
+
+  const git = await Search.grepExact(record("a.ts", 1, 1, line), "needle", PLAIN, 10);
+  expect(git.map((hit) => hit.column)).toEqual([0, 11]);
+});
+
 test("fuzzy lines are ranked with Quick Open's scoring across files", async () => {
   const output =
     record("a.ts", 1, 1, "a bad fit") +

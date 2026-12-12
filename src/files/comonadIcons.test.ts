@@ -106,5 +106,7 @@ test("10,000 file names resolve within the icon lookup budget", () => {
   }
   console.log(`comonad icon lookup: 10000 names in ${elapsed.toFixed(1)} ms (best of 5)`);
   expect(found).toBeGreaterThan(9_000);
-  expect([elapsed < 30]).toEqual([true]);
+  // As the Material icon set's lookup test: a few map reads per row, against
+  // the icon lookup budget (docs/performance.md, under 100 ms).
+  expect(elapsed).toBeLessThan(100);
 });

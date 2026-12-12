@@ -1,4 +1,5 @@
 import { batch, cleanup, Clipboard, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
+import { Replace } from "comonad-native";
 import {
   AlertDialog,
   Button,
@@ -104,6 +105,17 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
       overviewRuler: { class: "bg-amber-500" },
     };
   });
+}
+
+/** The find-in-selection scope, as a faint highlight over what it covers; a caret covers its line. */
+function findScopeDecorations(find: FindSession, lines: readonly string[]): EditorDecoration[] {
+  let range = find.selectionScope();
+  if (!find.inSelection() || !range) return [];
+  if (range.start.line === range.end.line && range.start.column === range.end.column) {
+    const line = range.start.line;
+    range = { start: { line, column: 0 }, end: { line, column: (lines[line] ?? "").length } };
+  }
+  return [{ range, class: "bg-sky-400/10" }];
 }
 
 /** `range` without `cut`, as the parts before and after it. */
@@ -361,6 +373,7 @@ function TextView(props: {
     return [
       ...withoutTokenStyles(colored(), deletions),
       ...props.decorations,
+      ...findScopeDecorations(props.find, lines()),
       ...annotationDecorations(live(), lines(), draftRange()),
     ];
   });
@@ -674,7 +687,15 @@ function TextView(props: {
   // Find: the editor finds by itself while the code is shown.
   const search = computed((): EditorSearch | null => {
     const q = props.active ? props.find.active() : null;
-    return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex } : null;
+    return q
+      ? {
+          query: q.text,
+          caseSensitive: q.caseSensitive,
+          wholeWord: q.wholeWord,
+          regex: q.regex,
+          inSelection: props.find.inSelection(),
+        }
+      : null;
   });
   const result = signal<EditorSearchResult | null>(null);
   effect(() => {
@@ -687,6 +708,7 @@ function TextView(props: {
       next: () => editor?.run("findNext"),
       previous: () => editor?.run("findPrevious"),
       selectedText: () => rangeText(props.value, untracked(selection)),
+      current: () => untracked(selection),
       focus: () => editor?.focus(),
     });
   });
@@ -1253,6 +1275,72 @@ function FileView(props: {
   };
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
   const find = s.find;
+  const replaceOptions = () => ({
+    matchCase: find.query().caseSensitive,
+    wholeWord: find.query().wholeWord,
+    regex: find.query().regex,
+    preserveCase: find.preserveCase(),
+  });
+  // The editor's positions of find in selection's scope; a caret scopes its whole line.
+  const replaceScope = () => {
+    const r = find.selectionScope();
+    if (!find.inSelection() || !r) return null;
+    const range = ordered(r);
+    const lines = s.value().split("\n");
+    const empty =
+      range.start.line === range.end.line && range.start.column === range.end.column;
+    if (empty) {
+      return {
+        startLine: range.start.line,
+        startColumn: 0,
+        endLine: range.start.line,
+        endColumn: (lines[range.start.line] ?? "").length,
+      };
+    }
+    return {
+      startLine: range.start.line,
+      startColumn: range.start.column,
+      endLine: range.end.line,
+      endColumn: range.end.column,
+    };
+  };
+  const replaceOne = async () => {
+    const q = find.query();
+    const current = find.target()?.current();
+    if (!q.text || !current) return;
+    const at = ordered(current);
+    try {
+      const result = await Replace.at(
+        s.value(),
+        at.start.line,
+        at.start.column,
+        q.text,
+        find.replacement(),
+        replaceOptions(),
+      );
+      if (result.count === 0) return;
+      s.edit(result.text);
+      setTimeout(() => find.target()?.next(), 0);
+    } catch (e) {
+      console.warn("replace", e);
+    }
+  };
+  const replaceAll = async () => {
+    const q = find.query();
+    if (!q.text) return;
+    try {
+      const result = await Replace.text(
+        s.value(),
+        q.text,
+        find.replacement(),
+        replaceOptions(),
+        replaceScope(),
+      );
+      if (result.count > 0) s.edit(result.text);
+    } catch (e) {
+      console.warn("replace", e);
+    }
+  };
   // The find bar belongs to the file being shown: switching closes it, the query stays.
   cleanup(() => {
     if (find.open()) find.close();
@@ -1309,6 +1397,15 @@ function FileView(props: {
           keyOptions: { when: "always" },
           when: () => showsText() && !comparing(),
           run: () => find.show(),
+        },
+        {
+          id: "find.replaceInFile",
+          title: "Replace in File",
+          category: "Search",
+          key: FIND_KEYS.replace,
+          keyOptions: { when: "always" },
+          when: () => showsText() && !comparing() && s.editable(),
+          run: () => find.showReplace(),
         },
         {
           id: "markdown.toggle",
@@ -1396,7 +1493,12 @@ function FileView(props: {
                   />
                 </If>
                 <If when={find.open() && !comparing()}>
-                  <FindBar find={find} />
+                  <FindBar
+                    find={find}
+                    editable={s.editable() && (!markdown || s.mode() !== "rendered")}
+                    onReplace={() => void replaceOne()}
+                    onReplaceAll={() => void replaceAll()}
+                  />
                 </If>
                 {/* The editor stays mounted: shown as code, hidden under the preview, or beside it in split. */}
                 <View class={split() ? "flex-1 flex-row" : "flex-1"}>
