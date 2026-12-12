@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, OBSIDIAN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
+import { copyFixture, OBSIDIAN_FIXTURE, removeCopy, WORK, open, test, waitFor } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -56,9 +56,6 @@ test("renaming a note offers to update the vault's links, showing the count firs
   try {
     await app.press("id:file-tree >> text:Note.md");
     await app.waitFor("id:markdown-view");
-    await app.wait(500);
-    await app.press("role:treeitem[Note.md]");
-    await app.wait(500);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
     await app.clear("id:tree-name-input");
@@ -68,7 +65,11 @@ test("renaming a note offers to update the vault's links, showing the count firs
     // The dialog says how many links it would update, before any is touched.
     expect(asked).toMatch(/^Update \d+ links? to Note\?$/);
     await app.waitUntil(() => app.shows("id:tree-name-input") === false);
-    await app.wait(500);
+    // The links are written once the file has moved.
+    const linked = (file: string, text: string) =>
+      waitFor(async () => (await fs.readFile(path.join(folder, file), "utf8")).includes(text), { app });
+    await linked("Note With Spaces.md", "[[Renamed]]");
+    await linked("Home.md", "![[Renamed]]");
 
     const home = await fs.readFile(path.join(folder, "Home.md"), "utf8");
     expect(home).toContain("[[Renamed]]");
@@ -141,9 +142,6 @@ test("a standard link with spaces in its path is rewritten whole", async () => {
   try {
     await app.press("id:file-tree >> text:Old Note.md");
     await app.waitFor("id:markdown-view");
-    await app.wait(500);
-    await app.press("role:treeitem[Old Note.md]");
-    await app.wait(500);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
     await app.clear("id:tree-name-input");
@@ -188,9 +186,6 @@ test("a rename that fails leaves the vault's links exactly as they were", async 
     const before = await fs.readFile(path.join(folder, "Note With Spaces.md"), "utf8");
     await app.press("id:file-tree >> text:Note.md");
     await app.waitFor("id:markdown-view");
-    await app.wait(500);
-    await app.press("role:treeitem[Note.md]");
-    await app.wait(500);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
     await app.clear("id:tree-name-input");

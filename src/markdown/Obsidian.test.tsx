@@ -107,6 +107,9 @@ async function copied(app: App): Promise<string> {
 test("a note shows its properties, callouts, highlights, tags, tasks, footnotes and math", async () => {
   const app = await openHome();
   await toEnd(app);
+  // The embeds load in the background and move the rows below them: the first
+  // callout can mount a frame after the last row.
+  await app.waitUntil(() => app.texts().includes("A note"));
   const texts = app.texts();
   // Properties: a table at the top, tags as chips, a checkbox and a date.
   expect(texts).toContain("PROPERTIES");
