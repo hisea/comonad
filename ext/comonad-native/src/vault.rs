@@ -430,7 +430,6 @@ impl Vault {
         }
     }
 
-
     /// The headings and block ids of the note at `path`: what `[[Note#` and
     /// `[[Note^` complete.
     pub fn anchors(id: String, path: String) -> Later<Vec<VaultAnchor>> {
