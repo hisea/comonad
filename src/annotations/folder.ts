@@ -84,6 +84,8 @@ export interface FolderAnnotations {
   reopen(id: string): void;
   /** Finds the annotations of the file at `path` (relative, "/") again in `text`, its current text. */
   anchorFile(path: string, text: string): Promise<void>;
+  /** Follows a renamed or moved file or folder: annotations under `from` name `to` instead (both relative, "/"). */
+  movePath(from: string, to: string): void;
   /** The text of the file at `path` (relative, "/") in the shown scope; `null` when it is not text there. */
   readText(path: string): Promise<string | null>;
   /** Resolves once every change so far is in the store. */
@@ -500,6 +502,25 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
         setStale(path, anchored.filter((r) => r.stale).map((r) => r.annotation.id));
       });
       if (moved.size > 0) save();
+    },
+    movePath(from, to) {
+      if (from === to) return;
+      const prefix = from.endsWith("/") ? from : `${from}/`;
+      let changed = false;
+      const next = untracked(() => list()).map((a) => {
+        if (a.path === from) {
+          changed = true;
+          return { ...a, path: to };
+        }
+        if (a.path.startsWith(prefix)) {
+          changed = true;
+          return { ...a, path: `${to}/${a.path.slice(prefix.length)}` };
+        }
+        return a;
+      });
+      if (!changed) return;
+      list.set(next);
+      save();
     },
     async saved() {
       // A save queued while waiting is waited for too.

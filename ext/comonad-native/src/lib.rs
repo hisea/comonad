@@ -13,6 +13,7 @@
 pub mod anchors;
 pub mod changed_lines;
 pub mod diff;
+pub mod file_ops;
 pub mod fonts;
 pub mod git;
 pub mod git_parse;
@@ -37,6 +38,7 @@ fn native(registry: &mut Registry) {
         .module::<Folders>()
         .module::<Launch>()
         .module::<Dirs>()
+        .module::<file_ops::FileOps>()
         .module::<Files>()
         .module::<Mcp>()
         .module::<images::Images>()

@@ -320,3 +320,35 @@ test("openFile reloads a file another program writes right after a save", async 
   file.close();
   await removeCopy(dir);
 });
+
+test("openFile saves right after a move when the destination still holds the same text", async () => {
+  const dir = await copyFixture("open-move-save");
+  const from = `${dir}/docs/notes.txt`;
+  const to = `${dir}/docs/moved.txt`;
+  const file = openFile(from, MANUAL);
+  await until(() => file.content() !== null);
+
+  await fs.rename(from, to);
+  file.relocate(to);
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  expect(await fs.readFile(to, "utf8")).toBe("Mine.\n");
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile refuses a save after a move when another program changed the destination first", async () => {
+  const dir = await copyFixture("open-move-conflict");
+  const from = `${dir}/docs/notes.txt`;
+  const to = `${dir}/docs/moved.txt`;
+  const file = openFile(from, MANUAL);
+  await until(() => file.content() !== null);
+
+  await fs.rename(from, to);
+  file.relocate(to);
+  // Before the next poll, another program writes the moved file.
+  await fs.writeFile(to, "Theirs at the new path.\n");
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
+  expect(await fs.readFile(to, "utf8")).toBe("Theirs at the new path.\n");
+  file.close();
+  await removeCopy(dir);
+});

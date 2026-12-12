@@ -36,6 +36,8 @@ export interface BacklinksState {
   mentionsLoading: () => boolean;
   /** Whether the unlinked section is open (it computes only then). */
   unlinkedOpen: () => boolean;
+  /** Looks at the vault now, after a file operation. */
+  refresh: () => void;
   setUnlinkedOpen: (open: boolean) => void;
   toggleUnlinked: () => void;
 }
@@ -158,6 +160,7 @@ export function backlinksFor(file: () => string | null, root: () => string | nul
     mentionCount: () => mentionCount(),
     mentionsLoading: () => mentionsLoading(),
     unlinkedOpen: () => unlinkedOpen(),
+    refresh: () => untracked(session)?.refresh(),
     setUnlinkedOpen: (open) => unlinkedOpen.set(open),
     toggleUnlinked: () => unlinkedOpen.update((open) => !open),
   };

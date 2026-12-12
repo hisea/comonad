@@ -48,6 +48,8 @@ export interface VaultState {
   text(path: string): string | null;
   /** Reads `path` if needed and resolves when its text is there (or `null`). */
   load(path: string): Promise<string | null>;
+  /** Looks at the vault now: a rename, move or delete the app made shows at once. */
+  refresh(): void;
   /** Stops the refresh and forgets the index, when no note uses it any more. */
   dispose(): void;
   /** A note stopped using the vault: it is disposed after a moment with no other. */
@@ -204,6 +206,9 @@ export function vaultFor(root: string | null, file: string): VaultState {
           .finally(() => current.loading.delete(path));
         current.loading.set(path, promise);
         return promise;
+      },
+      refresh() {
+        refreshOf(current);
       },
       dispose() {
         if (current.disposed) return;

@@ -288,6 +288,7 @@ function branchSession(files: BranchFiles, file: string): FileSession {
     recreate: async () => ({ kind: "conflict" as const }),
     create: async () => ({ kind: "conflict" as const }),
     missing: () => false,
+    relocate: () => {},
     close: () => {
       closed = true;
     },
@@ -326,6 +327,7 @@ function branchSession(files: BranchFiles, file: string): FileSession {
     save: async () => false,
     write: async () => false,
     discard: () => {},
+    relocate() {},
     dispose() {
       open.close();
       find.close();
