@@ -6,7 +6,7 @@ import { splitMarkdown } from "./blocks";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
 import type { RenderedSelection } from "./selection";
-import {
+import { waitFor,
   copyFixture,
   MARKDOWN_FIXTURE,
   removeCopy,
@@ -199,7 +199,7 @@ test("the source and the preview scroll together, both ways", async () => {
     await app.scroll("id:code-editor", 6000);
     // The preview follows a frame or so later; a loaded machine may take
     // longer than a fixed wait.
-    await app.waitUntil(() => !app.shows("id:markdown-list >> text:A long plan"));
+    await waitFor(() => !app.shows("id:markdown-list >> text:A long plan"), { what: "the preview following the source" });
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();
@@ -209,13 +209,13 @@ test("the source and the preview scroll together, both ways", async () => {
     await app.scroll("id:markdown-list", 6000);
     // The heading is read again on each look: one read right after the scroll
     // may be from before the two sides have settled.
-    await app.waitUntil(() => {
+    await waitFor(() => {
       const later = (app.accessibility("id:markdown-list")?.children ?? [])
         .filter((c) => c.role === "header")
         .map((c) => c.name)
         .find((name) => name.startsWith("Section"));
       return later !== undefined && app.shows(`id:code-editor >> text:## ${later}`);
-    });
+    }, { what: "the source following the preview" });
   } finally {
     app.dispose();
     await removeCopy(folder);
