@@ -128,6 +128,7 @@ for (const width of [220, 480]) {
         "filter:pending",
         "filter:handled",
         "filter:all",
+        "panel:src/main.rs:3",
       ];
       expectInside(app, ids);
       expectTextHasRoom(app, ["sidebar-title-label", "pending-count", "scope-name", "copy-for-agent-label"]);
