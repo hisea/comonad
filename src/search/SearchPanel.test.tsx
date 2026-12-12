@@ -227,6 +227,8 @@ test("replace all leaves a dismissed open file alone", async () => {
   await openSearch(app);
   await app.press("id:search-toggle-fuzzy");
   await app.type("id:search-files-input", "needle");
+  await app.wait(500);
+
   await app.waitFor("id:search-result:a.txt:0");
   await app.keyboard.press("mod+shift+h");
   await app.waitFor("id:search-replace-input");
@@ -360,5 +362,79 @@ test("replace all waits for the whole match list, not only the capped results", 
   expect(all.startsWith("thread 0\nthread 1\n")).toBe(true);
   expect(all.trim().split("\n").length).toBe(2_005);
   expect(asked).toContain("Replace 2006 matches in 2 files?");
+  await removeCopy(dir);
+});
+
+test("replace all refuses to run when the complete match list cannot be read", async () => {
+  const dir = await copyFixture("search-replace-capture-fails");
+  await fs.writeFile(`${dir}/a.txt`, "needle one\n");
+  const git = fakeGit(dir, {
+    "rev-parse --show-prefix": { code: 0, stdout: "\n" },
+    "grep -n -I --column --no-color -z --untracked --exclude-standard -i -F -e needle -- .": {
+      code: 0,
+      stdout: record("a.txt", 1, 1, "needle one"),
+    },
+    // The search found its matches, but the follow-up list of every matching
+    // file fails: nothing may be replaced from the capped results on screen.
+    "grep -l -I -z --untracked --exclude-standard -i -F -e needle -- .": {
+      code: 128,
+      stdout: "",
+      stderr: "fatal: the index is broken\n",
+    },
+  });
+  const app = await start(dir, git.run);
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.wait(800);
+  expect(git.calls.join(" | ")).toBe("none");
+  await app.waitFor("id:search-result:a.txt:0");
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("id:search-replace-input");
+  await app.type("id:search-replace-input", "thread");
+  let asked = "";
+  app.onDialog((dialog) => {
+    asked = dialog.message ?? "";
+    return "Replace";
+  });
+  await app.press("id:search-replace-all");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Search results changed, search again.")));
+  expect(asked).toBe("");
+  expect(await fs.readFile(`${dir}/a.txt`, "utf8")).toBe("needle one\n");
+  await removeCopy(dir);
+});
+
+test("replace all replaces a match that only an open file's unsaved text has", async () => {
+  const dir = await copyFixture("search-replace-unsaved-only");
+  await fs.writeFile(`${dir}/a.txt`, "keep this\n");
+  await fs.writeFile(`${dir}/b.txt`, "needle b\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  // a.txt is open, and its match exists only in the unsaved edit.
+  await app.press("text:a.txt");
+  await app.waitFor("id:code-editor");
+  await app.keyboard.press("mod+shift+e");
+  await app.waitFor("label:Stop editing");
+  await app.keyboard.press("mod+down");
+  await app.type("id:code-editor", "needle added\n");
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("id:search-result:b.txt:0");
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("id:search-replace-input");
+  await app.type("id:search-replace-input", "thread");
+  await app.waitFor("id:search-replace-preview:b.txt:0:0");
+  let asked = "";
+  app.onDialog((dialog) => {
+    asked = dialog.message ?? "";
+    return "Replace";
+  });
+  await app.press("id:search-replace-all");
+  await untilFile(`${dir}/b.txt`, "thread b\n");
+  await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("thread added"));
+  expect(asked).toContain("Replace 2 matches in 2 files?");
+  // The open file's edit stays unsaved; the other file is written.
+  expect(await fs.readFile(`${dir}/a.txt`, "utf8")).toBe("keep this\n");
   await removeCopy(dir);
 });
