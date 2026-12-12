@@ -271,8 +271,10 @@ test("switching keeps the place: the source opens at the block that was at the t
   await app.press("id:view-source");
   await app.waitFor("id:code-editor");
   await app.wait(300);
-  // Not at the top any more: the first line is out of view.
-  expect(app.shows("text:# A long plan")).toBe(false);
+  // Not at the top any more: the first line is out of view, and is left only
+  // in the sticky header, as the heading that holds the lines there.
+  expect(app.shows("id:sticky:A long plan")).toBe(true);
+  expect(app.texts().filter((t) => t === "# A long plan").length).toBe(1);
 });
 
 test("a 5,000-line Markdown file opens fast and scrolls to its end", async () => {

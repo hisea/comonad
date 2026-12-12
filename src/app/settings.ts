@@ -44,6 +44,8 @@ export interface AppSettings {
   confirmDelete: boolean;
   /** A new line keeps the indentation, and indents after an opening bracket. */
   autoIndent: boolean;
+  /** The code view pins the enclosing scopes' first lines at its top. */
+  stickyHeader: boolean;
   /** Brackets and quotes close as they are typed. */
   autoClose: boolean;
   /** The base keymap: VS Code's (the default), or Vim once that mode lands. */
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fonts: DEFAULT_FONTS,
   confirmDelete: true,
   autoIndent: true,
+  stickyHeader: true,
   autoClose: true,
   keymap: "vscode",
 };
@@ -123,6 +126,15 @@ export function highlighter(): Highlighter {
 /** The appearance mode in use (reactive). */
 export function appearance(): Appearance {
   return current().appearance;
+}
+
+/** Whether the code view pins the enclosing scopes (reactive). */
+export function stickyHeader(): boolean {
+  return current().stickyHeader;
+}
+
+export function setStickyHeader(on: boolean): void {
+  change({ stickyHeader: on }, true);
 }
 
 /** Whether a new line keeps the indentation (reactive). */
@@ -219,7 +231,8 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const map = value.keymap === undefined ? DEFAULT_SETTINGS.keymap : readBaseKeymap(value.keymap);
   const indent = value.autoIndent === undefined ? DEFAULT_SETTINGS.autoIndent : readBoolean(value.autoIndent);
   const close = value.autoClose === undefined ? DEFAULT_SETTINGS.autoClose : readBoolean(value.autoClose);
-  if (light === null || dark === null || mode === null || icons === null || code === null || confirm === null || map === null || indent === null || close === null) {
+  const sticky = value.stickyHeader === undefined ? DEFAULT_SETTINGS.stickyHeader : readBoolean(value.stickyHeader);
+  if (light === null || dark === null || mode === null || icons === null || code === null || confirm === null || map === null || indent === null || close === null || sticky === null) {
     return null;
   }
   return {
@@ -233,6 +246,7 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
       confirmDelete: confirm,
       autoIndent: indent,
       autoClose: close,
+      stickyHeader: sticky,
       keymap: map,
     },
     raw: value,
@@ -345,6 +359,7 @@ function fileContent(next: AppSettings): string {
       confirmDelete: next.confirmDelete,
       autoIndent: next.autoIndent,
       autoClose: next.autoClose,
+      stickyHeader: next.stickyHeader,
       keymap: next.keymap,
     },
     null,
@@ -382,6 +397,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     next.confirmDelete === current().confirmDelete &&
     next.autoIndent === current().autoIndent &&
     next.autoClose === current().autoClose &&
+    next.stickyHeader === current().stickyHeader &&
     next.keymap === current().keymap &&
     sameFonts(next.fonts, current().fonts)
   ) {

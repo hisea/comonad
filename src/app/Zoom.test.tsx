@@ -138,7 +138,7 @@ test("the command palette lists the zoom commands and runs the chosen one", asyn
   expect(app.texts()).toContain("Zoom out");
   expect(app.texts()).toContain("Reset zoom");
 
-  await app.type("id:command-palette", "out");
+  await app.type("id:command-palette", "zoom out");
   await app.keyboard.press("enter");
   await app.waitFor("id:command-palette", { state: "gone" });
   await app.waitFor("text:90%");

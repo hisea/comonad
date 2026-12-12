@@ -375,6 +375,19 @@ impl Structure {
         })
     }
 
+    /// The text of each of `lines`, trimmed, as a list of places shows it.
+    pub fn lines(session: String, lines: Vec<u32>) -> Later<Vec<String>> {
+        Later::new(async move {
+            let shown = with(&session, |doc| {
+                lines
+                    .iter()
+                    .map(|&line| doc.line(line as usize).trim().chars().take(200).collect())
+                    .collect()
+            });
+            Ok::<_, String>(shown.unwrap_or_default())
+        })
+    }
+
     /// Forgets a session and its tree.
     pub fn finish(session: String) {
         lock(sessions()).remove(&session);
