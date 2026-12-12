@@ -113,6 +113,7 @@ import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from 
 import { readFileContent } from "./files/file";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
 import { folderTrail, type FolderTrail } from "./app/folderTrail";
+import { vaultFor } from "./markdown/vault";
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
@@ -347,6 +348,20 @@ const APP_COMMANDS: readonly AppCommand[] = [
     run: zoomIn,
   },
 ];
+
+/** Asks whether to update the vault's links after a note's rename; says whether the user chose to. */
+async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
+  const { action } = await AlertDialog.show({
+    title: `Update ${count === 1 ? "1 link" : `${count} links`} to ${name}?`,
+    description: `The vault's notes that link to ${name} will name its new path.`,
+    actions: [
+      { id: "update", label: "Update links" },
+      { id: "skip", label: "Skip", role: "cancel" },
+    ],
+    closeOnEscape: true,
+  });
+  return action === "update";
+}
 
 function EmptyState() {
   return (
@@ -1168,8 +1183,23 @@ function FolderView(props: {
 
   /** Renames or moves an entry, and remembers the reverse for mod+z in the tree. */
   const applyRename = async (from: string, to: string, remember = true): Promise<string | null> => {
+    // A note renamed in a vault: count the links that point at it, and offer
+    // to update them once the file has moved, as Obsidian does.
+    const note = /\.(md|markdown)$/i.test(from) && /\.(md|markdown)$/i.test(to);
+    const links = note ? vaultFor(props.path, from) : null;
+    let linkCount = 0;
+    if (links) {
+      try {
+        linkCount = await links.linkCount(from);
+      } catch {
+        linkCount = 0;
+      }
+    }
     const error = await renameEntry(props.path, from, to);
-    if (error) return error;
+    if (error) {
+      links?.release();
+      return error;
+    }
     followMove(from, to);
     if (remember) {
       fileUndo.push(async () => {
@@ -1177,6 +1207,15 @@ function FolderView(props: {
         if (!undone) showNotice(`Undid the move of ${path.basename(to)}`);
         return undone;
       });
+    }
+    if (links && linkCount > 0 && note) {
+      const oldName = path.basename(from).replace(/\.(md|markdown)$/i, "");
+      const update = await offerLinkUpdate(linkCount, oldName);
+      if (update) {
+        await links.renameLinks(from, to);
+        links.refresh();
+      }
+      links.release();
     }
     return null;
   };
@@ -1656,9 +1695,10 @@ function FolderView(props: {
     ], props.windowId),
   );
 
-  // Command+K starts this window's chord: Command+K Z toggles its focus mode.
-  // In the main window, Command+K alone still opens the palette, as its former
-  // alias did, after the chord's moment.
+  // Command+K starts this window's chord: Command+K Z toggles its focus mode,
+  // Command+K V splits a Markdown preview, and Command+K alone wraps the
+  // selection in a link when the Markdown source has one. In the main window,
+  // otherwise, it still opens the palette, as its former alias did.
   const paletteChord = signal(false);
   let chordTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(chordTimer));
@@ -1668,6 +1708,8 @@ function FolderView(props: {
     chordTimer = setTimeout(() => {
       if (!untracked(paletteChord)) return;
       paletteChord.set(false);
+      // A selection in a Markdown source becomes a link (Obsidian's Command+K).
+      if (commands.run("markdown.link", props.windowId)) return;
       // A changed or removed palette shortcut takes this fallback with it.
       if (hasEntry(keybindings(), "palette.commands")) return;
       openPalette("commands", props.windowId);
@@ -1699,6 +1741,11 @@ function FolderView(props: {
           clearTimeout(chordTimer);
           paletteChord.set(false);
           layout.focusMode.update((on) => !on);
+        },
+        v: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+          commands.run("markdown.split", props.windowId);
         },
         escape: () => {
           clearTimeout(chordTimer);
@@ -1929,6 +1976,7 @@ function FolderView(props: {
               commit={browsing()?.sha ?? null}
               short={browsing()?.short ?? null}
               onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
+              recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
                 if (awaitingAnchor !== file) memory.scroll(file, line);

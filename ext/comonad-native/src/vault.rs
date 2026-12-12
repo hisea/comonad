@@ -20,7 +20,42 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nsh_core::prelude::*;
+use crate::quick_open::rank_texts;
 use regex::{Regex, RegexBuilder};
+
+/// A note's name resolved in the vault, with its headings and blocks: the source of a `[[Note#` or `[[Note^` completion.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultAnchor {
+    /// The heading's text, or a block's id.
+    pub label: String,
+    /// A block id (`^id`), not a heading.
+    pub block: bool,
+}
+
+/// A completion the vault offers: a note, an attachment, a tag, a heading, a
+/// block or a path, with what accepting it inserts.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultSuggestion {
+    /// What the list shows.
+    pub label: String,
+    /// What accepting it inserts.
+    pub insert_text: String,
+    /// More about it (its path, an alias, how many notes have a tag).
+    pub detail: Option<String>,
+    /// `note`, `attachment`, `tag`, `heading`, `block` or `path`.
+    pub kind: String,
+    /// Higher is better.
+    pub score: f64,
+}
+
+/// What renaming a note's links did.
+#[derive(Clone, Debug, JsObject)]
+pub struct VaultLinkUpdate {
+    /// The notes whose links were rewritten.
+    pub files: u32,
+    /// The links rewritten.
+    pub links: u32,
+}
 
 /// A file a link can name: a note (`.md`, with its aliases) or an attachment.
 #[derive(Clone, Debug, JsObject)]
@@ -141,6 +176,12 @@ struct StoredEntry {
     links: Vec<RawLink>,
     /// Byte ranges of links (and their destinations), blanked when mentions are searched.
     link_spans: Vec<(u32, u32)>,
+    /// The note's headings, in order.
+    headings: Vec<String>,
+    /// The note's block ids (the `^id` of a block).
+    blocks: Vec<String>,
+    /// The tags it writes (`#tag`), without the `#`.
+    tags: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -377,6 +418,55 @@ impl Vault {
         }
     }
 
+    /// The headings and block ids of the note at `path`: what `[[Note#` and
+    /// `[[Note^` complete.
+    pub fn anchors(id: String, path: String) -> Later<Vec<VaultAnchor>> {
+        Later::new(async move {
+            blocking(move || anchors(&id, &path))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// What `kind` of names complete for `query`: notes (by name, alias or
+    /// path), attachments, paths or tags. `recent` (paths from the vault root,
+    /// most recent first) come first.
+    pub fn suggest(
+        id: String,
+        kind: String,
+        query: String,
+        limit: u32,
+        recent: Vec<String>,
+    ) -> Later<Vec<VaultSuggestion>> {
+        Later::new(async move {
+            blocking(move || suggest(&id, &kind, &query, limit as usize, &recent))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// How many links across the vault point at the note at `rel`.
+    pub fn link_count(id: String, rel: String) -> u32 {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.get(&id) else {
+            return 0;
+        };
+        let old_rel = rel_from_root(&index.root, &rel);
+        link_count_in(index, &old_rel)
+    }
+
+    /// Rewrites every link that points at the note at `from_rel` so it points
+    /// at `to_rel`, after the file was renamed: wikilinks, embeds and standard
+    /// Markdown links and definitions. Returns how many notes and links changed.
+    pub fn rename_links(id: String, from_rel: String, to_rel: String) -> Later<VaultLinkUpdate> {
+        Later::new(async move {
+            blocking(move || rename_links(&id, &from_rel, &to_rel))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
     /// Forgets an index.
     pub fn close(id: String) {
         indexes()
@@ -598,7 +688,89 @@ fn read_text(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Vec<(u32, u32)>) {
+/// The parts of a note the completion reads: its headings, block ids and tags.
+#[derive(Default)]
+struct NoteMeta {
+    headings: Vec<String>,
+    blocks: Vec<String>,
+    tags: Vec<String>,
+}
+
+fn note_meta(text: &str) -> NoteMeta {
+    let mut meta = NoteMeta::default();
+    let mut fence: Option<(u8, usize)> = None;
+    for line in text.lines() {
+        if let Some((ch, length)) = fence {
+            if closes_fence(line, ch, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((ch, length)) = fence_open(line) {
+            fence = Some((ch, length));
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+            let rest = &trimmed[hashes..];
+            if hashes <= 6 && rest.chars().next().map_or(false, |c| c == ' ' || c == '\t') {
+                let mut heading = rest.trim().trim_end_matches('#').trim().to_owned();
+                if !heading.is_empty() {
+                    heading = heading.replace("\u{FEFF}", "");
+                    meta.headings.push(heading);
+                }
+            }
+        }
+        if let Some(id) = block_id_of(line) {
+            meta.blocks.push(id);
+        }
+        for tag in tags_of(line) {
+            if !meta.tags.contains(&tag) {
+                meta.tags.push(tag);
+            }
+        }
+    }
+    meta
+}
+
+/// The `^id` a line ends with, without the caret.
+fn block_id_of(line: &str) -> Option<String> {
+    let at = line.rfind('^')?;
+    let before = line[..at].chars().next_back()?;
+    if before != ' ' && before != '\t' {
+        return None;
+    }
+    let id = line[at + 1..].trim();
+    if id.is_empty() || id.contains(char::is_whitespace) {
+        return None;
+    }
+    if !id.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
+fn tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?:^|[ \t])#([\p{L}\p{N}_/-]+)").expect("tag regex"))
+}
+
+fn tags_of(line: &str) -> Vec<String> {
+    tag_re()
+        .captures_iter(line)
+        .filter_map(|cap| {
+            let tag = &cap[1];
+            // A number alone is a heading or an issue number, not a tag.
+            if tag.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            Some(tag.to_owned())
+        })
+        .collect()
+}
+
+fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Vec<(u32, u32)>, NoteMeta) {
     let rel = path
         .strip_prefix(root)
         .unwrap_or(path)
@@ -625,6 +797,7 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Ve
     } else {
         (Vec::new(), Vec::new())
     };
+    let meta = if note { note_meta(&text) } else { NoteMeta::default() };
     (
         VaultEntry {
             path: path.to_string_lossy().into_owned(),
@@ -638,6 +811,7 @@ fn entry_of(root: &Path, path: &Path) -> (VaultEntry, f64, f64, Vec<RawLink>, Ve
         size,
         links,
         link_spans,
+        meta,
     )
 }
 
@@ -662,7 +836,7 @@ fn read_entries(root: &Path, files: &[PathBuf]) -> HashMap<String, StoredEntry> 
                                 .unwrap_or(path)
                                 .to_string_lossy()
                                 .replace('\\', "/");
-                            let (entry, mtime_ms, size, links, link_spans) = entry_of(root, path);
+                            let (entry, mtime_ms, size, links, link_spans, meta) = entry_of(root, path);
                             (
                                 rel,
                                 StoredEntry {
@@ -671,6 +845,9 @@ fn read_entries(root: &Path, files: &[PathBuf]) -> HashMap<String, StoredEntry> 
                                     size,
                                     links,
                                     link_spans,
+                                    headings: meta.headings,
+                                    blocks: meta.blocks,
+                                    tags: meta.tags,
                                 },
                             )
                         })
@@ -916,7 +1093,7 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         if state.entries.contains_key(&rel) {
             continue;
         }
-        let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
+        let (entry, mtime_ms, size, links, link_spans, meta) = entry_of(&root, &path);
         changed.push(entry.clone());
         changed_rels.push(rel.clone());
         add_candidates(&mut state.candidates, &rel, &links);
@@ -928,6 +1105,9 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
                 size,
                 links,
                 link_spans,
+                headings: meta.headings,
+                blocks: meta.blocks,
+                tags: meta.tags,
             },
         );
     }
@@ -938,7 +1118,7 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
         };
         remove_candidates(&mut state.candidates, &rel, &old.links);
         let path = PathBuf::from(&old.entry.path);
-        let (entry, mtime_ms, size, links, link_spans) = entry_of(&root, &path);
+        let (entry, mtime_ms, size, links, link_spans, meta) = entry_of(&root, &path);
         changed.push(entry.clone());
         changed_rels.push(rel.clone());
         add_candidates(&mut state.candidates, &rel, &links);
@@ -950,6 +1130,9 @@ fn refresh(id: &str) -> Result<VaultRefresh, String> {
                 size,
                 links,
                 link_spans,
+                headings: meta.headings,
+                blocks: meta.blocks,
+                tags: meta.tags,
             },
         );
     }
@@ -1264,6 +1447,403 @@ fn resolve_attachment(
 
 fn path_key(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
+}
+
+/// Whether the vault has an index `id`.
+fn with_index<T>(id: &str, f: impl FnOnce(&Index) -> T) -> Result<T, String> {
+    let all = indexes();
+    let state = all.lock().unwrap_or_else(|e| e.into_inner());
+    let index = state.get(id).ok_or_else(|| "no vault index".to_owned())?;
+    Ok(f(index))
+}
+
+fn anchors(id: &str, path: &str) -> Result<Vec<VaultAnchor>, String> {
+    with_index(id, |index| {
+        let rel = rel_from_root(&index.root, path);
+        let Some(stored) = index.entries.get(&rel) else {
+            return Vec::new();
+        };
+        let mut out: Vec<VaultAnchor> = stored
+            .headings
+            .iter()
+            .map(|heading| VaultAnchor {
+                label: heading.clone(),
+                block: false,
+            })
+            .collect();
+        for block in &stored.blocks {
+            out.push(VaultAnchor {
+                label: block.clone(),
+                block: true,
+            });
+        }
+        out
+    })
+}
+
+/// `rel` without its `.md`/`.markdown`, for a wikilink's path form.
+fn rel_stem(rel: &str) -> String {
+    let lower = rel.replace('\\', "/");
+    lower
+        .strip_suffix(".markdown")
+        .or_else(|| lower.strip_suffix(".md"))
+        .unwrap_or(&lower)
+        .to_owned()
+}
+
+fn recent_rank(recent: &[String], rel: &str) -> Option<usize> {
+    recent.iter().position(|r| r == rel)
+}
+
+fn suggest(
+    id: &str,
+    kind: &str,
+    query: &str,
+    limit: usize,
+    recent: &[String],
+) -> Result<Vec<VaultSuggestion>, String> {
+    with_index(id, |index| {
+        let recent_rel: Vec<String> = recent
+            .iter()
+            .map(|path| rel_from_root(&index.root, path))
+            .collect();
+        let mut note_names: HashMap<String, usize> = HashMap::new();
+        if kind == "note" || kind == "path" {
+            for stored in index.entries.values() {
+                if stored.entry.note {
+                    *note_names.entry(stored.entry.base.to_lowercase()).or_insert(0) += 1;
+                }
+            }
+        }
+        // The texts nucleo matches, each owned by the entry it describes.
+        let mut texts: Vec<String> = Vec::new();
+        let mut owners: Vec<usize> = Vec::new();
+        let mut entries: Vec<&StoredEntry> = Vec::new();
+        for stored in index.entries.values() {
+            let entry = &stored.entry;
+            let include = match kind {
+                "note" => entry.note,
+                "attachment" => !entry.note,
+                "path" => true,
+                _ => false,
+            };
+            if !include {
+                continue;
+            }
+            let owner = entries.len();
+            entries.push(stored);
+            if kind == "path" {
+                texts.push(entry.rel.clone());
+                owners.push(owner);
+                continue;
+            }
+            if entry.note {
+                texts.push(entry.base.clone());
+                owners.push(owner);
+                for alias in &entry.aliases {
+                    if alias.trim().is_empty() {
+                        continue;
+                    }
+                    texts.push(alias.clone());
+                    owners.push(owner);
+                }
+            } else {
+                texts.push(entry.name.clone());
+                owners.push(owner);
+                texts.push(entry.rel.clone());
+                owners.push(owner);
+            }
+        }
+        if kind == "tag" {
+            let mut counts: HashMap<String, u32> = HashMap::new();
+            for stored in index.entries.values() {
+                for tag in &stored.tags {
+                    *counts.entry(tag.clone()).or_insert(0) += 1;
+                }
+            }
+            let mut tags: Vec<(String, u32)> = counts.into_iter().collect();
+            tags.sort_by(|a, b| a.0.cmp(&b.0));
+            texts = tags.iter().map(|(tag, _)| tag.clone()).collect();
+            let mut out: Vec<VaultSuggestion> = Vec::new();
+            let ranked = if query.trim().is_empty() {
+                (0..texts.len()).map(|index| (0usize, index, 0u32)).collect::<Vec<_>>()
+            } else {
+                rank_texts(&texts, query, limit * 8)
+                    .into_iter()
+                    .map(|r| (0usize, r.index, r.score))
+                    .collect()
+            };
+            for (_owner, at, score) in ranked.into_iter().take(limit) {
+                let (tag, count) = &tags[at];
+                out.push(VaultSuggestion {
+                    label: format!("#{tag}"),
+                    insert_text: tag.clone(),
+                    detail: Some(format!("{} notes", count)),
+                    kind: "tag".to_owned(),
+                    score: f64::from(score),
+                });
+            }
+            return out;
+        }
+        if texts.is_empty() {
+            return Vec::new();
+        }
+        let mut best: HashMap<usize, (u32, usize)> = HashMap::new();
+        if query.trim().is_empty() {
+            for (owner, stored) in entries.iter().enumerate() {
+                let rank = recent_rank(&recent_rel, &stored.entry.rel).unwrap_or(usize::MAX);
+                best.insert(owner, (0, rank));
+            }
+        } else {
+            for ranked in rank_texts(&texts, query, limit * 8) {
+                let owner = owners[ranked.index];
+                let entry = best.entry(owner).or_insert((0, usize::MAX));
+                if ranked.score > entry.0 {
+                    entry.0 = ranked.score;
+                }
+            }
+        }
+        let mut out: Vec<VaultSuggestion> = best
+            .into_iter()
+            .map(|(owner, (score, rank))| {
+                let stored = entries[owner];
+                let entry = &stored.entry;
+                let recent_bonus = if rank == usize::MAX { 0.0 } else { 10_000.0 - rank as f64 };
+                let insert_text = if kind == "path" {
+                    entry.rel.clone()
+                } else if entry.note {
+                    let count = note_names
+                        .get(&entry.base.to_lowercase())
+                        .copied()
+                        .unwrap_or(1);
+                    if count > 1 {
+                        rel_stem(&entry.rel)
+                    } else {
+                        entry.base.clone()
+                    }
+                } else {
+                    entry.name.clone()
+                };
+                VaultSuggestion {
+                    label: if kind == "path" { entry.rel.clone() } else { entry.base.clone() },
+                    insert_text,
+                    detail: Some(entry.rel.clone()),
+                    kind: if entry.note {
+                        if kind == "path" { "path".to_owned() } else { "note".to_owned() }
+                    } else if kind == "path" {
+                        "path".to_owned()
+                    } else {
+                        "attachment".to_owned()
+                    },
+                    score: f64::from(score) + recent_bonus,
+                }
+            })
+            .collect();
+        // Recent notes first when the query is empty, else the best matches;
+        // equal scores keep the shorter name first, then the alphabet.
+        out.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.label.len().cmp(&b.label.len()))
+                .then_with(|| a.label.cmp(&b.label))
+        });
+        out.truncate(limit);
+        out
+    })
+}
+
+fn link_points_at(target: &RawTarget, old_rel: &str, old_base: &str, old_aliases: &[String], old_abs: &str) -> bool {
+    match target {
+        RawTarget::Wiki(name) | RawTarget::Embed(name) => {
+            let clean = name.trim().trim_start_matches('/').replace('\\', "/");
+            if clean.is_empty() {
+                return false;
+            }
+            let stem = note_stem(&clean);
+            let last = note_stem(clean.rsplit('/').next().unwrap_or(""));
+            let base = old_base.to_lowercase();
+            last == base
+                || stem == note_stem(old_rel)
+                || old_aliases.iter().any(|alias| last == alias.to_lowercase())
+        }
+        RawTarget::Markdown(path) => path_key(path) == path_key(old_abs),
+    }
+}
+
+fn link_count_in(index: &Index, old_rel: &str) -> u32 {
+    let Some(old) = index.entries.get(old_rel) else {
+        return 0;
+    };
+    let old_base = old.entry.base.clone();
+    let old_aliases = old.entry.aliases.clone();
+    let old_abs = old.entry.path.clone();
+    let mut count = 0;
+    for (rel, stored) in &index.entries {
+        if rel == old_rel {
+            continue;
+        }
+        count += stored
+            .links
+            .iter()
+            .filter(|link| link_points_at(&link.target, old_rel, &old_base, &old_aliases, &old_abs))
+            .count() as u32;
+    }
+    count
+}
+
+/// The path of `to_rel` from `from_rel`'s folder, for a standard Markdown link.
+fn relative_link(from_rel: &str, to_rel: &str) -> String {
+    let mut from: Vec<&str> = from_rel.split('/').collect();
+    from.pop();
+    let to: Vec<&str> = to_rel.split('/').collect();
+    let mut common = 0;
+    while common < from.len() && common + 1 < to.len() && from[common] == to[common] {
+        common += 1;
+    }
+    let mut out = "../".repeat(from.len() - common);
+    out.push_str(&to[common..].join("/"));
+    out
+}
+
+/// `text` with every link to the old note pointing at the new one: wikilinks,
+/// embeds, inline Markdown links and reference definitions. Returns the text
+/// and how many links changed.
+fn rewrite_links(
+    text: &str,
+    root: &Path,
+    rel: &str,
+    old_rel: &str,
+    new_rel: &str,
+    old_base: &str,
+    new_base: &str,
+    old_aliases: &[String],
+) -> (String, u32) {
+    let visible = mask_code_comments(text);
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for cap in wiki_re().captures_iter(&visible) {
+        let Some(name) = cap.get(2) else { continue };
+        let raw = &text[name.start()..name.end()];
+        let clean = raw.trim().trim_start_matches('/');
+        if clean.is_empty() {
+            continue;
+        }
+        let stem = note_stem(clean);
+        let last = note_stem(clean.rsplit('/').next().unwrap_or(""));
+        let matches = last == old_base.to_lowercase()
+            || stem == note_stem(old_rel)
+            || old_aliases.iter().any(|alias| last == alias.to_lowercase());
+        if !matches {
+            continue;
+        }
+        let next = if raw.contains('/') { rel_stem(new_rel) } else { new_base.to_owned() };
+        if next != raw.trim() {
+            edits.push((name.start(), name.end(), next));
+        }
+    }
+    let old_abs = root.join(old_rel);
+    let old_abs = path_key(&old_abs.to_string_lossy());
+    for cap in markdown_link_re().captures_iter(&visible) {
+        let Some(destination) = cap.get(3) else { continue };
+        let raw = &text[destination.start()..destination.end()];
+        let Some(path) = markdown_target(root, rel, raw) else { continue };
+        if path_key(&path) != old_abs {
+            continue;
+        }
+        let end = raw.find(char::is_whitespace).unwrap_or(raw.len());
+        let suffix = &raw[end..];
+        let anchor = raw[..end].find('#').map(|at| &raw[at..end]).unwrap_or("");
+        let next = format!("{}{}{}", relative_link(rel, new_rel), anchor, suffix);
+        edits.push((destination.start(), destination.end(), next));
+    }
+    for cap in reference_def_re().captures_iter(&visible) {
+        let Some(destination) = cap.get(2) else { continue };
+        let raw = &text[destination.start()..destination.end()];
+        let Some(path) = markdown_target(root, rel, raw) else { continue };
+        if path_key(&path) != old_abs {
+            continue;
+        }
+        let end = raw.find(char::is_whitespace).unwrap_or(raw.len());
+        let suffix = &raw[end..];
+        let anchor = raw[..end].find('#').map(|at| &raw[at..end]).unwrap_or("");
+        let next = format!("{}{}{}", relative_link(rel, new_rel), anchor, suffix);
+        edits.push((destination.start(), destination.end(), next));
+    }
+    if edits.is_empty() {
+        return (text.to_owned(), 0);
+    }
+    edits.sort_by_key(|(start, _, _)| *start);
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    let mut count = 0;
+    for (start, end, next) in edits {
+        if start < at {
+            continue;
+        }
+        out.push_str(&text[at..start]);
+        out.push_str(&next);
+        at = end;
+        count += 1;
+    }
+    out.push_str(&text[at..]);
+    (out, count)
+}
+
+fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdate, String> {
+    // Read the index under its lock, then write the notes it names without it.
+    let updates = {
+        let all = indexes();
+        let state = all.lock().unwrap_or_else(|e| e.into_inner());
+        let index = state.get(id).ok_or_else(|| "no vault index".to_owned())?;
+        let root = PathBuf::from(&index.root);
+        let old_rel = rel_from_root(&index.root, from_rel);
+        let new_rel = rel_from_root(&index.root, to_rel);
+        let Some(old) = index.entries.get(&old_rel) else {
+            return Ok(VaultLinkUpdate { files: 0, links: 0 });
+        };
+        let old_base = old.entry.base.clone();
+        let old_aliases = old.entry.aliases.clone();
+        let old_abs = old.entry.path.clone();
+        let new_base = note_stem(new_rel.rsplit('/').next().unwrap_or(&new_rel));
+        let mut updates: Vec<(std::path::PathBuf, String, u32)> = Vec::new();
+        for (rel, stored) in &index.entries {
+            if rel == &old_rel {
+                continue;
+            }
+            let points = stored
+                .links
+                .iter()
+                .any(|link| link_points_at(&link.target, &old_rel, &old_base, &old_aliases, &old_abs));
+            if !points {
+                continue;
+            }
+            let path = Path::new(&stored.entry.path);
+            let text = read_text(path);
+            let (next, count) = rewrite_links(
+                &text,
+                &root,
+                rel,
+                &old_rel,
+                &new_rel,
+                &old_base,
+                &new_base,
+                &old_aliases,
+            );
+            if count > 0 {
+                updates.push((path.to_path_buf(), next, count));
+            }
+        }
+        updates
+    };
+    let mut files = 0;
+    let mut links = 0;
+    for (path, text, count) in updates {
+        if std::fs::write(&path, text).is_ok() {
+            files += 1;
+            links += count;
+        }
+    }
+    Ok(VaultLinkUpdate { files, links })
 }
 
 fn rel_from_root(root: &str, path: &str) -> String {

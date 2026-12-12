@@ -12,7 +12,7 @@
 
 import { signal, type Signal } from "nsh";
 import fs from "fs/promises";
-import { Vault, type VaultBacklink, type VaultEntry, type VaultIndex, type VaultMention } from "comonad-native";
+import { Vault, type VaultAnchor, type VaultBacklink, type VaultEntry, type VaultIndex, type VaultMention, type VaultSuggestion } from "comonad-native";
 
 /** What a wikilink names: the file it resolved to, and the part of it to show. */
 export interface WikiTarget {
@@ -36,6 +36,16 @@ export interface VaultState {
   attachmentFolder: string;
   /** The index changed (it loaded, or a file was added, removed or renamed). */
   version: () => number;
+  /** Resolves when the index is there (or its first read failed). */
+  ready: () => Promise<void>;
+  /** Notes, attachments, paths or tags matching `query`, best first; `kind` is one of those words. */
+  suggest: (kind: "note" | "attachment" | "path" | "tag", query: string, recent: readonly string[]) => Promise<VaultSuggestion[]>;
+  /** A note's headings and block ids, for `[[Note#` and `[[Note^` completion. */
+  anchors: (path: string) => Promise<VaultAnchor[]>;
+  /** How many links across the vault point at the note at `path`. */
+  linkCount: (path: string) => Promise<number>;
+  /** Rewrites the links to the note at `from` so they point at `to` (both absolute), after a rename. */
+  renameLinks: (from: string, to: string) => Promise<{ files: number; links: number }>;
   /** Resolves a note link's path and anchor from `from`, the note that links. */
   resolve(name: string, anchor: string | null, from: string): WikiTarget;
   /** Resolves an embed's file by name; images and other attachments are not notes. */
@@ -88,6 +98,7 @@ interface Session {
   refs: number;
   disposed: boolean;
   version: Signal<number>;
+  ready: Promise<void>;
 }
 
 /** The sessions, by the folder they index. */
@@ -159,11 +170,33 @@ export function vaultFor(root: string | null, file: string): VaultState {
     refs: 1,
     disposed: false,
     version,
+    ready: Promise.resolve(),
     state: {
       root: location.root,
       vault: location.vault,
       attachmentFolder: "",
       version,
+      ready() {
+        return current.ready;
+      },
+      suggest(kind, query, recent) {
+        const id = current.id;
+        if (!id) return current.ready.then(() => (current.id ? Vault.suggest(current.id, kind, query, 50, [...recent]) : []));
+        return Vault.suggest(id, kind, query, 50, [...recent]).catch(() => []);
+      },
+      anchors(path) {
+        const id = current.id;
+        if (!id) return current.ready.then(() => (current.id ? Vault.anchors(current.id, path) : []));
+        return Vault.anchors(id, path).catch(() => []);
+      },
+      linkCount(path) {
+        return current.ready.then(() => (current.id ? Vault.linkCount(current.id, path) : 0));
+      },
+      renameLinks(from, to) {
+        const id = current.id;
+        if (!id) return Promise.resolve({ files: 0, links: 0 });
+        return Vault.renameLinks(id, from, to).catch(() => ({ files: 0, links: 0 }));
+      },
       resolve(name, anchor, from) {
         if (name.trim() === "") {
           return { path: from, anchor, name, note: true };
@@ -229,11 +262,11 @@ export function vaultFor(root: string | null, file: string): VaultState {
     },
   };
   sessions.set(key, current);
-  void indexOf(current, file, location.root);
+  current.ready = indexOf(current, file, location.root);
   // A vault may be edited while it is read: names, aliases and links follow.
   current.timer = setInterval(() => refreshOf(current), 500);
   return current.state;
 }
 
 /** Types the app re-exports from the native module, for tests and the vault. */
-export type { VaultBacklink, VaultEntry, VaultIndex, VaultMention };
+export type { VaultAnchor, VaultBacklink, VaultEntry, VaultIndex, VaultMention, VaultSuggestion };
