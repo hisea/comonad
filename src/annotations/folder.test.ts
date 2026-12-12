@@ -1,8 +1,9 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { folderAnnotations, type FolderAnnotations } from "./folder";
 import { type Annotation, type Comment, createAnnotation } from "./model";
 import { folderScope, type Scope, scopeKey } from "./scope";
 import { type StoreFs, loadAnnotations, saveAnnotations, scopeFileName, updateAnnotations } from "./store";
+import { test, waitFor } from "../testing/testing";
 
 // The store runs on files in memory.
 class MemoryFs implements StoreFs {
@@ -92,11 +93,6 @@ const comment = (id: string, line: number, text = "note"): Comment =>
     id,
   }) as Comment;
 
-async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await new Promise((r) => setTimeout(r, 5));
-  expect(condition()).toBe(true);
-}
-
 /** Notes reading `dir`, whose HEAD `at` says and whose repository has `branches`. */
 function notesFor(
   files: MemoryFs,
@@ -117,7 +113,7 @@ test("reads the current branch's store, and saves every change to it", async () 
   const files = new MemoryFs();
   await saveAnnotations(DIR, MAIN, [comment("one", 0)], files);
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded() && notes.all().length === 1);
+  await waitFor(() => notes.loaded() && notes.all().length === 1);
   expect(notes.all().map((a) => a.id)).toEqual(["one"]);
   expect(notes.scope() && scopeKey(notes.scope()!)).toBe(scopeKey(MAIN));
 
@@ -137,7 +133,7 @@ test("an annotation made before the store is read is kept with the stored ones",
   await saveAnnotations(DIR, MAIN, [comment("old", 0)], files);
   const notes = notesFor(files, () => MAIN);
   notes.add(comment("new", 1));
-  await until(() => notes.loaded() && notes.all().length === 2);
+  await waitFor(() => notes.loaded() && notes.all().length === 2);
   await notes.saved();
   expect(notes.all().map((a) => a.id)).toEqual(["old", "new"]);
   expect(JSON.parse(files.files.get(`${DIR}/${scopeFileName(MAIN)}`)!).annotations).toHaveLength(2);
@@ -162,7 +158,7 @@ test("a store of another branch is reported and never written", async () => {
     }),
   );
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded());
+  await waitFor(() => notes.loaded());
   expect(notes.error()).toContain("other");
   notes.add(comment("x", 0));
   await notes.saved();
@@ -195,7 +191,7 @@ test("anchorFile moves annotations with their text, and marks the ones gone as s
 test("setStatus changes the status of the given annotations and saves it", async () => {
   const files = new MemoryFs();
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded());
+  await waitFor(() => notes.loaded());
   notes.add(comment("a", 0));
   notes.add(comment("b", 1));
   notes.add(comment("c", 2));
@@ -226,7 +222,7 @@ test("what another process changes in the store comes into the list", async () =
   const files = new MemoryFs();
   await saveAnnotations(DIR, MAIN, [comment("a", 0), comment("b", 1)], files);
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded() && notes.all().length === 2);
+  await waitFor(() => notes.loaded() && notes.all().length === 2);
   const before = notes.all();
   await notes.refresh();
   expect(notes.all()).toBe(before);
@@ -247,18 +243,18 @@ test("a checkout switches to the new branch's set, and nothing is moved", async 
   await saveAnnotations(DIR, FEATURE, [comment("on-feature", 1)], files);
   let at = MAIN;
   const notes = notesFor(files, () => at);
-  await until(() => notes.loaded() && notes.all().length === 1);
+  await waitFor(() => notes.loaded() && notes.all().length === 1);
   expect(notes.all().map((a) => a.id)).toEqual(["on-main"]);
 
   at = FEATURE;
   await notes.refreshScope();
-  await until(() => notes.loaded() && notes.all().map((a) => a.id).join() === "on-feature");
+  await waitFor(() => notes.loaded() && notes.all().map((a) => a.id).join() === "on-feature");
   expect(notes.scope()?.branch).toBe("feature");
 
   // Back: the main set is as it was.
   at = MAIN;
   await notes.refreshScope();
-  await until(() => notes.loaded() && notes.all().map((a) => a.id).join() === "on-main");
+  await waitFor(() => notes.loaded() && notes.all().map((a) => a.id).join() === "on-main");
   // Both sets are still on disk.
   expect(files.files.has(`${DIR}/${scopeFileName(MAIN)}`)).toBe(true);
   expect(files.files.has(`${DIR}/${scopeFileName(FEATURE)}`)).toBe(true);
@@ -271,7 +267,7 @@ test("the same branch in two worktrees is one set; a detached HEAD is one per co
   const b = repoScope("main", { root: "/wt/b", folder: "/wt/b" });
   await saveAnnotations(DIR, a, [comment("shared", 0)], files);
   const notes = notesFor(files, () => b, () => ["main"], "/wt/b");
-  await until(() => notes.loaded() && notes.all().length === 1);
+  await waitFor(() => notes.loaded() && notes.all().length === 1);
   expect(notes.all().map((x) => x.id)).toEqual(["shared"]);
 
   const commitA = repoScope(null, { commit: "a".repeat(40), short: "aaaaaaaa" });
@@ -280,11 +276,11 @@ test("the same branch in two worktrees is one set; a detached HEAD is one per co
   await saveAnnotations(DIR, commitB, [comment("at-b", 0)], files);
   let at = commitA;
   const detached = notesFor(files, () => at);
-  await until(() => detached.loaded() && detached.all().length === 1);
+  await waitFor(() => detached.loaded() && detached.all().length === 1);
   expect(detached.all().map((x) => x.id)).toEqual(["at-a"]);
   at = commitB;
   await detached.refreshScope();
-  await until(() => detached.loaded() && detached.all().map((x) => x.id).join() === "at-b");
+  await waitFor(() => detached.loaded() && detached.all().map((x) => x.id).join() === "at-b");
   notes.dispose();
   detached.dispose();
 });
@@ -295,18 +291,18 @@ test("the scope menu shows the repository's other branches, and can remove one",
   const gone = repoScope("gone", { commit: "9".repeat(40), short: "99999999" });
   await saveAnnotations(DIR, gone, [{ ...comment("c", 0), status: "resolved" }], files);
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded());
+  await waitFor(() => notes.loaded());
   await notes.loadScopes();
   const listed = notes.scopes().map((s) => [s.scope.branch, s.pending, s.handled]);
   expect(listed).toEqual([["gone", 0, 1], ["main", 2, 0]]);
 
   // A deleted branch's set stays readable from the menu.
   await notes.viewScope(gone);
-  await until(() => notes.loaded() && notes.all().map((a) => a.id).join() === "c");
+  await waitFor(() => notes.loaded() && notes.all().map((a) => a.id).join() === "c");
   expect(notes.viewingCurrent()).toBe(false);
   // Back to the branch HEAD is on.
   await notes.showCurrent();
-  await until(() => notes.loaded() && notes.all().length === 2);
+  await waitFor(() => notes.loaded() && notes.all().length === 2);
   expect(notes.viewingCurrent()).toBe(true);
 
   // The user removes the deleted branch's set.
@@ -324,13 +320,13 @@ test("a branch renamed outside Comonad offers the old set once", async () => {
   const renamed = repoScope("new-name", { commit: "7".repeat(40), short: "77777777" });
   let at = renamed;
   const notes = notesFor(files, () => at, () => ["new-name"]);
-  await until(() => notes.loaded());
+  await waitFor(() => notes.loaded());
   // The repository has no branch `old-name` any more, and this worktree had its set.
-  await until(() => notes.renameOffer() !== null);
+  await waitFor(() => notes.renameOffer() !== null);
   expect(notes.renameOffer()?.scope.branch).toBe("old-name");
 
   await notes.acceptRename();
-  await until(() => notes.loaded() && notes.all().map((a) => a.id).join() === "kept");
+  await waitFor(() => notes.loaded() && notes.all().map((a) => a.id).join() === "kept");
   expect(files.files.has(`${DIR}/${scopeFileName(renamed)}`)).toBe(true);
   expect(files.files.has(`${DIR}/${scopeFileName(old)}`)).toBe(false);
   expect(notes.viewingCurrent()).toBe(true);
@@ -343,7 +339,7 @@ test("a dismissed rename offer is not offered again", async () => {
   await saveAnnotations(DIR, old, [comment("kept", 0)], files);
   const renamed = repoScope("new-name", { commit: "6".repeat(40), short: "66666666" });
   const notes = notesFor(files, () => renamed, () => ["new-name"]);
-  await until(() => notes.renameOffer() !== null);
+  await waitFor(() => notes.renameOffer() !== null);
   notes.dismissRename();
   expect(notes.renameOffer()).toBe(null);
   await notes.refreshScope();
@@ -358,7 +354,7 @@ test("a folder outside a repository keeps one set per folder", async () => {
   const scope = folderScope(FOLDER);
   await saveAnnotations(DIR, scope, [comment("a", 0)], files);
   const notes = notesFor(files, () => scope, () => []);
-  await until(() => notes.loaded() && notes.all().length === 1);
+  await waitFor(() => notes.loaded() && notes.all().length === 1);
   expect(notes.scope()?.kind).toBe("folder");
   expect(JSON.parse(files.files.get(`${DIR}/${scopeFileName(scope)}`)!).kind).toBe("folder");
   notes.dispose();
@@ -368,7 +364,7 @@ test("reopen makes a handled annotation pending again, without the agent's reply
   const files = new MemoryFs();
   await saveAnnotations(DIR, MAIN, [comment("a", 0), comment("b", 1)], files);
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded() && notes.all().length === 2);
+  await waitFor(() => notes.loaded() && notes.all().length === 2);
   await markHandled(files, MAIN, "a", "Fixed it.");
   await notes.refresh();
   expect(notes.all()[0].reply).toBe("Fixed it.");
@@ -395,7 +391,7 @@ test("a save keeps what another process changed in the store meanwhile", async (
   const files = new MemoryFs();
   await saveAnnotations(DIR, MAIN, [comment("a", 0), comment("b", 1)], files);
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded() && notes.all().length === 2);
+  await waitFor(() => notes.loaded() && notes.all().length === 2);
 
   // The agent marks "a" handled; before the app has seen it, the user marks "b" sent and the app moves "a".
   await markHandled(files, MAIN, "a", "Done.");
@@ -413,7 +409,7 @@ test("a save keeps what another process changed in the store meanwhile", async (
 test("dispose stops the polling, and saved waits for queued saves", async () => {
   const files = new MemoryFs();
   const notes = notesFor(files, () => MAIN);
-  await until(() => notes.loaded());
+  await waitFor(() => notes.loaded());
   notes.add(comment("a", 0));
   await notes.saved();
   expect((await loadAnnotations(DIR, MAIN, files)).annotations.map((a) => a.id)).toEqual(["a"]);

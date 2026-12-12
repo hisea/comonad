@@ -1,10 +1,11 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView, type TextViewDocument } from "nsh/base";
 import { lineStarts, offsetAt, type Range } from "../annotations/model";
 import { type MdBlock, splitMarkdown } from "./blocks";
 import { MERMAID_EXTENSION, mermaidSource } from "./diagrams";
 import { offsetInBlock, placeSelection, type RenderedSelection } from "./selection";
 import { blockMap, type BlockMap, markDocument, type MarkStyle, placeEnd, placeInBlock, placeStart } from "./sourceMap";
+import { test } from "../testing/testing";
 
 const md = (...lines: string[]) => lines.join("\n");
 

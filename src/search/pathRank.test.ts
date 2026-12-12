@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { openPathRanker } from "./pathRank";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => {
   const paths: string[] = [];
@@ -14,21 +15,16 @@ test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => 
     const times: number[] = [];
     let top: Awaited<ReturnType<typeof ranker.rank>> = [];
     for (const query of ["c", "cv", "cod", "helper12", "src/feature42/comp"]) {
-      // A loaded test machine can double a wall-clock measurement: the fastest
-      // of five runs is the one that shows the code's own cost.
-      let best = Infinity;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const started = performance.now();
-        top = await ranker.rank(query, 50);
-        best = Math.min(best, performance.now() - started);
-        if (best < 30) break;
-      }
-      times.push(best);
+      // The ranking is the whole cost here and the same on every run: the
+      // fastest of five leaves out what else the machine was doing.
+      const ranked = await bestOf(() => ranker.rank(query, 50), { warmup: 0 });
+      top = ranked.result;
+      times.push(ranked.ms);
     }
-    console.log(`pathRank: 100,000 paths, ${times.map((t) => t.toFixed(1)).join("/")} ms per query (best of 3)`);
+    console.log(`pathRank: 100,000 paths, ${times.map((t) => t.toFixed(1)).join("/")} ms per query (best of 5)`);
     expect(top.length).toBe(50);
     // The per-keystroke budget: TSX renders the top 50 and does no scoring.
-    expect(Math.max(...times)).toBeLessThan(30);
+    expectWithinBudget("Quick Open ranking, slowest query", Math.max(...times), 30);
 
     const cv = await ranker.rank("cv", 50);
     expect(cv.length).toBe(50);
@@ -37,7 +33,7 @@ test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => 
   } finally {
     ranker.dispose();
   }
-}, 120_000);
+});
 
 test("an empty file index ranks nothing instead of panicking", async () => {
   const ranker = await openPathRanker([]);

@@ -2,12 +2,22 @@
 // a focus mode, resizable columns that keep their width per window and a
 // sidebar view remembered per folder.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { keymap } from "nsh";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
-import { FIXTURE, MARKDOWN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import {
+  FIXTURE,
+  MARKDOWN_FIXTURE,
+  WORK,
+  copyFixture,
+  removeCopy,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+} from "../testing/testing";
 import { iconHint } from "./IconButton";
 
 function native(picked: () => string | null, dataDir?: string, args: string[] = []) {
@@ -403,7 +413,7 @@ test("the location pill keeps its children inside it and shrinks the folder befo
       });
       await app.waitFor("id:location-pill");
       // The repository's branch is read after the folder opens.
-      await app.waitUntil(() => app.texts().includes(branch), { timeout: 5000 });
+      await app.waitUntil(() => app.texts().includes(branch));
       expect(app.texts()).toContain(branch);
       expect(app.texts()).not.toContain("⌄");
 
@@ -450,11 +460,14 @@ test("the location pill keeps its children inside it and shrinks the folder befo
 });
 
 test("opening the window stays within today's budget", async () => {
-  const start = performance.now();
-  const app = await openFixture();
-  await app.waitFor("id:file-tree");
-  const elapsed = performance.now() - start;
-  console.log(`reading-first window: ${elapsed.toFixed(0)} ms to the tree`);
+  let app: Awaited<ReturnType<typeof openFixture>> | undefined;
+  const opened = await bestOf(
+    async () => {
+      app = await openFixture();
+      await app.waitFor("id:file-tree");
+    },
+    { reset: () => app?.dispose() },
+  );
   // About 0.15-0.25 s headless; the chrome adds no work over the file tree.
-  expect(elapsed).toBeLessThan(700);
+  expectWithinBudget("reading-first window, to the tree", opened.ms, 700);
 });

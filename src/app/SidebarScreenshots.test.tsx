@@ -7,13 +7,13 @@
 //
 // Headless, a screenshot has no pixels and the tests end before taking one.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { createAnnotation } from "../annotations/model";
 import type { Scope } from "../annotations/scope";
 import { saveAnnotations } from "../annotations/store";
-import { WORK, removeCopy } from "../testing/testing";
+import { WORK, removeCopy, open, test } from "../testing/testing";
 
 const SHOTS = "docs/screenshots/sidebar";
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname).replace(/\/$/, "");
@@ -147,7 +147,7 @@ for (const scheme of ["light", "dark"] as const) {
         await app.waitFor("id:file-tree");
         await app.press("id:toggle-annotations");
         await app.waitFor("id:annotations-panel");
-        await app.waitUntil(() => app.texts().includes("1 pending"), { timeout: 5000 });
+        await app.waitUntil(() => app.texts().includes("1 pending"));
         await setWidth(app, width);
         await app.wait(600);
         try {

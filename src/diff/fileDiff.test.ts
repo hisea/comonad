@@ -1,7 +1,8 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
 import { baseBlob, blobSpec, diffContent, MAX_DIFF_BYTES, MAX_DIFF_LINES, nearestHunk, readBlob, textSide, utf8Length } from "./fileDiff";
 import type { Git } from "./git";
+import { test } from "../testing/testing";
 
 function git(answers: Record<string, { code?: number; stdout?: string }>): Git & { calls: string[] } {
   const calls: string[] = [];

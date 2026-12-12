@@ -1,5 +1,5 @@
-import { expect, open, test } from "nsh/test";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { expect } from "nsh/test";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Git cannot hand image bytes through its text output in the headless engine,
 // so the runner's blob method is stood in for by the native module here; the
@@ -166,7 +166,7 @@ test("a changed image shows the base's picture and the file's side by side with 
   await app.waitFor("id:change:sample.png");
   await app.press("id:change:sample.png");
   await app.waitFor("id:image-diff");
-  await app.waitUntil(() => app.texts().includes("64 × 64 · 3.2 KB · PNG"), { timeout: 2000 });
+  await app.waitUntil(() => app.texts().includes("64 × 64 · 3.2 KB · PNG"));
   expect(app.texts()).toContain("32 × 32 · 100 B · PNG");
   expect(app.shows("id:image-diff-old")).toBe(true);
   expect(app.shows("id:image-diff-new")).toBe(true);

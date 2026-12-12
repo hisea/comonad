@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { conflictNotifier, fileState, stateText } from "./fileState";
+import { test } from "../testing/testing";
 
 test("the four states", () => {
   expect(fileState("inStep", false, false)).toBe("inStep");

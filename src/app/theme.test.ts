@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { COLOR_THEMES, NEUTRAL_DARK, NEUTRAL_LIGHT, type ThemeColors } from "./theme";
 import { importThemeColors } from "./themeImport";
+import { test } from "../testing/testing";
 
 /** A color's channels, from `#rrggbb` or `#rrggbbaa`. */
 function rgb(color: string): [number, number, number] {

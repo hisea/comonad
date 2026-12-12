@@ -1,9 +1,9 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Mcp } from "comonad-native";
 import { loadAnnotations } from "./store";
 import { folderScope } from "./scope";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, waitFor } from "../testing/testing";
 
 // Agent replies: an agent marks annotations handled over MCP while the app is
 // open, and the app shows it. Headless runs have no data directory, so each
@@ -51,22 +51,13 @@ async function annotate(app: App, line: number, key: "m" | "d", text: string): P
   await app.waitFor("id:annotation-form", { state: "gone" });
 }
 
-/** Waits until `check`, run every 50 ms, says yes; fails after 3 s. */
-async function eventually(app: App, check: () => Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 60; i++) {
-    if (await check()) return;
-    await app.wait(50);
-  }
-  expect(await check()).toBe(true);
-}
-
 /** The store's annotations once it holds `count` of them, as the app wrote them. */
 async function stored(app: App, data: string, folder: string, count: number) {
   let list: Awaited<ReturnType<typeof loadAnnotations>>["annotations"] = [];
-  await eventually(app, async () => {
+  await waitFor(async () => {
     list = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations;
     return list.length === count;
-  });
+  }, { app });
   return list;
 }
 
@@ -102,7 +93,7 @@ test("an agent's reply shows up without a restart: muted, under its annotation, 
 
   // The agent, in another process, marks the comment handled.
   await agent(data, "mark_handled", { folder, id: comment.id, reply: "It returns a new string; kept." });
-  await app.waitFor("id:reply:3", { timeout: 3000 });
+  await app.waitFor("id:reply:3");
   expect(app.texts()).toContain("It returns a new string; kept.");
   expect(app.texts()).toContain("Comment (handled)");
   expect(app.shows("id:reopen:3")).toBe(true);
@@ -149,7 +140,7 @@ test("a handled annotation is reopened or deleted, in the store too", async () =
   const [first, second] = await stored(app, data, folder, 2);
   await agent(data, "mark_handled", { folder, id: first.id, reply: "Kept it." });
   await agent(data, "mark_handled", { folder, id: second.id, reply: "Done." });
-  await app.waitFor("id:reply:3", { timeout: 3000 });
+  await app.waitFor("id:reply:3");
   await app.waitFor("id:reply:8");
 
   // Reopened from its block: pending again, without the reply, here and in the store.
@@ -158,8 +149,8 @@ test("a handled annotation is reopened or deleted, in the store too", async () =
   expect(app.shows("id:toggle-annotations-badge")).toBe(true);
   expect(app.texts()).toContain("1");
   expect(app.shows("id:edit:3")).toBe(true);
-  await eventually(app, async () => {
-    const a = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations.find((x) => x.id === first.id);
+  await waitFor(async () => {
+    const a = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations.find((x) => x.id === first.id, { app });
     return a?.status === "pending" && a.reply === undefined;
   });
 

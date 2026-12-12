@@ -1,5 +1,5 @@
-import { expect, open, test } from "nsh/test";
-import { copyFixture, removeCopy } from "./testing/testing";
+import { expect } from "nsh/test";
+import { copyFixture, removeCopy, open, test } from "./testing/testing";
 import path from "path";
 
 // The fixture folder, as an absolute path: the folder dialog gives absolute paths.

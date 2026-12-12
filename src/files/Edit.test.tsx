@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { PROMPT_ACTIONS } from "./edit";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Each test works on a copy of the fixture of its own: test files run in parallel.
 
@@ -333,5 +333,24 @@ test("Markdown source is edited like code, and the rendered view shows the edite
   await app.keyboard.press("mod+s");
   await app.waitFor("id:status:unsaved", { state: "gone" });
   expect(await fs.readFile(file, "utf8")).toBe(text + "\nAn edited line.\n");
+  await removeCopy(dir);
+});
+
+// Big enough that each keystroke's work takes milliseconds, the delay at which a
+// text handed back to the editor used to land after the next key.
+test("text typed faster than the app follows stays in order", async () => {
+  const dir = await copyFixture("edit-fast");
+  const file = `${dir}/big.txt`;
+  const body = Array.from({ length: 4_000 }, (_, i) => `line ${i}`).join("\n") + "\n";
+  await fs.writeFile(file, body);
+  const app = await openIn(dir, "big.txt");
+
+  const typed = "the quick brown fox jumps over the lazy dog, and then naps";
+  await edit(app, typed);
+  await app.waitFor("id:status:unsaved");
+  expect(editor(app)).toBe(body + typed);
+  await app.press("id:save");
+  await app.waitFor("id:status:unsaved", { state: "gone" });
+  expect(await fs.readFile(file, "utf8")).toBe(body + typed);
   await removeCopy(dir);
 });

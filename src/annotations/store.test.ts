@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { type Annotation, createAnnotation } from "./model";
 import { folderScope, type Scope, scopeKey } from "./scope";
 import {
@@ -12,6 +12,7 @@ import {
   storeVersion,
   updateAnnotations,
 } from "./store";
+import { test } from "../testing/testing";
 
 // Headless tests may not write to disk, so the store runs on files in memory.
 class MemoryFs implements StoreFs {
@@ -495,7 +496,7 @@ test("the version changes when the store changes, and not before anything is wri
 });
 
 test("the store of the app's data directory is where both the app and comonad-mcp look", async () => {
-  const dir = "/tmp/comonad-tests/store-test";
+  const dir = `/tmp/comonad-tests/store-test-${crypto.randomUUID()}`;
   const scope = repoScope("main");
   await saveAnnotations(dir, scope, sample());
   expect((await loadAnnotations(dir, scope)).annotations.length).toBe(3);

@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { TextView } from "nsh/base";
@@ -8,7 +8,7 @@ import type { RenderedSelection } from "./selection";
 import { blockMap } from "./sourceMap";
 import { calloutSource, obsidianDocument, OBSIDIAN_EXTENSIONS, stripObsidian } from "./obsidian";
 import type { VaultState } from "./vault";
-import { OBSIDIAN_FIXTURE, copyFixture, removeCopy } from "../testing/testing";
+import { OBSIDIAN_FIXTURE, copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // A note of the Obsidian vault fixture, rendered: its properties, callouts,
 // wikilinks, embeds, tags and inline syntax. The fixture is only read; tests
@@ -39,7 +39,7 @@ async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
 /** Scrolls Home to its end, so the list mounts every row the tests read there. */
 async function toEnd(app: App): Promise<void> {
   await app.scroll("id:markdown-list", 10_000);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")), { timeout: 10_000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")));
 }
 
 function top(app: App, selector: string): number {
@@ -107,6 +107,9 @@ async function copied(app: App): Promise<string> {
 test("a note shows its properties, callouts, highlights, tags, tasks, footnotes and math", async () => {
   const app = await openHome();
   await toEnd(app);
+  // The embeds load in the background and move the rows below them: the first
+  // callout can mount a frame after the last row.
+  await app.waitUntil(() => app.texts().includes("A note"));
   const texts = app.texts();
   // Properties: a table at the top, tags as chips, a checkbox and a date.
   expect(texts).toContain("PROPERTIES");
@@ -166,7 +169,7 @@ test("a wikilink opens its note; a missing one is dimmed and says so", async () 
 test("a tag opens Search in Files with the tag", async () => {
   const app = await openHome();
   await app.scroll("id:markdown-list", 10_000);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")), { timeout: 10_000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")));
   await app.press("text:#nested/tags");
   await app.waitFor("id:search-files-panel");
   expect(app.value("id:search-files-input")).toBe("#nested/tags");

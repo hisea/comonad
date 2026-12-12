@@ -472,6 +472,8 @@ export function FileTree(props: {
   // The keys of VS Code's explorer. A focused editor or input keeps its own
   // (when: "notEditing"); overFocused puts Return, F2 and Delete before the
   // tree's own Return action.
+  // There is no `onAction` on the tree: with these bound, it reports only a
+  // double press, which opens a file and renames nothing.
   effect(() => {
     if (!treeKeysActive()) return;
     return keymap.bind(
@@ -641,7 +643,6 @@ export function FileTree(props: {
           tree?.focus();
           setEditorFocus(scope(), false);
           setTreeHasFocus(scope(), true);
-          rowPressedAt = Date.now();
           drag = { item: { ...item, id }, start: { x: e.pageX, y: e.pageY } };
           dragging.set(false);
           dropTarget.set(null);
@@ -744,7 +745,6 @@ export function FileTree(props: {
   // A press in the tree can become a drag: the pointer is watched on the whole
   // tree, and a folder under it is the place the entry will land.
   let drag: { item: TreeEntry; start: { x: number; y: number } } | null = null;
-  let rowPressedAt = 0;
   let hitTesting = false;
 
   /** `id` is the place the drag would land, and a folder opens after a rest on it. */
@@ -910,15 +910,6 @@ export function FileTree(props: {
           if (Date.now() - rowContextAt < 100) return;
           rowContextAt = Date.now();
           openMenu(selectedItem(), e.pagePosition);
-        }}
-        onAction={(e) => {
-          // Return on a file renames it on macOS. (A double press reports it
-          // too, right after the press that selected the row.)
-          const id = e.id;
-          if (platform.os !== "macos" || Date.now() - rowPressedAt < 300) return;
-          if (!id || folders.has(id) || id.endsWith(CUT) || id.startsWith(NEW) || id.startsWith(RENAME)) return;
-          selected.set(id);
-          beginRename(id);
         }}
         onSelectedChange={(e) => {
           setTreeHasFocus(scope(), true);

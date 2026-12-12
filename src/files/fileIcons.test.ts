@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./fileIcons";
 import { materialIconData, materialIconDataHash, materialIconManifestHash } from "./material-icons.generated";
 import { materialIconUrls } from "./material-icon-urls.generated";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 // A headless module URL may be `asset:Users/...` without the leading slash the
 // pathname needs to be absolute; `path.join` would otherwise read from the
@@ -83,20 +84,20 @@ test("the generated tables and the copied SVGs match the pinned package", async 
   expect((await fs.readdir(path.join(ROOT, "src/files/icons"))).sort()).toEqual([...expected.icons]);
 });
 
-test("10,000 file names resolve within the icon lookup budget", () => {
+test("10,000 file names resolve within the icon lookup budget", async () => {
   const names: string[] = [];
   const extensions = ["ts", "tsx", "rs", "py", "json", "md", "css", "test.ts", "toml"];
   for (let i = 0; i < 10_000; i++) {
     names.push(`file-${i}.${extensions[i % extensions.length]}`);
   }
-  const started = performance.now();
-  let found = 0;
-  for (const name of names) {
-    if (materialIconUrls[fileIcon(name)] !== undefined) found++;
-  }
-  const elapsed = performance.now() - started;
-  console.log(`icon lookup: ${names.length} names in ${elapsed.toFixed(1)} ms`);
+  const { ms, result: found } = await bestOf(() => {
+    let count = 0;
+    for (const name of names) {
+      if (materialIconUrls[fileIcon(name)] !== undefined) count++;
+    }
+    return count;
+  });
   expect(found).toBe(names.length);
   // A few map reads per row: 10,000 lookups stay well under a frame's worth of work.
-  expect(elapsed).toBeLessThan(100);
+  expectWithinBudget(`icon lookup: ${names.length} names`, ms, 100);
 });

@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { editorText, lineEnding, withLineEnding } from "./edit";
+import { test } from "../testing/testing";
 
 test("lineEnding takes the ending most lines have", () => {
   expect(lineEnding("a\nb\n")).toBe("\n");

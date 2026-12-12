@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test, waitFor } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -63,7 +63,7 @@ async function start(folder: string, data: string, platform: "macos" | "windows"
   });
   await app.waitFor("id:file-tree");
   // The tree shows its root's entries once it has read the folder.
-  await app.waitUntil(() => !app.shows("id:tree-loading"), { timeout: 20_000 });
+  await app.waitUntil(() => !app.shows("id:tree-loading"));
   return app;
 }
 
@@ -71,16 +71,6 @@ async function openFile(app: App, name: string): Promise<void> {
   await app.waitFor(`text:${name}`);
   await app.press(`text:${name}`);
   await app.waitFor("id:code-editor");
-}
-
-/** Waits for an async check (app.waitUntil is for a synchronous one). */
-async function until(app: App, check: () => Promise<boolean>, timeout = 5000): Promise<void> {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
-    if (await check()) return;
-    await app.wait(25);
-  }
-  throw new Error("the condition never held");
 }
 
 /** Opens a file and adds unsaved text at its end. */
@@ -117,7 +107,7 @@ test("the tree's menu creates a nested file and opens it in edit mode", async ()
     await app.waitFor("label:Stop editing");
     await app.type("id:code-editor", "export const made = true;\n");
     await app.keyboard.press("mod+s");
-    await until(app, async () => (await fs.readFile(`${folder}/a/b/c.ts`, "utf8")).includes("made"));
+    await waitFor(async () => (await fs.readFile(`${folder}/a/b/c.ts`, "utf8")).includes("made"));
 
     // New Folder in a folder goes in that folder.
     await app.rightClick("text:docs");
@@ -125,7 +115,7 @@ test("the tree's menu creates a nested file and opens it in edit mode", async ()
     await app.waitFor("id:tree-name-input");
     await app.type("id:tree-name-input", "made");
     await app.submit("id:tree-name-input");
-    await until(app, async () => (await fs.stat(`${folder}/docs/made`)).isDirectory());
+    await waitFor(async () => (await fs.stat(`${folder}/docs/made`)).isDirectory(), { app });
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -176,20 +166,20 @@ test("a rename keeps the open file's unsaved edits and undo history under its ne
     await app.clear("id:tree-name-input");
     await app.type("id:tree-name-input", "renamed.txt");
     await app.submit("id:tree-name-input");
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         await fs.lstat(`${folder}/renamed.txt`);
         return true;
       } catch {
         return false;
       }
-    });
+    }, { app });
     expect(await fs.exists(`${folder}/notes.txt`)).toBe(false);
     // The same session, with its edits and the file still open.
     await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("Mine."));
     await app.waitFor("id:status:unsaved");
     await app.keyboard.press("mod+s");
-    await until(app, async () => (await fs.readFile(`${folder}/renamed.txt`, "utf8")) === NOTES + "Mine.");
+    await waitFor(async () => (await fs.readFile(`${folder}/renamed.txt`, "utf8")) === NOTES + "Mine.", { app });
     expect(await fs.exists(`${folder}/notes.txt`)).toBe(false);
 
     // Back and forward remember the file under its new path.
@@ -230,14 +220,14 @@ test("delete names the file, asks first, and undo says the trash cannot put it b
     await app.rightClick("role:treeitem[notes.txt]");
     await app.chooseMenuItem("Delete");
     await app.waitUntil(() => app.dialogs().length === 2);
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         await fs.lstat(`${folder}/notes.txt`);
         return false;
       } catch {
         return true;
       }
-    });
+    }, { app });
     // The open file is closed, not left in conflict.
     await app.waitFor("text:No file open");
 
@@ -267,14 +257,14 @@ test("settings can stop the delete question, and an unsaved file still asks", as
     await openFile(app, "notes.txt");
     await app.rightClick("role:treeitem[notes.txt]");
     await app.chooseMenuItem("Delete");
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         await fs.lstat(`${folder}/notes.txt`);
         return false;
       } catch {
         return true;
       }
-    });
+    }, { app });
     expect(app.dialogs()).toEqual([]);
 
     // An unsaved file asks even when deleting asks nothing.
@@ -307,13 +297,13 @@ test("duplicate, copy path and copy relative path are in the menu", async () => 
   try {
     await app.rightClick("text:README.md");
     await app.chooseMenuItem("Duplicate");
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         return (await fs.readFile(`${folder}/README copy.md`, "utf8")).includes("A fixture folder");
       } catch {
         return false;
       }
-    });
+    }, { app });
 
     await app.rightClick("text:Zeta.toml");
     await app.chooseMenuItem("Copy Path");
@@ -357,13 +347,13 @@ test("dragging a file onto a folder moves it, and resting on the folder opens it
     await app.waitFor("id:drop-target");
     await app.waitFor("text:main.rs");
     await app.drop();
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         return (await fs.readFile(`${folder}/src/README.md`, "utf8")).includes("A fixture folder");
       } catch {
         return false;
       }
-    });
+    }, { app });
     expect(await fs.readdir(folder)).not.toContain("README.md");
   } finally {
     app.dispose();
@@ -391,13 +381,13 @@ test("the palette renames the open file, and new files and duplicates are comman
     await app.clear("id:tree-name-input");
     await app.type("id:tree-name-input", "palette.txt");
     await app.submit("id:tree-name-input");
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         return (await fs.readFile(`${folder}/palette.txt`, "utf8")) === NOTES;
       } catch {
         return false;
       }
-    });
+    }, { app });
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -420,14 +410,14 @@ test("on Windows and Linux Delete is the delete key and F2 renames", async () =>
 
     app.onDialog(() => "Delete");
     await app.keyboard.press("delete");
-    await until(app, async () => {
+    await waitFor(async () => {
       try {
         await fs.lstat(`${folder}/notes.txt`);
         return false;
       } catch {
         return true;
       }
-    });
+    }, { app });
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -440,6 +430,14 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
   const data = await dataDir("tree-undo-data");
   await fs.writeFile(`${folder}/notes.txt`, NOTES);
   const app = await start(folder, data);
+  // Presses the row, so the tree has the keys, then mod+z. Call it once the
+  // operation is over: its file is on disk before the app has recorded how to
+  // undo it, and the tree takes no keys while its name input is open.
+  const undoAt = async (row: string) => {
+    await app.press(`id:tree-row:${row}`);
+    await app.waitUntil(() => app.accessibility(`role:treeitem[${row}]`)?.selected === true);
+    await app.keyboard.press("mod+z");
+  };
   try {
     // A new file.
     await app.rightClick("text:README.md");
@@ -447,20 +445,18 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.waitFor("id:tree-name-input");
     await app.type("id:tree-name-input", "temp.txt");
     await app.submit("id:tree-name-input");
-    await until(app, async () => fs.exists(`${folder}/temp.txt`));
-    await app.press("id:tree-row:temp.txt");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
-    await until(app, async () => !(await fs.exists(`${folder}/temp.txt`)));
+    await waitFor(async () => fs.exists(`${folder}/temp.txt`), { app });
+    await app.waitFor("id:tree-name-input", { state: "gone" });
+    await undoAt("temp.txt");
+    await waitFor(async () => !(await fs.exists(`${folder}/temp.txt`)), { app });
 
     // A duplicate.
     await app.rightClick("text:README.md");
     await app.chooseMenuItem("Duplicate");
-    await until(app, async () => fs.exists(`${folder}/README copy.md`));
-    await app.press("id:tree-row:README copy.md");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
-    await until(app, async () => !(await fs.exists(`${folder}/README copy.md`)));
+    await waitFor(async () => fs.exists(`${folder}/README copy.md`), { app });
+    await app.waitFor("text:Duplicated as README copy.md");
+    await undoAt("README copy.md");
+    await waitFor(async () => !(await fs.exists(`${folder}/README copy.md`)), { app });
 
     // A rename, back to the old name.
     await app.rightClick("text:notes.txt");
@@ -469,11 +465,10 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.clear("id:tree-name-input");
     await app.type("id:tree-name-input", "renamed.txt");
     await app.submit("id:tree-name-input");
-    await until(app, async () => fs.exists(`${folder}/renamed.txt`));
-    await app.press("id:tree-row:renamed.txt");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
-    await until(app, async () => (await fs.exists(`${folder}/notes.txt`)) && !(await fs.exists(`${folder}/renamed.txt`)));
+    await waitFor(async () => fs.exists(`${folder}/renamed.txt`), { app });
+    await app.waitFor("id:tree-name-input", { state: "gone" });
+    await undoAt("renamed.txt");
+    await waitFor(async () => (await fs.exists(`${folder}/notes.txt`)) && !(await fs.exists(`${folder}/renamed.txt`)), { app });
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -506,8 +501,10 @@ test("the explorer keys do nothing when another view has the focus", async () =>
     // Back in the tree, the keys work again.
     await app.keyboard.press("escape");
     await app.waitFor("id:settings-view", { state: "gone" });
+    // Another row, then back: selecting a row gives the tree the keys again.
+    await app.press("id:tree-row:Zeta.toml");
     await app.press("id:tree-row:notes.txt");
-    await app.wait(50);
+    await app.waitUntil(() => app.accessibility("role:treeitem[notes.txt]")?.selected === true);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
   } finally {
@@ -560,6 +557,26 @@ test("one window's tree focus does not make another window's stale selection act
     app.dispose();
     await removeCopy(first);
     await removeCopy(second);
+    await removeCopy(data);
+  }
+});
+
+// The file takes longer to open than the pause the tree once told a double
+// press from Return by.
+test("a double press on a file that is slow to open does not start renaming it", async () => {
+  const folder = await copyFixture("tree-double");
+  const data = await dataDir("tree-double-data");
+  const lines = Array.from({ length: 30_000 }, (_, i) => `## Heading ${i}\n\nSome *styled* text with [a link](${i}.md).\n`);
+  await fs.writeFile(`${folder}/slow.md`, lines.join("\n"));
+  const app = await start(folder, data);
+  try {
+    await app.press("text:slow.md");
+    await app.press("id:tree-row:slow.md");
+    await app.wait(100);
+    expect(app.shows("id:tree-name-input")).toBe(false);
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
     await removeCopy(data);
   }
 });

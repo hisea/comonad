@@ -3,7 +3,7 @@
 // server's message handler through `Mcp.handle`; the server's own stdio test
 // is `cargo test` in ext/comonad-native (tests/protocol.rs).
 
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo, Mcp } from "comonad-native";
@@ -13,6 +13,7 @@ import { type Annotation, createAnnotation } from "./model";
 import { folderScope, resolveScope, type Scope } from "./scope";
 import { loadAnnotations, saveAnnotations, scopeFileName } from "./store";
 import { readRepository } from "../git/repository";
+import { test } from "../testing/testing";
 
 const MAIN = "fn main() {\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n}\n";
 

@@ -204,15 +204,18 @@ export function vaultFor(root: string | null, file: string): VaultState {
       linkCount(path) {
         return current.ready.then(() => (current.id ? Vault.linkCount(current.id, path) : 0));
       },
+      // A rename made before the index has loaded waits for it: answered
+      // early, it would leave the links pointing at the old name.
       renameLinks(from, to) {
-        const id = current.id;
-        if (!id) return Promise.resolve({ files: 0, links: 0 });
-        return Vault.renameLinks(id, from, to).catch(() => ({ files: 0, links: 0 }));
+        return current.ready
+          .then(() => (current.id ? Vault.renameLinks(current.id, from, to) : { files: 0, links: 0 }))
+          .catch(() => ({ files: 0, links: 0 }));
       },
       prepareRenameLinks(from, to) {
-        const id = current.id;
-        if (!id) return Promise.resolve({ id: "", files: 0, links: 0 });
-        return Vault.prepareRenameLinks(id, from, to).catch(() => ({ id: "", files: 0, links: 0 }));
+        const none = { id: "", files: 0, links: 0 };
+        return current.ready
+          .then(() => (current.id ? Vault.prepareRenameLinks(current.id, from, to) : none))
+          .catch(() => none);
       },
       applyRenameLinks(plan) {
         if (!plan) return Promise.resolve({ files: 0, links: 0 });

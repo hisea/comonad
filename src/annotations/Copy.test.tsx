@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // "Copy for agent" and the statuses of annotations, through the UI. As in
 // Annotate.test.tsx, selections are made with the keyboard, each test works on
@@ -98,7 +98,7 @@ test("with nothing pending, Copy for agent is disabled and says why", async () =
 
   // One pending annotation enables it.
   await annotate(app, 2, "m", "Why a String?");
-  await app.waitUntil(() => app.enabled("id:copy-for-agent"), { timeout: 2000 });
+  await app.waitUntil(() => app.enabled("id:copy-for-agent"));
   await removeCopy(dir);
 });
 

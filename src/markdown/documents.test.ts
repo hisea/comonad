@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { splitMarkdown } from "./blocks";
 import { blockDocuments } from "./documents";
+import { test } from "../testing/testing";
 
 const md = (...lines: string[]) => lines.join("\n");
 

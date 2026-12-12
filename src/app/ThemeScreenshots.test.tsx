@@ -6,10 +6,10 @@
 //
 // Headless, a screenshot has no pixels and the tests end at once.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test } from "../testing/testing";
 
 const SHOTS = "docs/screenshots";
 
@@ -79,7 +79,7 @@ for (const variant of VARIANTS) {
       await app.waitFor("id:quick-input");
       await app.type("id:quick-input", path.basename(variant.file));
       await app.keyboard.press("enter");
-      await app.waitFor(variant.file.endsWith(".md") ? "id:markdown-view" : "id:code-editor", { timeout: 8000 });
+      await app.waitFor(variant.file.endsWith(".md") ? "id:markdown-view" : "id:code-editor");
       if (variant.theme !== "paper") {
         await app.press("id:toggle-search");
         await app.waitFor("id:search-files-panel");

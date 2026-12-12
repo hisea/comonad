@@ -1,8 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Highlight, Themes } from "comonad-native";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 const THEMES = decodeURIComponent(new URL("../../fixtures/themes", import.meta.url).pathname);
 const HIGHLIGHT = decodeURIComponent(new URL("../../fixtures/highlight", import.meta.url).pathname);
@@ -94,7 +94,7 @@ test("an imported theme colors the code and the UI, and settings select it", asy
   expect(app.spanStyle("id:code-editor >> text:fn >> nth=0").color).toBe("#ff8800ff");
   app.dispose();
   await removeCopy(data);
-}, 60_000);
+});
 
 test("Settings lists an invalid theme file with the reason", async () => {
   const data = await tempData("theme-invalid-file");
