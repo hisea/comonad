@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { TextView } from "nsh/base";
@@ -8,7 +8,7 @@ import type { RenderedSelection } from "./selection";
 import { blockMap } from "./sourceMap";
 import { calloutSource, obsidianDocument, OBSIDIAN_EXTENSIONS, stripObsidian } from "./obsidian";
 import type { VaultState } from "./vault";
-import { OBSIDIAN_FIXTURE, copyFixture, removeCopy } from "../testing/testing";
+import { OBSIDIAN_FIXTURE, copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // A note of the Obsidian vault fixture, rendered: its properties, callouts,
 // wikilinks, embeds, tags and inline syntax. The fixture is only read; tests

@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { openPathRanker } from "./pathRank";
+import { test } from "../testing/testing";
 
 test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => {
   const paths: string[] = [];

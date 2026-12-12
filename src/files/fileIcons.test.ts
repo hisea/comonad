@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./fileIcons";
 import { materialIconData, materialIconDataHash, materialIconManifestHash } from "./material-icons.generated";
 import { materialIconUrls } from "./material-icon-urls.generated";
+import { test } from "../testing/testing";
 
 // A headless module URL may be `asset:Users/...` without the leading slash the
 // pathname needs to be absolute; `path.join` would otherwise read from the

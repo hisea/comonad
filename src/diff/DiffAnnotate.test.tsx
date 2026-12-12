@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Annotations made in the diff view. As in Diff.test.tsx, git's answers are
 // stood in for (the headless engine cannot start processes), and the files are

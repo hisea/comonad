@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   changedFolders,
   changesByPath,
@@ -12,6 +12,7 @@ import {
 } from "./changes";
 import { GitParse } from "comonad-native";
 import { type Git, type GitOutput, gitCwd } from "./git";
+import { test } from "../testing/testing";
 
 // Output recorded from git 2.53 on a repository whose `app` folder has every
 // kind of change: a staged rename to a non-ASCII name with a space, a staged

@@ -1,9 +1,9 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Mcp } from "comonad-native";
 import { loadAnnotations } from "./store";
 import { folderScope } from "./scope";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Agent replies: an agent marks annotations handled over MCP while the app is
 // open, and the app shows it. Headless runs have no data directory, so each

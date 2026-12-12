@@ -2,7 +2,7 @@
 // stroke and the folded-corner silhouette; every file type in the table has an
 // icon, and the default is always there to fall back to.
 
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -17,6 +17,7 @@ import {
   iconColorToken,
 } from "./comonadIconData";
 import { comonadIconUrls } from "./comonad-icon-urls.generated";
+import { test } from "../testing/testing";
 
 const ICON_DIR = new URL("./comonad-icons/", import.meta.url).pathname;
 

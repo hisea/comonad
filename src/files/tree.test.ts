@@ -1,7 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, test } from "../testing/testing";
 import { arrange, finishTree, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, recentlyChanged, refreshTree, sameListing } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });

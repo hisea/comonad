@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
 import {
   CALLOUT,
@@ -16,6 +16,7 @@ import {
   type ObsidianContext,
 } from "./obsidian";
 import type { VaultState } from "./vault";
+import { test } from "../testing/testing";
 
 /** A vault that knows `notes` by their exact name, for the transforms. */
 function fakeVault(notes: Record<string, string>): VaultState {

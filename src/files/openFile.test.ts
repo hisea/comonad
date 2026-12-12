@@ -1,8 +1,8 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Files } from "comonad-native";
 import { openFile } from "./openFile";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, test } from "../testing/testing";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

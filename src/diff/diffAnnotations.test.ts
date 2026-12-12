@@ -1,8 +1,9 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
 import { anchor } from "../annotations/anchor";
 import { createAnnotation, createRemovedComment } from "../annotations/model";
 import { type DiffTarget, diffPlace, diffTarget, hiddenGaps, lineFate, unifiedReveal } from "./diffAnnotations";
+import { test } from "../testing/testing";
 
 // The base has 31 lines: line 2 changed and line 20 ("gone") removed since.
 const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);

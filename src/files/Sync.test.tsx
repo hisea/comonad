@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Each test works on a copy of the fixture of its own: test files run in parallel.
 

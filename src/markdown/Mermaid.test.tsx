@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test } from "../testing/testing";
 
 // Diagrams are drawn by a web view, which a headless run does not load: there,
 // a diagram shows its source. The tests that need drawn diagrams, and the

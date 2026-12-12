@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { Picker } from "comonad-native";
+import { test } from "../testing/testing";
 
 // Rows must never wait for a `git status`: the popover's rows come back at
 // once with the counts already read, and the ones still being read reach it

@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy } from "../testing/testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, open, test } from "../testing/testing";
 
 // The Markdown fixture is only read here; tests that write work on a copy of their own.
 

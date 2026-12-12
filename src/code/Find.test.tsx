@@ -1,8 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { splitMarkdown } from "../markdown/blocks";
 import { SELECT_EVENT } from "../markdown/MarkdownView";
-import { copyFixture, FIXTURE, MARKDOWN_FIXTURE, removeCopy } from "../testing/testing";
+import { copyFixture, FIXTURE, MARKDOWN_FIXTURE, removeCopy, open, test } from "../testing/testing";
 
 // Find in the open file (cmd+F): one bar for the code view and the rendered
 // Markdown (the diff's is tested in Diff.test.tsx). Selections in the editor

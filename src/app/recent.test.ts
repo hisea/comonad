@@ -1,9 +1,9 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { navigationFor, prepareFolderNavigation } from "./recent";
 import { JUMP_LINES, pushLocation, scrolled, setLocationLine, stepHistory, touchRecent } from "./recent";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, test } from "../testing/testing";
 
 const A = { file: "/a", line: 0 };
 const B = { file: "/b", line: 10 };

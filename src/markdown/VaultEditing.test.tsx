@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, OBSIDIAN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, OBSIDIAN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 

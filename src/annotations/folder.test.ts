@@ -1,8 +1,9 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { folderAnnotations, type FolderAnnotations } from "./folder";
 import { type Annotation, type Comment, createAnnotation } from "./model";
 import { folderScope, type Scope, scopeKey } from "./scope";
 import { type StoreFs, loadAnnotations, saveAnnotations, scopeFileName, updateAnnotations } from "./store";
+import { test } from "../testing/testing";
 
 // The store runs on files in memory.
 class MemoryFs implements StoreFs {

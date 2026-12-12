@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { cliDirectories, cliScript, installCli } from "./cli";
+import { test } from "../testing/testing";
 
 test("the command-line script hands the target to the app's comonad:// link", () => {
   const script = cliScript();

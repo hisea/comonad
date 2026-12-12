@@ -1,5 +1,5 @@
-import { expect, open, test } from "nsh/test";
-import { FIXTURE } from "../testing/testing";
+import { expect } from "nsh/test";
+import { FIXTURE, open, test } from "../testing/testing";
 
 const COUNT = 10_000;
 

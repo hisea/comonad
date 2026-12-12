@@ -3,13 +3,13 @@
 // The widths are the sidebar's minimum and a wide sidebar, as in the owner's
 // screenshot.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { createAnnotation } from "./model";
 import { resolveScope } from "./scope";
 import { saveAnnotations } from "./store";
-import { WORK, copyFixture, removeCopy } from "../testing/testing";
+import { WORK, copyFixture, removeCopy, open, test } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 

@@ -1,10 +1,10 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import type { Git } from "../diff/git";
 import { FileIndex, parseGitFiles, parseQuickQuery, walkFiles } from "./fileIndex";
 import { arrange } from "../files/tree";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, test } from "../testing/testing";
 
 async function tempDir(name: string): Promise<string> {
   const dir = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);

@@ -7,13 +7,13 @@
 //
 // Headless, a screenshot has no pixels and the tests end before taking one.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { createAnnotation } from "../annotations/model";
 import type { Scope } from "../annotations/scope";
 import { saveAnnotations } from "../annotations/store";
-import { WORK, removeCopy } from "../testing/testing";
+import { WORK, removeCopy, open, test } from "../testing/testing";
 
 const SHOTS = "docs/screenshots/sidebar";
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname).replace(/\/$/, "");

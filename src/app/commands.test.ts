@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { CommandRegistry, type AppCommand, matchingCommands } from "./commands";
+import { test } from "../testing/testing";
 
 const command = (id: string, title: string, run: () => void = () => {}): AppCommand => ({
   id,

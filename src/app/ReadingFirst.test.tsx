@@ -2,12 +2,12 @@
 // a focus mode, resizable columns that keep their width per window and a
 // sidebar view remembered per folder.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { keymap } from "nsh";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
-import { FIXTURE, MARKDOWN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import { FIXTURE, MARKDOWN_FIXTURE, WORK, copyFixture, removeCopy, open, test } from "../testing/testing";
 import { iconHint } from "./IconButton";
 
 function native(picked: () => string | null, dataDir?: string, args: string[] = []) {

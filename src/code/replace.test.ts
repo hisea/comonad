@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { Replace } from "comonad-native";
+import { test } from "../testing/testing";
 
 const PLAIN = { matchCase: false, wholeWord: false, regex: false, preserveCase: false };
 

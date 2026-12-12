@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { createSettingsWriter, type SettingsWriterFs } from "./settingsWriter";
+import { test } from "../testing/testing";
 
 const FILE = "/data/settings.json";
 

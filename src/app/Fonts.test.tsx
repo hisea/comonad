@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
 
 // The fonts are stood in for, so the tests do not depend on this machine's.
 const INSTALLED = {

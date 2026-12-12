@@ -1,13 +1,114 @@
-// Helpers for tests that change files on disk. Test files run in parallel, so
-// each test works on a copy of its own.
+// The shared test helpers: copies of the fixtures, waiting on a condition and
+// timing budgets. README.md, "Writing tests", says how to use them.
+//
+// Test files run in parallel, so each test works on a copy of its own.
 //
 // Tests run under the app's capabilities, and nsh 0.9.0 grants nothing to a
 // relative `fs.write` root, nor gives headless runs a data directory: the copies
 // go to `/tmp/comonad-tests`, the one write root `nsh.json` adds for them. The
 // app itself never writes there.
 
+import { expect, open as openApp, test as declareTest } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
+import process from "process";
+
+// Waiting. A machine running two full suites takes many times longer than a
+// quiet one to deliver a watcher's event or finish a background load, so a test
+// waits for the condition itself, and the timeouts only bound a real failure.
+
+/** How long a wait for a condition lasts before the test fails. */
+export const WAIT_TIMEOUT = 30_000;
+
+/** How long one test may take (nsh's own default is 30 seconds). */
+export const TEST_TIMEOUT = 180_000;
+
+/** `nsh/test`'s `test`, with `TEST_TIMEOUT`. */
+export function test(name: string, body: () => void | Promise<void>, timeout: number = TEST_TIMEOUT): void {
+  declareTest(name, body as () => void, timeout);
+}
+
+type App = Awaited<ReturnType<typeof openApp>>;
+
+/** `nsh/test`'s `open`; the app's `waitFor` and `waitUntil` last `WAIT_TIMEOUT` unless told otherwise. */
+export async function open(...args: Parameters<typeof openApp>): Promise<App> {
+  const app = await openApp(...args);
+  const waitForView = app.waitFor.bind(app);
+  const waitUntil = app.waitUntil.bind(app);
+  app.waitFor = (selector, options) => waitForView(selector, { timeout: WAIT_TIMEOUT, ...options });
+  app.waitUntil = (condition, options) => waitUntil(condition, { timeout: WAIT_TIMEOUT, ...options });
+  return app;
+}
+
+/**
+ * Resolves once `condition` holds: for what `app.waitFor` and `app.waitUntil`
+ * cannot say, such as a file's content on disk. With `app`, the app runs
+ * between two looks.
+ */
+export async function waitFor(
+  condition: () => boolean | Promise<boolean>,
+  { app, timeout = WAIT_TIMEOUT, what = "the condition" }: { app?: App; timeout?: number; what?: string } = {},
+): Promise<void> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (await condition()) return;
+    if (Date.now() >= end) throw new Error(`${what} never held in ${timeout} ms`);
+    if (app) await app.wait(10);
+    else await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+// Timing. A budget is a product requirement, stated for a quiet machine:
+// `COMONAD_PERF_STRICT=1 nsh test` holds the code to it exactly. By default the
+// limit is `PERF_HEADROOM` times the budget, since other work on the machine
+// slows the code under test too.
+
+export const PERF_STRICT = process.env.COMONAD_PERF_STRICT === "1";
+
+export const PERF_HEADROOM = PERF_STRICT ? 1 : 2;
+
+/** Fails unless `ms` is within `budgetMs` (times `PERF_HEADROOM`), and says both. */
+export function expectWithinBudget(label: string, ms: number, budgetMs: number): void {
+  const limit = budgetMs * PERF_HEADROOM;
+  console.log(`${label}: ${ms.toFixed(1)} ms (budget ${budgetMs} ms, limit ${limit} ms)`);
+  expect(ms).toBeLessThan(limit);
+}
+
+/** The milliseconds `run` takes, and what it returns. */
+export async function timed<T>(run: () => T | Promise<T>): Promise<{ ms: number; result: T }> {
+  const start = performance.now();
+  const result = await run();
+  return { ms: performance.now() - start, result };
+}
+
+/**
+ * The fastest of `runs` timed runs of `run`, after `warmup` untimed ones: the
+ * one that shows the code's own cost. `reset` puts things back before each run
+ * and is not timed.
+ */
+export async function bestOf<T>(
+  run: () => T | Promise<T>,
+  { runs = 5, warmup = 1, reset }: { runs?: number; warmup?: number; reset?: () => unknown } = {},
+): Promise<{ ms: number; result: T }> {
+  for (let i = 0; i < warmup; i++) {
+    await reset?.();
+    await run();
+  }
+  let best: { ms: number; result: T } | undefined;
+  for (let i = 0; i < runs; i++) {
+    await reset?.();
+    const next = await timed(run);
+    if (!best || next.ms < best.ms) best = next;
+  }
+  return best!;
+}
+
+/** The median of `samples`: for a cost paid on every keystroke. */
+export function median(samples: readonly number[]): number {
+  const sorted = [...samples].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
 
 /** Where the tests' copies go. */
 export const WORK = "/tmp/comonad-tests";

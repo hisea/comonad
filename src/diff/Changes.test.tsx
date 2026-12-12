@@ -1,5 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { themeById } from "../app/theme";
+import { open, test } from "../testing/testing";
 
 // The headless engine cannot start processes (nsh 0.9.0), so git's answers
 // are stood in for: `process.run` answers from a table of recorded output,

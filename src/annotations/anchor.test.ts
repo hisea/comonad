@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { anchor, anchorAll } from "./anchor";
 import { type Content, type Range, createAnnotation, createRemovedComment } from "./model";
+import { test } from "../testing/testing";
 
 const FILE = [
   "use std::fmt;", // 0

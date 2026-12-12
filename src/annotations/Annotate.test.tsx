@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Selections are made with the keyboard: a press on a line gives the editor the
 // focus, mod+up goes to the top, and the arrows and shift select (a drag from

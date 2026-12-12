@@ -1,10 +1,10 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { GitRepo, Picker } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
 import { BranchFiles, readBranchTree } from "./branch";
-import { WORK } from "../testing/testing";
+import { WORK, test } from "../testing/testing";
 
 /** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
 async function fixture(name: string): Promise<{ root: string; agent: string }> {

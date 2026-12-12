@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
 import { collapsedRegions, foldRanges, gapLines } from "./diffRows";
+import { test } from "../testing/testing";
 
 // Two changes: new lines 10-11 replace old line 10, and new line 50 replaces
 // old lines 49-50. The text has 100 lines, so the gaps are 0-9, 12-49 and

@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
@@ -6,7 +6,7 @@ import { createAnnotation } from "./model";
 import { resolveScope } from "./scope";
 import { loadAnnotations, saveAnnotations } from "./store";
 import { readRepository } from "../git/repository";
-import { WORK } from "../testing/testing";
+import { WORK, open, test } from "../testing/testing";
 
 // The Annotations panel names its scope (the branch, or the commit when
 // detached), and browsing another branch shows that branch's set, not the

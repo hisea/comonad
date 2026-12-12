@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { exportMarkdown, exportPending } from "./export";
 import { type Annotation, type Content, type Range, createAnnotation } from "./model";
+import { test } from "../testing/testing";
 
 const MAIN = [
   "fn main() {", // 1

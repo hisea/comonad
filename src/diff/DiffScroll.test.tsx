@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 // The diff gutter on its real scroll path: the harness renders the actual
 // DiffText, scrolls a 5,000-line diff with 200 hunks, and reads the synchronous

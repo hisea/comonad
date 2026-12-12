@@ -1,7 +1,8 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { DiffAnnotation, DiffHunk } from "nsh/base";
 import { blockAt, buildRowTable, removedRows, topLineAt, visibleRows } from "./diffLayout";
 import { collapsedRegions, foldRanges } from "./diffRows";
+import { test } from "../testing/testing";
 
 const hunk = (index: number, oldStart: number, oldLines: number, newStart: number, newLines: number): DiffHunk => ({
   index,

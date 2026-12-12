@@ -1,7 +1,8 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import notices from "./licenses.json";
+import { test } from "../testing/testing";
 
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname);
 

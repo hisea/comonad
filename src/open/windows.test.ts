@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   locationsFromArgs,
   parseTarget,
@@ -8,6 +8,7 @@ import {
 } from "./location";
 import { folderForFile, resolveTarget } from "./target";
 import { openFiles, openLaunch, openLink, openTargets, type OpenHost, type OpenWindow } from "./windows";
+import { test } from "../testing/testing";
 
 const fakeStat = (paths: Record<string, "file" | "dir">) => async (p: string) => {
   const kind = paths[p];

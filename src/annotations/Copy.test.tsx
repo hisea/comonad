@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // "Copy for agent" and the statuses of annotations, through the UI. As in
 // Annotate.test.tsx, selections are made with the keyboard, each test works on

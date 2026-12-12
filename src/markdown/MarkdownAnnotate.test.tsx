@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView } from "nsh/base";
 import fs from "fs/promises";
 import { splitMarkdown } from "./blocks";
@@ -6,7 +6,7 @@ import { mermaidSource } from "./diagrams";
 import type { RenderedSelection } from "./selection";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
 
 // Annotations in the rendered view of a Markdown file. A headless run selects
 // nothing with the mouse or the keys (nor did the test agent's drags in a

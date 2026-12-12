@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // The image fixtures: one small file of each format the viewer shows.
 const IMAGES = decodeURIComponent(new URL("../../fixtures/images", import.meta.url).pathname);

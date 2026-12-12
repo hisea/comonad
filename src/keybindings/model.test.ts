@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   effectiveKey,
   entryFor,
@@ -14,6 +14,7 @@ import {
   withEntry,
   withoutEntries,
 } from "./model";
+import { test } from "../testing/testing";
 
 test("keybindings.json is a VS Code style array of key, command and optional when", () => {
   const parsed = parseKeybindings(

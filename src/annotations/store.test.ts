@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { type Annotation, createAnnotation } from "./model";
 import { folderScope, type Scope, scopeKey } from "./scope";
 import {
@@ -12,6 +12,7 @@ import {
   storeVersion,
   updateAnnotations,
 } from "./store";
+import { test } from "../testing/testing";
 
 // Headless tests may not write to disk, so the store runs on files in memory.
 class MemoryFs implements StoreFs {

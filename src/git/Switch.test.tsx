@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, expect, open, test } from "nsh/test";
+import { afterAll, beforeAll, expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 // The worktree switch at the scale the owner reported it: a main worktree and
 // five linked ones (two beside the repository, three agent worktrees under

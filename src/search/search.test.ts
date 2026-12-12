@@ -1,7 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Search, type SearchOptions } from "comonad-native";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, test } from "../testing/testing";
 import { FileIndex } from "./fileIndex";
 import {
   folderSearchSource,

@@ -1,10 +1,10 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { themeById } from "../app/theme";
 import { createAnnotation } from "../annotations/model";
-import { WORK } from "../testing/testing";
+import { WORK, open, test } from "../testing/testing";
 import { readRepository } from "./repository";
 
 const PAPER_LIGHT = themeById("paper").light;

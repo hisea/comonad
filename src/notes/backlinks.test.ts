@@ -2,11 +2,11 @@
 // the Obsidian fixture; the timing case builds a vault of 20,000 notes and
 // 200,000 links, the scale the task names.
 
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy, test } from "../testing/testing";
 
 function note(name: string): string {
   return path.join(OBSIDIAN_FIXTURE, name);

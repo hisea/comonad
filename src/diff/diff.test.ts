@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { changedLines } from "./diff";
+import { test } from "../testing/testing";
 
 const text = (...lines: string[]) => lines.join("\n") + "\n";
 

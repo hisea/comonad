@@ -2,10 +2,10 @@
 // it, a press opens the linking note at its link, unlinked mentions wait to be
 // opened, and the panel follows a note added or renamed on disk.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { OBSIDIAN_FIXTURE, copyFixture, removeCopy } from "../testing/testing";
+import { OBSIDIAN_FIXTURE, copyFixture, removeCopy, open, test } from "../testing/testing";
 
 function native(args: string[]) {
   return {

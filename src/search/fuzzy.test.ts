@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { fuzzyMatch, rankPaths, searchPaths } from "./fuzzy";
+import { test } from "../testing/testing";
 
 const paths = (items: string[]) => items;
 

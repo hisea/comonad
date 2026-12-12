@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   codeFeatures,
   DEFAULT_FONTS,
@@ -16,6 +16,7 @@ import {
   scaledReadingSize,
   scaledReadingWidth,
 } from "./fontModel";
+import { test } from "../testing/testing";
 
 test("an empty or partial font setting takes the defaults", () => {
   expect(readFonts(undefined)).toEqual(DEFAULT_FONTS);

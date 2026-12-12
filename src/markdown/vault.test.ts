@@ -1,8 +1,8 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy, test } from "../testing/testing";
 import { vaultFor, isImageName, type VaultState } from "./vault";
 
 /** Waits until `ready`, or fails after five seconds. */

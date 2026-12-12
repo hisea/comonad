@@ -6,10 +6,10 @@
 //
 // Headless, a screenshot has no pixels and the tests end at once.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test } from "../testing/testing";
 
 const SHOTS = "docs/screenshots";
 

@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { splitMarkdown } from "./blocks";
 import {
   type DiagramEngine,
@@ -11,6 +11,7 @@ import {
   postedHeight,
   scriptText,
 } from "./diagrams";
+import { test } from "../testing/testing";
 
 /** The Mermaid sources of the blocks of `text`, `null` for the other blocks. */
 const sources = (text: string) => splitMarkdown(text).map(mermaidSource);

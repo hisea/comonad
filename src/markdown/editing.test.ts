@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   cellColumn,
   continueList,
@@ -15,6 +15,7 @@ import {
   wrapSelection,
 } from "./editing";
 import { splitMarkdown, splitMarkdownIncremental } from "./blocks";
+import { test } from "../testing/testing";
 
 test("Return continues a bullet, a numbered item and a task with an unchecked box", () => {
   expect(continueList("- one", "  ")?.text).toBe("- ");

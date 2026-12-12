@@ -1,8 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Highlight, Themes } from "comonad-native";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 const THEMES = decodeURIComponent(new URL("../../fixtures/themes", import.meta.url).pathname);
 const HIGHLIGHT = decodeURIComponent(new URL("../../fixtures/highlight", import.meta.url).pathname);

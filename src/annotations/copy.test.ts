@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import type { FolderAnnotations } from "./folder";
 import { folderAnnotations } from "./folder";
@@ -6,7 +6,7 @@ import { type Annotation, type Status, createAnnotation } from "./model";
 import { copyForAgent } from "./copy";
 import { type Scope } from "./scope";
 import { saveAnnotations } from "./store";
-import { FIXTURE } from "../testing/testing";
+import { FIXTURE, test } from "../testing/testing";
 
 const note = (id: string): Annotation =>
   createAnnotation({

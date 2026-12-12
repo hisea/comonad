@@ -1,5 +1,5 @@
-import { expect, open, test } from "nsh/test";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { expect } from "nsh/test";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Git cannot hand image bytes through its text output in the headless engine,
 // so the runner's blob method is stood in for by the native module here; the

@@ -1,9 +1,9 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Highlight } from "comonad-native";
 import { highlightTooLarge, MAX_HIGHLIGHT_BYTES } from "./highlight";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/highlight", import.meta.url).pathname);
 

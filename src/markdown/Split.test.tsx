@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView } from "nsh/base";
 import fs from "fs/promises";
 import path from "path";
@@ -6,7 +6,7 @@ import { splitMarkdown } from "./blocks";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
 import type { RenderedSelection } from "./selection";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
