@@ -128,6 +128,8 @@ interface FoundMatch extends Match {
 const FOUND_MARGIN = 120;
 
 export function MarkdownView(props: {
+  /** The window this view belongs to. */
+  scope?: string;
   /** The file's absolute path. */
   file: string;
   /** The open folder: links and images resolve inside it. */
@@ -353,32 +355,35 @@ export function MarkdownView(props: {
   };
   if (props.notes) {
     cleanup(
-      bindCommands([
-        {
-          id: "annotate.markdown.comment",
-          title: "Comment",
-          category: "Annotate",
-          key: ACTION_KEYS.comment,
-          when: () => placement()?.ok === true,
-          run: () => startDraft("comment"),
-        },
-        {
-          id: "annotate.markdown.deletion",
-          title: "Suggest Deletion",
-          category: "Annotate",
-          key: ACTION_KEYS.deletion,
-          when: () => placement()?.ok === true,
-          run: () => startDraft("deletion"),
-        },
-        {
-          id: "annotate.markdown.insertion",
-          title: "Suggest Insertion",
-          category: "Annotate",
-          key: ACTION_KEYS.insertion,
-          when: () => placement()?.ok === true,
-          run: () => startDraft("insertion"),
-        },
-      ]),
+      bindCommands(
+        [
+          {
+            id: "annotate.markdown.comment",
+            title: "Comment",
+            category: "Annotate",
+            key: ACTION_KEYS.comment,
+            when: () => placement()?.ok === true,
+            run: () => startDraft("comment"),
+          },
+          {
+            id: "annotate.markdown.deletion",
+            title: "Suggest Deletion",
+            category: "Annotate",
+            key: ACTION_KEYS.deletion,
+            when: () => placement()?.ok === true,
+            run: () => startDraft("deletion"),
+          },
+          {
+            id: "annotate.markdown.insertion",
+            title: "Suggest Insertion",
+            category: "Annotate",
+            key: ACTION_KEYS.insertion,
+            when: () => placement()?.ok === true,
+            run: () => startDraft("insertion"),
+          },
+        ],
+        props.scope ?? "main",
+      ),
     );
   }
   const changed = computed(() => {

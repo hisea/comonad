@@ -137,6 +137,8 @@ export const SAVE_KEY = "mod+s";
  * annotations are found in it.
  */
 function TextView(props: {
+  /** The window this code view belongs to. */
+  scope: string;
   file: string;
   path: string;
   value: string;
@@ -192,8 +194,8 @@ function TextView(props: {
         editor?.run(command);
       },
     };
-    setEditorTarget(target);
-    return () => clearEditorTarget(target);
+    setEditorTarget(props.scope, target);
+    return () => clearEditorTarget(props.scope, target);
   });
   // The scroll from putting the view back where it was is not a jump.
   let ignoreScrollUntil = 0;
@@ -310,7 +312,7 @@ function TextView(props: {
   // A comment or suggestion form is an input over the code: the editor's keys
   // stay out of its way until the form ends and gives the editor the focus back.
   effect(() => {
-    if (draft() !== null || editing() !== null) setEditorFocus(false);
+    if (draft() !== null || editing() !== null) setEditorFocus(props.scope, false);
   });
 
   // An annotation without a block of its own gets one while the caret touches it, or when it is revealed.
@@ -358,31 +360,34 @@ function TextView(props: {
   // Only while the code is shown: a Markdown file's rendered view has commands of its own.
   effect(() => {
     if (!props.notes || !props.active) return;
-    return bindCommands([
-      {
-        id: "annotate.code.comment",
-        title: "Comment",
-        category: "Annotate",
-        key: ACTION_KEYS.comment,
-        when: () => selected(),
-        run: () => startDraft("comment"),
-      },
-      {
-        id: "annotate.code.deletion",
-        title: "Suggest Deletion",
-        category: "Annotate",
-        key: ACTION_KEYS.deletion,
-        when: () => selected(),
-        run: () => startDraft("deletion"),
-      },
-      {
-        id: "annotate.code.insertion",
-        title: "Suggest Insertion",
-        category: "Annotate",
-        key: ACTION_KEYS.insertion,
-        run: () => startDraft("insertion"),
-      },
-    ]);
+    return bindCommands(
+      [
+        {
+          id: "annotate.code.comment",
+          title: "Comment",
+          category: "Annotate",
+          key: ACTION_KEYS.comment,
+          when: () => selected(),
+          run: () => startDraft("comment"),
+        },
+        {
+          id: "annotate.code.deletion",
+          title: "Suggest Deletion",
+          category: "Annotate",
+          key: ACTION_KEYS.deletion,
+          when: () => selected(),
+          run: () => startDraft("deletion"),
+        },
+        {
+          id: "annotate.code.insertion",
+          title: "Suggest Insertion",
+          category: "Annotate",
+          key: ACTION_KEYS.insertion,
+          run: () => startDraft("insertion"),
+        },
+      ],
+      props.scope,
+    );
   });
 
   // Scrolls to an annotation chosen in the panel, once it is found in the text.
@@ -511,12 +516,12 @@ function TextView(props: {
           readOnly={!props.editable}
           onChange={(e) => props.onEdit(e.value)}
           onFocus={() => {
-            if (props.active) setEditorFocus(true);
+            if (props.active) setEditorFocus(props.scope, true);
           }}
           onBlur={() => {
-            // Find's field is the editor's too: its keys were bound after the
-            // app's, and keeping the editor's focus here leaves them newer.
-            if (!props.find.open() && draft() === null && editing() === null) setEditorFocus(false);
+            // A field has the focus now (find, an annotation form, the
+            // palette): the editor's keys must not reach the file from it.
+            setEditorFocus(props.scope, false);
           }}
           onScroll={() => {
             if (Date.now() < ignoreScrollUntil) return;
@@ -764,6 +769,7 @@ function askForNotifications(): void {
 
 /** One open file, following the disk until it is closed (another file opened). */
 function FileView(props: {
+  scope: string;
   session: FileSession;
   root: string | null;
   notes: FolderAnnotations | null;
@@ -880,38 +886,39 @@ function FileView(props: {
     if (find.open()) find.close();
   });
   cleanup(
-    bindCommands([
-      {
-        id: "edit.toggle",
-        title: "Toggle Edit",
-        category: "Edit",
-        key: EDIT_KEY,
-        keyOptions: { when: "always" },
-        when: () => showsText() && s.canEdit(),
-        run: toggle,
-      },
-      {
-        id: "edit.undo",
-        title: "Undo",
-        category: "Edit",
-        key: "mod+z",
-        keyOptions: { when: "always", overFocused: true },
-        when: () => s.editable() && !find.open(),
-        run: () => {
-          s.undo();
+    bindCommands(
+      [
+        {
+          id: "edit.toggle",
+          title: "Toggle Edit",
+          category: "Edit",
+          key: EDIT_KEY,
+          keyOptions: { when: "always" },
+          when: () => showsText() && s.canEdit(),
+          run: toggle,
         },
-      },
-      {
-        id: "edit.redo",
-        title: "Redo",
-        category: "Edit",
-        key: "mod+shift+z",
-        keyOptions: { when: "always", overFocused: true },
-        when: () => s.editable() && !find.open(),
-        run: () => {
-          s.redo();
+        {
+          id: "edit.undo",
+          title: "Undo",
+          category: "Edit",
+          key: "mod+z",
+          keyOptions: { when: "always", overFocused: true },
+          when: () => s.editable() && !find.open(),
+          run: () => {
+            s.undo();
+          },
         },
-      },
+        {
+          id: "edit.redo",
+          title: "Redo",
+          category: "Edit",
+          key: "mod+shift+z",
+          keyOptions: { when: "always", overFocused: true },
+          when: () => s.editable() && !find.open(),
+          run: () => {
+            s.redo();
+          },
+        },
       {
         id: "file.save",
         title: "Save",
@@ -1006,6 +1013,7 @@ function FileView(props: {
                 {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
                 <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>
                   <TextView
+                    scope={props.scope}
                     file={file}
                     path={relative}
                     value={s.value()}
@@ -1052,6 +1060,7 @@ function FileView(props: {
                 </If>
                 <If when={rendered(s.mode(), markdown, showsText()) && !comparing()}>
                   <MarkdownView
+                    scope={props.scope}
                     file={file}
                     root={props.root}
                     text={s.text()}
@@ -1113,6 +1122,8 @@ function rendered(mode: MarkdownMode, markdown: boolean, showsText: boolean): bo
 
 /** The open file: the editor for text, a plain message for anything else. */
 export function CodeView(props: {
+  /** The window this code view belongs to. */
+  scope?: string;
   session: FileSession | null;
   root?: string | null;
   notes?: FolderAnnotations | null;
@@ -1143,6 +1154,7 @@ export function CodeView(props: {
           <Each of={[session().file]}>
             {(f) => (
               <FileView
+                scope={props.scope ?? "main"}
                 session={session()}
                 root={props.root ?? null}
                 notes={props.notes ?? null}

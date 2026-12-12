@@ -8,20 +8,19 @@ import { keymap } from "nsh";
 import { aboutOpen } from "../app/AboutView";
 import { commands, type AppCommand } from "../app/commands";
 import { licensesOpen } from "../app/LicensesView";
-import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
 import { codeViewKeymap } from "../editor/baseKeymap";
-import { editorTarget } from "../editor/target";
-import { effectiveKey, groupByKey, hasEntry, type KeybindingEntry } from "./model";
+import { editorHasFocus, editorTarget } from "../editor/target";
+import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
 import { reservedKeys } from "./reserved";
 
-/** Whether the code view's keys should be live: its editor has the focus and no overlay has taken over. */
-export function editorKeysActive(): boolean {
+/** Whether the code view's keys should be live in `scope`: its editor has the focus and no overlay has taken over. */
+export function editorKeysActive(scope: string): boolean {
   return (
-    editorTarget()?.active() === true &&
+    editorTarget(scope)?.active() === true &&
+    editorHasFocus(scope) &&
     !settingsOpen() &&
-    paletteRequest() === null &&
     !licensesOpen() &&
     !aboutOpen()
   );
@@ -42,15 +41,16 @@ export function bindingsFor(
 ): Map<string, AppCommand[]> {
   const order = new Map<string, number>();
   list.forEach((command, i) => order.set(command.id, i));
-  const eligible = list.filter(
-    (command) =>
-      (command.scope !== "editor" ||
-        // nsh's Editor already binds VS Code's keys for its commands. The app
-        // adds only the keys the user changed, so a focused field keeps its
-        // own editing keys and a default press does not run twice.
-        (editorActive && codeKeymap === "vscode" && hasEntry(entries, command.id))) &&
-      applies(command),
-  );
+  const eligible = list.filter((command) => {
+    if (command.scope === "editor") {
+      // The editor's own keys are live only while its code view has the
+      // focus. The app binds them too (over nsh's Editor), so a removed or
+      // re-keyed shortcut takes its default key with it; a command that does
+      // not apply now still consumes its key instead of falling through.
+      return editorActive && codeKeymap === "vscode";
+    }
+    return applies(command);
+  });
   const groups = groupByKey(eligible, entries);
   for (const key of reserved) groups.delete(key);
   for (const group of groups.values()) {
@@ -65,35 +65,73 @@ export function bindingsFor(
 }
 
 /**
- * What a binding pass depends on: the commands, their effective keys, whether
- * each applies, the editor's focus and the code view's keymap. Unchanged, the
- * existing bindings stay, so a find bar's own keys are not shadowed by a
- * rebind it caused.
+ * The editor default keys that no command binds now: a shortcut the user
+ * removed or moved leaves the Editor's own binding behind it, so the app
+ * consumes that key while the editor has the focus.
  */
-export function bindingsSignature(): string {
-  const active = editorKeysActive();
+export function suppressedEditorKeys(
+  list: readonly AppCommand[],
+  entries: readonly KeybindingEntry[],
+  bound: ReadonlySet<string>,
+): Set<string> {
+  const suppressed = new Set<string>();
+  for (const command of list) {
+    if (command.scope !== "editor") continue;
+    const fallback = command.key ?? null;
+    if (fallback === null) continue;
+    if (effectiveKey(command, entries) === fallback) continue;
+    if (bound.has(fallback)) continue;
+    suppressed.add(fallback);
+  }
+  return suppressed;
+}
+
+/**
+ * What a binding pass of `scope` depends on: the commands, their effective
+ * keys, whether each applies, the editor's focus and the code view's keymap.
+ * Unchanged, the existing bindings stay, so a find bar's own keys are not
+ * shadowed by a rebind it caused.
+ */
+export function bindingsSignature(scope: string): string {
+  const active = editorKeysActive(scope);
   const map = codeViewKeymap();
   const entries = keybindings();
-  const parts: string[] = [active ? "1" : "0", map, ...[...reservedKeys()].sort()];
-  for (const command of commands.unique()) {
+  const list = commands.unique(scope);
+  const parts: string[] = [scope, active ? "1" : "0", map, ...[...reservedKeys()].sort()];
+  for (const command of list) {
     parts.push(`${command.id}\u0000${effectiveKey(command, entries) ?? ""}\u0000${command.when?.() ?? true ? "1" : "0"}`);
+  }
+  const groups = bindingsFor(
+    list,
+    entries,
+    active,
+    (command) => command.when?.() ?? true,
+    map,
+    reservedKeys(),
+  );
+  for (const key of suppressedEditorKeys(list, entries, new Set(groups.keys()))) {
+    if (!reservedKeys().has(key)) parts.push(`\u0002${key}`);
   }
   return parts.join("\u0001");
 }
 
 /**
- * Binds every key to the first command of its group that applies now; returns
- * the unbind functions. Called in an effect, so command registrations, the
- * keybindings file and the editor's focus rebind it.
+ * Binds every key of `scope` to the first command of its group that applies
+ * now; returns the unbind functions. Called in an effect, so command
+ * registrations, the keybindings file and the editor's focus rebind it.
  */
-export function bindAppKeys(): () => void {
+export function bindAppKeys(scope: string): () => void {
+  const entries = keybindings();
+  const reserved = reservedKeys();
+  const active = editorKeysActive(scope);
+  const list = commands.unique(scope);
   const groups = bindingsFor(
-    commands.unique(),
-    keybindings(),
-    editorKeysActive(),
+    list,
+    entries,
+    active,
     (command) => command.when?.() ?? true,
     codeViewKeymap(),
-    reservedKeys(),
+    reserved,
   );
   const unbinds: (() => void)[] = [];
   for (const [key, group] of groups) {
@@ -114,6 +152,18 @@ export function bindAppKeys(): () => void {
       );
     } catch (e) {
       console.warn("keybindings", key, e);
+    }
+  }
+  // A shortcut the user removed or moved must not leave the Editor's own
+  // default behind it; consuming the key does that.
+  if (active) {
+    for (const key of suppressedEditorKeys(list, entries, new Set(groups.keys()))) {
+      if (reserved.has(key)) continue;
+      try {
+        unbinds.push(keymap.bind(key, () => {}, { overFocused: true }));
+      } catch (e) {
+        console.warn("keybindings", key, e);
+      }
     }
   }
   return () => {

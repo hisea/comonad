@@ -114,8 +114,8 @@ const definitions: readonly Definition[] = [
   { command: "findWithSelection", id: "editor.findWithSelection", title: "Find with Selection", category: "Edit", editing: false, key: none },
   { command: "moveSubwordLeft", id: "editor.moveSubwordLeft", title: "Cursor Subword Left", category: "Edit", editing: false, key: same("ctrl+alt+left") },
   { command: "moveSubwordRight", id: "editor.moveSubwordRight", title: "Cursor Subword Right", category: "Edit", editing: false, key: same("ctrl+alt+right") },
-  { command: "moveParagraphUp", id: "editor.moveParagraphUp", title: "Move Paragraph Up", category: "Edit", editing: true, key: same("mod+shift+up") },
-  { command: "moveParagraphDown", id: "editor.moveParagraphDown", title: "Move Paragraph Down", category: "Edit", editing: true, key: same("mod+shift+down") },
+  { command: "moveParagraphUp", id: "editor.moveParagraphUp", title: "Move Paragraph Up", category: "Edit", editing: false, key: same("mod+shift+up") },
+  { command: "moveParagraphDown", id: "editor.moveParagraphDown", title: "Move Paragraph Down", category: "Edit", editing: false, key: same("mod+shift+down") },
   { command: "sortLinesAscending", id: "editor.sortLinesAscending", title: "Sort Lines Ascending", category: "Edit", editing: true, key: none },
   { command: "sortLinesDescending", id: "editor.sortLinesDescending", title: "Sort Lines Descending", category: "Edit", editing: true, key: none },
   { command: "transformToUppercase", id: "editor.transformToUppercase", title: "Transform to Uppercase", category: "Edit", editing: true, key: none },
@@ -133,22 +133,27 @@ const definitions: readonly Definition[] = [
   { command: "foldSelection", id: "editor.foldSelection", title: "Fold Selection", category: "Edit", editing: false, key: same("mod+alt+l") },
 ];
 
-/** Every editor command that applies to editing text, as the app exposes it. */
-export const EDITOR_COMMANDS: readonly AppCommand[] = definitions.map((definition) => {
-  const value = definition.key(platform.os);
-  return {
-    id: definition.id,
-    title: definition.title,
-    category: definition.category,
-    key: value,
-    scope: "editor" as const,
-    when: () =>
-      definition.editing
-        ? (editorTarget()?.active() === true && editorTarget()?.editable() === true)
-        : editorTarget()?.active() === true,
-    run: () => editorTarget()?.run(definition.command),
-  };
-});
+/** Every editor command that applies to editing text, as `scope`'s app exposes it. */
+export function editorCommands(scope: string): readonly AppCommand[] {
+  return definitions.map((definition) => {
+    const value = definition.key(platform.os);
+    return {
+      id: definition.id,
+      title: definition.title,
+      category: definition.category,
+      key: value,
+      scope: "editor" as const,
+      // The app binds these over nsh's Editor, so a removed or re-keyed
+      // shortcut takes its default key with it.
+      keyOptions: { overFocused: true },
+      when: () => {
+        const target = editorTarget(scope);
+        return definition.editing ? target?.active() === true && target.editable() === true : target?.active() === true;
+      },
+      run: () => editorTarget(scope)?.run(definition.command),
+    };
+  });
+}
 
 /** The definitions, for tests of the whole set and its keys. */
 export function editorCommandDefinitions(): readonly Definition[] {

@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
 import type { EditorCommand } from "nsh/base";
 import {
-  EDITOR_COMMANDS,
   editorCommandDefinitions,
+  editorCommands,
   editorDefaultKeys,
   NOT_APPLICABLE,
 } from "./editorCommands";
@@ -37,13 +37,13 @@ test("every editing EditorCommand is an app command, and undo and redo are the f
     if (NOT_APPLICABLE.includes(command)) expect(exposed.has(command as never)).toBe(false);
     else expect(exposed.has(command as never)).toBe(true);
   }
-  expect(EDITOR_COMMANDS).toHaveLength(ALL.length - NOT_APPLICABLE.length);
+  expect(editorCommands("main")).toHaveLength(ALL.length - NOT_APPLICABLE.length);
 });
 
 test("command ids are unique and every command has a title and an edit or selection category", () => {
-  const ids = EDITOR_COMMANDS.map((command) => command.id);
+  const ids = editorCommands("main").map((command) => command.id);
   expect(new Set(ids).size).toBe(ids.length);
-  for (const command of EDITOR_COMMANDS) {
+  for (const command of editorCommands("main")) {
     expect(command.id.startsWith("editor.")).toBe(true);
     expect(command.title.length).toBeGreaterThan(0);
     expect(["Edit", "Selection", "Go"]).toContain(command.category);

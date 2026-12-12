@@ -20,7 +20,7 @@ export function keyLabel(key: string | null): string {
 
 /** Every registered command once, sorted by category and title. */
 function allCommands() {
-  return [...commands.unique()].sort((a, b) => {
+  return [...commands.every()].sort((a, b) => {
     if (a.category !== b.category) return a.category < b.category ? -1 : 1;
     return a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
   });

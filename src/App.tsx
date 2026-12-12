@@ -48,9 +48,8 @@ import {
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
-import { EDITOR_COMMANDS } from "./editor/editorCommands";
 import { AppKeys } from "./keybindings/AppKeys";
-import { effectiveKey } from "./keybindings/model";
+import { effectiveKey, hasEntry } from "./keybindings/model";
 import {
   defaultKeybindingsText,
   keybindings,
@@ -71,7 +70,7 @@ import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { FolderMemory, folderNavigation } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
-import { loadZoom, zoomLevel, zoomNotice } from "./app/zoom";
+import { loadZoom, zoomIn, zoomLevel, zoomNotice } from "./app/zoom";
 import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
@@ -289,6 +288,30 @@ const APP_COMMANDS: readonly AppCommand[] = [
   { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: () => openSettings("fonts") },
   { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: () => openSettings("fonts") },
   ...ZOOM_COMMANDS,
+  // The palette and zoom keys that came before the palette moved and the
+  // platform key for `=`: the same commands' older shortcuts, still bound and
+  // changeable, and gone once the main shortcut is changed.
+  {
+    id: "palette.commands.alias",
+    title: "Show All Commands (mod+k)",
+    category: "View",
+    hidden: true,
+    key: PALETTE_ALIAS_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    when: () => !hasEntry(keybindings(), "palette.commands"),
+    remember: false,
+    run: () => openPalette("commands"),
+  },
+  {
+    id: "zoom-in.shift",
+    title: "Zoom in (Command+Shift+=)",
+    category: "View",
+    hidden: true,
+    key: ZOOM_IN_SHIFT_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    when: () => !hasEntry(keybindings(), "zoom-in"),
+    run: zoomIn,
+  },
 ];
 
 function EmptyState() {
@@ -1259,7 +1282,7 @@ function FolderView(props: {
         when: () => openFile() !== null,
         run: copyAbsolute,
       },
-    ]),
+    ], props.windowId),
   );
 
   return (
@@ -1398,6 +1421,7 @@ function FolderView(props: {
           when={diffPath()}
           else={
             <CodeView
+              scope={props.windowId}
               session={activeSession()}
               root={branchRoot()}
               notes={notes}
@@ -1436,6 +1460,7 @@ function FolderView(props: {
                 <Each of={[key()]}>
                   {() => (
                     <DiffPane
+                      scope={props.windowId}
                       folder={branchRoot()}
                       git={git}
                       change={diffChange()!}
@@ -1523,6 +1548,7 @@ function FolderView(props: {
       <If when={paletteRequest()}>
         {(request) => (
           <QuickOpen
+            scope={props.windowId}
             request={request()}
             root={branchRoot()}
             files={activeFiles()}
@@ -1545,21 +1571,10 @@ function FolderView(props: {
 }
 
 function App() {
-  cleanup(bindCommands(APP_COMMANDS));
-  cleanup(bindCommands(EDITOR_COMMANDS));
-  // The palette's former key stays an alias, and Command++ is Command+Shift+=.
-  cleanup(
-    keymap.bind(
-      {
-        [PALETTE_ALIAS_KEY]: () => openPalette("commands"),
-        [ZOOM_IN_SHIFT_KEY]: () => void commands.run("zoom-in"),
-      },
-      { when: "always", overFocused: true },
-    ),
-  );
+  cleanup(bindCommands(APP_COMMANDS, null));
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
-      <AppKeys />
+      <AppKeys scope="main" />
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
           <Each of={[path()]}>
@@ -1577,7 +1592,7 @@ function App() {
         )}
       </If>
       <If when={!openFolder()}>
-        <If when={paletteRequest()}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
+        <If when={paletteRequest()}>{(request) => <QuickOpen scope="main" request={request()} onClose={closePalette} />}</If>
       </If>
       <If when={zoomNotice()}>
         {(level) => (
@@ -1656,33 +1671,31 @@ effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSi
 // menu is zoom; both follow the keys, including the user's changes.
 if (isAvailable) {
   effect(() => {
-    const list = commands.unique();
+    const list = commands.unique("main");
     const entries = keybindings();
-    // What each command does now is read outside the effect: the menu follows
-    // command registrations and key changes, not every selection change.
-    const items = untracked(() => {
-      const item = (command: AppCommand) => {
-        const key = effectiveKey(command, entries);
-        return {
-          label: command.title,
-          shortcut: key ?? undefined,
-          // A field keeps its own editing keys: the menu is for the editor.
-          when: "auto" as const,
-          disabled: !(command.when?.() ?? true),
-          // Through the registry, so a command picked here is remembered as recently run too.
-          onSelect: () => void commands.run(command.id),
-        };
-      };
+    // The item's enabled state is read here, so the menu follows an editor
+    // becoming editable or read-only and a selection changing.
+    const item = (command: AppCommand) => {
+      const key = effectiveKey(command, entries);
       return {
-        edit: list.filter((command) => command.category === "Edit").map(item),
-        selection: list.filter((command) => command.category === "Selection").map(item),
-        view: ZOOM_COMMANDS.map((command) => ({
-          label: command.title,
-          shortcut: effectiveKey(command, entries) ?? undefined,
-          onSelect: () => void commands.run(command.id),
-        })),
+        label: command.title,
+        shortcut: key ?? undefined,
+        // A field keeps its own editing keys: the menu is for the editor.
+        when: "auto" as const,
+        disabled: !(command.when?.() ?? true),
+        // Through the registry, so a command picked here is remembered as recently run too.
+        onSelect: () => void commands.run(command.id, "main"),
       };
-    });
+    };
+    const items = {
+      edit: list.filter((command) => command.category === "Edit").map(item),
+      selection: list.filter((command) => command.category === "Selection").map(item),
+      view: ZOOM_COMMANDS.map((command) => ({
+        label: command.title,
+        shortcut: effectiveKey(command, entries) ?? undefined,
+        onSelect: () => void commands.run(command.id, "main"),
+      })),
+    };
     Menu.setApplicationMenu([
       {
         label: "Edit",
@@ -1774,7 +1787,7 @@ mount(() => (
         >
           <View class="flex-1 text-(length:--text-base)">
             <DiagramEngineView />
-            <AppKeys />
+            <AppKeys scope={window().id} />
             <Each of={[window().folder()]}>
               {(folder) => (
                 <FolderView

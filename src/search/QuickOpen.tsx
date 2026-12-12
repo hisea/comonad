@@ -138,6 +138,8 @@ function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: ()
  */
 export function QuickOpen(props: {
   request: PaletteRequest;
+  /** The window whose commands and files it shows. */
+  scope?: string;
   root?: string | null;
   files?: FileIndex | null;
   recent?: readonly string[];
@@ -167,7 +169,7 @@ export function QuickOpen(props: {
   );
   const recentFiles = computed<readonly RankedPath[]>(() => (parsed().text.length === 0 ? recent() : results()));
   const shownCommands = computed<readonly CommandMatch[]>(() =>
-    commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
+    commandMode() ? matchingCommands(commandQuery(), commands.visible(props.scope), commands.recentIds()) : [],
   );
   const count = computed(() =>
     lineMode() ? 0 : themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
@@ -346,7 +348,7 @@ export function QuickOpen(props: {
       const command = shownCommands()[index];
       if (!command) return;
       props.onClose();
-      commands.run(command.id);
+      commands.run(command.id, props.scope);
       return;
     }
     const entry = recentFiles()[index];
