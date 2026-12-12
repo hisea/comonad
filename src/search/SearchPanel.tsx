@@ -157,10 +157,11 @@ export function SearchPanel(props: {
     all(): FileSession[];
     get(file: string): FileSession | null;
   } | null;
-  /** A count that changes when the palette or a key asks for the replace row. */
-  replaceRequest?: number;
-}) {
-  const query = signal(props.initialQuery ?? "");
+  /** A request for the replace row (the palette or `cmd+shift+H`); the panel opens it and clears it. */
+  replaceRequest?: boolean;
+  /** Clears `replaceRequest` once the row is open. */
+  onReplaceRequest?: () => void;
+}) {  const query = signal(props.initialQuery ?? "");
   const matchCase = signal(false);
   const wholeWord = signal(false);
   const regex = signal(false);
@@ -317,12 +318,10 @@ export function SearchPanel(props: {
     focusReplace();
   };
   // A key or the palette asks for the replace row.
-  let askedReplace = 0;
   effect(() => {
-    const n = props.replaceRequest ?? 0;
-    if (n === askedReplace) return;
-    askedReplace = n;
-    openReplace();
+    if (!props.replaceRequest) return;
+    untracked(openReplace);
+    props.onReplaceRequest?.();
   });
 
   // The replacement each result would make, read natively off the UI thread.
@@ -669,10 +668,12 @@ export function SearchPanel(props: {
               autoCorrect={false}
               onChange={(e) => replacement.set(e.value)}
             />
-            <Toggle
+            <IconButton
               testID="search-replace-preserve-case"
+              name="case-sensitive"
               label="Preserve case"
-              on={preserveCase()}
+              pressed={preserveCase()}
+              focusable={false}
               onPress={() => preserveCase.update((on) => !on)}
             />
             <IconButton
@@ -694,16 +695,14 @@ export function SearchPanel(props: {
             </If>
           </View>
           <If when={dismissed().size > 0 || dismissedFiles().size > 0}>
-            <Button
+            <IconButton
               testID="search-restore-dismissed"
+              name="refresh-cw"
+              label="Restore dismissed matches"
+              badge={dismissed().size + dismissedFiles().size}
               focusable={false}
               onPress={restoreDismissed}
-              class="mt-1 self-start rounded-sm px-1.5 py-0.5 hover:bg-accent"
-            >
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                {`Restore ${dismissed().size + dismissedFiles().size} dismissed`}
-              </Text>
-            </Button>
+            />
           </If>
         </If>
         <If when={replaceMessage() !== null}>

@@ -389,7 +389,7 @@ test("a read-only view has no replace row, by key or in the bar", async () => {
   await app.keyboard.press("mod+alt+f");
   await app.waitFor("id:find-bar");
   expect(app.shows("id:find-replace-row")).toBe(false);
-  expect(app.texts()).not.toContain("aB");
+  expect(app.shows("id:replace-preserve-case")).toBe(false);
 });
 
 test("rendered: the 5,000-line Markdown file stays responsive while a query is typed", async () => {

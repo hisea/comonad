@@ -545,8 +545,8 @@ function FolderView(props: {
     return r?.state === "ok" ? r.changes : [];
   });
   const searchQuery = signal<string | null>(null);
-  // Each ask for the Search panel's replace row (cmd+shift+H) changes it.
-  const searchReplace = signal(0);
+  // Each ask for the Search panel's replace row (cmd+shift+H) sets it; the panel clears it.
+  const searchReplace = signal(false);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
 
@@ -1349,7 +1349,7 @@ function FolderView(props: {
         keyOptions: { when: "always" },
         when: () => browsing() === null,
         run: () => {
-          searchReplace.update((n) => n + 1);
+          searchReplace.set(true);
           openSidebarView("search");
         },
       },
@@ -1751,6 +1751,7 @@ function FolderView(props: {
                   source={branchSearch()}
                   initialQuery={searchQuery()}
                   replaceRequest={searchReplace()}
+                  onReplaceRequest={() => searchReplace.set(false)}
                   replaceSessions={browsing() === null ? sessions : null}
                   onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
                   onClose={() => {

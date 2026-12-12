@@ -977,13 +977,14 @@ function FileView(props: {
   };
   const replaceOne = async () => {
     const q = find.query();
-    const at = find.target()?.current();
-    if (!q.text || !at) return;
+    const current = find.target()?.current();
+    if (!q.text || !current) return;
+    const at = ordered(current);
     try {
       const result = await Replace.at(
         s.value(),
-        Math.min(at.start.line, at.end.line),
-        at.start.line <= at.end.line ? at.start.column : at.end.column,
+        at.start.line,
+        at.start.column,
         q.text,
         find.replacement(),
         replaceOptions(),

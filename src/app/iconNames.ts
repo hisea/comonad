@@ -15,6 +15,7 @@ export type IconName =
   | "code"
   | "columns-2"
   | "copy"
+  | "case-sensitive"
   | "external-link"
   | "eye"
   | "file-diff"
@@ -32,4 +33,5 @@ export type IconName =
   | "replace-all"
   | "save"
   | "search"
+  | "text-selection"
   | "x";

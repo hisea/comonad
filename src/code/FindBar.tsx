@@ -355,18 +355,20 @@ export function FindBar(props: {
             onChange={(e) => find.setReplacement(e.value)}
             onSubmit={replaceOne}
           />
-          <FindToggle
+          <IconButton
             testID="replace-preserve-case"
+            name="case-sensitive"
             label="Preserve case"
-            text="aB"
-            on={find.preserveCase()}
+            pressed={find.preserveCase()}
+            focusable={false}
             onPress={() => find.togglePreserveCase()}
           />
-          <FindToggle
+          <IconButton
             testID="replace-in-selection"
+            name="text-selection"
             label="Find in selection"
-            text="▣"
-            on={find.inSelection()}
+            pressed={find.inSelection()}
+            focusable={false}
             onPress={() => find.toggleInSelection()}
           />
           <IconButton
