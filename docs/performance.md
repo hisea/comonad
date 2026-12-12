@@ -316,6 +316,11 @@ The diff numbers depend heavily on load, because the faults cost main-thread
 time. With other builds running, the unfixed side-by-side diff reached 33-86%
 late with a p95 of 17-75 ms, and the unfixed unified diff 21-23% late.
 
+A final `--check` run, with the load average rising to 18, passed every view but
+one: the dark tree had a single 127 ms turn (2.39% late). Three reruns of it
+passed (worst turn 19 ms, at most 0.18% late), and the two full runs above had
+no turn over 9 ms there. The cause of that one turn is not known.
+
 ### What was wrong
 
 - **Diff gutter.** Its line numbers were new objects every four lines of scroll,
