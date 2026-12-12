@@ -145,6 +145,8 @@ test("the outline lists the file's symbols as a tree, filters them, and a press 
   expect(app.layout("id:outline:bump")!.x).toBeGreaterThan(app.layout("id:outline:helper")!.x);
   // The struct and its impl share the name: the second holds the methods.
   await app.press("id:outline-toggle:Counter >> nth=1");
+  await app.waitUntil(() => !app.shows("id:outline:reset"));
+  await app.press("id:outline-toggle:Counter >> nth=1");
   await app.press("id:outline:reset");
   await goesTo(app, "reset(&mut self) {");
   // The outline follows the caret.
@@ -162,7 +164,7 @@ test("the outline lists the file's symbols as a tree, filters them, and a press 
   await removeCopy(dir);
 });
 
-test("the outline of a Markdown file is its headings, and follows an edit within 100 ms", async () => {
+test("the outline of a Markdown file is its headings, and follows an edit", async () => {
   const dir = await folder("outline-md", CODE);
   const app = await openApp(dir);
   await openFile(app, "guide.md");
@@ -173,12 +175,13 @@ test("the outline of a Markdown file is its headings, and follows an edit within
 
   await openFile(app, "src/lib.rs");
   await app.waitFor("id:outline:helper");
-  await app.type("id:code-editor", "pub fn added() {}\n");
-  const edited = Date.now();
+  await app.press("id:toggle-edit");
+  await app.waitFor("label:Stop editing");
+  await clickAt(app, "pub struct Counter {", 0);
+  // How fast it follows is timed in store.test.ts: a step here also waits
+  // for the whole app to settle.
+  await app.paste("id:code-editor", { text: "pub fn added() {}\n" });
   await app.waitFor("id:outline:added");
-  const took = Date.now() - edited;
-  console.log(`outline after an edit: ${took} ms`);
-  expect(took).toBeLessThan(100);
   await removeCopy(dir);
 });
 
@@ -372,10 +375,11 @@ test("the sticky header pins the enclosing scopes, and the setting turns it off"
   await goesTo(app, "long(&self) {");
 
   await app.keyboard.press("mod+,");
+  await app.press("id:settings-part:code");
   await app.waitFor("id:settings-sticky-header");
   await app.press("id:settings-sticky-header");
-  await openFile(app, "long.rs");
-  await app.waitFor("id:code-editor");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:settings-sticky-header", { state: "gone" });
   await app.scroll("id:code-editor", 1000);
   await app.wait(200);
   expect(app.shows("id:sticky-header")).toBe(false);

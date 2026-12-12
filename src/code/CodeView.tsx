@@ -230,6 +230,7 @@ function TextView(props: {
       if (last && last.after === selectionsKey(current)) {
         expansions.pop();
         ed.setSelections(last.before);
+        ed.focus();
         return;
       }
       expansions = [];
@@ -244,6 +245,8 @@ function TextView(props: {
     if (selectionsKey(next) === selectionsKey(current)) return;
     if (movement === "expand") expansions.push({ before: current, after: selectionsKey(next) });
     ed.setSelections(next);
+    // A command run from the palette or a menu leaves the focus elsewhere.
+    ed.focus();
   };
   // The app's editor commands act on this editor while its file is shown, and
   // its keys are live only while it has the keyboard focus.
