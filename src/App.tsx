@@ -1,11 +1,11 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View, windowSize } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Icon } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
+import { ResizeHandle } from "./app/ResizeHandle";
 import { SIDEBAR_VIEWS, type SidebarView } from "./app/sidebar";
 import {
-  clampWidth,
   readSidebarView,
   releaseWindowLayout,
   SIDEBAR_MAX,
@@ -1341,14 +1341,7 @@ function FolderView(props: {
         switchTimer = undefined;
         if (!e.modifiers.control) chooseSwitch();
       }}
-      onMouseMove={(e) => {
-        const edge = layout.dragging();
-        if (!edge) return;
-        if (edge === "tree") layout.treeWidth.set(clampWidth(e.pagePosition.x, TREE_MIN, TREE_MAX));
-        else layout.sidebarWidth.set(clampWidth(windowSize().width - e.pagePosition.x, SIDEBAR_MIN, SIDEBAR_MAX));
-      }}
       onMouseUp={(e) => {
-        layout.dragging.set(null);
         if (e.button === "back") stepHistory(-1);
         else if (e.button === "forward") stepHistory(1);
       }}
@@ -1491,10 +1484,13 @@ function FolderView(props: {
                 )}
               </Each>
             </View>
-            <View
+            <ResizeHandle
               testID="tree-resize"
-              class="w-1 cursor-col-resize hover:bg-accent"
-              onPressDown={() => layout.dragging.set("tree")}
+              side="tree"
+              start={() => layout.treeWidth()}
+              min={TREE_MIN}
+              max={TREE_MAX}
+              onWidth={(width) => layout.treeWidth.set(width)}
             />
           </View>
         </If>
@@ -1568,10 +1564,13 @@ function FolderView(props: {
             class="flex-row border-l border-border"
             style={{ width: layout.sidebarWidth() }}
           >
-            <View
+            <ResizeHandle
               testID="sidebar-resize"
-              class="w-1 cursor-col-resize hover:bg-accent"
-              onPressDown={() => layout.dragging.set("sidebar")}
+              side="sidebar"
+              start={() => layout.sidebarWidth()}
+              min={SIDEBAR_MIN}
+              max={SIDEBAR_MAX}
+              onWidth={(width) => layout.sidebarWidth.set(width)}
             />
             <Sidebar
               view={sidebarView()!}

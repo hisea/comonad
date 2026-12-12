@@ -599,6 +599,8 @@ function FileHeader(props: {
   /** The file's state, drawn as a dot with its words in the tooltip; null while a branch is browsed. */
   state: FileState | null;
   gone: boolean;
+  /** Image files say it differently when they are gone. */
+  kind?: "text" | "image";
   /** A Markdown file: how it is shown; `null` for other files. */
   mode: MarkdownMode | null;
   onMode: (mode: MarkdownMode) => void;
@@ -609,7 +611,7 @@ function FileHeader(props: {
 }) {
   return (
     <View testID="file-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-      <View class="flex-1 flex-row items-center gap-1" selectable>
+      <View class="flex-1 flex-row items-center gap-1">
         <If when={props.readOnly}>
           {(label) => (
             <>
@@ -631,12 +633,12 @@ function FileHeader(props: {
         {(state) => (
           <View
             testID={`status:${state()}`}
-            accessibilityLabel={stateText(state(), props.gone)}
+            accessibilityLabel={stateText(state(), props.gone, props.kind ?? "text")}
             tooltip={
               <Tooltip delay={300}>
                 <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
                   <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">
-                    {stateText(state(), props.gone)}
+                    {stateText(state(), props.gone, props.kind ?? "text")}
                   </Text>
                 </View>
               </Tooltip>
@@ -969,6 +971,7 @@ function FileView(props: {
         root={props.root}
         state={props.branch ? null : s.state()}
         gone={s.gone()}
+        kind={showsImage() ? "image" : "text"}
         edit={{
           canEdit: showsText(),
           editable: s.editable(),

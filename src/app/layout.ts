@@ -4,7 +4,7 @@
 // belongs to the folder and is remembered across launches, outside the
 // working tree, beside the folder's recent files.
 
-import { signal } from "nsh";
+import { signal, type Signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { storeFileName } from "../annotations/store";
@@ -26,13 +26,11 @@ export function clampWidth(width: number, min: number, max: number): number {
 
 /** One window's layout state; the main window and each extra window have one. */
 export interface WindowLayout {
-  treeWidth: ReturnType<typeof signal<number>>;
-  sidebarWidth: ReturnType<typeof signal<number>>;
-  treeOpen: ReturnType<typeof signal<boolean>>;
+  treeWidth: Signal<number>;
+  sidebarWidth: Signal<number>;
+  treeOpen: Signal<boolean>;
   /** Focus mode: the tree, the sidebar and the toolbar are hidden. */
-  focusMode: ReturnType<typeof signal<boolean>>;
-  /** The edge being dragged, if any. */
-  dragging: ReturnType<typeof signal<"tree" | "sidebar" | null>>;
+  focusMode: Signal<boolean>;
 }
 
 const layouts = new Map<string, WindowLayout>();
@@ -46,7 +44,6 @@ export function windowLayout(id: string): WindowLayout {
       sidebarWidth: signal(SIDEBAR_DEFAULT),
       treeOpen: signal(true),
       focusMode: signal(false),
-      dragging: signal(null),
     };
     layouts.set(id, layout);
   }

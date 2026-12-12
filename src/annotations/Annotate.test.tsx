@@ -90,7 +90,8 @@ test("a comment is drawn under its range, and the file on disk does not change",
   expect(block).toBeLessThan(top(app, 'text:    format!("Hello, {name}!")'));
   // The file is marked in the tree, and counted as pending.
   await app.waitFor("id:annotated:main.rs");
-  expect(app.texts()).toContain("Annotations · 1");
+  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
+  expect(app.texts()).toContain("1");
 
   await app.wait(600); // a few polls of the file
   expect(await fs.readFile(file)).toEqual(bytes);
@@ -109,7 +110,7 @@ test("Escape cancels the form; the shortcuts start one", async () => {
   await app.keyboard.press("escape");
   await app.waitFor("id:annotation-form", { state: "gone" });
   expect(app.texts()).not.toContain("not kept");
-  expect(app.texts()).toContain("Annotations");
+  expect(app.shows("id:toggle-annotations")).toBe(true);
 
   // Comment and deletion need a selection: with a caret, nothing starts.
   await caretAt(app, 7);
@@ -175,7 +176,7 @@ test("an annotation is edited and deleted from its block", async () => {
   await app.press("id:delete:3");
   await app.waitFor("id:annotation:3", { state: "gone" });
   expect(app.texts()).not.toContain("Second thought");
-  expect(app.texts()).toContain("Annotations");
+  expect(app.shows("id:toggle-annotations")).toBe(true);
   await removeCopy(dir);
 });
 
@@ -239,7 +240,7 @@ test("the panel lists the annotations by file; choosing one opens its file", asy
   expect(app.texts()).toContain("src/main.rs");
 
   // The shortcut hides it again.
-  await app.keyboard.press("mod+shift+a");
+  await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:annotations-panel", { state: "gone" });
   await removeCopy(dir);
 });

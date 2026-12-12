@@ -37,8 +37,8 @@ async function typeAtEnd(app: App, text: string) {
 
 /** Makes the open file editable and types `text` at its end. */
 async function edit(app: App, text: string) {
-  if (app.shows("text:Edit")) await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  if (app.shows("id:toggle-edit")) await app.press("id:toggle-edit");
+  await app.waitFor("label:Stop editing");
   await typeAtEnd(app, text);
 }
 
@@ -53,12 +53,12 @@ test("the code view is read-only until Edit, and the shortcut toggles it", async
   expect(editor(app)).toBe(NOTES);
 
   await app.keyboard.press("mod+shift+e");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await typeAtEnd(app, "typed");
   await app.waitUntil(() => editor(app) === NOTES + "typed");
 
   await app.keyboard.press("mod+shift+e");
-  await app.waitFor("text:Edit");
+  await app.waitFor("label:Edit");
   await app.type("id:code-editor", " more");
   expect(editor(app)).toBe(NOTES + "typed");
   // Nothing was saved.
@@ -154,7 +154,7 @@ test("switching files keeps unsaved edits without asking, and the header counts 
   await app.press("text:Zeta.toml");
   await app.waitUntil(() => !editor(app).includes("One."));
   expect(app.dialogs()).toEqual([]);
-  await app.waitFor("text:1 unsaved");
+  await app.waitFor("label:1 file with unsaved changes");
   expect(await fs.readFile(file, "utf8")).toBe(NOTES);
 
   // Back: the edit is still there, and undo works after the editor came back.
@@ -275,7 +275,7 @@ test("annotations follow the user's own edits; one whose text is edited away goe
 
   // Two lines typed at the top: the comment moves down with its text.
   await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await caretAt(0);
   await app.type("id:code-editor", "// one\n// two\n");
   await app.waitFor("id:annotation:5");
@@ -317,7 +317,7 @@ test("Markdown source is edited like code, and the rendered view shows the edite
   // Edit goes back to the source, whose history is kept.
   await app.press("id:toggle-edit");
   await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await app.waitFor("id:markdown-view", { state: "gone" });
   // Typed key by key: undo takes it back in steps.
   let undone = 0;

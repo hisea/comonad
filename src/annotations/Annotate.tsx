@@ -584,13 +584,6 @@ export function AnnotationsPanel(props: {
           </If>
           <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
         </Button>
-        <IconButton
-          testID="connect-agent"
-          name="plug"
-          label={props.showConnect ? "Hide how to connect an agent" : "Connect an agent"}
-          pressed={props.showConnect}
-          onPress={() => props.onShowConnect(!props.showConnect)}
-        />
       </View>
       <If when={scopeMenu()}>
         <View testID="scope-menu" class="border-b border-border bg-muted/30 px-2 py-1">
@@ -662,6 +655,14 @@ export function AnnotationsPanel(props: {
             No pending annotations to copy
           </Text>
         </If>
+        <View class="flex-1" />
+        <IconButton
+          testID="connect-agent"
+          name="plug"
+          label={props.showConnect ? "Hide how to connect an agent" : "Connect an agent"}
+          pressed={props.showConnect}
+          onPress={() => props.onShowConnect(!props.showConnect)}
+        />
       </View>
       <If when={props.showConnect}>
         <ConnectAgent config={props.agent} />

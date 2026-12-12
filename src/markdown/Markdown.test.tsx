@@ -94,7 +94,8 @@ test("other files have no Rendered / Source switch", async () => {
   const app = await openFolder(MARKDOWN_FIXTURE);
   await app.press("text:docs");
   await app.press("text:pic.png");
-  await app.waitFor("text:docs/pic.png");
+  await app.waitFor("id:file-path");
+  expect(app.texts()).toContain("pic.png");
   expect(app.shows("id:markdown-mode")).toBe(false);
   expect(app.shows("id:code-editor")).toBe(false);
 });
@@ -103,7 +104,8 @@ test("a relative link opens the file in Comonad; one with an anchor goes to the 
   const app = await openGuide();
   await app.press("text:Other document");
   await app.waitFor("text:Back to the guide.");
-  expect(app.texts()).toContain("docs/other.md");
+  expect(app.shows("id:file-path")).toBe(true);
+  expect(app.texts()).toContain("other.md");
   // Opened rendered, at the top.
   expect(app.shows("id:markdown-view")).toBe(true);
   expect(app.shows("text:Other document")).toBe(true);
@@ -119,7 +121,8 @@ test("a relative link opens the file in Comonad; one with an anchor goes to the 
     const list = app.layout("id:markdown-list");
     return y !== null && list !== null && y > list.y && y < list.y + list.height - 40;
   });
-  expect(app.texts()).toContain("docs/other.md");
+  expect(app.shows("id:file-path")).toBe(true);
+  expect(app.texts()).toContain("other.md");
   expect(app.openedUrls()).toEqual([]);
 });
 
@@ -180,7 +183,7 @@ test("the rendered view follows the disk: changed blocks are drawn again and mar
     .replace("Line 22 of filler.", "Line 22 of filler, changed.");
   await fs.writeFile(file, edited);
   await app.waitFor("text:Line 22 of filler, changed.", { timeout: 1000 });
-  await app.waitFor("text:Changed on disk: reloaded");
+  await app.waitFor("label:Changed on disk: reloaded");
   await app.wait(200);
   // The same block is still about where it was.
   const after = top(app, "text:Line 20 of filler.");
@@ -253,7 +256,7 @@ test("a deleted Markdown file stays rendered, marked gone", async () => {
   const dir = await copyFixture("md-gone", MARKDOWN_FIXTURE);
   const app = await openGuide(dir);
   await fs.unlink(`${dir}/guide.md`);
-  await app.waitFor("text:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("label:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
   expect(app.shows("id:markdown-view")).toBe(true);
   expect(app.texts()).toContain("Guide");
   await removeCopy(dir);

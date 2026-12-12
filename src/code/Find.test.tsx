@@ -130,7 +130,7 @@ test("code view: cmd+F with a selection looks for it, selected; Escape gives the
   await app.keyboard.press("escape");
   await app.waitFor("id:find-bar", { state: "gone" });
   await app.keyboard.press("mod+shift+e");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find-bar");
   expect(app.value("id:find-input")).toBe("main");

@@ -64,7 +64,7 @@ export function IconButton(props: {
         testID={props.testID ? `${props.testID}-icon` : undefined}
       />
       <If when={badge() !== null}>
-        <View class="absolute -top-1 -right-1 min-w-3 items-center rounded-full bg-primary px-0.5">
+        <View class="absolute -top-1 -right-1 min-w-3 items-center rounded-full bg-primary px-0.5" testID={props.testID ? `${props.testID}-badge` : undefined}>
           <Text class="text-(length:--text-xs) leading-[1] font-medium text-primary-foreground">{`${badge()}`}</Text>
         </View>
       </If>
