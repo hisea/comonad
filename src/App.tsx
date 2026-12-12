@@ -71,7 +71,7 @@ import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
-import { conflictNotification, conflictNotifier, STATE_CLASS } from "./files/fileState";
+import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
 import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
 import { gitIn } from "./diff/git";
@@ -300,6 +300,23 @@ function EmptyState() {
   );
 }
 
+/** The unsaved or conflict mark, as a drawn dot (or the conflict's "!"), centered with a row's text. */
+function StatusMark(props: { conflict: boolean }) {
+  return (
+    <If
+      when={props.conflict}
+      else={
+        <View
+          class={`flex-none rounded-full ${STATE_DOT_CLASS.unsaved}`}
+          style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+        />
+      }
+    >
+      <Text class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.conflict}`}>!</Text>
+    </If>
+  );
+}
+
 /** The files with unsaved changes, under the header: each opens its file. */
 function UnsavedPanel(props: { root: string; files: readonly { file: string; conflict: boolean }[]; onOpen: (file: string) => void }) {
   return (
@@ -315,9 +332,7 @@ function UnsavedPanel(props: { root: string; files: readonly { file: string; con
               onPress={() => props.onOpen(file())}
               class="flex-row items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
             >
-              <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${STATE_CLASS[entry().conflict ? "conflict" : "unsaved"]}`}>
-                {entry().conflict ? "!" : "●"}
-              </Text>
+              <StatusMark conflict={entry().conflict} />
               <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{rel()}</Text>
             </Button>
           );
@@ -354,9 +369,9 @@ function RecentSwitcher(props: {
                   i() === props.selected ? "bg-accent" : ""
                 }`}
               >
-                <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] ${note()?.conflict ? STATE_CLASS.conflict : STATE_CLASS.unsaved}`}>
-                  {note() ? (note()!.conflict ? "!" : "●") : ""}
-                </Text>
+                <View class="w-3 items-center justify-center">
+                  <If when={note()}>{(u) => <StatusMark conflict={u()!.conflict} />}</If>
+                </View>
                 <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{path.basename(rel())}</Text>
                 <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                   {dir() === "." ? "" : dir()}

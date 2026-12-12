@@ -368,10 +368,11 @@ async function removeTree(dir: string): Promise<void> {
   await fs.rmdir(dir);
 }
 
-test("the location pill keeps its children inside it with a long branch and folder at 600, 900 and 1600", async () => {
+test("the location pill keeps its children inside it and shrinks the folder before the branch", async () => {
   const { parent, root, branch } = await longLocation();
+  const seen: { width: number; name: number; folder: number }[] = [];
   try {
-    for (const width of [600, 900, 1600]) {
+    for (const width of [500, 600, 900, 1600]) {
       const app = await open("../App.tsx", {
         platform: "macos",
         width,
@@ -401,6 +402,7 @@ test("the location pill keeps its children inside it with a long branch and fold
       const folder = app.layout("id:folder-path")!;
       const name = app.layout("id:location-branch-name")!;
       const chevron = app.layout("id:location-chevron")!;
+      seen.push({ width, name: name.width, folder: folder.width });
       expect(folder.width).toBeLessThanOrEqual(200);
       expect(name.width).toBeGreaterThanOrEqual(71.5);
       expect(Math.abs(chevron.y + chevron.height / 2 - (pill.y + pill.height / 2))).toBeLessThanOrEqual(1);
@@ -410,6 +412,14 @@ test("the location pill keeps its children inside it with a long branch and fold
       expect(focus.x).toBeGreaterThan(pill.x + pill.width);
       expect(focus.x + focus.width).toBeLessThanOrEqual(width);
     }
+    const at = (width: number) => seen.find((s) => s.width === width)!;
+    // 600 is narrower than the pill's content: the folder gives way first.
+    expect(at(600).folder).toBeLessThan(at(1600).folder - 1);
+    expect(Math.abs(at(600).name - at(1600).name)).toBeLessThanOrEqual(2);
+    // 900 is the reported window: still inside the pill's maximum.
+    expect(at(900).folder).toBeLessThanOrEqual(200);
+    // 500 is past the folder's minimum: now the branch truncates.
+    expect(at(500).name).toBeLessThan(at(1600).name - 1);
   } finally {
     await removeTree(parent);
   }

@@ -5,7 +5,7 @@ import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import { FileIcon } from "./FileIcon";
 import { Icon, iconSize } from "../app/Icon";
-import { STATE_CLASS } from "./fileState";
+import { STATE_CLASS, STATE_DOT_CLASS } from "./fileState";
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing } from "./tree";
 
 /** The id of the note under a directory whose list `readdir` cut. */
@@ -212,7 +212,7 @@ export function FileTree(props: {
             <Text
               testID={`changed:${item.label}`}
               accessibilityLabel={KIND_MARK[kind()].label}
-              class={`text-(length:--text-sm) leading-[1.4286] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
+              class={`text-(length:--text-xs) leading-[1.6667] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
             >
               {KIND_MARK[kind()].letter}
             </Text>
@@ -225,7 +225,7 @@ export function FileTree(props: {
           <View
             testID={`unsaved:${item.label}`}
             accessibilityLabel="Unsaved changes"
-            class={`flex-none rounded-full ${STATE_CLASS.unsaved}`}
+            class={`flex-none rounded-full ${STATE_DOT_CLASS.unsaved}`}
             style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
           />
         </If>
@@ -233,7 +233,7 @@ export function FileTree(props: {
           <Text
             testID={`conflict:${item.label}`}
             accessibilityLabel="Conflict with the disk"
-            class={`text-(length:--text-sm) leading-[1.4286] font-bold ${STATE_CLASS.conflict}`}
+            class={`text-(length:--text-xs) leading-[1.6667] font-bold ${STATE_CLASS.conflict}`}
           >
             !
           </Text>
