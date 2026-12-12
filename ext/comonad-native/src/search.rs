@@ -355,25 +355,45 @@ fn exact_regex(query: &str, options: &SearchOptions) -> Result<Regex, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The first match of `regex` in `line`, starting at git's byte `column` when
-/// it has one, as a byte range.
-fn find_from(regex: &Regex, line: &str, column: Option<usize>) -> Option<(usize, usize)> {
+/// Every match of `regex` in `line`, from byte `column` when it has one
+/// (else from the start), as byte ranges. A match that starts before git's
+/// column is found again from the line's start, as the first one is there.
+fn find_all_from(regex: &Regex, line: &str, column: Option<usize>) -> Vec<(usize, usize)> {
+    fn collect(regex: &Regex, line: &str, from: usize) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut at = from.min(line.len());
+        while at <= line.len() {
+            let Some(found) = regex.find(&line[at..]) else { break };
+            let start = at + found.start();
+            let end = at + found.end();
+            out.push((start, end));
+            if end == start {
+                // An empty match: step past its character.
+                let next = line[start..].chars().next().map(char::len_utf8).unwrap_or(1);
+                at = start + next;
+            } else {
+                at = end;
+            }
+        }
+        out
+    }
     let start = column.unwrap_or(0).min(line.len());
     let start = (0..=start).rev().find(|&i| line.is_char_boundary(i)).unwrap_or(0);
-    if let Some(found) = regex.find(&line[start..]) {
-        return Some((start + found.start(), start + found.end()));
+    let mut found = collect(regex, line, start);
+    if found.is_empty() && start > 0 {
+        found = collect(regex, line, 0);
     }
-    regex.find(line).map(|found| (found.start(), found.end()))
+    found
 }
 
 fn grep_exact(output: &str, query: &str, options: &SearchOptions, limit: usize) -> Result<Vec<SearchHit>, String> {
     let regex = exact_regex(query, options)?;
     let mut hits = Vec::new();
-    for record in parse_grep(output) {
-        if hits.len() >= limit {
-            break;
-        }
-        if let Some((start, end)) = find_from(&regex, &record.text, Some(record.column)) {
+    'records: for record in parse_grep(output) {
+        for (start, end) in find_all_from(&regex, &record.text, Some(record.column)) {
+            if hits.len() >= limit {
+                break 'records;
+            }
             hits.push(hit(&record.file, record.line, &record.text, start, end, 0.0));
         }
     }
@@ -390,11 +410,11 @@ fn grep_exact(output: &str, query: &str, options: &SearchOptions, limit: usize) 
 fn text_exact(text: &str, query: &str, options: &SearchOptions, limit: usize) -> Result<Vec<SearchHit>, String> {
     let regex = exact_regex(query, options)?;
     let mut hits = Vec::new();
-    for (line_number, line) in text.split('\n').enumerate() {
-        if hits.len() >= limit {
-            break;
-        }
-        if let Some((start, end)) = find_from(&regex, line, None) {
+    'lines: for (line_number, line) in text.split('\n').enumerate() {
+        for (start, end) in find_all_from(&regex, line, None) {
+            if hits.len() >= limit {
+                break 'lines;
+            }
             hits.push(hit("", line_number as u32, line, start, end, 0.0));
         }
     }

@@ -964,15 +964,23 @@ function FileView(props: {
   const replaceScope = () => {
     const r = find.selectionScope();
     if (!find.inSelection() || !r) return null;
-    const start = { line: Math.min(r.start.line, r.end.line), column: 0 };
-    const end = { line: Math.max(r.start.line, r.end.line), column: 0 };
+    const range = ordered(r);
     const lines = s.value().split("\n");
-    const same = start.line === end.line;
+    const empty =
+      range.start.line === range.end.line && range.start.column === range.end.column;
+    if (empty) {
+      return {
+        startLine: range.start.line,
+        startColumn: 0,
+        endLine: range.start.line,
+        endColumn: (lines[range.start.line] ?? "").length,
+      };
+    }
     return {
-      startLine: start.line,
-      startColumn: same ? Math.min(r.start.column, r.end.column) : 0,
-      endLine: end.line,
-      endColumn: same ? Math.max(r.start.column, r.end.column) : (lines[end.line] ?? "").length,
+      startLine: range.start.line,
+      startColumn: range.start.column,
+      endLine: range.end.line,
+      endColumn: range.end.column,
     };
   };
   const replaceOne = async () => {

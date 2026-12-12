@@ -256,6 +256,7 @@ fn regex_for(query: &str, options: &ReplaceOptions) -> Result<Option<Regex>, Str
     }
     RegexBuilder::new(&pattern)
         .case_insensitive(!options.match_case)
+        .multi_line(true)
         .build()
         .map(Some)
         .map_err(|e| e.to_string())
@@ -320,83 +321,108 @@ fn preserve_case(replacement: &str, matched: &str) -> String {
     replacement.to_owned()
 }
 
-/// Whether a match at `line`, UTF-16 `start..end`, is inside `scope`.
-fn in_scope(scope: Option<ReplaceScope>, line: u32, start: usize, end: usize) -> bool {
+/// Whether a match from (`start_line`, `start_column`) to (`end_line`,
+/// `end_column`), all from 0, is inside `scope`.
+fn in_scope(
+    scope: Option<ReplaceScope>,
+    start_line: u32,
+    start_column: usize,
+    end_line: u32,
+    end_column: usize,
+) -> bool {
     let Some(scope) = scope else {
         return true;
     };
-    let after_start = line > scope.start_line || (line == scope.start_line && start >= scope.start_column as usize);
-    let before_end = line < scope.end_line || (line == scope.end_line && end <= scope.end_column as usize);
+    let after_start = start_line > scope.start_line
+        || (start_line == scope.start_line && start_column >= scope.start_column as usize);
+    let before_end = end_line < scope.end_line
+        || (end_line == scope.end_line && end_column <= scope.end_column as usize);
     after_start && before_end
 }
 
-/// A line with its matches replaced; `count` adds how many.
-fn replace_line(
-    line: &str,
-    number: u32,
+/// The start byte of every line of `text` (a line starts after each `\n`).
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (i, b) in text.bytes().enumerate() {
+        if b == b'\n' {
+            starts.push(i + 1);
+        }
+    }
+    starts
+}
+
+/// The line (from 0) and UTF-16 column of byte `at` in `text`.
+fn line_column(text: &str, starts: &[usize], at: usize) -> (u32, u32) {
+    let line = starts.partition_point(|&start| start <= at).saturating_sub(1);
+    let from = starts[line];
+    (line as u32, utf16_len(&text[from..at.min(text.len())]) as u32)
+}
+
+/// The replacement of one match of `regex`: its groups expanded, its case
+/// kept when asked.
+fn replaced_match(
+    caps: &regex::Captures,
+    replacement: &str,
+    options: &ReplaceOptions,
+) -> String {
+    let expanded = if options.regex {
+        let mut out = String::new();
+        caps.expand(replacement, &mut out);
+        out
+    } else {
+        replacement.to_owned()
+    };
+    if options.preserve_case {
+        let whole = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+        preserve_case(&expanded, whole)
+    } else {
+        expanded
+    }
+}
+
+/// `text` with the matches of `regex` replaced: dismissed matches, the scope
+/// and an optional single match (at `only`) left alone.
+fn replace_matches(
+    text: &str,
     regex: &Regex,
     replacement: &str,
     options: &ReplaceOptions,
     dismissed: &HashSet<(u32, u32)>,
     scope: Option<ReplaceScope>,
-    only_column: Option<u32>,
-    count: &mut u32,
-) -> String {
-    let mut out = String::with_capacity(line.len());
+    only: Option<(u32, u32)>,
+) -> ReplacedText {
+    let starts = line_starts(text);
+    let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for caps in regex.captures_iter(line) {
+    let mut count = 0;
+    for caps in regex.captures_iter(text) {
         let Some(whole) = caps.get(0) else { continue };
         if whole.start() == whole.end() {
             continue;
         }
-        let start = utf16_len(&line[..whole.start()]);
-        let end = start + utf16_len(whole.as_str());
-        if !in_scope(scope, number, start, end) {
+        let (line, column) = line_column(text, &starts, whole.start());
+        let (end_line, end_column) = line_column(text, &starts, whole.end());
+        if !in_scope(scope, line, column as usize, end_line, end_column as usize) {
             continue;
         }
-        if dismissed.contains(&(number, start as u32)) {
+        if dismissed.contains(&(line, column)) {
             continue;
         }
-        if let Some(column) = only_column {
-            if start as u32 != column {
+        if let Some((at_line, at_column)) = only {
+            if line != at_line || column != at_column {
                 continue;
             }
         }
-        let expanded = if options.regex {
-            let mut out = String::new();
-            caps.expand(replacement, &mut out);
-            out
-        } else {
-            replacement.to_owned()
-        };
-        let value = if options.preserve_case {
-            preserve_case(&expanded, whole.as_str())
-        } else {
-            expanded
-        };
-        out.push_str(&line[last..whole.start()]);
-        out.push_str(&value);
+        out.push_str(&text[last..whole.start()]);
+        out.push_str(&replaced_match(&caps, replacement, options));
         last = whole.end();
-        *count += 1;
-        if only_column.is_some() {
+        count += 1;
+        if only.is_some() {
             break;
         }
     }
-    out.push_str(&line[last..]);
-    out
-}
-
-/// Splits a line ending from `chunk` (which includes its `\n`).
-fn line_parts(chunk: &str) -> (&str, &str) {
-    if let Some(body) = chunk.strip_suffix('\n') {
-        if let Some(line) = body.strip_suffix('\r') {
-            (line, "\r\n")
-        } else {
-            (body, "\n")
-        }
-    } else {
-        (chunk, "")
-    }
+    out.push_str(&text[last..]);
+    ReplacedText { text: out, count }
 }
 
 fn replace_text(
@@ -414,24 +440,15 @@ fn replace_text(
         });
     };
     let dismissed: HashSet<(u32, u32)> = dismissed.iter().map(|m| (m.line, m.column)).collect();
-    let mut out = String::with_capacity(text.len());
-    let mut count = 0;
-    for (number, chunk) in text.split_inclusive('\n').enumerate() {
-        let (line, ending) = line_parts(chunk);
-        out.push_str(&replace_line(
-            line,
-            number as u32,
-            &regex,
-            replacement,
-            options,
-            &dismissed,
-            scope,
-            None,
-            &mut count,
-        ));
-        out.push_str(ending);
-    }
-    Ok(ReplacedText { text: out, count })
+    Ok(replace_matches(
+        text,
+        &regex,
+        replacement,
+        options,
+        &dismissed,
+        scope,
+        None,
+    ))
 }
 
 fn replace_at(
@@ -448,28 +465,15 @@ fn replace_at(
             count: 0,
         });
     };
-    let mut out = String::with_capacity(text.len());
-    let mut count = 0;
-    for (number, chunk) in text.split_inclusive('\n').enumerate() {
-        let (line, ending) = line_parts(chunk);
-        if number as u32 == at_line {
-            out.push_str(&replace_line(
-                line,
-                number as u32,
-                &regex,
-                replacement,
-                options,
-                &HashSet::new(),
-                None,
-                Some(at_column),
-                &mut count,
-            ));
-        } else {
-            out.push_str(line);
-        }
-        out.push_str(ending);
-    }
-    Ok(ReplacedText { text: out, count })
+    Ok(replace_matches(
+        text,
+        &regex,
+        replacement,
+        options,
+        &HashSet::new(),
+        None,
+        Some((at_line, at_column)),
+    ))
 }
 
 fn previews(
@@ -732,6 +736,16 @@ fn write_replacement(path: &str, text: &str, expected: Expected) -> Result<Optio
     if let Err(e) = written {
         let _ = std::fs::remove_file(&temp);
         return Err(e.to_string());
+    }
+    // The file may have changed while the new text was written: check again
+    // just before the rename, so another program's edit is never replaced.
+    let after = match std::fs::metadata(&target) {
+        Ok(meta) => expected.matches(&meta),
+        Err(_) => false,
+    };
+    if !after {
+        let _ = std::fs::remove_file(&temp);
+        return Ok(None);
     }
     if let Err(e) = std::fs::rename(&temp, &target) {
         let _ = std::fs::remove_file(&temp);

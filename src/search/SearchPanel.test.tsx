@@ -187,14 +187,15 @@ test("replace all names the counts, skips a file changed since the search, and o
   await app.press("id:search-toggle-fuzzy");
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-result:a.txt:0");
+  // The search's file stamps are taken when it finishes; change b.txt after
+  // that and before the replace row opens: Replace All must still skip it.
+  await app.wait(300);
+  await fs.writeFile(`${dir}/b.txt`, "mine now\n");
   await app.keyboard.press("mod+shift+h");
   await app.waitFor("id:search-replace-input");
   await app.type("id:search-replace-input", "thread");
   await app.waitFor("id:search-replace-preview:c.txt:0:0");
-  await app.wait(300);
 
-  // b.txt changes after the search: the replacement must leave it alone.
-  await fs.writeFile(`${dir}/b.txt`, "mine now\n");
   let asked = "";
   app.onDialog((dialog) => {
     asked = dialog.message ?? "";
@@ -215,6 +216,60 @@ test("replace all names the counts, skips a file changed since the search, and o
   await removeCopy(dir);
 });
 
+test("replace all leaves a dismissed open file alone", async () => {
+  const dir = await copyFixture("search-replace-dismiss-open");
+  await fs.writeFile(`${dir}/a.txt`, "needle one\n");
+  await fs.writeFile(`${dir}/b.txt`, "needle two\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  await app.press("text:a.txt");
+  await app.waitFor("id:code-editor");
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("id:search-result:a.txt:0");
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("id:search-replace-input");
+  await app.type("id:search-replace-input", "thread");
+  await app.press("id:search-dismiss-file:a.txt");
+  app.onDialog(() => "Replace");
+  await app.press("id:search-replace-all");
+  await untilFile(`${dir}/b.txt`, "thread two\n");
+  expect(app.value("id:code-editor")).toBe("needle one\n");
+  await removeCopy(dir);
+});
+
+test("undo replace all refuses when an open file was saved after the replacement", async () => {
+  const dir = await copyFixture("search-replace-saved");
+  await fs.writeFile(`${dir}/a.txt`, "needle one\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  await app.press("text:a.txt");
+  await app.waitFor("id:code-editor");
+  await app.keyboard.press("mod+shift+e");
+  await app.waitFor("label:Stop editing");
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("id:search-result:a.txt:0");
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("id:search-replace-input");
+  await app.type("id:search-replace-input", "thread");
+  app.onDialog(() => "Replace");
+  await app.press("id:search-replace-all");
+  await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("thread one"));
+  // The open file is unsaved; the disk still has the original.
+  expect(await fs.readFile(`${dir}/a.txt`, "utf8")).toBe("needle one\n");
+  await app.keyboard.press("mod+s");
+  await app.waitFor("id:status:unsaved", { state: "gone" });
+  await app.press("id:search-undo-replace");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Cannot undo")));
+  // The disk still holds the replacement; undo must not claim it was put back.
+  expect(await fs.readFile(`${dir}/a.txt`, "utf8")).toBe("thread one\n");
+  expect(app.value("id:code-editor")).toBe("thread one\n");
+  await removeCopy(dir);
+});
+
 test("replace all respects an open file's unsaved edits and the include/exclude globs", async () => {
   const dir = await copyFixture("search-replace-open");
   await fs.writeFile(`${dir}/a.txt`, "needle one\n");
@@ -230,6 +285,11 @@ test("replace all respects an open file's unsaved edits and the include/exclude 
   await app.waitFor("label:Stop editing");
   await app.keyboard.press("mod+down");
   await app.type("id:code-editor", "needle added\n");
+  // b.test.ts is open too, but the exclude glob keeps it out of the search.
+  await app.press("text:b.test.ts");
+  await app.waitFor("id:code-editor");
+  await app.press("id:file-tree >> text:a.txt");
+  await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("needle added"));
 
   await openSearch(app);
   await app.press("id:search-toggle-fuzzy");
@@ -270,5 +330,35 @@ test("more than 2,000 matches are capped, with a note", async () => {
   await app.waitFor("id:search-files-capped");
   expect(app.texts().some((text) => text.startsWith("2000+ results in"))).toBe(true);
   expect(app.texts()).toContain("Showing the first 2,000 matches; narrow the search.");
+  await removeCopy(dir);
+});
+
+test("replace all waits for the whole match list, not only the capped results", async () => {
+  const dir = await copyFixture("search-replace-early");
+  const lines: string[] = [];
+  for (let i = 0; i < 2_005; i++) lines.push(`needle ${i}`);
+  await fs.writeFile(`${dir}/many.txt`, lines.join("\n") + "\n");
+  await fs.writeFile(`${dir}/a.txt`, "needle a\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  await openSearch(app);
+  await app.press("id:search-toggle-fuzzy");
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("id:search-files-capped");
+  // Press Replace All at once: it must wait for the complete file list and stamps.
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("id:search-replace-input");
+  await app.type("id:search-replace-input", "thread");
+  let asked = "";
+  app.onDialog((dialog) => {
+    asked = dialog.message ?? "";
+    return "Replace";
+  });
+  await app.press("id:search-replace-all");
+  await untilFile(`${dir}/a.txt`, "thread a\n", 5_000);
+  const all = await fs.readFile(`${dir}/many.txt`, "utf8");
+  expect(all.startsWith("thread 0\nthread 1\n")).toBe(true);
+  expect(all.trim().split("\n").length).toBe(2_005);
+  expect(asked).toContain("Replace 2006 matches in 2 files?");
   await removeCopy(dir);
 });

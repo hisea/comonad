@@ -55,6 +55,42 @@ test("regular expression groups and whole words replace as the editor's find mat
   expect(words.count).toBe(2);
 });
 
+test("an in-file replacement may span lines, as Rust's regex does", async () => {
+  const result = await Replace.text("foo\nbar\nfoo bar\n", "foo\\nbar", "baz", { ...PLAIN, regex: true }, [], null);
+  expect(result.text).toBe("baz\nfoo bar\n");
+  expect(result.count).toBe(1);
+});
+
+test("a scope keeps a partial selection's columns", async () => {
+  const result = await Replace.text(
+    "one two one\nzero\n",
+    "o",
+    "0",
+    PLAIN,
+    [],
+    { startLine: 0, startColumn: 4, endLine: 0, endColumn: 7 },
+  );
+  expect(result.text).toBe("one tw0 one\nzero\n");
+  expect(result.count).toBe(1);
+});
+
+test("a line with several matches has a hit, preview and dismiss for each", async () => {
+  const hits = await Search.textExact("needle and needle\n", "needle", PLAIN, 10);
+  expect(hits.map((hit) => hit.column)).toEqual([0, 11]);
+  const previews = await Replace.preview(hits, "needle", "thread", PLAIN);
+  expect(previews).toEqual(["thread", "thread"]);
+  const replaced = await Replace.text(
+    "needle and needle\n",
+    "needle",
+    "thread",
+    PLAIN,
+    [{ line: 0, column: 0 }],
+    null,
+  );
+  expect(replaced.text).toBe("needle and thread\n");
+  expect(replaced.count).toBe(1);
+});
+
 test("20,000 matches across 2,000 files preview in under 2,000 ms", async () => {
   const hits: SearchHit[] = [];
   for (let i = 0; i < 20_000; i++) {

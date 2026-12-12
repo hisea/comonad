@@ -185,6 +185,8 @@ export function SearchPanel(props: {
   const stamps = signal<ReadonlyMap<string, FileStamp>>(new Map());
   const replaceMessage = signal<string | null>(null);
   const undoAvailable = signal(false);
+  const captureReady = signal(true);
+  let capturePromise: Promise<void> | null = null;
   let undoId: string | null = null;
   let sessionUndo: { session: FileSession; original: string; after: string }[] = [];
   let replaceInput: { focus(): void } | undefined;
@@ -226,30 +228,46 @@ export function SearchPanel(props: {
   });
 
   /**
-   * Reads the files a replace all would touch and the stamps they had now,
-   * so a later write can tell that one changed since the search. Only while
-   * the replace row is open: a plain search needs none of it.
+   * Reads the files a replace all would touch and the stamps they had when
+   * the search finished, so a later write can tell that one changed since.
+   * Runs for every exact search, before the panel can replace anything; a
+   * plain fuzzy search needs none of it.
    */
-  const captureFiles = async (mine: number, asked: SearchRequest) => {
-    if (asked.fuzzy) {
-      batch(() => {
-        candidates.set([]);
-        stamps.set(new Map());
+  const captureFiles = (mine: number, asked: SearchRequest): Promise<void> => {
+    const task = (async () => {
+      if (asked.fuzzy) {
+        batch(() => {
+          candidates.set([]);
+          stamps.set(new Map());
+          if (!disposed && mine === generation) captureReady.set(true);
+        });
+        return;
+      }
+      const found = await filesWithMatches(source, asked, {
+        update: () => {},
+        cancelled: () => disposed || mine !== generation,
       });
-      return;
-    }
-    const found = await filesWithMatches(source, asked, {
-      update: () => {},
-      cancelled: () => disposed || mine !== generation,
+      if (disposed || mine !== generation) return;
+      if (found.error) {
+        captureReady.set(true);
+        return;
+      }
+      const got = await Search.fileStamps(props.root, found.files);
+      if (disposed || mine !== generation) return;
+      batch(() => {
+        candidates.set(found.files);
+        stamps.set(new Map(got.map((stamp) => [stamp.file, stamp])));
+        captureReady.set(true);
+      });
+    })().catch((e) => {
+      console.warn("search replace capture", e);
+      if (!disposed && mine === generation) captureReady.set(true);
     });
-    if (disposed || mine !== generation) return;
-    if (found.error) return;
-    const got = await Search.fileStamps(props.root, found.files);
-    if (disposed || mine !== generation) return;
-    batch(() => {
-      candidates.set(found.files);
-      stamps.set(new Map(got.map((stamp) => [stamp.file, stamp])));
+    capturePromise = task;
+    void task.finally(() => {
+      if (capturePromise === task) capturePromise = null;
     });
+    return task;
   };
 
   const run = async (mine: number, asked: SearchRequest) => {
@@ -263,7 +281,7 @@ export function SearchPanel(props: {
           done.set(update.done);
           capped.set(update.capped);
         });
-        if (update.done && replaceOpen() && query().trim().length > 0) void captureFiles(mine, asked);
+        if (update.done && query().trim().length > 0) void captureFiles(mine, asked);
       },
       cancelled: () => disposed || mine !== generation,
     });
@@ -291,9 +309,11 @@ export function SearchPanel(props: {
       dismissedFiles.set(new Set());
       candidates.set([]);
       stamps.set(new Map());
+      captureReady.set(false);
     });
     if (query().trim().length === 0) {
       done.set(true);
+      captureReady.set(true);
       return;
     }
     const asked = request();
@@ -313,8 +333,12 @@ export function SearchPanel(props: {
   const openReplace = () => {
     if (!canReplace()) return;
     if (!replaceOpen()) replaceOpen.set(true);
-    if (fuzzy()) fuzzy.set(false);
-    schedule();
+    // Replace works on exact matches: a fuzzy search becomes an exact one,
+    // but an exact search already run keeps its results and their stamps.
+    if (fuzzy()) {
+      fuzzy.set(false);
+      schedule();
+    }
     focusReplace();
   };
   // A key or the palette asks for the replace row.
@@ -474,6 +498,20 @@ export function SearchPanel(props: {
   const replaceAll = async () => {
     const searchText = query();
     if (!searchText.trim() || fuzzy()) return;
+    // The complete file list and the stamps they had when the search read
+    // them must be ready before anything is replaced.
+    if (searching() || !done() || error() !== null) {
+      replaceMessage.set("Wait for the search to finish.");
+      return;
+    }
+    if (!captureReady()) {
+      if (capturePromise) await capturePromise;
+      if (!captureReady()) {
+        replaceMessage.set("Wait for the search to finish.");
+        return;
+      }
+    }
+    if (query() !== searchText || fuzzy()) return;
     const options = replaceOptions();
     const text = replacement();
     // A new replace all has its own undo; the last one's originals are let go.
@@ -481,13 +519,19 @@ export function SearchPanel(props: {
     undoId = null;
     sessionUndo = [];
 
+    // The files the search's globs and size limit kept, and its hits as a
+    // fallback: an open file outside them is not replaced.
+    const files = candidates().length > 0 ? [...candidates()] : [...new Set(hits().map((hit) => hit.file))];
+    const scoped = new Set(files);
+
     // Open sessions first: their text, unsaved edits included, is what is replaced.
     const sessionChanges: { session: FileSession; original: string; after: string; file: string; count: number }[] = [];
     const openFiles = new Set<string>();
     for (const session of props.replaceSessions?.all() ?? []) {
       const relative = relativeTo(props.root, session.file);
-      if (relative === null || !session.canEdit()) continue;
+      if (relative === null) continue;
       openFiles.add(relative);
+      if (!session.canEdit() || !scoped.has(relative) || dismissedFiles().has(relative)) continue;
       try {
         const original = session.value();
         const result = await Replace.text(original, searchText, text, options, dismissedFor(relative), null);
@@ -497,7 +541,6 @@ export function SearchPanel(props: {
       }
     }
 
-    const files = candidates().length > 0 ? [...candidates()] : [...new Set(hits().map((hit) => hit.file))];
     const targets = files
       .filter((file) => !openFiles.has(file) && !dismissedFiles().has(file))
       .map((file) => {
@@ -565,7 +608,7 @@ export function SearchPanel(props: {
     // Check everything before putting anything back: one changed file and
     // "Undo replace all" leaves them all as they are.
     const changed = sessionUndo
-      .filter((change) => change.session.value() !== change.after)
+      .filter((change) => change.session.value() !== change.after || !change.session.unsaved())
       .map((change) => change.session.file);
     if (changed.length > 0) {
       replaceMessage.set(`Cannot undo: ${changed.length} ${changed.length === 1 ? "file changed" : "files changed"} since the replacement.`);

@@ -381,6 +381,86 @@ test("replace: regex groups, whole word and find in selection in the open file",
     await removeCopy(dir);
   }
 });
+test("replace: find in selection keeps a partial selection's columns", async () => {
+  const dir = await copyFixture("find-replace-scope");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "one two one\nzero\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // Select only "two" on the first line.
+    await app.keyboard.press("home");
+    for (let i = 0; i < 4; i++) await app.keyboard.press("right");
+    for (let i = 0; i < 3; i++) await app.keyboard.press("shift+right");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.type("id:find-input", "o");
+    await app.type("id:replace-input", "0");
+    expect(app.value("id:replace-input")).toBe("0");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "one tw0 one\nzero\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: a caret scopes its whole line for find in selection", async () => {
+  const dir = await copyFixture("find-replace-caret");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "one two one\nzero\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // A caret on the first line: find in selection covers that line.
+    await app.keyboard.press("home");
+    await app.keyboard.press("right");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.type("id:find-input", "o");
+    await app.type("id:replace-input", "0");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "0ne tw0 0ne\nzero\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: a regex can span lines in the open file", async () => {
+  const dir = await copyFixture("find-replace-lines");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "foo\nbar\nfoo bar\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "foo\\nbar");
+    await app.press("id:find-regex");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.type("id:replace-input", "baz");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "baz\nfoo bar\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
 test("a read-only view has no replace row, by key or in the bar", async () => {
   const app = await openMain();
   await app.keyboard.press("mod+f");
