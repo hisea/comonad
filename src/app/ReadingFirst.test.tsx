@@ -380,6 +380,8 @@ test("the location pill keeps its children inside it and shrinks the folder befo
         modules: native(() => root, undefined, [root]),
       });
       await app.waitFor("id:location-pill");
+      // The repository's branch is read after the folder opens.
+      await app.waitUntil(() => app.texts().includes(branch), { timeout: 5000 });
       expect(app.texts()).toContain(branch);
       expect(app.texts()).not.toContain("⌄");
 
