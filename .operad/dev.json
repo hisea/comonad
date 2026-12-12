@@ -7,27 +7,13 @@
   "concurrency": 2,
   "workerBrief": ".operad/worker-brief.md",
   "workers": {
-    "pi": {
-      "use": "pi/agent",
+    "claude": {
+      "use": "claude/agent",
       "args": [
         "--model",
-        "opencode-go/deepseek-v4.1-flash"
+        "claude-sonnet-5-5"
       ],
-      "count": 1,
-      "stallSecs": 900,
-      "wallTimeSecs": 7200
-    },
-    "radian": {
-      "use": "radian/agent",
-      "args": [
-        "--provider",
-        "opencode-go",
-        "--model",
-        "deepseek-v4.1-flash",
-        "--max-model-calls",
-        "1000"
-      ],
-      "count": 1,
+      "count": 2,
       "stallSecs": 900,
       "wallTimeSecs": 7200
     }
