@@ -12,7 +12,7 @@
 
 import { signal, type Signal } from "nsh";
 import fs from "fs/promises";
-import { Vault, type VaultBacklink, type VaultEntry, type VaultIndex, type VaultMention } from "comonad-native";
+import { Vault, type VaultAnchor, type VaultBacklink, type VaultEntry, type VaultIndex, type VaultMention, type VaultSuggestion } from "comonad-native";
 
 /** What a wikilink names: the file it resolved to, and the part of it to show. */
 export interface WikiTarget {
@@ -36,6 +36,20 @@ export interface VaultState {
   attachmentFolder: string;
   /** The index changed (it loaded, or a file was added, removed or renamed). */
   version: () => number;
+  /** Resolves when the index is there (or its first read failed). */
+  ready: () => Promise<void>;
+  /** Notes, attachments, paths or tags matching `query`, best first; `kind` is one of those words. */
+  suggest: (kind: "note" | "attachment" | "path" | "tag", query: string, recent: readonly string[]) => Promise<VaultSuggestion[]>;
+  /** A note's headings and block ids, for `[[Note#` and `[[Note^` completion. */
+  anchors: (path: string) => Promise<VaultAnchor[]>;
+  /** How many links across the vault point at the note at `path`. */
+  linkCount: (path: string) => Promise<number>;
+  /** Rewrites the links to the note at `from` so they point at `to` (both absolute), after a rename. */
+  renameLinks: (from: string, to: string) => Promise<{ files: number; links: number }>;
+  /** Prepares those updates without writing: apply them once the rename succeeded, or discard them. */
+  prepareRenameLinks: (from: string, to: string) => Promise<{ id: string; files: number; links: number }>;
+  applyRenameLinks: (plan: string) => Promise<{ files: number; links: number }>;
+  discardRenameLinks: (plan: string) => void;
   /** Resolves a note link's path and anchor from `from`, the note that links. */
   resolve(name: string, anchor: string | null, from: string): WikiTarget;
   /** Resolves an embed's file by name; images and other attachments are not notes. */
@@ -50,6 +64,10 @@ export interface VaultState {
   load(path: string): Promise<string | null>;
   /** Looks at the vault now: a rename, move or delete the app made shows at once. */
   refresh(): void;
+  /** Stops the background look for a moment (a rename's link update reads the old index). */
+  pauseRefresh(): void;
+  /** Starts it again. */
+  resumeRefresh(): void;
   /** Stops the refresh and forgets the index, when no note uses it any more. */
   dispose(): void;
   /** A note stopped using the vault: it is disposed after a moment with no other. */
@@ -87,7 +105,10 @@ interface Session {
   disposeTimer: ReturnType<typeof setTimeout> | undefined;
   refs: number;
   disposed: boolean;
+  /** The background look is off while a rename reads the old index. */
+  paused: boolean;
   version: Signal<number>;
+  ready: Promise<void>;
 }
 
 /** The sessions, by the folder they index. */
@@ -117,11 +138,12 @@ function indexOf(session: Session, file: string, fallback: string) {
 }
 
 function refreshOf(session: Session) {
+  if (session.paused) return;
   const id = session.id;
   if (!id) return;
   void Vault.refresh(id)
     .then((change) => {
-      if (session.disposed || session.id !== id || change.missing) return;
+      if (session.disposed || session.paused || session.id !== id || change.missing) return;
       if (change.entries.length === 0 && change.removed.length === 0) return;
       for (const entry of change.entries) session.texts.delete(entry.path);
       for (const rel of change.removed) session.texts.delete(`${session.state.root}/${rel}`);
@@ -158,12 +180,47 @@ export function vaultFor(root: string | null, file: string): VaultState {
     disposeTimer: undefined,
     refs: 1,
     disposed: false,
+    paused: false,
     version,
+    ready: Promise.resolve(),
     state: {
       root: location.root,
       vault: location.vault,
       attachmentFolder: "",
       version,
+      ready() {
+        return current.ready;
+      },
+      suggest(kind, query, recent) {
+        const id = current.id;
+        if (!id) return current.ready.then(() => (current.id ? Vault.suggest(current.id, kind, query, 50, [...recent]) : []));
+        return Vault.suggest(id, kind, query, 50, [...recent]).catch(() => []);
+      },
+      anchors(path) {
+        const id = current.id;
+        if (!id) return current.ready.then(() => (current.id ? Vault.anchors(current.id, path) : []));
+        return Vault.anchors(id, path).catch(() => []);
+      },
+      linkCount(path) {
+        return current.ready.then(() => (current.id ? Vault.linkCount(current.id, path) : 0));
+      },
+      renameLinks(from, to) {
+        const id = current.id;
+        if (!id) return Promise.resolve({ files: 0, links: 0 });
+        return Vault.renameLinks(id, from, to).catch(() => ({ files: 0, links: 0 }));
+      },
+      prepareRenameLinks(from, to) {
+        const id = current.id;
+        if (!id) return Promise.resolve({ id: "", files: 0, links: 0 });
+        return Vault.prepareRenameLinks(id, from, to).catch(() => ({ id: "", files: 0, links: 0 }));
+      },
+      applyRenameLinks(plan) {
+        if (!plan) return Promise.resolve({ files: 0, links: 0 });
+        return Vault.applyRenameLinks(plan).catch(() => ({ files: 0, links: 0 }));
+      },
+      discardRenameLinks(plan) {
+        if (plan) Vault.discardRenameLinks(plan);
+      },
       resolve(name, anchor, from) {
         if (name.trim() === "") {
           return { path: from, anchor, name, note: true };
@@ -210,6 +267,16 @@ export function vaultFor(root: string | null, file: string): VaultState {
       refresh() {
         refreshOf(current);
       },
+      pauseRefresh() {
+        current.paused = true;
+        clearInterval(current.timer);
+        current.timer = undefined;
+      },
+      resumeRefresh() {
+        current.paused = false;
+        if (current.disposed || current.timer !== undefined) return;
+        current.timer = setInterval(() => refreshOf(current), 500);
+      },
       dispose() {
         if (current.disposed) return;
         current.disposed = true;
@@ -229,11 +296,11 @@ export function vaultFor(root: string | null, file: string): VaultState {
     },
   };
   sessions.set(key, current);
-  void indexOf(current, file, location.root);
+  current.ready = indexOf(current, file, location.root);
   // A vault may be edited while it is read: names, aliases and links follow.
   current.timer = setInterval(() => refreshOf(current), 500);
   return current.state;
 }
 
 /** Types the app re-exports from the native module, for tests and the vault. */
-export type { VaultBacklink, VaultEntry, VaultIndex, VaultMention };
+export type { VaultAnchor, VaultBacklink, VaultEntry, VaultIndex, VaultMention, VaultSuggestion };

@@ -12,6 +12,7 @@ import { type FileSession, NO_SELECTION, type ImageZoom } from "../files/session
 import { findSession } from "../code/FindBar";
 import { editorText, setUnsaved } from "../files/edit";
 import type { Range } from "../annotations/model";
+import type { MarkdownMode } from "../code/CodeView";
 import { imageFormatOf, mimeOf } from "../images/image";
 import type { FileIndex } from "../search/fileIndex";
 import { fileIndex } from "../search/fileIndex";
@@ -250,7 +251,7 @@ function branchSession(files: BranchFiles, file: string): FileSession {
   const content = signal<FileContent | null>(null);
   // An SVG is shown as its source: the image element reads files from the
   // disk, which a branch's file is not.
-  const mode = signal<"rendered" | "source">(imageFormatOf(relative) === "svg" ? "source" : "rendered");
+  const mode = signal<MarkdownMode>(imageFormatOf(relative) === "svg" ? "source" : "rendered");
   const selection = signal<Range>(NO_SELECTION);
   const find = findSession();
   let top = 0;

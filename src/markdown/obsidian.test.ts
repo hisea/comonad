@@ -24,6 +24,14 @@ function fakeVault(notes: Record<string, string>): VaultState {
     vault: true,
     attachmentFolder: "attachments",
     version: () => 1,
+    ready: async () => {},
+    suggest: async () => [],
+    anchors: async () => [],
+    linkCount: async () => 0,
+    renameLinks: async () => ({ files: 0, links: 0 }),
+    prepareRenameLinks: async () => ({ id: "", files: 0, links: 0 }),
+    applyRenameLinks: async () => ({ files: 0, links: 0 }),
+    discardRenameLinks: () => {},
     resolve(name, anchor) {
       const path = notes[name];
       return { path: path ?? null, anchor, name, note: true };
@@ -37,6 +45,8 @@ function fakeVault(notes: Record<string, string>): VaultState {
     text: () => null,
     load: async () => null,
     refresh: () => {},
+    pauseRefresh: () => {},
+    resumeRefresh: () => {},
     dispose: () => {},
     release: () => {},
   };
