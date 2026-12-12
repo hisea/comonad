@@ -1,10 +1,10 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { themeById } from "../app/theme";
 import { createAnnotation } from "../annotations/model";
-import { WORK } from "../testing/testing";
+import { WORK, open, test } from "../testing/testing";
 import { readRepository } from "./repository";
 
 const PAPER_LIGHT = themeById("paper").light;
@@ -145,7 +145,7 @@ test("typing filters the picker and a filtered branch can still be chosen", asyn
   await app.waitFor("id:location-branch:agent");
   await app.waitUntil(() => !app.shows("id:location-branch:main"));
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
+  await app.waitFor("id:branch-banner");
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await cleanup(root, agent);
 });
@@ -157,9 +157,10 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
+  await app.waitFor("id:branch-banner");
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await app.waitFor("id:location-read-only");
+  await app.waitFor("id:file-tree >> text:src");
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:file-tree >> text:main.txt");
   await app.press("id:file-tree >> text:main.txt");
@@ -215,7 +216,7 @@ test("choosing a worktree switches the window in place, and Back returns", async
   // The same relative path exists in the other worktree: the file stays open.
   await app.waitUntil(() => app.value("id:code-editor") === "one\n");
   await app.keyboard.press("ctrl+minus");
-  await app.waitUntil(() => app.texts().includes(path.basename(root)), { timeout: 5000 });
+  await app.waitUntil(() => app.texts().includes(path.basename(root)));
   await cleanup(root, agent);
 });
 
@@ -226,7 +227,7 @@ test("Command+Enter on a worktree opens it in a new window", async () => {
   await app.waitFor(`id:location-worktree:${agent}`);
   await app.keyboard.press("down");
   await app.keyboard.press("mod+enter");
-  await app.waitUntil(() => app.windowIds().length >= 2, { timeout: 5000 });
+  await app.waitUntil(() => app.windowIds().length >= 2);
   expect(app.windowIds().length).toBe(2);
   await cleanup(root, agent);
 });
@@ -246,7 +247,7 @@ test("checkout refuses a dirty working tree, and does it when clean", async () =
   await dirtyApp.press("id:location-pill");
   await dirtyApp.waitFor("id:location-branch:main");
   await dirtyApp.press("id:location-branch:main");
-  await dirtyApp.waitFor("id:branch-banner", { timeout: 15000 });
+  await dirtyApp.waitFor("id:branch-banner");
   await dirtyApp.press("id:branch-checkout");
   await dirtyApp.waitUntil(() => dirtyDialog !== null);
   expect(dirtyDialog!.title).toBe("Can't check out main");
@@ -259,9 +260,9 @@ test("checkout refuses a dirty working tree, and does it when clean", async () =
   await cleanApp.press("id:location-pill");
   await cleanApp.waitFor("id:location-branch:main");
   await cleanApp.press("id:location-branch:main");
-  await cleanApp.waitFor("id:branch-banner", { timeout: 15000 });
+  await cleanApp.waitFor("id:branch-banner");
   await cleanApp.press("id:branch-checkout");
-  await cleanApp.waitUntil(() => cleanCalls.some((c) => c.includes("checkout main")), { timeout: 5000 });
+  await cleanApp.waitUntil(() => cleanCalls.some((c) => c.includes("checkout main")));
   await cleanup(root, agent);
 });
 
@@ -276,12 +277,12 @@ test("a branch checked out in another worktree offers to switch there", async ()
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
+  await app.waitFor("id:branch-banner");
   await app.press("id:branch-checkout");
   await app.waitUntil(() => redirect !== null);
   expect(redirect!.buttons).toContain("Open in new window");
   expect(redirect!.title).toContain(agent);
-  await app.waitUntil(() => app.texts().includes(path.basename(agent)), { timeout: 5000 });
+  await app.waitUntil(() => app.texts().includes(path.basename(agent)));
   await cleanup(root, agent);
 });
 
@@ -295,7 +296,7 @@ test("Option+Enter on a branch browses it and opens the comparison", async () =>
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.keyboard.press("alt+enter");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
+  await app.waitFor("id:branch-banner");
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
   await cleanup(root, agent);
@@ -309,7 +310,7 @@ test("a branch comparison shows the branch's own image, not the worktree's file"
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
+  await app.waitFor("id:branch-banner");
   await app.press("id:branch-compare");
   await app.waitFor("id:change:added.png");
   await app.waitFor("id:change:pic.png");
@@ -325,5 +326,45 @@ test("a branch comparison shows the branch's own image, not the worktree's file"
   await app.waitFor("id:image-diff-new");
   expect(app.texts()).toContain("1 × 1 · 68 B · PNG");
   expect(app.texts()).toContain("New file");
+  await cleanup(root, agent);
+});
+
+const HOLD_MS = 60_000;
+
+test("the file restored after a switch does not replace a diff chosen meanwhile", async () => {
+  const { root, agent } = await fixture("restore-diff");
+  const status = "1 .M N... 100644 100644 100644 abc abc readme.txt\0";
+  // The restore is held on the app's manual clock, so it stays pending until
+  // the test moves the time past it.
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 760,
+    clock: {},
+    host: { params: { restoreDelayMs: HOLD_MS } },
+    modules: appModules(root, fakeGit(status, [])),
+  });
+  await app.waitFor("id:file-tree");
+  const switchTo = async (folder: string) => {
+    await app.press("id:location-pill");
+    await app.waitFor(`id:location-worktree:${folder}`);
+    await app.press(`id:location-worktree:${folder}`);
+  };
+  // The other worktree is visited once, so its changes show at once next time.
+  await switchTo(agent);
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:readme.txt");
+  await switchTo(root);
+  await app.press("id:file-tree >> text:readme.txt");
+  await app.waitUntil(() => app.value("id:code-editor") === "one\ntwo\ndirty\n");
+
+  await switchTo(agent);
+  if (!app.shows("id:change:readme.txt")) await app.press("id:toggle-changes");
+  await app.press("id:change:readme.txt");
+  expect(app.shows("id:diff-view")).toBe(true);
+  // The disk answers in real time; then the hold runs out.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await app.wait(HOLD_MS + 100);
+  expect(app.shows("id:diff-view")).toBe(true);
   await cleanup(root, agent);
 });

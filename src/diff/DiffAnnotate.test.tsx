@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Annotations made in the diff view. As in Diff.test.tsx, git's answers are
 // stood in for (the headless engine cannot start processes), and the files are
@@ -199,7 +199,7 @@ test("an annotation on unchanged lines collapsed in the diff shows: its lines ar
   await app.press("id:toggle-changes");
   await app.press("id:change:long.txt");
   await app.waitUntil(() => app.texts().includes("+1 −1"));
-  await app.waitFor("text:Far from the change", { timeout: 3000 });
+  await app.waitFor("text:Far from the change");
   expect(top(app, "text:Far from the change")).toBeGreaterThan(top(app, "text:line 3"));
   expect(top(app, "text:Far from the change")).toBeLessThan(top(app, "text:line 4"));
 

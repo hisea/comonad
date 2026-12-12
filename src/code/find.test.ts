@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { compileQuery, EMPTY_QUERY, findMatches, firstFrom, lineOf, lineStarts, matchCount, selectionQuery } from "./find";
+import { test } from "../testing/testing";
 
 const q = (text: string, more: Partial<typeof EMPTY_QUERY> = {}) => ({ ...EMPTY_QUERY, text, ...more });
 

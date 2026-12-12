@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { setTreeHasFocus, treeHasFocus } from "./treeFocus";
+import { test } from "../testing/testing";
 
 test("each window's tree has its own explorer focus", () => {
   const first = "tree-focus-test-first";

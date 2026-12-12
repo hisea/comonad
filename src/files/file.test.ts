@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { decodeText, readFileContent } from "./file";
+import { test } from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/sample", import.meta.url).pathname);
 

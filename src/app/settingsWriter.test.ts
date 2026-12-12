@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { createSettingsWriter, type SettingsWriterFs } from "./settingsWriter";
+import { test, waitFor } from "../testing/testing";
 
 const FILE = "/data/settings.json";
 
@@ -52,14 +53,6 @@ class SlowFs implements SettingsWriterFs {
   }
 }
 
-async function until(condition: () => boolean, ms = 1000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-}
-
 function writerFor(fs: SlowFs, saved: string[]) {
   let temp = 0;
   return createSettingsWriter({
@@ -79,15 +72,15 @@ test("a burst of settings writes leaves the newest snapshot, one write at a time
   writer.write(FILE, "second");
   writer.write(FILE, "newest");
 
-  await until(() => fs.writes.length === 1);
+  await waitFor(() => fs.writes.length === 1);
   expect(fs.writes.map((w) => w.text)).toEqual(["first"]);
 
   fs.writes[0].finish();
-  await until(() => fs.writes.length === 2);
+  await waitFor(() => fs.writes.length === 2);
   expect(fs.writes.map((w) => w.text)).toEqual(["first", "newest"]);
 
   fs.writes[1].finish();
-  await until(() => fs.files.get(FILE) === "newest");
+  await waitFor(() => fs.files.get(FILE) === "newest");
   expect(fs.renames.map((r) => r.from)).toEqual([`${FILE}.1.tmp`, `${FILE}.2.tmp`]);
   expect(fs.mostAtOnce).toBe(1);
   // The snapshot in between was skipped, and the newest one is the one saved.
@@ -100,14 +93,14 @@ test("a failed write does not stop the newest snapshot from being saved", async 
   const writer = writerFor(fs, saved);
 
   writer.write(FILE, "old");
-  await until(() => fs.writes.length === 1);
+  await waitFor(() => fs.writes.length === 1);
   writer.write(FILE, "new");
   fs.writes[0].fail(new Error("disk full"));
 
-  await until(() => fs.writes.length === 2);
+  await waitFor(() => fs.writes.length === 2);
   expect(fs.writes.map((w) => w.text)).toEqual(["old", "new"]);
   fs.writes[1].finish();
-  await until(() => fs.files.get(FILE) === "new");
+  await waitFor(() => fs.files.get(FILE) === "new");
   expect(saved[0]).toBe("error: Error: disk full");
   expect(saved[1]).toBe("saved");
 });

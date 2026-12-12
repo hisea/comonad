@@ -799,6 +799,20 @@ function TextView(props: {
     return () => clearTimeout(timer);
   });
 
+  // The editor keeps what is typed into it. Handed back as a controlled
+  // `value`, its own `onChange` text can reach it after the next keys and
+  // rewrite them, moving the caret (nsh 0.9.0). So `value` is only the text it
+  // mounts with, and a change made elsewhere (a reload, an undo, Take disk
+  // version) is pushed into it.
+  const mountedValue = untracked(() => props.value);
+  let held = mountedValue;
+  effect(() => {
+    const value = props.value;
+    if (value === held) return;
+    held = value;
+    editor?.setValue(value);
+  });
+
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
@@ -815,6 +829,7 @@ function TextView(props: {
           accessibilityLabel={path.basename(props.file)}
           ref={(r) => {
             editor = r;
+            if (held !== mountedValue) r.setValue(held);
             props.onEditor?.(r);
             // Back from another file: the selection and the line it was left at.
             const restore = props.selection;
@@ -847,7 +862,7 @@ function TextView(props: {
           fontFamily={codeFontFamily()}
           fontSize={editorFont()}
           lineHeight={editorLine()}
-          value={props.value}
+          value={mountedValue}
           language={editorLanguage(props.file, parse()?.language)}
           autoIndent={autoIndent()}
           autoClose={autoClose()}
@@ -865,7 +880,12 @@ function TextView(props: {
             },
           }}
           readOnly={!props.editable}
-          onChange={(e) => handleEdit(e.value)}
+          onChange={(e) => {
+            // `setValue` reports the text it was given back.
+            if (e.value === held) return;
+            held = e.value;
+            handleEdit(e.value);
+          }}
           onFocus={() => {
             if (props.active) setEditorFocus(props.scope, true);
           }}

@@ -1,7 +1,16 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import {
+  copyFixture,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+  waitFor,
+} from "../testing/testing";
 import { settingKeys } from "./settings";
 import { SETTING_ROWS } from "./settingsSchema";
 import { filterFontChoices, fontChoices } from "./FontPicker";
@@ -68,16 +77,17 @@ async function untilSaved(
   data: string,
   check: (values: Record<string, unknown>) => boolean,
 ): Promise<void> {
-  const end = Date.now() + 5000;
-  while (Date.now() < end) {
-    try {
-      if (check(await saved(data))) return;
-    } catch {
-      // Not written yet, or between two writes: look again.
-    }
-    await app.wait(25);
-  }
-  throw new Error(`settings.json did not match: ${await saved(data).then((v) => JSON.stringify(v))}`);
+  await waitFor(
+    async () => {
+      try {
+        return check(await saved(data));
+      } catch {
+        // Not written yet, or between two writes: look again.
+        return false;
+      }
+    },
+    { app, what: "settings.json matching" },
+  );
 }
 
 async function part(app: App, name: string): Promise<void> {
@@ -507,18 +517,16 @@ test("the Settings page shows every settings.json key exactly once", () => {
   }
 });
 
-test("font choices stay under 50 ms at 1,000 installed families", () => {
+test("font choices stay under 50 ms at 1,000 installed families", async () => {
   const families = Array.from({ length: 1000 }, (_, i) => `Family ${i} Mono`);
   const installed = { families, monospace: families.filter((_, i) => i % 2 === 0) };
-  const started = performance.now();
-  const choices = fontChoices("", true, installed);
-  const built = performance.now() - started;
-  const typing = performance.now();
-  for (const query of ["fam", "mono", "f1", "999"]) filterFontChoices(choices, query);
-  const filtered = performance.now() - typing;
-  console.log(`font picker: 1,000 families built in ${built.toFixed(1)} ms, four queries in ${filtered.toFixed(1)} ms`);
+  const built = await bestOf(() => fontChoices("", true, installed));
+  const choices = built.result;
+  const filtered = await bestOf(() => {
+    for (const query of ["fam", "mono", "f1", "999"]) filterFontChoices(choices, query);
+  });
   // The budget the task sets for opening the dropdown and typing.
-  expect(built).toBeLessThan(50);
-  expect(filtered).toBeLessThan(50);
+  expectWithinBudget("font picker: 1,000 families built", built.ms, 50);
+  expectWithinBudget("font picker: four queries", filtered.ms, 50);
   expect(choices.length).toBe(1000);
 });

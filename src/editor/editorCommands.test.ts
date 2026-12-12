@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { EditorCommand } from "nsh/base";
 import {
   editorCommandDefinitions,
@@ -9,6 +9,7 @@ import {
 import { isValidKeystroke } from "../keybindings/model";
 import { editorLanguage } from "./language";
 import { parseGoToLine } from "./goToLine";
+import { test } from "../testing/testing";
 
 /** Every EditorCommand nsh 0.9.0 has. */
 const ALL: readonly EditorCommand[] = [

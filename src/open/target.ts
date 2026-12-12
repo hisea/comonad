@@ -26,6 +26,8 @@ export interface OpenTarget {
    * when a file is there.
    */
   seed?: string;
+  /** The file left open before a worktree switch: dropped when the reader has chosen something there since. */
+  restore?: true;
   /** A branch to browse read-only when the window opens. */
   branch?: string;
   /** Open the branch's comparison with the current branch too. */

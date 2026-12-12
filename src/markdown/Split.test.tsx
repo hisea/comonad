@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView } from "nsh/base";
 import fs from "fs/promises";
 import path from "path";
@@ -6,7 +6,17 @@ import { splitMarkdown } from "./blocks";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
 import type { RenderedSelection } from "./selection";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { waitFor,
+  copyFixture,
+  MARKDOWN_FIXTURE,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  timed,
+  median,
+  expectWithinBudget,
+} from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -153,24 +163,20 @@ test("a 26,000-line note's preview follows a keystroke within 150 ms", async () 
     await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     await app.keyboard.press("mod+down");
     await app.wait(300);
-    // A loaded test machine can double a wall-clock measurement: the fastest
-    // keystroke is the one that shows the preview's own cost. The machine is
-    // shared with other work, whose spikes last seconds, so the samples run in
-    // rounds that let the queue drain between them rather than back to back.
-    const times: number[] = [];
+    const type = async (mark: string, typed: string) => {
+      await app.type("id:code-editor", mark);
+      await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)));
+    };
+    // Warm up, then the median keystroke.
     let typed = "";
-    for (const round of ["123", "456", "789", "0ab", "cde", "fgh"]) {
-      await app.wait(300);
-      for (const mark of round) {
-        typed += mark;
-        const started = performance.now();
-        await app.type("id:code-editor", mark);
-        await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)), { timeout: 5000 });
-        times.push(performance.now() - started);
-      }
+    for (const mark of "123") await type(mark, (typed += mark));
+    const times: number[] = [];
+    for (const mark of "4567890ab") {
+      typed += mark;
+      times.push((await timed(() => type(mark, typed))).ms);
     }
-    console.log(`split preview updates: ${times.map((t) => t.toFixed(0)).join("/")} ms (best of ${times.length})`);
-    expect(Math.min(...times)).toBeLessThan(150);
+    console.log(`split preview updates: ${times.map((t) => t.toFixed(0)).join("/")} ms`);
+    expectWithinBudget("split preview follows a keystroke (median)", median(times), 150);
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -192,8 +198,15 @@ test("the source and the preview scroll together, both ways", async () => {
     // Source to preview: the preview's first block follows the source's line.
     await app.scroll("id:code-editor", 6000);
     // The preview follows a frame or so later; a loaded machine may take
-    // longer than a fixed wait.
-    await app.waitUntil(() => !app.shows("id:markdown-list >> text:A long plan"), { timeout: 10_000 });
+    // longer than a fixed wait. Headless, the list sometimes moves without a
+    // scroll event and keeps its first rows drawn: the source is then moved a
+    // little further, which asks the preview again.
+    const followed = () => !app.shows("id:markdown-list >> text:A long plan");
+    for (let nudge = 0; nudge < 5 && !followed(); nudge++) {
+      await app.wait(1000);
+      if (!followed()) await app.scroll("id:code-editor", 100);
+    }
+    await waitFor(followed, { app, what: "the preview following the source" });
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();
@@ -201,17 +214,15 @@ test("the source and the preview scroll together, both ways", async () => {
     // Preview to source: a scroll of the preview brings the source to the
     // same line, so the source's rows show that section's heading.
     await app.scroll("id:markdown-list", 6000);
-    await app.waitUntil(
-      () =>
-        (app.accessibility("id:markdown-list")?.children ?? [])
-          .filter((c) => c.role === "header")
-          .map((c) => c.name)
-          .some((name) => name.startsWith("Section")),
-      { timeout: 10_000 },
-    );
-    const later = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name).find((name) => name.startsWith("Section"));
-    expect(later).toBeTruthy();
-    await app.waitUntil(() => app.shows(`id:code-editor >> text:## ${later}`), { timeout: 10_000 });
+    // The heading is read again on each look: one read right after the scroll
+    // may be from before the two sides have settled.
+    await waitFor(() => {
+      const later = (app.accessibility("id:markdown-list")?.children ?? [])
+        .filter((c) => c.role === "header")
+        .map((c) => c.name)
+        .find((name) => name.startsWith("Section"));
+      return later !== undefined && app.shows(`id:code-editor >> text:## ${later}`);
+    }, { what: "the source following the preview" });
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -230,7 +241,7 @@ test("find works in split, with the source's editor stepping the matches", async
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-bar");
     await app.type("id:find-input", "Section 5: the parser work");
-    await app.waitUntil(() => app.texts().some((t) => /\d+ of \d+/.test(t)), { timeout: 3000 });
+    await app.waitUntil(() => app.texts().some((t) => /\d+ of \d+/.test(t)));
     expect(app.texts().some((t) => /1 of \d+/.test(t))).toBe(true);
     // Going to a match scrolls the source to it; the preview follows.
     await app.keyboard.press("enter");

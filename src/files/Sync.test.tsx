@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, bestOf, expectWithinBudget } from "../testing/testing";
 
 // Each test works on a copy of the fixture of its own: test files run in parallel.
 
@@ -37,17 +37,27 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
   const before = app.layout("text:line 150")!.y;
   expect(before).toBeLessThan(1500); // scrolled: unscrolled, line 150 is about 3000 points down
 
+  // Five writes, the fastest to show: the watcher's own delay is in each.
+  let writes = 0;
   const edited = [...LINES];
-  edited[200] = "line 200, changed";
-  const t0 = Date.now();
-  await fs.writeFile(file, edited.join("\n") + "\n");
-  await app.waitUntil(() => app.value("id:code-editor")?.includes("line 200, changed") ?? false, { timeout: 1000 });
-  expect(Date.now() - t0).toBeLessThan(1000);
+  const followed = await bestOf(
+    async () => {
+      await fs.writeFile(file, edited.join("\n") + "\n");
+      const line = `line 200, changed ${writes}`;
+      await app.waitUntil(() => app.value("id:code-editor")?.includes(`${line}\n`) ?? false);
+    },
+    {
+      reset: () => {
+        edited[200] = `line 200, changed ${++writes}`;
+      },
+    },
+  );
+  expectWithinBudget("a write on disk shown", followed.ms, 1000);
   expect(app.layout("text:line 150")!.y).toBe(before);
   await app.waitFor("label:Changed on disk: reloaded");
 
   // The notice goes away by itself; the text stays as reloaded.
-  await app.waitFor("id:status:changed", { state: "gone", timeout: 5000 });
+  await app.waitFor("id:status:changed", { state: "gone" });
   expect(app.value("id:code-editor")).toContain("line 200, changed");
   await removeCopy(dir);
 });
@@ -61,7 +71,7 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
   await app.waitUntil(() => app.value("id:code-editor") === text);
 
   await fs.unlink(file);
-  await app.waitFor("label:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("label:Deleted or renamed on disk: showing the last text read");
   expect(app.value("id:code-editor")).toBe(text);
   // It stays: it does not go away by itself.
   await app.wait(1500);
@@ -69,7 +79,7 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
 
   // Re-created as it was: in step again, no notice.
   await fs.writeFile(file, text);
-  await app.waitFor("id:status:changed", { state: "gone", timeout: 1000 });
+  await app.waitFor("id:status:changed", { state: "gone" });
   expect(app.value("id:code-editor")).toBe(text);
   await removeCopy(dir);
 });
@@ -80,7 +90,7 @@ test("the gone notice goes when another file is opened", async () => {
   await app.press("text:README.md");
   await app.waitFor("id:markdown-view");
   await fs.rename(`${dir}/README.md`, `${dir}/README.old.md`);
-  await app.waitFor("id:status:changed", { timeout: 1000 });
+  await app.waitFor("id:status:changed");
   await app.press("text:Zeta.toml");
   await app.waitFor("id:status:changed", { state: "gone" });
   await removeCopy(dir);
@@ -96,9 +106,9 @@ test("the tree follows the disk, keeping open folders and the selection, and mar
 
   await fs.writeFile(`${dir}/src/added.rs`, "fn added() {}\n");
   await fs.unlink(`${dir}/Zeta.toml`);
-  await app.waitFor("text:added.rs", { timeout: 3000 });
-  await app.waitFor("text:Zeta.toml", { state: "gone", timeout: 3000 });
-  await app.waitFor("id:recent:added.rs", { timeout: 3000 });
+  await app.waitFor("text:added.rs");
+  await app.waitFor("text:Zeta.toml", { state: "gone" });
+  await app.waitFor("id:recent:added.rs");
 
   // Still expanded, still selected.
   expect(app.shows("text:main.rs")).toBe(true);

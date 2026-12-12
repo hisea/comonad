@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
+import { open, test } from "../testing/testing";
 
 function native() {
   return {

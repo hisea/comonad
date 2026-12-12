@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   normalizeZoom,
   scaledLine,
@@ -8,6 +8,7 @@ import {
   ZOOM_LEVELS,
   zoomLabel,
 } from "./zoom";
+import { test } from "../testing/testing";
 
 test("zoom steps in and out through the levels", () => {
   expect(ZOOM_LEVELS).toEqual([0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]);

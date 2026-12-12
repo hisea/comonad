@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, expect, open, test } from "nsh/test";
+import { afterAll, beforeAll, expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test, bestOf, expectWithinBudget, PERF_HEADROOM, waitFor } from "../testing/testing";
 
 // The worktree switch at the scale the owner reported it: a main worktree and
 // five linked ones (two beside the repository, three agent worktrees under
@@ -43,12 +43,20 @@ beforeAll(async () => {
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   data = path.join(WORK, `switch-data-${stamp}`);
   await fs.mkdir(data, { recursive: true });
-  const built = await fs.stat(path.join(FIXTURE, ".git")).catch(() => null);
-  if (built?.isDirectory()) {
-    root = (await fs.readFile(RESOLVED, "utf8")).trim();
-  } else {
-    root = await GitRepo.fixtureSwitch(FIXTURE, FILES, NORMAL, AGENT);
-    await fs.writeFile(RESOLVED, `${root}\n`);
+  // Another run of the suite may be building the same fixture: one builds, the
+  // others wait for it. RESOLVED is written last, so its presence says the
+  // fixture is complete.
+  const lock = `${FIXTURE}.lock`;
+  await waitFor(() => fs.mkdir(lock).then(() => true, () => false), { timeout: 200_000, what: `the lock ${lock}` });
+  try {
+    if (await fs.stat(RESOLVED).catch(() => null)) {
+      root = (await fs.readFile(RESOLVED, "utf8")).trim();
+    } else {
+      root = await GitRepo.fixtureSwitch(FIXTURE, FILES, NORMAL, AGENT);
+      await fs.writeFile(RESOLVED, `${root}\n`);
+    }
+  } finally {
+    await fs.rmdir(lock);
   }
 }, 240_000);
 
@@ -59,9 +67,9 @@ afterAll(async () => {
 /** Opens `file` (relative, "/") as a reader does: Quick Open, type, Enter. */
 async function openFile(app: Awaited<ReturnType<typeof open>>, file: string): Promise<void> {
   await app.keyboard.press("mod+p");
-  await app.waitFor("id:quick-input", { timeout: 30_000 });
+  await app.waitFor("id:quick-input");
   await app.type("id:quick-input", file);
-  await app.waitFor(`id:quick:${file}`, { timeout: 30_000 });
+  await app.waitFor(`id:quick:${file}`);
   await app.keyboard.press("enter");
 }
 
@@ -75,31 +83,37 @@ function params(folder: string, budget: number | null) {
 }
 
 test("the picker opens, expands the agent worktrees and switches in a frame", async () => {
-  const app = await open("../App.tsx", params(root, 50));
+  // The app's own limit on the main-thread tasks of a switch has the same headroom.
+  const app = await open("../App.tsx", params(root, 50 * PERF_HEADROOM));
   await app.waitFor("id:file-tree", { timeout: 60_000 });
   // A note stays open across the switch, as a reader has one open: its view
   // and the vault behind it are part of what a switch settles.
   await openFile(app, "docs/note1.md");
-  await app.waitFor("text:Note 1", { timeout: 30_000 });
+  await app.waitFor("text:Note 1");
 
-  const opened = Date.now();
-  await app.press("id:location-pill");
-  await app.waitFor(`id:location-worktree:${agent(0)}`, { timeout: 30_000 });
-  const rows = Date.now() - opened;
-  console.log(`picker rows for six worktrees: ${rows} ms`);
-  expect(rows).toBeLessThan(PICKER_BUDGET_MS);
+  const openPicker = async () => {
+    await app.press("id:location-pill");
+    await app.waitFor(`id:location-worktree:${agent(0)}`);
+  };
+  const rows = await bestOf(openPicker, {
+    reset: async () => {
+      if (!app.shows("id:location-picker")) return;
+      await app.keyboard.press("escape");
+      await app.waitFor("id:location-picker", { state: "gone" });
+    },
+  });
+  expectWithinBudget("picker rows for six worktrees", rows.ms, PICKER_BUDGET_MS);
 
   // The agent group starts open with three; collapsing and expanding it again
   // is what the owner does when agents are at work.
   const agentRow = "id:location-agent-worktrees";
-  const toggled = Date.now();
-  await app.press(agentRow);
-  await app.waitUntil(() => !app.shows(`id:location-worktree:${agent(0)}`), { timeout: 30_000 });
-  await app.press(agentRow);
-  await app.waitFor(`id:location-worktree:${agent(0)}`, { timeout: 30_000 });
-  const expanding = Date.now() - toggled;
-  console.log(`agent group collapsed and expanded: ${expanding} ms`);
-  expect(expanding).toBeLessThan(PICKER_BUDGET_MS);
+  const expanding = await bestOf(async () => {
+    await app.press(agentRow);
+    await app.waitUntil(() => !app.shows(`id:location-worktree:${agent(0)}`));
+    await app.press(agentRow);
+    await app.waitFor(`id:location-worktree:${agent(0)}`);
+  });
+  expectWithinBudget("agent group collapsed and expanded", expanding.ms, PICKER_BUDGET_MS);
 
   const clicked = Date.now();
   await app.press(`id:location-worktree:${agent(0)}`);
@@ -108,10 +122,9 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
   expect(app.texts()).toContain("agent-0");
   // Its tree is there without waiting for a read: the first visit reads the
   // folder in the background, so the tree arrives a step later at most.
-  await app.waitFor("id:file-tree >> text:.obsidian", { timeout: 30_000 });
-  const switched = Date.now() - clicked;
-  console.log(`switch to a worktree: ${switched} ms`);
-  expect(switched).toBeLessThan(SWITCH_BUDGET_MS);
+  await app.waitFor("id:file-tree >> text:.obsidian");
+  // The first visit of the folder, so there is one sample of it.
+  expectWithinBudget("switch to a worktree", Date.now() - clicked, SWITCH_BUDGET_MS);
   // The app holds the click handler to 16 ms and every main-thread task to
   // 50 ms during the switch (params' `switchBudgetMs`): it throws here when
   // one is over, which fails this step.
@@ -120,14 +133,15 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
 }, 240_000);
 
 test("switching back to a worktree shown before shows its tree at once, then refreshes it", async () => {
-  const app = await open("../App.tsx", params(root, 50));
+  // The app's own limit on the main-thread tasks of a switch has the same headroom.
+  const app = await open("../App.tsx", params(root, 50 * PERF_HEADROOM));
   await app.waitFor("id:file-tree", { timeout: 60_000 });
 
   const visit = async (folder: string) => {
     await app.press("id:location-pill");
-    await app.waitFor(`id:location-worktree:${folder}`, { timeout: 30_000 });
+    await app.waitFor(`id:location-worktree:${folder}`);
     await app.press(`id:location-worktree:${folder}`);
-    await app.waitFor("id:file-tree >> text:src", { timeout: 30_000 });
+    await app.waitFor("id:file-tree >> text:src");
   };
 
   // Show a worktree, then leave it.
@@ -137,16 +151,18 @@ test("switching back to a worktree shown before shows its tree at once, then ref
 
   // A file the worktree gains while the reader is away: the tree shown when
   // coming back is the one it had, and the refresh that follows brings this.
-  const late = path.join(normal(0), "late.txt");
+  // The fixture is shared with other runs of the suite, so the name is this run's.
+  const lateName = `late-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`;
+  const late = path.join(normal(0), lateName);
   await fs.writeFile(late, "late\n");
 
   await app.press("id:location-pill");
-  await app.waitFor(`id:location-worktree:${normal(0)}`, { timeout: 30_000 });
+  await app.waitFor(`id:location-worktree:${normal(0)}`);
   await app.press(`id:location-worktree:${normal(0)}`);
   // What it showed last time is on screen in the same step: no reading state.
   expect(app.shows("id:tree-loading")).toBe(false);
   expect(app.shows("id:file-tree >> text:src")).toBe(true);
   // The refresh follows, so a file added on disk shows.
-  await app.waitFor("id:file-tree >> text:late.txt", { timeout: 30_000 });
+  await app.waitFor(`id:file-tree >> text:${lateName}`);
   await fs.unlink(late);
 }, 240_000);

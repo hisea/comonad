@@ -1,38 +1,24 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import {
+  OBSIDIAN_FIXTURE,
+  WORK,
+  copyFixture,
+  removeCopy,
+  test,
+  bestOf,
+  expectWithinBudget,
+  waitFor,
+  refreshUntil,
+} from "../testing/testing";
 import { vaultFor, isImageName, type VaultState } from "./vault";
-
-/** Waits until `ready`, or fails after five seconds. */
-async function until(ready: () => boolean, ms = 5000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!ready()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
-
-/** Refreshes until `done` holds or five seconds pass, as the app's half-second polling does. */
-async function refreshed(
-  id: string,
-  done: (change: Awaited<ReturnType<typeof Vault.refresh>>) => boolean,
-  ms = 5000,
-): Promise<Awaited<ReturnType<typeof Vault.refresh>>> {
-  const end = Date.now() + ms;
-  let change = await Vault.refresh(id);
-  while (!done(change) && Date.now() < end) {
-    await new Promise((r) => setTimeout(r, 50));
-    change = await Vault.refresh(id);
-  }
-  return change;
-}
 
 /** A vault state whose index is there. */
 async function loaded(file: string): Promise<VaultState> {
   const state = vaultFor(path.dirname(file), file);
-  await until(() => state.version() > 0);
+  await waitFor(() => state.version() > 0);
   return state;
 }
 
@@ -64,12 +50,12 @@ test("a vault nested below the open folder is found from the opened note", async
     await Vault.close(index.id);
 
     const state = vaultFor(dir, note);
-    await until(() => state.version() > 0);
+    await waitFor(() => state.version() > 0);
     expect(state.root).toBe(vault);
     expect(state.resolve("Note", null, note).path).toBe(path.join(vault, "Note.md"));
     state.release();
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -89,7 +75,7 @@ test("notes in different vaults under one window root get different sessions, al
   try {
     // Outside first, released, then the vault before its 500 ms timer fires.
     const outside = vaultFor(dir, outsideNote);
-    await until(() => outside.version() > 0);
+    await waitFor(() => outside.version() > 0);
     expect(outside.root).toBe(dir);
     expect(outside.resolve("Other", null, outsideNote).path).toBe(path.join(dir, "Other.md"));
     outside.release();
@@ -97,7 +83,7 @@ test("notes in different vaults under one window root get different sessions, al
     const inside = vaultFor(dir, vaultNote);
     expect(inside).not.toBe(outside);
     expect(inside.root).toBe(vault);
-    await until(() => inside.version() > 0);
+    await waitFor(() => inside.version() > 0);
     expect(inside.resolve("Note", null, vaultNote).path).toBe(path.join(vault, "Note.md"));
 
     // A second note in the same vault shares the session.
@@ -118,21 +104,21 @@ test("notes in different vaults under one window root get different sessions, al
     await fs.writeFile(path.join(dir2, "Other.md"), "# Other\n");
     try {
       const first = vaultFor(dir2, vault2Note);
-      await until(() => first.version() > 0);
+      await waitFor(() => first.version() > 0);
       expect(first.root).toBe(vault2);
       first.release();
 
       const second = vaultFor(dir2, outside2Note);
       expect(second).not.toBe(first);
       expect(second.root).toBe(dir2);
-      await until(() => second.version() > 0);
+      await waitFor(() => second.version() > 0);
       expect(second.resolve("Other", null, outside2Note).path).toBe(path.join(dir2, "Other.md"));
       second.release();
     } finally {
-      await rm(dir2);
+      await removeCopy(dir2);
     }
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -149,7 +135,7 @@ test("outside a vault, the open folder is indexed even when the note is in a sub
     expect(index.entries.some((e) => e.rel === "notes/Note.md")).toBe(true);
   } finally {
     await Vault.close(index.id);
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
 
@@ -213,10 +199,10 @@ test("the index follows files added while the folder is open", async () => {
   const index = await Vault.index(dir, "");
   try {
     await fs.writeFile(path.join(dir, "New Note.md"), "# New\n");
-    const change = await refreshed(index.id, (c) => c.entries.some((e) => e.rel === "New Note.md"));
+    const change = await refreshUntil(() => Vault.refresh(index.id), (c) => c.entries.some((e) => e.rel === "New Note.md"));
     expect(change.entries.some((e) => e.rel === "New Note.md")).toBe(true);
     await fs.unlink(path.join(dir, "New Note.md"));
-    const again = await refreshed(index.id, (c) => c.removed.includes("New Note.md"));
+    const again = await refreshUntil(() => Vault.refresh(index.id), (c) => c.removed.includes("New Note.md"));
     expect(again.removed).toContain("New Note.md");
   } finally {
     await Vault.close(index.id);
@@ -225,7 +211,7 @@ test("the index follows files added while the folder is open", async () => {
 });
 
 test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms", async () => {
-  const dir = path.join(WORK, `vault-20k-${Date.now()}`);
+  const dir = path.join(WORK, `vault-20k-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
   await fs.writeFile(path.join(dir, ".obsidian", "app.json"), JSON.stringify({ attachmentFolderPath: "attachments" }));
   const count = 20_000;
@@ -248,49 +234,26 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
     await Promise.all(writes);
   }
   try {
-    // A loaded test machine can double a wall-clock measurement: the fastest
-    // of ten full indexes is the one that shows the code's own cost. The
-    // machine is shared with other work, whose spikes last seconds, so one
-    // sample is not enough; an index under the budget stops at once.
-    let started = performance.now();
-    let index = await Vault.index(dir, "");
-    let elapsed = performance.now() - started;
-    for (let attempt = 1; attempt < 10 && elapsed >= 1000; attempt++) {
-      await Vault.close(index.id);
-      started = performance.now();
-      index = await Vault.index(dir, "");
-      elapsed = Math.min(elapsed, performance.now() - started);
-    }
-    console.log(`vault index: ${count} notes in ${elapsed.toFixed(1)} ms (best of 10)`);
-    expect(index.entries.length).toBe(count);
+    let index: Awaited<ReturnType<typeof Vault.index>> | undefined;
+    const indexed = await bestOf(async () => (index = await Vault.index(dir, "")), {
+      reset: async () => {
+        if (index) await Vault.close(index.id);
+      },
+    });
+    expect(index!.entries.length).toBe(count);
     // The budget the task sets.
-    expect(elapsed).toBeLessThan(1000);
+    expectWithinBudget(`vault index: ${count} notes`, indexed.ms, 1000);
 
-    const at = performance.now();
     const rounds = 1000;
-    for (let i = 0; i < rounds; i++) {
-      const target = Vault.resolve(index.id, `Note ${i * 17 % count}`, "", true);
-      if (!target.path) throw new Error("not found");
-    }
-    const per = (performance.now() - at) / rounds;
-    console.log(`vault resolve: ${per.toFixed(4)} ms per link`);
-    expect(per).toBeLessThan(1);
-    await Vault.close(index.id);
+    const resolved = await bestOf(() => {
+      for (let i = 0; i < rounds; i++) {
+        const target = Vault.resolve(index!.id, `Note ${i * 17 % count}`, "", true);
+        if (!target.path) throw new Error("not found");
+      }
+    });
+    expectWithinBudget("vault resolve, per link", resolved.ms / rounds, 1);
+    await Vault.close(index!.id);
   } finally {
-    await rm(dir);
+    await removeCopy(dir);
   }
 });
-
-/** Removes a test folder. */
-async function rm(dir: string): Promise<void> {
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  for (let i = 0; i < entries.length; i += 100) {
-    await Promise.all(
-      entries.slice(i, i + 100).map((e) => {
-        const p = path.join(dir, e.name);
-        return e.isDirectory() ? rm(p) : fs.unlink(p);
-      }),
-    );
-  }
-  await fs.rmdir(dir);
-}

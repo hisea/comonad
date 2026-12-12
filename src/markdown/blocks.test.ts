@@ -1,6 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { MARKDOWN_FIXTURE } from "../testing/testing";
+import { MARKDOWN_FIXTURE, test } from "../testing/testing";
 import { blockAtLine, followBlock, type MdBlock, splitMarkdown, sourceLines } from "./blocks";
 
 /** Each block as `kind start-end` (source lines from 0, inclusive). */

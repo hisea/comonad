@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   changedFolders,
   changesByPath,
@@ -12,6 +12,7 @@ import {
 } from "./changes";
 import { GitParse } from "comonad-native";
 import { type Git, type GitOutput, gitCwd } from "./git";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 // Output recorded from git 2.53 on a repository whose `app` folder has every
 // kind of change: a staged rename to a non-ASCII name with a space, a staged
@@ -312,14 +313,13 @@ test("2,000 changed files and 100,000 ls-files paths are parsed in under 100 ms"
   for (let i = 0; i < 2_000; i++) status += `1 .M N... 100644 100644 100644 a b src/file-${i}.ts\0`;
   let files = "";
   for (let i = 0; i < 100_000; i++) files += `src/feature-${i % 97}/File${i}.ts\0`;
-  const started = performance.now();
-  const changes = await parseStatus(status);
-  const listed = await GitParse.lsFiles(files);
-  const elapsed = performance.now() - started;
-  console.log(`git parse: 2,000 changes + 100,000 paths in ${elapsed.toFixed(1)} ms`);
-  expect(changes.length).toBe(2_000);
-  expect(listed.length).toBe(100_000);
-  expect(elapsed).toBeLessThan(100);
+  const { ms, result } = await bestOf(async () => ({
+    changes: await parseStatus(status),
+    listed: await GitParse.lsFiles(files),
+  }));
+  expect(result.changes.length).toBe(2_000);
+  expect(result.listed.length).toBe(100_000);
+  expectWithinBudget("git parse: 2,000 changes + 100,000 paths", ms, 100);
 });
 
 test("an unchanged changes read reuses the last result without parsing again", async () => {

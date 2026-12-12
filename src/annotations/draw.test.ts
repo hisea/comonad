@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   agentReply,
   annotationBlocks,
@@ -20,6 +20,7 @@ import {
   shownBy,
   STATUSES,
 } from "./model";
+import { test } from "../testing/testing";
 
 const TEXT = "fn main() {\n    let x = 1;\n\n    run(x);\n}\n";
 const LINES = TEXT.split("\n");

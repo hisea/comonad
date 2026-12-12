@@ -1,10 +1,10 @@
 // The application menu's Edit and Selection items belong to the window with
 // the keyboard focus, as its keys do: choosing one edits that window's file.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 

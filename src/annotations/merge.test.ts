@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { mergeAnnotations } from "./merge";
 import { type Annotation, createAnnotation } from "./model";
+import { test } from "../testing/testing";
 
 const TEXT = "a\nb\nc\nd\n";
 const note = (id: string, line: number): Annotation =>

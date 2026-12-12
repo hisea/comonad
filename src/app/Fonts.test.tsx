@@ -1,7 +1,16 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import {
+  copyFixture,
+  MARKDOWN_FIXTURE,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+} from "../testing/testing";
 
 // The fonts are stood in for, so the tests do not depend on this machine's.
 const INSTALLED = {
@@ -438,24 +447,33 @@ test("a 26,000-line file opens with custom fonts within the budget", async () =>
       (_, i) => `    let value_${i} = compute(${i}, "a fairly long line of text to search through");`,
     );
     await fs.writeFile(`${dir}/big.rs`, `fn main() {\n${lines.join("\n")}\n}\n`);
-    const app = await start(dir, data, {
-      fonts: {
-        code: { family: "Menlo", size: 15, lineHeight: 24, ligatures: false },
-        reading: { family: "Georgia", size: 18, lineHeight: 32, width: "wide" },
-        uiSize: 15,
-      },
-    });
+    const launch = () =>
+      start(dir, data, {
+        fonts: {
+          code: { family: "Menlo", size: 15, lineHeight: 24, ligatures: false },
+          reading: { family: "Georgia", size: 18, lineHeight: 32, width: "wide" },
+          uiSize: 15,
+        },
+      });
+    let app: Awaited<ReturnType<typeof launch>> | undefined;
     try {
-      const t0 = Date.now();
-      await app.press("text:big.rs");
-      await app.waitUntil(() => (app.value("id:code-editor") ?? "").length > 0);
-      const opened = Date.now() - t0;
-      console.log(`big.rs with custom fonts: editor shown ${opened} ms after the press`);
+      const opened = await bestOf(
+        async () => {
+          await app!.press("text:big.rs");
+          await app!.waitUntil(() => (app!.value("id:code-editor") ?? "").length > 0);
+        },
+        {
+          reset: async () => {
+            app?.dispose();
+            app = await launch();
+          },
+        },
+      );
       // The same bound as the zoom test: opening takes 0.1-0.2 s, and three
       // times the upper bound fails.
-      expect(opened).toBeLessThan(300);
+      expectWithinBudget("big.rs with custom fonts: editor shown after the press", opened.ms, 300);
     } finally {
-      app.dispose();
+      app?.dispose();
     }
   } finally {
     await removeCopy(dir);

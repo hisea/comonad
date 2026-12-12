@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // The image fixtures: one small file of each format the viewer shows.
 const IMAGES = decodeURIComponent(new URL("../../fixtures/images", import.meta.url).pathname);
@@ -42,7 +42,7 @@ test("each image format opens with its pixel size, file size and format in the h
   for (const fixture of FORMATS) {
     await app.press(`text:${fixture.file}`);
     await app.waitFor("id:image-view");
-    await app.waitUntil(() => app.texts().includes(fixture.pixels), { timeout: 2000 });
+    await app.waitUntil(() => app.texts().includes(fixture.pixels));
     expect(app.texts()).toContain(fixture.format);
     expect(app.shows("id:image-file-size")).toBe(true);
     expect(app.shows("id:code-editor")).toBe(false);
@@ -80,16 +80,16 @@ test("a replaced image reloads, and a deleted one shows the gone state", async (
   await app.waitUntil(() => app.texts().includes("64 × 64"));
 
   await fs.writeFile(file, await fs.readFile(path.join(dir, "sample-small.png")));
-  await app.waitUntil(() => app.texts().includes("32 × 32"), { timeout: 2000 });
+  await app.waitUntil(() => app.texts().includes("32 × 32"));
   await app.waitFor("label:Changed on disk: reloaded");
 
   await fs.unlink(file);
-  await app.waitFor("label:Deleted or renamed on disk: this image is gone", { timeout: 2000 });
+  await app.waitFor("label:Deleted or renamed on disk: this image is gone");
   await app.waitFor("id:image-gone");
   expect(app.texts()).toContain("Deleted or renamed on disk: this image is gone.");
 
   await fs.writeFile(file, original);
-  await app.waitFor("id:image-gone", { state: "gone", timeout: 2000 });
+  await app.waitFor("id:image-gone", { state: "gone" });
   await app.waitUntil(() => app.texts().includes("64 × 64"));
   await removeCopy(dir);
 });

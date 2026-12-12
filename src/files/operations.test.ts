@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import path from "path";
 import { copyName, nameProblem, pathForName, remapPath, stemLength } from "./operations";
+import { test } from "../testing/testing";
 
 test("a name says why it cannot be used", () => {
   expect(nameProblem("")).toBe("Enter a name.");
