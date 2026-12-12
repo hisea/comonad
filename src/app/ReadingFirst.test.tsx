@@ -98,6 +98,8 @@ test("one right sidebar view at a time, and choosing the open view's icon closes
   const app = await openFixture();
   await app.press("id:toggle-changes");
   await app.waitFor("id:changes-panel");
+  noText(app, ["Use", "Refresh", "Checkout…", "Open anyway", "Connect an agent"]);
+  for (const button of buttons(app, "changes-header")) expect(button.label).toBeTruthy();
 
   await app.press("id:toggle-search");
   await app.waitFor("id:search-files-panel");
@@ -112,6 +114,8 @@ test("one right sidebar view at a time, and choosing the open view's icon closes
   await app.press("id:sidebar-view:annotations");
   await app.waitFor("id:annotations-panel");
   await app.waitFor("id:changes-panel", { state: "gone" });
+  noText(app, ["Edit", "Save", "Connect an agent"]);
+  for (const button of buttons(app, "annotations-header")) expect(button.label).toBeTruthy();
   await app.press("id:sidebar-view:annotations");
   await app.waitFor("id:sidebar", { state: "gone" });
 
