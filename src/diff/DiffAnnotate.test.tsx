@@ -152,6 +152,26 @@ test("annotations made in the diff go to the store: the code view, the panel and
   await removeCopy(dir);
 });
 
+test("an annotation above the first line moves the diff gutter with it", async () => {
+  const { app, dir } = await openRepo("diff-origin-annotation", modified("src/main.rs"), blob("src/main.rs", "aaa1", MAIN_BASE));
+  await app.press("id:toggle-changes");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+
+  // The first line was replaced: a comment on the removed line grows the block above the new line 0.
+  await app.press("id:diff-removed-code:0");
+  await app.waitFor("id:selection-actions");
+  await app.press("id:annotate-comment");
+  await write(app, "First line note");
+  await app.waitFor("text:First line note");
+
+  const number = app.layout("id:diff-number:new:0");
+  const code = app.layout("text:/^[/][/] A small Rust file for Comonad's tests\\.$/");
+  expect(number && code).toBeTruthy();
+  expect(Math.abs(number!.y - code!.y)).toBeLessThanOrEqual(1);
+  await removeCopy(dir);
+});
+
 test("an annotation on unchanged lines collapsed in the diff shows: its lines are expanded", async () => {
   // A change near the end of a long file; the annotation is near its top, far from the change.
   const base = Array.from({ length: 400 }, (_, i) => `line ${i}`);

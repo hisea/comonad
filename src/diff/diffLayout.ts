@@ -33,6 +33,10 @@ export interface DiffRow {
 export interface DiffRowTable {
   rows: DiffRow[];
   height: number;
+  /** The first text row at or after each row, or -1; `topLineAt` reads it instead of scanning a removed block. */
+  nextText: number[];
+  /** The last text row, or -1. */
+  lastText: number;
 }
 
 /** A row inside a block, at its offset from the block's top. */
@@ -148,7 +152,17 @@ export function buildRowTable(input: RowTableInput): DiffRowTable {
   }
   // A block past the text's last line was clamped to its last line above; a
   // text with no rows at all still has the editor's one empty row.
-  return { rows, height: top };
+  const nextText = new Array<number>(rows.length).fill(-1);
+  let next = -1;
+  let lastText = -1;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].kind !== "removed") {
+      next = i;
+      if (lastText < 0) lastText = i;
+    }
+    nextText[i] = next;
+  }
+  return { rows, height: top, nextText, lastText };
 }
 
 /** The first row whose bottom is past `at`, by binary search. */
@@ -224,13 +238,9 @@ export function plainBlock(block: EditorBlock): RowBlock {
 
 /** The first text line at or below `top` in a row table (a removed row steps to its new line). */
 export function topLineAt(table: DiffRowTable, top: number, fallback = 0): number {
-  for (let i = firstRowAt(table, top); i < table.rows.length; i++) {
-    if (table.rows[i].kind !== "removed") return table.rows[i].line;
-  }
-  if (top >= table.height) {
-    for (let i = table.rows.length - 1; i >= 0; i--) {
-      if (table.rows[i].kind !== "removed") return table.rows[i].line;
-    }
-  }
+  const at = firstRowAt(table, top);
+  const index = at < table.nextText.length ? table.nextText[at] : -1;
+  if (index >= 0) return table.rows[index].line;
+  if (top >= table.height && table.lastText >= 0) return table.rows[table.lastText].line;
   return table.rows[0]?.line ?? fallback;
 }

@@ -4,6 +4,7 @@
 // this file draws the rows it hands back and runs the chosen action.
 
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { Picker } from "comonad-native";
 import path from "path";
@@ -386,7 +387,7 @@ export function LocationPicker(props: {
             when={failure() === ""}
             else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{failure()}</Text>}
           >
-            <Scroll class="max-h-[380px]">
+            <Scroll scrollbar={themedScrollbar()} class="max-h-[380px]">
               <View testID="location-results" class="py-1">
                 <Each of={display()} key={(item) => (item.row ? `${item.row.kind}:${item.row.key}` : `header:${item.header}`)}>
                   {(item) => {

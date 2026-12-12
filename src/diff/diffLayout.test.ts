@@ -88,6 +88,34 @@ test("removed rows and their annotations fill a block above the next new line", 
   expect(blockAt(8, 8)).toEqual({ line: 7, placement: "below" });
 });
 
+test("the line at the top of a 20,000-row removed block is found without scanning it", () => {
+  const table = buildRowTable({
+    side: "new",
+    lines: 21_000,
+    empty: false,
+    folds: [],
+    regions: [],
+    blocks: [removedRows(hunk(0, 0, 20_000, 1_000, 1_000), [], () => 0, 10, 21_000)],
+    lineHeight: 10,
+    numbers: (line) => ({ oldNumber: null, newNumber: line + 1 }),
+  });
+  const removed = table.rows.filter((row) => row.removed);
+  expect(removed.length).toBe(20_000);
+
+  let elapsed = Infinity;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const started = performance.now();
+    for (let i = 0; i < 2_000; i++) {
+      const row = removed[(i * 7_919) % removed.length];
+      expect(topLineAt(table, row.top)).toBe(1_000);
+    }
+    elapsed = Math.min(elapsed, performance.now() - started);
+    if (elapsed < 100) break;
+  }
+  console.log(`diff topLineAt: 2000 calls inside a 20,000-row removed block in ${elapsed.toFixed(1)} ms (best of 5)`);
+  expect([elapsed < 100]).toEqual([true]);
+});
+
 test("visible rows come from a binary search, not the whole table", () => {
   const table = buildRowTable({
     side: "new",
