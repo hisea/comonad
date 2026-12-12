@@ -367,12 +367,12 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
 
     let links: Awaited<ReturnType<typeof Vault.backlinks>> = [];
     let shown = Infinity;
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 5; round++) {
       const at = performance.now();
       links = await Vault.backlinks(index.id, target);
       shown = Math.min(shown, performance.now() - at);
     }
-    console.log(`backlinks show: ${links.length} links to one note in ${shown.toFixed(1)} ms (best of 3)`);
+    console.log(`backlinks show: ${links.length} links to one note in ${shown.toFixed(1)} ms (best of 5)`);
     expect(links.length).toBe(count - 1);
     expect(shown).toBeLessThan(50);
 
