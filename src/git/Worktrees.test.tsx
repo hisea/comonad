@@ -160,6 +160,7 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.waitFor("id:branch-banner", { timeout: 15000 });
   expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
   await app.waitFor("id:location-read-only");
+  await app.waitFor("id:file-tree >> text:src");
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:file-tree >> text:main.txt");
   await app.press("id:file-tree >> text:main.txt");
