@@ -250,7 +250,9 @@ pub(crate) fn span(doc: &Document, start: usize, end: usize) -> Span {
 /// Each selection moved; one with nowhere to go stays.
 fn moved(doc: &Document, movement: Move, selections: &[u32]) -> Vec<Span> {
     selections
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|s| {
             let start = doc.offset(s[0], s[1]);
             let end = doc.offset(s[2], s[3]);

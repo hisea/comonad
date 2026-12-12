@@ -304,10 +304,12 @@ fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String
         let (_mode, kind, id, size) = (fields.next(), fields.next(), fields.next(), fields.next());
         let path = String::from_utf8_lossy(&record[tab + 1..]).into_owned();
         let small = size.and_then(|s| s.parse::<u64>().ok()).is_some_and(|s| s <= MAX_FILE_BYTES);
-        if kind == Some("blob") && small && lang::for_path(&path).is_some() {
-            if let Some(id) = id {
-                files.push((path, id.to_owned()));
-            }
+        if kind == Some("blob")
+            && small
+            && lang::for_path(&path).is_some()
+            && let Some(id) = id
+        {
+            files.push((path, id.to_owned()));
         }
         if files.len() >= MAX_FILES {
             break;
@@ -636,8 +638,11 @@ fn reference_hits(path: &str, doc: &Document, name: &str) -> Vec<ReferenceHit> {
         .collect()
 }
 
-fn indexes() -> &'static Mutex<HashMap<String, Arc<Mutex<Option<Index>>>>> {
-    static INDEXES: OnceLock<Mutex<HashMap<String, Arc<Mutex<Option<Index>>>>>> = OnceLock::new();
+/// The indexes by id; `None` while one is being built.
+type Indexes = Mutex<HashMap<String, Arc<Mutex<Option<Index>>>>>;
+
+fn indexes() -> &'static Indexes {
+    static INDEXES: OnceLock<Indexes> = OnceLock::new();
     INDEXES.get_or_init(Default::default)
 }
 

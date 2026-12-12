@@ -331,7 +331,7 @@ impl<'a> Locals<'a> {
         // The nearest definition before the name, in the innermost scope that
         // has one; else a later one (a hoisted name).
         for &index in &holding {
-            if let Some(def) = defined(index).filter(|def| def.start_byte() <= at).last() {
+            if let Some(def) = defined(index).rfind(|def| def.start_byte() <= at) {
                 return Some((def, self.scopes[index]));
             }
         }

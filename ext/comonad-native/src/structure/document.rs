@@ -244,10 +244,10 @@ impl Document {
                 (head.to_owned(), node.start_byte(), node.start_byte() + head.len())
             }
         };
-        if kind == "impl" {
-            if let Some(implemented) = node.child_by_field_name("trait") {
-                label = format!("{} for {label}", &self.text[implemented.byte_range()]);
-            }
+        if kind == "impl"
+            && let Some(implemented) = node.child_by_field_name("trait")
+        {
+            label = format!("{} for {label}", &self.text[implemented.byte_range()]);
         }
         if kind == "element" {
             label = self.element_label(node, label);
@@ -531,7 +531,7 @@ mod timing {
             let typical = keys[keys.len() / 2];
             assert!(typical.as_millis() < 5, "{path}: re-parsed in {keys:?}");
 
-            text.insert_str(0, "\n");
+            text.insert(0, '\n');
             let next = text.clone();
             let started = Instant::now();
             doc.update(next).unwrap();
