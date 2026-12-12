@@ -116,6 +116,9 @@ test("one right sidebar view at a time, and choosing the open view's icon closes
   await app.waitFor("id:changes-panel", { state: "gone" });
   noText(app, ["Edit", "Save", "Connect an agent"]);
   for (const button of buttons(app, "annotations-header")) expect(button.label).toBeTruthy();
+  await app.hover("id:connect-agent");
+  await app.wait(400);
+  expect(app.texts().some((text) => text === "Connect an agent")).toBe(true);
   await app.press("id:sidebar-view:annotations");
   await app.waitFor("id:sidebar", { state: "gone" });
 
@@ -260,6 +263,10 @@ test("the file header is breadcrumbs and a state dot; a file opens with no text 
   await app.press("text:notes.txt");
   await app.waitFor("id:code-editor");
   noText(app, OLD_TEXT_BUTTONS);
+  for (const button of buttons(app, "file-header")) expect(button.label).toBeTruthy();
+  await app.hover("id:toggle-edit");
+  await app.wait(400);
+  expect(app.texts().some((text) => text === `Edit ${keymap.label("mod+shift+e")}`)).toBe(true);
   expect(app.shows("id:file-header")).toBe(true);
   expect(app.accessibility("id:status:inStep")?.label).toBe("In step with the disk");
 
