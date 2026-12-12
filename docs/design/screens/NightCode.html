@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Read code with Changes · Night</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#6fb3a9}a:hover{color:#8fc7be}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.ib{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.tr{height:26px;display:flex;align-items:center;gap:6px;font-size:13px;border-radius:5px;padding-right:8px}
+.cl{display:block;height:22px;line-height:22px;white-space:pre}
+.cl b{display:inline-block;font-weight:400;width:44px;text-align:right;padding-right:20px;color:#7d8593;flex:none}
+.ch{display:flex;align-items:center;gap:8px;height:28px;padding:0 12px 0 14px;font-size:13px}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#14171c;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#e6e8eb;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;background:#0b0d10;border-bottom:1px solid #1f232a">
+    <div style="display:flex;gap:8px;margin-right:10px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:50%;background:#e0796b"></span><span style="width:12px;height:12px;border-radius:50%;background:#e3b45a"></span><span style="width:12px;height:12px;border-radius:50%;background:#8fba6a"></span></div>
+    <button class="ib" aria-label="Hide files" style="background:#1c2027"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+    <button aria-label="Switch branch or worktree" style="display:flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 9px;border-radius:7px;border:1px solid #232831;background:#14171c">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>
+      <span style="font-size:13px;font-weight:600">work/T-0062</span>
+      <span style="font-size:13px;color:#8b93a1">comonad · worktree</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
+    <div style="display:flex;gap:2px;margin-left:6px">
+      <button class="ib" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button class="ib" aria-label="Forward"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5260" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div style="flex:1"></div>
+    <button class="ib" aria-label="Changes" style="background:#1b2b2b"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6fb3a9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M12 10v6M9 13h6"/></svg></button>
+    <button class="ib" aria-label="Search in files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg></button>
+    <button class="ib" aria-label="Links"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button>
+    <button class="ib" aria-label="Annotations"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>
+    <span style="width:1px;height:18px;background:#232831;margin:0 4px"></span>
+    <button class="ib" aria-label="Focus mode"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <nav aria-label="Files" style="width:248px;flex:none;background:#101318;border-right:1px solid #1f232a;padding:8px 6px;box-sizing:border-box;display:flex;flex-direction:column;gap:1px">
+      <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#8b93a1;padding:4px 10px 8px">t-0062-worktree-switch-lag</div>
+      <div class="tr" style="padding-left:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#727b88" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>ext<span style="flex:1"></span><span style="width:6px;height:6px;border-radius:50%;background:#fbbf24"></span></div>
+      <div class="tr" style="padding-left:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#727b88" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>comonad-native/src</div>
+      <div class="tr" style="padding-left:56px;background:#1b2b2b;font-weight:500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c2ad92" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="12" cy="15" r="2.5"/></svg>git.rs<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+      <div class="tr" style="padding-left:56px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c2ad92" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="12" cy="15" r="2.5"/></svg>picker.rs<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+      <div class="tr" style="padding-left:56px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c2ad92" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="12" cy="15" r="2.5"/></svg>scope.rs</div>
+      <div class="tr" style="padding-left:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#727b88" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>src<span style="flex:1"></span><span style="width:6px;height:6px;border-radius:50%;background:#fbbf24"></span></div>
+      <div class="tr" style="padding-left:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9db5c4" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>App.tsx<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+      <div class="tr" style="padding-left:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8fc9a8" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>WorktreeLag.test.tsx<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#6ee7b7">A</span></div>
+      <div class="tr" style="padding-left:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9db5c4" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>folderTrail.ts</div>
+      <div class="tr" style="padding-left:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16h6M9 19h3"/></svg>README.md<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+    </nav>
+    <main style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div style="height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 20px;border-bottom:1px solid #1c2027">
+        <span style="font-size:12px;color:#8b93a1">ext / comonad-native / src /</span><h1 style="margin:0;font-size:13px;font-weight:600">git.rs</h1>
+        <span style="font-size:11px;font-weight:600;color:#fbbf24;margin-left:4px">Modified</span>
+        <span style="flex:1"></span>
+        <button class="ib" aria-label="Outline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+        <button class="ib" aria-label="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3bac5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+      </div>
+      <div style="flex:1;overflow:hidden;padding:14px 0;font-family:'JetBrains Mono',monospace;font-size:13px;position:relative">
+        <div class="cl"><b>176</b><span style="color:#8b93a1;font-style:italic">/// Drops every cached entry for this worktree. No git, no disk:</span></div>
+        <div class="cl"><b>177</b><span style="color:#8b93a1;font-style:italic">/// keys were resolved when the entry was stored.</span></div>
+        <div class="cl"><b>178</b><span style="color:#c4b5fd">pub fn</span> <span style="color:#7dd3fc">forget</span>(&amp;<span style="color:#c4b5fd">self</span>, path: &amp;<span style="color:#93c5fd">str</span>) {</div>
+        <div class="cl" style="background:#122b23"><b style="color:#6ee7b7">179</b>    <span style="color:#c4b5fd">let</span> key = <span style="color:#7dd3fc">normalize</span>(path);<span style="position:absolute;left:0;width:3px;height:22px;background:#6ee7b7"></span></div>
+        <div class="cl" style="background:#122b23"><b style="color:#6ee7b7">180</b>    <span style="color:#c4b5fd">let mut</span> cache = <span style="color:#c4b5fd">self</span>.cache.<span style="color:#7dd3fc">lock</span>();<span style="position:absolute;left:0;width:3px;height:22px;background:#6ee7b7"></span></div>
+        <div class="cl"><b>181</b>    cache.<span style="color:#7dd3fc">retain</span>(|_, e| e.worktree != key &amp;&amp; e.common_dir != key);</div>
+        <div class="cl"><b>182</b>}</div>
+        <div class="cl"><b>183</b></div>
+        <div class="cl"><b>184</b><span style="color:#c4b5fd">fn</span> <span style="color:#7dd3fc">normalize</span>(path: &amp;<span style="color:#93c5fd">str</span>) -&gt; <span style="color:#93c5fd">String</span> {</div>
+        <div class="cl"><b>185</b>    path.<span style="color:#7dd3fc">trim_end_matches</span>(<span style="color:#a7f3d0">'/'</span>).<span style="color:#7dd3fc">to_owned</span>()</div>
+        <div class="cl"><b>186</b>}</div>
+        <div class="cl"><b>187</b></div>
+        <div class="cl"><b>188</b><span style="color:#c4b5fd">pub fn</span> <span style="color:#7dd3fc">overview</span>(&amp;<span style="color:#c4b5fd">self</span>, dir: &amp;<span style="color:#93c5fd">Path</span>) -&gt; <span style="color:#93c5fd">Result</span>&lt;<span style="color:#93c5fd">Overview</span>&gt; {</div>
+        <div class="cl"><b>189</b>    <span style="color:#c4b5fd">if let</span> <span style="color:#93c5fd">Some</span>(hit) = <span style="color:#c4b5fd">self</span>.<span style="color:#7dd3fc">cached</span>(dir) {</div>
+        <div class="cl"><b>190</b>        <span style="color:#c4b5fd">return</span> <span style="color:#93c5fd">Ok</span>(hit);</div>
+        <div class="cl"><b>191</b>    }</div>
+        <div class="cl" style="background:#2e1b1d;height:auto;padding:2px 0"><b style="color:#fca5a5">−</b><span style="color:#fca5a5;opacity:.85">    let refs = self.branches(dir)?; // ran twice on an unborn repo</span></div>
+        <div class="cl" style="background:#122b23"><b style="color:#6ee7b7">192</b>    <span style="color:#c4b5fd">let</span> refs = <span style="color:#c4b5fd">self</span>.<span style="color:#7dd3fc">refs_once</span>(dir)?;</div>
+        <div class="cl"><b>193</b>    <span style="color:#93c5fd">Ok</span>(<span style="color:#93c5fd">Overview</span>::<span style="color:#7dd3fc">from</span>(refs))</div>
+        <div class="cl"><b>194</b>}</div>
+      </div>
+    </main>
+    <aside aria-label="Changes" style="width:300px;flex:none;background:#181c22;border-left:1px solid #1f232a;display:flex;flex-direction:column">
+      <div style="height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid #1f232a">
+        <span style="font-size:13px;font-weight:600">Changes</span><span style="font-size:12px;color:#8b93a1">7 files</span><span style="flex:1"></span>
+        <button class="ib" aria-label="Close sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <button aria-label="Compare against" style="height:34px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 14px;border-bottom:1px solid #1f232a;font-size:12px;text-align:left">
+        <span style="color:#8b93a1">Against</span><span style="font-weight:500">main</span><span style="color:#8b93a1">· merge base 4161332</span><span style="flex:1"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+      <div style="padding:8px 0;display:flex;flex-direction:column">
+        <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#8b93a1;padding:6px 14px">ext/comonad-native/src</div>
+        <div class="ch" style="background:#1b2b2b"><span style="flex:1">git.rs</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+38</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#fca5a5">−12</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+        <div class="ch"><span style="flex:1">picker.rs</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+91</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#fca5a5">−40</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+        <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#8b93a1;padding:12px 14px 6px">src</div>
+        <div class="ch"><span style="flex:1">App.tsx</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+54</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#fca5a5">−31</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+        <div class="ch"><span style="flex:1">WorktreeLag.test.tsx</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+212</span><span style="width:12px;font-size:11px;font-weight:600;color:#6ee7b7">A</span></div>
+        <div class="ch"><span style="flex:1">app/folderTrail.ts</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+9</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#fca5a5">−3</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+        <div class="ch"><span style="flex:1;color:#8b93a1;text-decoration:line-through">git/oldCache.ts</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#fca5a5">−66</span><span style="width:12px;font-size:11px;font-weight:600;color:#fca5a5">D</span></div>
+        <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#8b93a1;padding:12px 14px 6px">Root</div>
+        <div class="ch"><span style="flex:1">README.md</span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#6ee7b7">+4</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+      </div>
+      <div style="flex:1"></div>
+      <div style="border-top:1px solid #1f232a;padding:10px 14px;font-size:12px;color:#8b93a1;display:flex;justify-content:space-between"><span>3 commits ahead of main</span><span style="font-family:'JetBrains Mono',monospace">+409 −152</span></div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

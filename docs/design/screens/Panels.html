@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Right sidebar views · Night</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#6fb3a9}a:hover{color:#8fc7be}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.ib{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.pn{width:300px;height:760px;flex:none;background:#181c22;border:1px solid #1f232a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.hd{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid #1f232a}
+.cap{font-size:12px;font-weight:500;color:#8b93a1}
+.mono{font-family:'JetBrains Mono',monospace;font-size:12px}
+</style>
+</helmet>
+<div style="width:1360px;height:800px;box-sizing:border-box;background:#0b0d10;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#e6e8eb;display:flex;gap:40px;padding:20px">
+  <section class="pn" aria-label="Search in files">
+    <div class="hd"><span style="font-size:13px;font-weight:600">Search</span><span style="font-size:12px;color:#8b93a1">38 in 9 files</span><span style="flex:1"></span><button class="ib" aria-label="Close sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid #1f232a">
+      <label style="display:flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 9px;border-radius:7px;background:#101318;border:1px solid #6fb3a9">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+        <input aria-label="Search" value="rankPaths" style="flex:1;min-width:0;background:none;border:0;color:#e6e8eb;font:13px Inter,sans-serif;outline:none">
+        <button aria-label="Match case" style="width:22px;height:22px;border-radius:4px;font-size:11px;color:#8b93a1">Aa</button>
+        <button aria-label="Whole word" style="width:22px;height:22px;border-radius:4px;font-size:11px;color:#e6f2ef;background:#2c5f59;font-weight:600">ab</button>
+        <button aria-label="Regular expression" style="width:22px;height:22px;border-radius:4px;font-size:11px;color:#8b93a1">.*</button>
+      </label>
+      <div style="display:flex;gap:6px"><input aria-label="Include" placeholder="Include: src/**" style="flex:1;min-width:0;height:26px;box-sizing:border-box;padding:0 8px;border-radius:6px;background:#101318;border:1px solid #232831;color:#e6e8eb;font:12px Inter,sans-serif"><input aria-label="Exclude" placeholder="Exclude" style="flex:1;min-width:0;height:26px;box-sizing:border-box;padding:0 8px;border-radius:6px;background:#101318;border:1px solid #232831;color:#e6e8eb;font:12px Inter,sans-serif"></div>
+    </div>
+    <div style="padding:6px 0;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:6px;padding:6px 12px;font-size:13px;font-weight:500"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>pathRank.ts<span style="color:#8b93a1;font-size:12px;font-weight:400">src/search</span><span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">3</span></div>
+      <div class="mono" style="display:flex;gap:10px;padding:4px 12px 4px 30px;background:#1b2b2b"><span style="color:#7d8593;width:22px;text-align:right">4</span><span>export function <mark style="background:#6fb3a94d;color:#e6e8eb">rankPaths</mark>(</span></div>
+      <div class="mono" style="display:flex;gap:10px;padding:4px 12px 4px 30px"><span style="color:#7d8593;width:22px;text-align:right">31</span><span>return <mark style="background:#6fb3a922;color:#e6e8eb">rankPaths</mark>(q, all)</span></div>
+      <div class="mono" style="display:flex;gap:10px;padding:4px 12px 4px 30px"><span style="color:#7d8593;width:22px;text-align:right">48</span><span>// <mark style="background:#6fb3a922;color:#e6e8eb">rankPaths</mark> is pure</span></div>
+      <div style="display:flex;align-items:center;gap:6px;padding:10px 12px 6px;font-size:13px;font-weight:500"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>QuickOpen.tsx<span style="color:#8b93a1;font-size:12px;font-weight:400">src/app</span><span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">2</span></div>
+      <div class="mono" style="display:flex;gap:10px;padding:4px 12px 4px 30px"><span style="color:#7d8593;width:22px;text-align:right">12</span><span>import { <mark style="background:#6fb3a922;color:#e6e8eb">rankPaths</mark> }</span></div>
+      <div class="mono" style="display:flex;gap:10px;padding:4px 12px 4px 30px"><span style="color:#7d8593;width:22px;text-align:right">88</span><span>const hits = <mark style="background:#6fb3a922;color:#e6e8eb">rankPaths</mark>(</span></div>
+      <div style="display:flex;align-items:center;gap:6px;padding:10px 12px 6px;font-size:13px;font-weight:500;color:#b3bac5"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>pathRank.test.ts<span style="color:#8b93a1;font-size:12px;font-weight:400">src/search</span><span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">31</span></div>
+      <div style="display:flex;align-items:center;gap:6px;padding:6px 12px;font-size:13px;font-weight:500;color:#b3bac5"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>README.md<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">2</span></div>
+    </div>
+    <div style="flex:1"></div>
+    <div style="padding:10px 14px;border-top:1px solid #1f232a;font-size:12px;color:#8b93a1">Folder search finds; replace works in one file (⌥⌘F).</div>
+  </section>
+  <section class="pn" aria-label="Annotations">
+    <div class="hd"><span style="font-size:13px;font-weight:600">Annotations</span><span style="font-size:12px;color:#8b93a1">2 pending</span><span style="flex:1"></span><button class="ib" aria-label="Close sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <button aria-label="Annotations of main, change scope" title="main · 4161332" style="height:34px;flex:none;display:flex;align-items:center;gap:7px;padding:0 12px 0 14px;border-bottom:1px solid #1f232a;font-size:12px;text-align:left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg><span style="font-weight:500">main</span><span style="color:#8b93a1">4161332</span><span style="flex:1"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px 8px 14px;border-bottom:1px solid #1f232a">
+      <button title="⌘⇧C" style="display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;background:#2c5f59;color:#e6f2ef;font-size:12px;font-weight:600"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e6f2ef" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="12" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg>Copy for agent</button>
+      <span style="flex:1"></span>
+      <div role="group" aria-label="Filter" style="display:flex;gap:2px;padding:2px;border-radius:6px;background:#101318;font-size:12px"><button style="padding:3px 8px;border-radius:4px;background:#2b313a">Pending</button><button style="padding:3px 8px;border-radius:4px;color:#8b93a1">Done</button><button style="padding:3px 8px;border-radius:4px;color:#8b93a1">All</button></div>
+    </div>
+    <div style="padding:6px 0">
+      <div style="padding:8px 14px 4px;font-size:12px;color:#8b93a1;display:flex;gap:6px"><span style="color:#e6e8eb;font-weight:500">pathRank.ts</span><span>src/search</span></div>
+      <div style="margin:4px 10px;padding:9px 10px;border-radius:8px;background:#1c2027;display:flex;flex-direction:column;gap:4px"><div style="font-size:12px;color:#8b93a1"><span style="color:#e6e8eb;font-weight:600">Question</span> · line 7</div><div style="font-size:13px;line-height:1.5">Could the previous query's survivors be reused when the new query only extends it?</div></div>
+      <div style="padding:10px 14px 4px;font-size:12px;color:#8b93a1;display:flex;gap:6px"><span style="color:#e6e8eb;font-weight:500">pathRank.test.ts</span><span>src/search</span></div>
+      <div style="margin:4px 10px;padding:9px 10px;border-radius:8px;background:#1c2027;display:flex;flex-direction:column;gap:4px"><div style="font-size:12px;color:#8b93a1"><span style="color:#e6e8eb;font-weight:600">Change request</span> · lines 10–14</div><div style="font-size:13px;line-height:1.5">Twelve near-identical cases. A table-driven test would read better.</div></div>
+      <div style="padding:14px 14px 4px" class="cap">Sent to agent · 1</div>
+      <div style="margin:4px 10px;padding:9px 10px;border-radius:8px;border:1px solid #232831;display:flex;flex-direction:column;gap:4px;opacity:.75"><div style="font-size:12px;color:#8b93a1"><span style="color:#e6e8eb;font-weight:600">Comment</span> · App.tsx line 1203 · sent 14:02</div><div style="font-size:13px;line-height:1.5">open() returns true even when showFile drops the request.</div></div>
+    </div>
+  </section>
+  <section class="pn" aria-label="Changes">
+    <div class="hd"><span style="font-size:13px;font-weight:600">Changes</span><span style="font-size:12px;color:#8b93a1">4 files</span><span style="flex:1"></span><button class="ib" aria-label="Close sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <button aria-label="Compare against" style="height:34px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 14px;border-bottom:1px solid #1f232a;font-size:12px;text-align:left;background:#1c2027"><span style="color:#8b93a1">Against</span><span style="font-weight:500">Head</span><span style="color:#8b93a1">· uncommitted</span><span style="flex:1"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 15 5-5 5 5"/></svg></button>
+    <div role="menu" style="margin:6px 8px;border:1px solid #2b313a;border-radius:8px;background:#1c2027;padding:4px;box-shadow:0 12px 28px rgba(0,0,0,.45)">
+      <div role="menuitem" style="display:flex;gap:8px;padding:7px 8px;border-radius:5px;background:#1b2b2b;font-size:13px"><span style="flex:1">HEAD · uncommitted</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6fb3a9" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div>
+      <div role="menuitem" style="display:flex;gap:8px;padding:7px 8px;font-size:13px"><span style="flex:1">main · merge base</span><span style="color:#8b93a1;font-size:12px">4161332</span></div>
+      <div role="menuitem" style="display:flex;gap:8px;padding:7px 8px;font-size:13px"><span style="flex:1">Last commit</span><span style="color:#8b93a1;font-size:12px">a383725</span></div>
+      <div style="height:1px;background:#2b313a;margin:4px 0"></div>
+      <div role="menuitem" style="display:flex;gap:8px;padding:7px 8px;font-size:13px;color:#b3bac5"><span style="flex:1">A branch or commit…</span></div>
+    </div>
+    <div style="padding:4px 0;display:flex;flex-direction:column;opacity:.55">
+      <div class="cap" style="padding:6px 14px">src</div>
+      <div style="display:flex;gap:8px;padding:5px 12px 5px 14px;font-size:13px"><span style="flex:1">App.tsx</span><span class="mono" style="font-size:11px;color:#6ee7b7">+12</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+      <div style="display:flex;gap:8px;padding:5px 12px 5px 14px;font-size:13px"><span style="flex:1">files/FileTree.tsx</span><span class="mono" style="font-size:11px;color:#6ee7b7">+3</span><span style="width:12px;font-size:11px;font-weight:600;color:#fbbf24">M</span></div>
+    </div>
+    <div style="flex:1"></div>
+    <div style="margin:12px;padding:12px;border-radius:8px;border:1px dashed #2b313a;font-size:12px;line-height:1.5;color:#8b93a1">Empty state, for comparison: <span style="color:#e6e8eb">No changes against HEAD.</span> The compare row stays, so another base is one click away.</div>
+  </section>
+  <section class="pn" aria-label="Links in a code file">
+    <div class="hd"><span style="font-size:13px;font-weight:600">Links</span><span style="font-size:12px;color:#8b93a1">pathRank.ts</span><span style="flex:1"></span><button class="ib" aria-label="Close sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b93a1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div style="padding:10px 0 6px">
+      <div class="cap" style="padding:4px 14px 6px">Outline</div>
+      <div style="display:flex;gap:8px;align-items:center;padding:5px 14px;font-size:13px;background:#1b2b2b"><span class="mono" style="font-size:10px;color:#7dd3fc;width:14px">fn</span>rankPaths<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">4</span></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:5px 14px;font-size:13px"><span class="mono" style="font-size:10px;color:#93c5fd;width:14px">T</span>Ranked<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">15</span></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:5px 14px 5px 36px;font-size:13px;color:#b3bac5">path<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">16</span></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:5px 14px 5px 36px;font-size:13px;color:#b3bac5">score<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">17</span></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:5px 14px;font-size:13px"><span class="mono" style="font-size:10px;color:#fbbf24;width:14px">c</span>max_results<span style="flex:1"></span><span style="font-size:12px;color:#8b93a1">21</span></div>
+    </div>
+    <div style="padding:10px 0 6px;border-top:1px solid #1f232a">
+      <div class="cap" style="padding:4px 14px 6px;display:flex"><span style="flex:1">REFERENCES TO rankPaths</span><span>4</span></div>
+      <div style="padding:6px 14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px">QuickOpen.tsx<span style="color:#8b93a1;font-size:12px"> · 88</span></span><span class="mono" style="color:#b3bac5;font-size:11px">const hits = rankPaths(query, files)</span></div>
+      <div style="padding:6px 14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px">SearchPanel.tsx<span style="color:#8b93a1;font-size:12px"> · 140</span></span><span class="mono" style="color:#b3bac5;font-size:11px">rankPaths(q, paths).slice(0, 50)</span></div>
+      <div style="padding:6px 14px;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px">pathRank.test.ts<span style="color:#8b93a1;font-size:12px"> · 3 uses</span></span></div>
+    </div>
+    <div style="padding:10px 0 6px;border-top:1px solid #1f232a">
+      <div class="cap" style="padding:4px 14px 6px">Mentioned in notes</div>
+      <div style="padding:6px 14px;font-size:13px">docs/decisions.md<span style="color:#8b93a1;font-size:12px"> · Quick Open ranking</span></div>
+    </div>
+    <div style="flex:1"></div>
+    <div style="padding:10px 14px;border-top:1px solid #1f232a;font-size:12px;color:#8b93a1">By name, from tree-sitter. No language server.</div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
