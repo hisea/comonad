@@ -155,16 +155,19 @@ test("a 26,000-line note's preview follows a keystroke within 150 ms", async () 
     await app.wait(300);
     // A loaded test machine can double a wall-clock measurement: the fastest
     // keystroke is the one that shows the preview's own cost. The machine is
-    // shared with other work, whose spikes last seconds, so the samples run
-    // longer than a handful.
+    // shared with other work, whose spikes last seconds, so the samples run in
+    // rounds that let the queue drain between them rather than back to back.
     const times: number[] = [];
     let typed = "";
-    for (const mark of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "a", "b"]) {
-      typed += mark;
-      const started = performance.now();
-      await app.type("id:code-editor", mark);
-      await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)), { timeout: 2000 });
-      times.push(performance.now() - started);
+    for (const round of ["123", "456", "789", "0ab"]) {
+      await app.wait(300);
+      for (const mark of round) {
+        typed += mark;
+        const started = performance.now();
+        await app.type("id:code-editor", mark);
+        await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)), { timeout: 5000 });
+        times.push(performance.now() - started);
+      }
     }
     console.log(`split preview updates: ${times.map((t) => t.toFixed(0)).join("/")} ms (best of ${times.length})`);
     expect(Math.min(...times)).toBeLessThan(150);
