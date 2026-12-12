@@ -36,6 +36,7 @@ function fakeVault(notes: Record<string, string>): VaultState {
     unlinked: async () => [],
     text: () => null,
     load: async () => null,
+    refresh: () => {},
     dispose: () => {},
     release: () => {},
   };

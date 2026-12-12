@@ -33,6 +33,8 @@ export interface AppSettings {
   highlighter: Highlighter;
   /** The code, reading and UI fonts. */
   fonts: FontSettings;
+  /** Ask before deleting a file or folder in the tree. */
+  confirmDelete: boolean;
   /** A new line keeps the indentation, and indents after an opening bracket. */
   autoIndent: boolean;
   /** Brackets and quotes close as they are typed. */
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: "system",
   highlighter: "giallo",
   fonts: DEFAULT_FONTS,
+  confirmDelete: true,
   autoIndent: true,
   autoClose: true,
   keymap: "vscode",
@@ -118,6 +121,11 @@ export function fontSettings(): FontSettings {
   return current().fonts;
 }
 
+/** Whether deleting asks first (reactive). */
+export function confirmDelete(): boolean {
+  return current().confirmDelete;
+}
+
 /** Where the settings file is: beside nsh's storage in the app's data directory. */
 export function settingsFile(): string | null {
   const dir = storeDir();
@@ -168,16 +176,25 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
   const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
   const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
+  const confirm =
+    value.confirmDelete === undefined
+      ? DEFAULT_SETTINGS.confirmDelete
+      : typeof value.confirmDelete === "boolean"
+        ? value.confirmDelete
+        : null;
   const map = value.keymap === undefined ? DEFAULT_SETTINGS.keymap : readBaseKeymap(value.keymap);
   const indent = value.autoIndent === undefined ? DEFAULT_SETTINGS.autoIndent : readBoolean(value.autoIndent);
   const close = value.autoClose === undefined ? DEFAULT_SETTINGS.autoClose : readBoolean(value.autoClose);
-  if (theme === null || mode === null || code === null || map === null || indent === null || close === null) return null;
+  if (theme === null || mode === null || code === null || confirm === null || map === null || indent === null || close === null) {
+    return null;
+  }
   return {
     settings: {
       theme,
       appearance: mode,
       highlighter: code,
       fonts: readFonts(value.fonts),
+      confirmDelete: confirm,
       autoIndent: indent,
       autoClose: close,
       keymap: map,
@@ -286,6 +303,7 @@ function fileContent(next: AppSettings): string {
       appearance: next.appearance,
       highlighter: next.highlighter,
       fonts: next.fonts,
+      confirmDelete: next.confirmDelete,
       autoIndent: next.autoIndent,
       autoClose: next.autoClose,
       keymap: next.keymap,
@@ -320,6 +338,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     next.theme === current().theme &&
     next.appearance === current().appearance &&
     next.highlighter === current().highlighter &&
+    next.confirmDelete === current().confirmDelete &&
     next.autoIndent === current().autoIndent &&
     next.autoClose === current().autoClose &&
     next.keymap === current().keymap &&
@@ -387,4 +406,9 @@ export function setReadingFont(patch: Partial<ReadingFont>): void {
 export function setUiFontSize(size: number): void {
   const fonts = current().fonts;
   change({ fonts: { ...fonts, uiSize: size } }, true);
+}
+
+/** Asks before deleting in the tree, or not. */
+export function setConfirmDelete(on: boolean): void {
+  change({ confirmDelete: on }, true);
 }

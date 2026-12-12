@@ -1,5 +1,5 @@
 import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
-import { Button, Tooltip } from "nsh/base";
+import { AlertDialog, Button, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
@@ -31,6 +31,7 @@ import {
   fontSettings,
   loadSettings,
   setCodeFont,
+  confirmDelete,
   settingsNotice,
   settingsOpen,
   toggleLightDark,
@@ -43,7 +44,7 @@ import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readC
 import { folderAnnotations } from "./annotations/folder";
 import { branchScope, resolveScope, scopeKey } from "./annotations/scope";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
-import { absoluteIn } from "./annotations/paths";
+import { absoluteIn, relativeTo } from "./annotations/paths";
 import { agentConfig } from "./annotations/connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./code/CodeView";
 import { DiagramEngineView } from "./markdown/Diagram";
@@ -75,7 +76,7 @@ import {
   keybindingsNotice,
   loadKeybindings,
 } from "./keybindings/store";
-import { FileTree } from "./files/FileTree";
+import { FileTree, type TreeRequest } from "./files/FileTree";
 import { QuickOpen } from "./search/QuickOpen";
 import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
@@ -88,6 +89,19 @@ import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { FolderMemory, folderNavigation } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
+import {
+  canRestoreFromTrash,
+  copyName,
+  createFile as createFileOnDisk,
+  createFolder as createFolderOnDisk,
+  deleteEntry,
+  duplicateEntry,
+  isAtOrUnder,
+  remapPath,
+  renameEntry,
+  restoreEntry,
+  revealEntry,
+} from "./files/operations";
 import { loadZoom, zoomIn, zoomLevel, zoomNotice } from "./app/zoom";
 import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
@@ -191,6 +205,7 @@ function defaultSettingsText(): string {
       appearance: d.appearance,
       highlighter: d.highlighter,
       fonts: d.fonts,
+      confirmDelete: d.confirmDelete,
       autoIndent: d.autoIndent,
       autoClose: d.autoClose,
       keymap: d.keymap,
@@ -475,6 +490,13 @@ function FolderView(props: {
     props.titleState.set(null);
   });
   const openFile = signal<string | null>(null);
+  // The tree's file operations: what it asks for by a palette command, and
+  // the count that makes it read the disk again at once after one.
+  const treeRequest = signal<TreeRequest | null>(null);
+  const treeRevision = signal(0);
+  let treeAsk = 0;
+  // The last file operation each, for mod+z in the tree.
+  let fileUndo: (() => Promise<string | null>)[] = [];
   // This window's reading layout: the tree and sidebar widths, whether they
   // are open, and focus mode. Its folder remembers the sidebar's view.
   const layout = windowLayout(props.windowId);
@@ -1120,6 +1142,213 @@ function FolderView(props: {
     return true;
   };
 
+  /** Reads the tree again now, after an operation. */
+  const refreshAfterFileOp = () => {
+    treeRevision.update((n) => n + 1);
+    backlinks.refresh();
+  };
+
+  /**
+   * Follows a rename or move the app made: open sessions, where each file was
+   * left, recent files and back/forward, annotations, the open file and the
+   * trees of the vault all name the new path.
+   */
+  const followMove = (from: string, to: string) => {
+    const previousOpen = openFile();
+    const previousLine = activeSession()?.topLine() ?? 0;
+    sessions.relocate(from, to);
+    memory.relocate(from, to);
+    const fromRelative = relativeTo(props.path, from);
+    const toRelative = relativeTo(props.path, to);
+    if (fromRelative !== null && toRelative !== null) notes.movePath(fromRelative, toRelative);
+    const nextOpen = previousOpen ? remapPath(previousOpen, from, to) : null;
+    if (nextOpen && nextOpen !== previousOpen) batch(() => openFile.set(nextOpen));
+    const current = openFile();
+    if (current) props.trail.update(props.path, current, activeSession()?.topLine() ?? previousLine);
+    refreshAfterFileOp();
+  };
+
+  /** Renames or moves an entry, and remembers the reverse for mod+z in the tree. */
+  const applyRename = async (from: string, to: string, remember = true): Promise<string | null> => {
+    const error = await renameEntry(props.path, from, to);
+    if (error) return error;
+    followMove(from, to);
+    if (remember) {
+      fileUndo.push(async () => {
+        const undone = await applyRename(to, from, false);
+        if (!undone) showNotice(`Undid the move of ${path.basename(to)}`);
+        return undone;
+      });
+    }
+    return null;
+  };
+
+  /** Creates a file and opens it in edit mode, as New File does. */
+  const createNewFile = async (file: string): Promise<string | null> => {
+    const error = await createFileOnDisk(props.path, file);
+    if (error) return error;
+    const session = sessions.open(file);
+    await session.open.check();
+    showFile(file);
+    session.setEditable(true);
+    fileUndo.push(async () => {
+      const undone = await removeForUndo(file);
+      if (!undone) showNotice(`Undid the new file ${path.basename(file)}`);
+      return undone;
+    });
+    refreshAfterFileOp();
+    return null;
+  };
+
+  /** Creates a folder, as New Folder does. */
+  const createNewFolder = async (folder: string): Promise<string | null> => {
+    const error = await createFolderOnDisk(props.path, folder);
+    if (error) return error;
+    fileUndo.push(async () => {
+      const undone = await removeForUndo(folder);
+      if (!undone) showNotice(`Undid the new folder ${path.basename(folder)}`);
+      return undone;
+    });
+    refreshAfterFileOp();
+    return null;
+  };
+
+  /** Copies an entry to `target`, as Duplicate does. */
+  const duplicateTree = async (from: string, target: string): Promise<string | null> => {
+    const error = await duplicateEntry(props.path, from, target);
+    if (error) return error;
+    fileUndo.push(async () => {
+      const undone = await removeForUndo(target);
+      if (!undone) showNotice(`Undid the copy of ${path.basename(from)}`);
+      return undone;
+    });
+    refreshAfterFileOp();
+    return null;
+  };
+
+  /** Duplicates the open file beside itself (the palette's Duplicate File). */
+  const duplicateOpenFile = async () => {
+    const file = openFile();
+    if (!file) return;
+    const dir = path.dirname(file);
+    let isFolder = false;
+    try {
+      isFolder = (await fs.stat(file)).isDirectory();
+    } catch {
+      isFolder = false;
+    }
+    let names: string[] = [];
+    try {
+      names = await fs.readdir(dir);
+    } catch {
+      names = [];
+    }
+    const target = path.join(dir, copyName(path.basename(file), isFolder, names));
+    const error = await duplicateTree(file, target);
+    showNotice(error ?? `Duplicated as ${path.basename(target)}`);
+  };
+
+  /**
+   * Deletes an entry to the system trash, after the confirmation that names
+   * it (and any unsaved changes it holds). Undo puts it back where the
+   * platform's trash can; otherwise mod+z says it cannot.
+   */
+  const removeTree = async (
+    target: string,
+    options: { confirm: boolean; undoable: boolean } = { confirm: true, undoable: true },
+  ): Promise<{ error: string | null; cancelled?: boolean }> => {
+    const name = path.basename(target);
+    const affected = sessions.all().filter((session) => isAtOrUnder(session.file, target));
+    const unsaved = affected.filter((session) => session.unsaved());
+    // A file with unsaved changes always asks, even when deleting asks nothing.
+    if ((options.confirm && confirmDelete()) || unsaved.length > 0) {
+      const changes =
+        unsaved.length === 0
+          ? ""
+          : unsaved.length === 1
+            ? ` ${path.basename(unsaved[0].file)} has unsaved changes that will be lost.`
+            : ` ${unsaved.length} files with unsaved changes will lose them.`;
+      const noRestore = canRestoreFromTrash() ? "" : " This platform's trash cannot put it back from Comonad.";
+      const { action } = await AlertDialog.show({
+        title: `Delete ${name}?`,
+        description: `${changes} It goes to the system trash.${noRestore}`,
+        actions: [
+          { id: "cancel", label: "Cancel", role: "cancel" },
+          { id: "delete", label: "Delete", role: "destructive" },
+        ],
+        closeOnEscape: true,
+      });
+      if (action !== "delete") return { error: null, cancelled: true };
+    }
+    const result = await deleteEntry(props.path, target);
+    if (result.error) return { error: result.error };
+    for (const session of affected) session.dispose();
+    const shown = openFile();
+    if (shown && isAtOrUnder(shown, target)) {
+      batch(() => {
+        openFile.set(null);
+        diffPath.set(null);
+      });
+    }
+    if (options.undoable) {
+      fileUndo.push(async () => {
+        const error = await restoreEntry(props.path, target, result.trashId);
+        if (!error) {
+          refreshAfterFileOp();
+          showNotice(`Restored ${name}`);
+        }
+        return error;
+      });
+    }
+    refreshAfterFileOp();
+    return { error: null };
+  };
+
+  /** Takes a new or copied entry back, for that operation's undo. */
+  const removeForUndo = async (target: string): Promise<string | null> => {
+    const result = await removeTree(target, { confirm: false, undoable: false });
+    if (result.cancelled) return "Nothing was deleted.";
+    return result.error;
+  };
+
+  /** mod+z in the tree: the last file operation, undone. */
+  const undoFileOperation = async (): Promise<string | null> => {
+    const entry = fileUndo.pop();
+    if (!entry) return "Nothing to undo.";
+    const error = await entry();
+    if (error) fileUndo.push(entry);
+    return error;
+  };
+
+  /** Copies the selected entry's path, absolute or from the folder. */
+  const copyTreePath = (target: string, relative: boolean) => {
+    const text = relative ? relativeTo(props.path, target) ?? target : target;
+    void Clipboard.writeText(text);
+    showNotice(`Copied ${text}`);
+  };
+
+  /** Shows the selected entry in the system's file manager. */
+  const revealTree = async (target: string) => {
+    const error = await revealEntry(target);
+    if (error) showNotice(error);
+  };
+
+  /** Asks the tree for an inline name for a palette command. */
+  const askTree = (kind: TreeRequest["kind"]) => {
+    layout.treeOpen.set(true);
+    const file = openFile();
+    const dir = file ? path.dirname(file) : props.path;
+    treeRequest.set({ kind, dir, ...(kind === "rename" && file ? { path: file } : {}), n: ++treeAsk });
+  };
+
+  /** Deletes the open file (the palette's Delete File). */
+  const deleteOpenFile = async () => {
+    const file = openFile();
+    if (!file) return;
+    const result = await removeTree(file);
+    if (result.error) showNotice(result.error);
+  };
+
   // The file a cross-file link opened, until its heading's line is known: the
   // history entry moves there instead of keeping the top line the file opened at.
   let awaitingAnchor: string | null = null;
@@ -1387,6 +1616,34 @@ function FolderView(props: {
         run: () => openPalette("line"),
       },
       {
+        id: "file.new",
+        title: "New File",
+        category: "File",
+        when: () => browsing() === null,
+        run: () => askTree("new-file"),
+      },
+      {
+        id: "file.rename",
+        title: "Rename File",
+        category: "File",
+        when: () => browsing() === null && openFile() !== null,
+        run: () => askTree("rename"),
+      },
+      {
+        id: "file.duplicate",
+        title: "Duplicate File",
+        category: "File",
+        when: () => browsing() === null && openFile() !== null,
+        run: () => void duplicateOpenFile(),
+      },
+      {
+        id: "file.delete",
+        title: "Delete File",
+        category: "File",
+        when: () => browsing() === null && openFile() !== null,
+        run: () => void deleteOpenFile(),
+      },
+      {
         id: "file.reveal",
         title: "Reveal Open File in Tree",
         category: "File",
@@ -1634,7 +1891,19 @@ function FolderView(props: {
                         : undefined
                     }
                     watch={browsing() === null}
+                    scope={props.windowId}
                     onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
+                    request={treeRequest()}
+                    revision={treeRevision()}
+                    onCreateFile={createNewFile}
+                    onCreateFolder={createNewFolder}
+                    onRename={applyRename}
+                    onMove={applyRename}
+                    onDuplicate={duplicateTree}
+                    onDelete={(target) => removeTree(target)}
+                    onUndo={undoFileOperation}
+                    onCopyPath={copyTreePath}
+                    onReveal={(target) => void revealTree(target)}
                   />
                 )}
               </Each>

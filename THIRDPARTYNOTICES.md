@@ -102,6 +102,9 @@ The license texts follow the component list. This file and
 | ipnet | 2.12.3 | crate | MIT OR Apache-2.0 | https://crates.io/crates/ipnet/2.12.3 |
 | itertools | 0.11.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/itertools/0.11.0 |
 | itoa | 1.0.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/itoa/1.0.19 |
+| jiff | 1.1.1 | crate | Unlicense OR MIT | https://crates.io/crates/jiff/1.1.1 |
+| jiff-core | 1.1.1 | crate | Unlicense OR MIT | https://crates.io/crates/jiff-core/1.1.1 |
+| jiff-static | 1.1.1 | crate | Unlicense OR MIT | https://crates.io/crates/jiff-static/1.1.1 |
 | jobserver | 0.1.35 | crate | MIT OR Apache-2.0 | https://crates.io/crates/jobserver/0.1.35 |
 | kqueue | 1.2.1 | crate | MIT | https://crates.io/crates/kqueue/1.2.1 |
 | kqueue-sys | 1.1.2 | crate | MIT | https://crates.io/crates/kqueue-sys/1.1.2 |
@@ -125,8 +128,11 @@ The license texts follow the component list. This file and
 | nsh-macros | 0.9.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.9.0 |
 | nucleo-matcher | 0.3.1 | crate | MPL-2.0 | https://crates.io/crates/nucleo-matcher/0.3.1 |
 | num-traits | 0.2.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19 |
+| objc2 | 0.6.5 | crate | MIT | https://crates.io/crates/objc2/0.6.5 |
 | objc2-core-foundation | 0.3.2 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-core-foundation/0.3.2 |
 | objc2-core-services | 0.3.2 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-core-services/0.3.2 |
+| objc2-encode | 4.1.0 | crate | MIT | https://crates.io/crates/objc2-encode/4.1.0 |
+| objc2-foundation | 0.3.2 | crate | MIT | https://crates.io/crates/objc2-foundation/0.3.2 |
 | once_cell | 1.21.4 | crate | MIT OR Apache-2.0 | https://crates.io/crates/once_cell/1.21.4 |
 | ordered-float | 5.5.1 | crate | MIT | https://crates.io/crates/ordered-float/5.5.1 |
 | papaya | 0.2.5 | crate | MIT | https://crates.io/crates/papaya/0.2.5 |
@@ -134,6 +140,8 @@ The license texts follow the component list. This file and
 | pin-project-lite | 0.2.19 | crate | Apache-2.0 OR MIT | https://crates.io/crates/pin-project-lite/0.2.19 |
 | pkg-config | 0.3.34 | crate | MIT OR Apache-2.0 | https://crates.io/crates/pkg-config/0.3.34 |
 | png | 0.18.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/png/0.18.1 |
+| portable-atomic | 1.15.0 | crate | Apache-2.0 OR MIT | https://crates.io/crates/portable-atomic/1.15.0 |
+| portable-atomic-util | 0.2.8 | crate | Apache-2.0 OR MIT | https://crates.io/crates/portable-atomic-util/0.2.8 |
 | potential_utf | 0.1.6 | crate | Unicode-3.0 | https://crates.io/crates/potential_utf/0.1.6 |
 | proc-macro2 | 1.0.107 | crate | MIT OR Apache-2.0 | https://crates.io/crates/proc-macro2/1.0.107 |
 | pxfm | 0.1.30 | crate | BSD-3-Clause OR Apache-2.0 | https://crates.io/crates/pxfm/0.1.30 |
@@ -181,6 +189,7 @@ The license texts follow the component list. This file and
 | toml_datetime | 0.6.11 | crate | MIT OR Apache-2.0 | https://crates.io/crates/toml_datetime/0.6.11 |
 | toml_edit | 0.22.27 | crate | MIT OR Apache-2.0 | https://crates.io/crates/toml_edit/0.22.27 |
 | toml_write | 0.1.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/toml_write/0.1.2 |
+| trash | 5.4.0 | crate | MIT | https://crates.io/crates/trash/5.4.0 |
 | triomphe | 0.1.17 | crate | MIT OR Apache-2.0 | https://crates.io/crates/triomphe/0.1.17 |
 | typenum | 1.20.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/typenum/1.20.1 |
 | unicode-ident | 1.0.27 | crate | (MIT OR Apache-2.0) AND Unicode-3.0 | https://crates.io/crates/unicode-ident/1.0.27 |
@@ -189,16 +198,27 @@ The license texts follow the component list. This file and
 | unicode-segmentation | 1.14.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/unicode-segmentation/1.14.0 |
 | unicode-width | 0.2.3 | crate | MIT OR Apache-2.0 | https://crates.io/crates/unicode-width/0.2.3 |
 | url | 2.5.9 | crate | MIT OR Apache-2.0 | https://crates.io/crates/url/2.5.9 |
+| urlencoding | 2.1.3 | crate | MIT | https://crates.io/crates/urlencoding/2.1.3 |
 | utf8_iter | 1.1.0 | crate | Apache-2.0 OR MIT | https://crates.io/crates/utf8_iter/1.1.0 |
 | utf_types | 1.0.0 | crate | Apache-2.0 OR MIT | https://crates.io/crates/utf_types/1.0.0 |
 | version_check | 0.9.5 | crate | MIT/Apache-2.0 | https://crates.io/crates/version_check/0.9.5 |
 | walkdir | 2.5.1 | crate | Unlicense/MIT | https://crates.io/crates/walkdir/2.5.1 |
 | wasi | 0.11.1+wasi-snapshot-preview1 | crate | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1 |
 | winapi-util | 0.1.11 | crate | Unlicense OR MIT | https://crates.io/crates/winapi-util/0.1.11 |
+| windows | 0.62.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows/0.62.2 |
+| windows-collections | 0.3.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-collections/0.3.2 |
+| windows-core | 0.62.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-core/0.62.2 |
+| windows-future | 0.3.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-future/0.3.2 |
+| windows-implement | 0.60.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-implement/0.60.2 |
+| windows-interface | 0.59.3 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-interface/0.59.3 |
 | windows-link | 0.101.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-link/0.101.0 |
 | windows-link | 0.2.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-link/0.2.1 |
+| windows-numerics | 0.3.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-numerics/0.3.1 |
+| windows-result | 0.4.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-result/0.4.1 |
+| windows-strings | 0.5.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-strings/0.5.1 |
 | windows-sys | 0.101.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.101.0 |
 | windows-sys | 0.61.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.61.2 |
+| windows-threading | 0.2.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/windows-threading/0.2.1 |
 | winnow | 0.7.15 | crate | MIT | https://crates.io/crates/winnow/0.7.15 |
 | winx | 0.36.5 | crate | Apache-2.0 WITH LLVM-exception | https://crates.io/crates/winx/0.36.5 |
 | writeable | 0.6.4 | crate | Unicode-3.0 | https://crates.io/crates/writeable/0.6.4 |
@@ -8278,7 +8298,28 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Apache License 2.0 (118)
+### MIT License (118)
+
+```text
+Copyright 2019 Artúr Barnabás Kovács
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Apache License 2.0 (119)
 
 ```text
                               Apache License
@@ -8484,7 +8525,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### MIT License (119)
+### MIT License (120)
 
 ```text
 MIT License
@@ -8516,13 +8557,13 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Other license (LICENSE) (120)
+### Other license (LICENSE) (121)
 
 ```text
 MIT OR Apache-2.0
 ```
 
-### Apache License 2.0 (121)
+### Apache License 2.0 (122)
 
 ```text
                               Apache License
@@ -8728,7 +8769,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### MIT License (122)
+### MIT License (123)
 
 ```text
 The MIT License (MIT)
@@ -8754,7 +8795,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Unicode License v3 (123)
+### Unicode License v3 (124)
 
 ```text
 UNICODE LICENSE V3
@@ -8798,7 +8839,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### Apache License 2.0 (124)
+### Apache License 2.0 (125)
 
 ```text
                                  Apache License
@@ -9004,7 +9045,7 @@ authorization of the copyright holder.
    limitations under the License.
 ```
 
-### MIT License (125)
+### MIT License (126)
 
 ```text
 Copyright (c) 2015 The Rust Project Developers
@@ -9034,7 +9075,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Unicode License v3 (126)
+### Unicode License v3 (127)
 
 ```text
 UNICODE LICENSE V3
@@ -9078,7 +9119,32 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### MIT License (127)
+### MIT License (128)
+
+```text
+© 2016 Bertram Truong
+© 2021 Kornel Lesiński
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### MIT License (129)
 
 ```text
 The MIT License (MIT)
@@ -9102,7 +9168,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Apache License 2.0 (128)
+### Apache License 2.0 (130)
 
 ```text
                                  Apache License
@@ -9308,7 +9374,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    limitations under the License.
 ```
 
-### MIT License (129)
+### MIT License (131)
 
 ```text
     MIT License
@@ -9334,7 +9400,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     SOFTWARE
 ```
 
-### MIT License (130)
+### MIT License (132)
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining
@@ -9357,7 +9423,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (131)
+### MIT License (133)
 
 ```text
 Boost Software License - Version 1.0 - August 17th, 2003
@@ -9385,7 +9451,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### zlib License (132)
+### zlib License (134)
 
 ```text
 (C) 2024 Trifecta Tech Foundation 
@@ -9409,7 +9475,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### BSD 3-Clause License (133)
+### BSD 3-Clause License (135)
 
 ```text
 BSD 3-Clause License
@@ -9442,7 +9508,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### BSD 2-Clause License (134)
+### BSD 2-Clause License (136)
 
 ```text
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
@@ -9476,7 +9542,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### BSD 3-Clause License (135)
+### BSD 3-Clause License (137)
 
 ```text
 The auto-generated bindings are under the 3-clause BSD license:
@@ -9513,7 +9579,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### MIT License (136)
+### MIT License (138)
 
 ```text
 MIT License
@@ -9539,7 +9605,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (137)
+### MIT License (139)
 
 ```text
 MIT License
@@ -9566,7 +9632,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (138)
+### MIT License (140)
 
 ```text
 The MIT License (MIT)
@@ -9592,7 +9658,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (139)
+### MIT License (141)
 
 ```text
 The MIT License (MIT)
@@ -9605,7 +9671,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (140)
+### MIT License (142)
 
 ```text
 ISC License
@@ -9653,7 +9719,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Apache License 2.0 (141)
+### Apache License 2.0 (143)
 
 ```text
 Copyright 2022 - 2025 Zed Industries, Inc.

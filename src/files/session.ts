@@ -11,6 +11,7 @@ import { editorText, lineEnding, setUnsaved, withLineEnding } from "./edit";
 import { type FileState, fileState } from "./fileState";
 import { findSession, type FindSession } from "../code/FindBar";
 import { openFile, type OpenFile, type SaveResult } from "./openFile";
+import { remapPath } from "./operations";
 
 /** A caret or selection in the editor, lines and columns from 0. */
 export const NO_SELECTION: Range = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
@@ -75,11 +76,14 @@ export interface FileSession {
   discard(): void;
   /** Stops following the disk and forgets the session. */
   dispose(): void;
+  /** Follows the file at `next` after a rename or move, keeping its edits and history. */
+  relocate(next: string): void;
 }
 
 /** Opens `file` and keeps its state until it is disposed. */
-export function fileSession(file: string): FileSession {
-  const open = openFile(file);
+export function fileSession(initialFile: string): FileSession {
+  let filePath = initialFile;
+  const open = openFile(filePath);
   const buffer = signal<string | null>(null);
   const editable = signal(false);
   const mode = signal<MarkdownMode>("rendered");
@@ -257,11 +261,13 @@ export function fileSession(file: string): FileSession {
 
   // Every file with unsaved changes is known, whether shown or not.
   effect(() =>
-    setUnsaved(file, unsaved() ? { file, conflict: conflict(), gone: gone(), save, discard } : null),
+    setUnsaved(filePath, unsaved() ? { file: filePath, conflict: conflict(), gone: gone(), save, discard } : null),
   );
 
   return {
-    file,
+    get file() {
+      return filePath;
+    },
     open,
     buffer: () => buffer(),
     value: () => value(),
@@ -295,8 +301,18 @@ export function fileSession(file: string): FileSession {
     save,
     write: (how) => write(how),
     discard,
+    relocate(next: string) {
+      if (next === filePath) return;
+      const hadUnsaved = unsaved();
+      setUnsaved(filePath, null);
+      filePath = next;
+      open.relocate(next);
+      if (hadUnsaved) {
+        setUnsaved(filePath, { file: filePath, conflict: conflict(), gone: gone(), save, discard });
+      }
+    },
     dispose() {
-      setUnsaved(file, null);
+      setUnsaved(filePath, null);
       open.close();
     },
   };
@@ -314,6 +330,8 @@ export interface FileSessions {
   unsaved(): FileSession[];
   /** Closes every file and forgets them (the folder is closed). */
   dispose(): void;
+  /** Follows every session at or under `from` at `to` after a rename or move. */
+  relocate(from: string, to: string): void;
 }
 
 export function fileSessions(): FileSessions {
@@ -330,6 +348,15 @@ export function fileSessions(): FileSessions {
     get: (file) => map.get(file) ?? null,
     all: () => [...map.values()],
     unsaved: () => [...map.values()].filter((s) => s.unsaved()),
+    relocate(from, to) {
+      for (const [key, session] of [...map]) {
+        const next = remapPath(key, from, to);
+        if (next === key) continue;
+        map.delete(key);
+        session.relocate(next);
+        map.set(next, session);
+      }
+    },
     dispose() {
       for (const session of map.values()) session.dispose();
       map.clear();

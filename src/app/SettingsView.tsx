@@ -28,9 +28,11 @@ import {
   setBaseKeymap,
   setCodeFont,
   setHighlighter,
+  setConfirmDelete,
   setReadingFont,
   setThemeId,
   setUiFontSize,
+  settings,
   settingsFile,
   settingsNotice,
   settingsOpen,
@@ -560,6 +562,15 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
         <Text testID="settings-recent-value" class="text-(length:--text-sm) leading-[1.4286] text-foreground">
           {RECENT_FILES_VALUE}
         </Text>
+      );
+    case "confirmDelete":
+      return (
+        <SwitchField
+          testID="settings-confirm-delete"
+          label="Confirm before deleting"
+          value={settings().confirmDelete}
+          onChange={setConfirmDelete}
+        />
       );
     case "general.cli":
       return (
