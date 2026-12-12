@@ -54,7 +54,7 @@ import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
 import { highlighter, activeThemeId, autoClose, autoIndent, stickyHeader } from "../app/settings";
 import { Structure, type Span } from "comonad-native";
-import { StickyHeader, stickyScopes } from "../structure/StickyHeader";
+import { STICKY_LIMIT, StickyHeader, stickyScopes } from "../structure/StickyHeader";
 import { clearOpenStructure, fileStructure, type FileStructure, type Place, setOpenStructure } from "../structure/store";
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
@@ -875,7 +875,9 @@ function TextView(props: {
             setEditorFocus(props.scope, false);
           }}
           foldRanges={props.structure.folds() ? [...props.structure.folds()!] : null}
-          cursorSurroundingLines={pinned() > 0 ? pinned() + 1 : null}
+          // Keeps the caret clear of the sticky header. The margin does not
+          // follow the header's height: changing it can move the view.
+          cursorSurroundingLines={stickyHeader() && structured() ? STICKY_LIMIT : null}
           onDefinitionRequest={(e) => {
             if (!structured()) return;
             if (e.trigger !== "hover") {

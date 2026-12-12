@@ -38,6 +38,24 @@ function sameFolds(a: readonly FoldLines[] | null, b: readonly FoldLines[]): boo
   return a !== null && a.length === b.length && a.every((f, i) => f.startLine === b[i].startLine && f.endLine === b[i].endLine);
 }
 
+function sameSymbols(a: readonly OutlineSymbol[], b: readonly OutlineSymbol[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((s, i) => {
+      const t = b[i];
+      return (
+        s.name === t.name &&
+        s.kind === t.kind &&
+        s.line === t.line &&
+        s.column === t.column &&
+        s.startLine === t.startLine &&
+        s.endLine === t.endLine &&
+        s.depth === t.depth
+      );
+    })
+  );
+}
+
 /**
  * The structure of `file`, following `text()` until the calling component
  * goes. The first parse starts once the file is drawn, later ones after a
@@ -70,7 +88,8 @@ export function fileStructure(file: string, text: () => string, caret: () => Pla
     }
     const [nextSymbols, nextFolds] = await Promise.all([Structure.outline(session), Structure.folds(session)]);
     if (disposed || mine !== version) return;
-    symbols.set(nextSymbols);
+    // Most keystrokes change no definition: its readers are left alone.
+    if (!sameSymbols(untracked(symbols), nextSymbols)) symbols.set(nextSymbols);
     if (!sameFolds(untracked(folds), nextFolds)) folds.set(nextFolds);
   };
   const run = () => {
