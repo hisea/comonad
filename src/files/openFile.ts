@@ -36,6 +36,8 @@ export interface OpenFile {
   changedLines(): readonly LineChange[];
   /** Checks the disk now, as a poll does. */
   check(): Promise<void>;
+  /** Follows the same file now at `next`: a rename or move the app made, so its session stays. */
+  relocate(next: string): void;
   /**
    * Writes `text` over the file, as the user's save of edits made to
    * `base`, the text they started from: refused when the file is gone, when
@@ -125,7 +127,8 @@ function messageOf(e: unknown): string {
 }
 
 /** Opens `path` and follows it on disk until `close()`. */
-export function openFile(path: string, options: OpenFileOptions = {}): OpenFile {
+export function openFile(initial: string, options: OpenFileOptions = {}): OpenFile {
+  let path = initial;
   const pollMs = options.pollMs ?? 250;
   const noticeMs = options.noticeMs ?? 3000;
   const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
@@ -136,6 +139,9 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
   const changes = signal<readonly LineChange[]>([]);
 
   let seen: string | null = null;
+  // The file was just renamed or moved by the app: its new path has not been
+  // read yet, but its text is still the text the edits began from.
+  let relocated = false;
   let closed = false;
   let pollTimer: number | undefined;
   let noticeTimer: number | undefined;
@@ -167,6 +173,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
     const next = await readFileContent(path);
     if (closed) return;
     const before = content();
+    relocated = false;
     if (before === null || before.kind === "error") {
       // The first read, or the first since one failed: nothing to compare with.
       seen = sig;
@@ -276,8 +283,21 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
       const bom = shown.kind === "text" && shown.bom === true;
       let stats: { size: number; mtimeMs: number };
       try {
-        stats = await fs.stat(path);
-        if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
+        if (relocated) {
+          // A move just made: the destination must still hold the text the
+          // edits began from, or another program changed it before the next
+          // poll. The read's own size and mtime are what the writer checks,
+          // so a change during the read is a conflict rather than overwritten.
+          const moved = await readFileContent(path);
+          if (moved.kind !== "text" || moved.text !== base) return { kind: "conflict" };
+          stats = { size: moved.size ?? 0, mtimeMs: moved.mtimeMs ?? 0 };
+          if (stats.size === 0 && stats.mtimeMs === 0) return { kind: "conflict" };
+          seen = signature(stats);
+          relocated = false;
+        } else {
+          stats = await fs.stat(path);
+          if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
+        }
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
@@ -293,6 +313,7 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };
       }
+      relocated = false;
       return saved(text, bom, written);
     });
 
@@ -359,13 +380,28 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
   };
   void loop();
 
+  const relocate = (next: string) => {
+    if (next === path) return;
+    path = next;
+    // The next poll reads the file at its new path, even when its size and
+    // mtime are the same as the old one's.
+    seen = null;
+    relocated = true;
+    // A poll of the old path marked it gone just before the move: the session
+    // follows the file, with its edits unsaved rather than in conflict.
+    if (state() === "gone") state.set("inStep");
+  };
+
   return {
-    path,
+    get path() {
+      return path;
+    },
     state: () => state(),
     content: () => content(),
     text: () => textOf(content()),
     changedLines: () => changes(),
     check,
+    relocate,
     save,
     recreate,
     missing: isMissingFile,

@@ -27,6 +27,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
 - **Edit**: the editor's full command set with VS Code's keys — multiple carets, line moves, comments, folding, sort and transform, selection and subword moves — plus Go to Line (`ctrl+G`), auto-indent, auto-closing brackets, and keybindings the user can change in `keybindings.json`. Manual save only, with clear and timely status when the file on disk differs from what you see.
+- **Work with files in the tree**: New File and New Folder (a nested name such as `a/b/c.ts` creates the folders), Rename, Duplicate, Delete to the system trash, Move by dragging onto a folder, Copy Path, Copy Relative Path and Reveal in Finder/Explorer, from the context menu and VS Code's explorer keys. A new file opens in edit mode; a renamed or moved file keeps its place, unsaved edits and history, and its annotations move with it. `mod+z` in the tree undoes the last operation, including a delete where the platform's trash can put it back.
 
 ## Principles
 
@@ -102,11 +103,12 @@ differ from their defaults, and "Open settings.json" shows the file in the code 
 Close puts the folder, its tree and its open file back as they were.
 
 Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`,
-`highlighter`, `fonts` (the code, reading and interface fonts), `autoIndent`, `autoClose` and
-`keymap` (the base keymap, `vscode` or `vim`). Each change is written at once. An unreadable or
-invalid file falls back to the defaults with a quiet notice and is left untouched until the user
-changes a setting; editing the file by hand reloads the page, and a file that no longer parses
-shows the notice until a setting is changed.
+`highlighter`, `fonts` (the code, reading and interface fonts), `autoIndent`, `autoClose`,
+`keymap` (the base keymap, `vscode` or `vim`) and `confirmDelete` (whether deleting a file in the
+tree asks first). Each change is written at once. An unreadable or invalid file falls back to the
+defaults with a quiet notice and is left untouched until the user changes a setting; editing the
+file by hand reloads the page, and a file that no longer parses shows the notice until a setting
+is changed.
 
 ## Editing and shortcuts
 
