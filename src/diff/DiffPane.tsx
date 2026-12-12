@@ -13,6 +13,7 @@ import {
   TextView as RichText,
 } from "nsh/base";
 import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions } from "../annotations/Annotate";
+import { suppressCustomVerticalScrollbar } from "../app/scrollbars";
 import { anchor, anchorAll } from "../annotations/anchor";
 import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
@@ -159,6 +160,7 @@ export function DiffPane(props: {
   if (isImage(props.change.path)) {
     return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} newRev={props.newRev ?? undefined} newLabel={props.newLabel ?? undefined} />;
   }
+  effect(() => suppressCustomVerticalScrollbar());
   const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
   const bind = (list: Parameters<typeof bindCommands>[0]) => bindCommands(list, props.scope ?? "main");
   const layout = signal<"unified" | "split">("unified");

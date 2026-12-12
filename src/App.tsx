@@ -39,6 +39,7 @@ import {
   toggleLightDark,
 } from "./app/settings";
 import { loadInstalledFonts } from "./app/fonts";
+import { customVerticalScrollbarSuppressed } from "./app/scrollbars";
 import "./app/readingFonts";
 import { themeById, themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
@@ -2197,7 +2198,7 @@ effect(() => {
   Scrollbar.setTheme({
     mode: "hover",
     motion: { enter: 140, exit: 140, idle: 900 },
-    vertical: look,
+    vertical: customVerticalScrollbarSuppressed() ? null : look,
     horizontal: { ...look, class: "h-2 px-0.5 pb-0.5" },
   });
 });
