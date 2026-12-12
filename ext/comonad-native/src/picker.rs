@@ -174,6 +174,7 @@ impl Picker {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
+            dirty_reads: HashMap::new(),
         };
         let listing = PickerListing {
             state: "ok".to_owned(),
@@ -232,7 +233,13 @@ struct Session {
     /// The dirty counts read so far, so a keystroke never repeats `git status`
     /// for a worktree it already asked about.
     dirty: HashMap<String, u32>,
+    /// Reads in flight by worktree path: a query that needs one joins it.
+    dirty_reads: HashMap<String, DirtyRead>,
 }
+
+/// A running read of one worktree's dirty count. Overlapping queries share it
+/// and wait for it instead of running `git status` twice for one worktree.
+type DirtyRead = Arc<OnceLock<u32>>;
 
 /// Each picker's rows are behind a lock of their own: a query on a blocking
 /// thread never blocks another picker, nor `finish`, which only takes one out
@@ -281,6 +288,7 @@ fn begin(
     };
     let mut session = Session {
         dirty: HashMap::new(),
+        dirty_reads: HashMap::new(),
         overview,
         recent_worktrees,
         recent_branches,
@@ -306,7 +314,9 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
     };
     // The rows are built, and then the shown worktrees whose dirty count is
     // unknown are read, all outside the session's lock: `git status` on a big
-    // worktree must never block closing the picker or another keystroke.
+    // worktree must never block closing the picker or another keystroke. A
+    // query that overlaps this one is handed the same read (see `DirtyRead`)
+    // rather than starting a `git status` of its own.
     let (mut rows, todo) = {
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
         let rows = session.rows(query, agent_open, limit, false);
@@ -316,7 +326,7 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
     if !todo.is_empty() {
         let counts = read_dirty(&todo);
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
-        session.apply_dirty(&todo, &counts);
+        session.apply_dirty(&counts);
     }
     {
         let session = session.lock().unwrap_or_else(|e| e.into_inner());
@@ -325,16 +335,22 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
     rows
 }
 
-/// The dirty counts of `paths`, read in parallel.
-fn read_dirty(paths: &[String]) -> Vec<u32> {
+/// The dirty counts of `todo`, read in parallel. The first of two overlapping
+/// queries runs the `git status`; the other waits on the same cell for it.
+fn read_dirty(todo: &[(String, DirtyRead)]) -> Vec<(String, u32)> {
     std::thread::scope(|scope| {
-        let handles: Vec<_> = paths
+        let handles: Vec<_> = todo
             .iter()
-            .map(|path| scope.spawn(move || git::worktree_dirty(path)))
+            .map(|(path, cell)| {
+                scope.spawn(move || {
+                    let dirty = *cell.get_or_init(|| git::worktree_dirty(path));
+                    (path.clone(), dirty)
+                })
+            })
             .collect();
         handles
             .into_iter()
-            .map(|handle| handle.join().unwrap_or(0))
+            .filter_map(|handle| handle.join().ok())
             .collect()
     })
 }
@@ -420,28 +436,43 @@ impl Session {
     }
 
     /// The worktree rows drawn whose dirty count has not been read yet, and
-    /// which can have one.
-    fn dirty_to_read(&mut self, rows: &[PickerRow]) -> Vec<String> {
-        let mut todo: Vec<String> = Vec::new();
+    /// which can have one: the read already in flight for each, or a new one.
+    fn dirty_to_read(&mut self, rows: &[PickerRow]) -> Vec<(String, DirtyRead)> {
+        let mut todo: Vec<(String, DirtyRead)> = Vec::new();
         for row in rows.iter().filter(|row| row.kind == "worktree") {
-            if self.dirty.contains_key(&row.key) || todo.contains(&row.key) {
+            let path = row.key.clone();
+            if self.dirty.contains_key(&path) || todo.iter().any(|(asked, _)| asked == &path) {
                 continue;
             }
-            match self.overview.worktrees.iter().find(|w| w.path == row.key) {
-                Some(worktree) if !worktree.missing && !worktree.bare => todo.push(row.key.clone()),
-                _ => {
-                    self.dirty.insert(row.key.clone(), 0);
-                }
+            let eligible = self
+                .overview
+                .worktrees
+                .iter()
+                .find(|w| w.path == path)
+                .is_some_and(|worktree| !worktree.missing && !worktree.bare);
+            if !eligible {
+                self.dirty.insert(path, 0);
+                continue;
             }
+            let read = match self.dirty_reads.get(&path) {
+                Some(read) => Arc::clone(read),
+                None => {
+                    let read: DirtyRead = Arc::new(OnceLock::new());
+                    self.dirty_reads.insert(path.clone(), Arc::clone(&read));
+                    read
+                }
+            };
+            todo.push((path, read));
         }
         todo
     }
 
-    /// Keeps the counts read for `paths`, so no keystroke repeats `git status`
-    /// for a worktree it already asked about.
-    fn apply_dirty(&mut self, paths: &[String], counts: &[u32]) {
-        for (path, dirty) in paths.iter().zip(counts) {
+    /// Keeps the counts read for the worktrees, so no keystroke repeats `git
+    /// status` for a worktree it already asked about.
+    fn apply_dirty(&mut self, counts: &[(String, u32)]) {
+        for (path, dirty) in counts {
             self.dirty.insert(path.clone(), *dirty);
+            self.dirty_reads.remove(path);
             if let Some(worktree) = self
                 .overview
                 .worktrees
@@ -673,6 +704,80 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
+    /// A picker whose repository has two worktrees that can be read.
+    fn test_session() -> Session {
+        let worktree = |path: &str, current: bool| GitWorktree {
+            path: path.to_owned(),
+            branch: Some("main".to_owned()),
+            detached: false,
+            bare: false,
+            head: String::new(),
+            short: String::new(),
+            missing: false,
+            current,
+            prunable: String::new(),
+            dirty: 0,
+        };
+        Session {
+            overview: GitOverview {
+                state: "ok".to_owned(),
+                message: String::new(),
+                root: "/repo/main".to_owned(),
+                head: String::new(),
+                short: String::new(),
+                branch: Some("main".to_owned()),
+                detached: false,
+                worktrees: vec![
+                    worktree("/repo/main", true),
+                    worktree("/repo/.operad-worktrees/agent-0", false),
+                ],
+                branches: vec![fixture_branch()],
+                remotes: Vec::new(),
+            },
+            recent_worktrees: Vec::new(),
+            recent_branches: Vec::new(),
+            recent_remotes: Vec::new(),
+            dirty: HashMap::new(),
+            dirty_reads: HashMap::new(),
+        }
+    }
+
+    /// Two queries whose dirty-count reads overlap must join one read per
+    /// worktree: a keystroke while the first query waits must not start a
+    /// second `git status` of the same worktree.
+    #[test]
+    fn overlapping_queries_share_one_dirty_read() {
+        let mut session = test_session();
+        let rows = session.rows("", true, 50, false);
+        let first = session.dirty_to_read(&rows);
+        let second = session.dirty_to_read(&rows);
+        assert_eq!(first.len(), 2);
+        assert_eq!(second.len(), first.len());
+        for ((path, read), (again_path, again)) in first.iter().zip(second.iter()) {
+            assert_eq!(path, again_path);
+            assert!(
+                Arc::ptr_eq(read, again),
+                "a second `git status` of {path} was started"
+            );
+        }
+        // What the read answers is kept: the next query reads nothing again.
+        let counts: Vec<(String, u32)> = first
+            .iter()
+            .map(|(path, read)| {
+                let _ = read.set(2);
+                (path.clone(), 2)
+            })
+            .collect();
+        session.apply_dirty(&counts);
+        let mut rows = session.rows("", true, 50, false);
+        session.fill_row_dirty(&mut rows);
+        assert!(rows
+            .iter()
+            .filter(|row| row.kind == "worktree")
+            .all(|row| row.dirty == 2));
+        assert!(session.dirty_to_read(&rows).is_empty());
+    }
+
     /// A query holds its picker's own lock while it reads the worktrees'
     /// dirty counts. Closing the picker — which the app does on the click that
     /// switches — must not wait for that query: the window would freeze behind
@@ -697,6 +802,7 @@ mod tests {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
+            dirty_reads: HashMap::new(),
         };
         let session = Arc::new(Mutex::new(session));
         sessions()

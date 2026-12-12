@@ -177,9 +177,17 @@ impl GitRepo {
     }
 
     /// Forgets the worktree list and refs read for the repository `folder` is
-    /// in, so the next `overview` reads git again: a checkout just changed them.
+    /// in, so the next `overview` reads git again: a checkout just changed
+    /// them. Any worktree of the repository names the same entry.
     pub fn forget(folder: String) {
-        refs().lock().unwrap_or_else(|e| e.into_inner()).remove(&folder);
+        let key = common_dir(&folder);
+        let mut all = refs().lock().unwrap_or_else(|e| e.into_inner());
+        match key {
+            Some(key) => {
+                all.remove(&key);
+            }
+            None => all.clear(),
+        }
     }
 
     /// The tree of `rev` (a branch, tag or commit) as the directories it
@@ -484,17 +492,42 @@ fn refs() -> &'static Mutex<HashMap<String, (Instant, Refs)>> {
     REFS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The worktrees and refs of `root`, reusable while they are fresh. `fresh`
-/// reads them again and keeps what it read: the picker, which shows the
-/// worktrees themselves, always sees git's answer now.
-fn cached_refs(root: &str, fresh: bool) -> Refs {
+/// The repository's common git directory, which every worktree of it shares:
+/// the key of what `overview` reads once for all of them. `folder` outside a
+/// repository has none.
+fn common_dir(folder: &str) -> Option<String> {
+    let out = run(folder, &["rev-parse", "--git-common-dir"]).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let said = Path::new(&text(&out.stdout)).to_path_buf();
+    if said.is_absolute() {
+        return Some(said.to_string_lossy().into_owned());
+    }
+    let path = Path::new(folder).join(said);
+    Some(
+        std::fs::canonicalize(&path)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// The worktrees and refs of the repository `folder` is in, reusable while
+/// they are fresh: one read serves every worktree of it, so the picker's rows
+/// and the folder it switches to share them. `fresh` reads them again and
+/// keeps what it read: the picker, which shows the worktrees themselves,
+/// always sees git's answer now.
+fn cached_refs(folder: &str, root: &str, fresh: bool) -> Refs {
+    // Outside a repository the worktree root is the best key there is.
+    let key = common_dir(folder).unwrap_or_else(|| root.to_owned());
     let age = Duration::from_secs_f64(REFS_FRESH / 1000.0);
     let now = Instant::now();
     if !fresh {
         let cached = refs()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(root)
+            .get(&key)
             .filter(|(at, _)| now.duration_since(*at) < age)
             .map(|(_, refs)| refs.clone());
         if let Some(refs) = cached {
@@ -505,12 +538,12 @@ fn cached_refs(root: &str, fresh: bool) -> Refs {
     refs()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(root.to_owned(), (Instant::now(), read.clone()));
+        .insert(key, (Instant::now(), read.clone()));
     read
 }
 
-/// The worktrees and refs of `root`: whatever git answers, and what was read
-/// before when it answers nothing.
+/// The worktrees and refs of the repository `root` is in: whatever git
+/// answers, and what was read before when it answers nothing.
 fn read_refs(root: &str) -> Refs {
     let worktrees = worktrees(root).map(|(list, _)| list).unwrap_or_default();
     let (branches, remotes) = branches(root, None).unwrap_or_default();
@@ -551,7 +584,7 @@ pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String>
     // The worktree list and the refs are the repository's: read once for the
     // picker and the folder it switches to. Only which worktree this is, and
     // its branch, change with the folder.
-    let shared = cached_refs(&root, fresh);
+    let shared = cached_refs(folder, &root, fresh);
     let mut worktrees = shared.worktrees;
     mark_current(&mut worktrees, &root);
     let (mut branches, remotes) = if shared.branches.is_empty() && shared.remotes.is_empty() {
@@ -1381,6 +1414,21 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
 mod tests {
     use super::{GitTreeEntry, add_parents, absolute, status_count};
     use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn worktrees_of_one_repository_share_one_refs_key() {
+        let path = std::env::temp_dir().join(format!("comonad-refs-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(format!("{}-agent", path.display()));
+        let root = super::fixture(&path.to_string_lossy()).unwrap();
+        let agent = format!("{root}-agent");
+        let root_key = super::common_dir(&root).expect("a repository");
+        let agent_key = super::common_dir(&agent).expect("a worktree of it");
+        assert_eq!(root_key, agent_key);
+        assert!(root_key.contains(".git"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&agent);
+    }
 
     #[test]
     fn counts_status_records_without_rename_origins() {

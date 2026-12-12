@@ -108,8 +108,9 @@ What changed:
 - `GitRepo.overview` no longer runs `git status` in every worktree: the
   picker fills in the counts of the rows it draws, in the background, and the
   Changes panel reads the current worktree's changes. The worktree list and
-  the refs are reused for two seconds, so opening the picker and switching to
-  the worktree it offers read git once.
+  the refs are reused for two seconds under the repository's common git
+  directory, so opening the picker in one worktree and switching to another
+  read them once.
 - Tree watchers and pickers keep each session behind its own lock, so
   `Tree.finish` and `Picker.finish` take only the map (two Rust unit tests
   hold them to it); `Vault.close` runs off the engine thread.
