@@ -132,6 +132,8 @@ export function QuickOpen(props: {
   recent?: readonly string[];
   onOpen?: (file: string, line: number | null) => void;
   onClose: () => void;
+  /** The window the palette belongs to: its own registration of a window-scoped command runs. */
+  windowId?: string;
 }) {
   const query = signal(props.request.mode === "commands" ? ">" : "");
   const selected = signal(
@@ -154,7 +156,7 @@ export function QuickOpen(props: {
   );
   const recentFiles = computed<readonly RankedPath[]>(() => (parsed().text.length === 0 ? recent() : results()));
   const shownCommands = computed<readonly CommandMatch[]>(() =>
-    commandMode() ? matchingCommands(commandQuery(), commands.visible(), commands.recentIds()) : [],
+    commandMode() ? matchingCommands(commandQuery(), commands.visible(props.windowId), commands.recentIds()) : [],
   );
   const count = computed(() =>
     themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
@@ -325,7 +327,7 @@ export function QuickOpen(props: {
       const command = shownCommands()[index];
       if (!command) return;
       props.onClose();
-      commands.run(command.id);
+      commands.run(command.id, props.windowId);
       return;
     }
     const entry = recentFiles()[index];

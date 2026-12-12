@@ -285,6 +285,27 @@ test("the file header is breadcrumbs and a state dot; a file opens with no text 
   await app.waitFor("id:file-tree");
 });
 
+test("the focus chord acts on the window that received it", async () => {
+  const app = await openFixture(900, 700);
+  // A tree width of its own tells the main window apart from the second one.
+  await app.drag("id:tree-resize", { x: 60 });
+  await app.waitUntil(() => Math.abs(app.layout("id:tree-pane")!.width - 316) < 12);
+  await app.openWithUrl(`comonad://open?target=${encodeURIComponent(MARKDOWN_FIXTURE)}`);
+  await app.waitUntil(() => app.windowIds().length === 2);
+  await app.waitUntil(() => app.count("id:tree-pane") === 2);
+
+  // The second window has the focus: its tree hides, and main's (316) stays.
+  await app.keyboard.press("mod+k");
+  await app.keyboard.press("z");
+  await app.waitUntil(() => app.count("id:tree-pane") === 1);
+  expect(Math.abs(app.layout("id:tree-pane")!.width - 316) < 12).toBe(true);
+
+  // The same chord there brings its tree back.
+  await app.keyboard.press("mod+k");
+  await app.keyboard.press("z");
+  await app.waitUntil(() => app.count("id:tree-pane") === 2);
+});
+
 test("opening the window stays within today's budget", async () => {
   const start = performance.now();
   const app = await openFixture();

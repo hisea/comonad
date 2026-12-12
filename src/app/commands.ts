@@ -40,6 +40,8 @@ export interface AppCommand {
   key?: string | null;
   /** The key as the palette and tooltips show it, when it is more than `key` (a chord such as `⌘K Z`). */
   displayKey?: string | null;
+  /** The window a command belongs to, for a command each window registers in its own layout (focus mode). */
+  windowId?: string;
   /** More words the palette's fuzzy query matches too. */
   keywords?: readonly string[];
   /** Whether the command applies now. Commands that do not are hidden, and their key does nothing. */
@@ -67,9 +69,13 @@ export class CommandRegistry {
     return this.entries();
   }
 
-  /** The commands that apply now. */
-  visible(): AppCommand[] {
-    return this.entries().filter((command) => command.when?.() ?? true);
+  /** The commands that apply now, in the window `windowId` when given (window-scoped commands of other windows are left out). */
+  visible(windowId?: string): AppCommand[] {
+    return this.entries().filter(
+      (command) =>
+        (windowId === undefined || command.windowId === undefined || command.windowId === windowId) &&
+        (command.when?.() ?? true),
+    );
   }
 
   /** The ids of the commands run lately, most recent first. */
@@ -85,9 +91,11 @@ export class CommandRegistry {
     return () => this.entries.update((current) => current.filter((command) => !added.has(command)));
   }
 
-  /** Runs `id` when it applies now; says whether it did. */
-  run(id: string): boolean {
-    const command = this.entries().find((entry) => entry.id === id);
+  /** Runs `id` when it applies now, in `windowId`'s registration when it has one; says whether it did. */
+  run(id: string, windowId?: string): boolean {
+    const candidates = this.entries().filter((entry) => entry.id === id);
+    const command =
+      (windowId === undefined ? undefined : candidates.find((entry) => entry.windowId === windowId)) ?? candidates[0];
     if (!command || !(command.when?.() ?? true)) return false;
     if (command.remember !== false) this.remember(id);
     void command.run();

@@ -1229,6 +1229,7 @@ function FolderView(props: {
         title: "Toggle Focus Mode",
         category: "View",
         displayKey: `${keymap.label("mod+k")} Z`,
+        windowId: props.windowId,
         run: () => layout.focusMode.update((on) => !on),
       },
       {
@@ -1323,6 +1324,40 @@ function FolderView(props: {
       },
     ]),
   );
+
+  // Command+K starts this window's chord: Command+K Z toggles its focus mode.
+  // In the main window, Command+K alone still opens the palette, as its former
+  // alias did, after the chord's moment.
+  const paletteChord = signal(false);
+  let chordTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(chordTimer));
+  const startChord = () => {
+    clearTimeout(chordTimer);
+    paletteChord.set(true);
+    chordTimer = setTimeout(() => {
+      if (!untracked(paletteChord)) return;
+      paletteChord.set(false);
+      if (props.windowId === "main") openPalette("commands");
+    }, 500);
+  };
+  cleanup(keymap.bind(PALETTE_ALIAS_KEY, startChord, { when: "always", overFocused: true }));
+  effect(() => {
+    if (!paletteChord()) return;
+    return keymap.bind(
+      {
+        z: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+          layout.focusMode.update((on) => !on);
+        },
+        escape: () => {
+          clearTimeout(chordTimer);
+          paletteChord.set(false);
+        },
+      },
+      { when: "always", overFocused: true },
+    );
+  });
 
   // Escape leaves focus mode; the tree, the sidebar and the toolbar come back as they were.
   effect(() => {
@@ -1645,6 +1680,7 @@ function FolderView(props: {
             root={branchRoot()}
             files={activeFiles()}
             recent={recentFiles()}
+            windowId={props.windowId}
             onOpen={(file, line) => {
               closePalette();
               showFile(absoluteIn(branchRoot(), file), line === null ? {} : { line, source: true });
@@ -1659,46 +1695,19 @@ function FolderView(props: {
 
 function App() {
   cleanup(bindCommands(APP_COMMANDS));
-  // Command+K starts a chord: Command+K Z toggles focus mode; Command+K alone
-  // opens the palette, as its former alias did, after the chord's moment.
-  const paletteChord = signal(false);
-  let chordTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(chordTimer));
-  const startChord = () => {
-    clearTimeout(chordTimer);
-    paletteChord.set(true);
-    chordTimer = setTimeout(() => {
-      if (!untracked(paletteChord)) return;
-      paletteChord.set(false);
-      openPalette("commands");
-    }, 500);
-  };
+  // With no folder open there is no folder view to start the Command+K chord:
+  // Command+K alone still opens the palette there, as its former alias did.
   cleanup(
     keymap.bind(
       {
-        [PALETTE_ALIAS_KEY]: startChord,
+        [PALETTE_ALIAS_KEY]: () => {
+          if (openFolder() === null) openPalette("commands");
+        },
         [ZOOM_IN_SHIFT_KEY]: () => void commands.run("zoom-in"),
       },
       { when: "always", overFocused: true },
     ),
   );
-  effect(() => {
-    if (!paletteChord()) return;
-    return keymap.bind(
-      {
-        z: () => {
-          clearTimeout(chordTimer);
-          paletteChord.set(false);
-          windowLayout("main").focusMode.update((on) => !on);
-        },
-        escape: () => {
-          clearTimeout(chordTimer);
-          paletteChord.set(false);
-        },
-      },
-      { when: "always", overFocused: true },
-    );
-  });
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
       <If when={openFolder()} else={<EmptyState />}>
