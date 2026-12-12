@@ -308,3 +308,26 @@ test("keybindings.json remaps vim keys by mode: jk leaves insert mode", async ()
     await done();
   }
 });
+
+test("in the real editor: block insert, more cursors with gl, replace mode and Ctrl+W", async () => {
+  const { app, done } = await start({ "a.txt": "one x\ntwo x\nsix x\n" });
+  try {
+    await show(app, "a.txt");
+    await keys(app, "<C-v>jjI- <Esc>");
+    await app.waitUntil(() => editor(app) === "- one x\n- two x\n- six x\n");
+    await keys(app, "u");
+    await app.waitUntil(() => editor(app) === "one x\ntwo x\nsix x\n");
+    await keys(app, "gg$gl");
+    await app.waitUntil(() => mode(app) === "VISUAL");
+    await keys(app, "cyy<Esc>");
+    await app.waitUntil(() => editor(app) === "one yy\ntwo yy\nsix x\n");
+    await keys(app, "u<Esc>gg0R");
+    await app.waitUntil(() => mode(app) === "REPLACE");
+    await keys(app, "ONE<Esc>");
+    await app.waitUntil(() => editor(app).startsWith("ONE x\n"));
+    await keys(app, "A two<C-w><Esc>");
+    await app.waitUntil(() => editor(app).startsWith("ONE x \n"));
+  } finally {
+    await done();
+  }
+});
