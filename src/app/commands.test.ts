@@ -58,3 +58,17 @@ test("commands are fuzzy matched by the same matcher as files, with their keywor
   const keyword = { ...command("edit", "Toggle Edit"), keywords: ["write"] };
   expect(matchingCommands("write", [keyword]).map((c) => c.id)).toEqual(["edit"]);
 });
+
+test("every command id is unique where the UI and the keys see the commands", () => {
+  const registry = new CommandRegistry();
+  registry.register([command("a", "Alpha"), command("b", "Beta")]);
+  registry.register([command("a", "Alpha Again")]);
+  // The list keeps both registrations (views in different windows each need
+  // theirs), while the palette, the keys and Settings see each id once, the
+  // newest registration.
+  expect(registry.all().length).toBe(3);
+  const unique = registry.unique();
+  const ids = unique.map((c) => c.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(unique.find((c) => c.id === "a")?.title).toBe("Alpha Again");
+});

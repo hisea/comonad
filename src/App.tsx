@@ -49,7 +49,7 @@ import {
 } from "./app/commands";
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
 import { EDITOR_COMMANDS } from "./editor/editorCommands";
-import { bindAppKeys } from "./keybindings/bind";
+import { AppKeys } from "./keybindings/AppKeys";
 import { effectiveKey } from "./keybindings/model";
 import {
   defaultKeybindingsText,
@@ -1547,9 +1547,6 @@ function FolderView(props: {
 function App() {
   cleanup(bindCommands(APP_COMMANDS));
   cleanup(bindCommands(EDITOR_COMMANDS));
-  // Every command's keys, the user's keybindings.json over the defaults; an
-  // editor's own keys are live only while its code view has the focus.
-  effect(() => bindAppKeys());
   // The palette's former key stays an alias, and Command++ is Command+Shift+=.
   cleanup(
     keymap.bind(
@@ -1562,6 +1559,7 @@ function App() {
   );
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
+      <AppKeys />
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
           <Each of={[path()]}>
@@ -1774,6 +1772,7 @@ mount(() => (
         >
           <View class="flex-1 text-(length:--text-base)">
             <DiagramEngineView />
+            <AppKeys />
             <Each of={[window().folder()]}>
               {(folder) => (
                 <FolderView

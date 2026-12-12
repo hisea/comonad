@@ -307,6 +307,11 @@ function TextView(props: {
   const revealed = signal<string | null>(null);
   const forms = annotationForms(props, live, () => editor?.focus());
   const { draft, draftRange, editing } = forms;
+  // A comment or suggestion form is an input over the code: the editor's keys
+  // stay out of its way until the form ends and gives the editor the focus back.
+  effect(() => {
+    if (draft() !== null || editing() !== null) setEditorFocus(false);
+  });
 
   // An annotation without a block of its own gets one while the caret touches it, or when it is revealed.
   const open = computed(() => {
@@ -355,7 +360,7 @@ function TextView(props: {
     if (!props.notes || !props.active) return;
     return bindCommands([
       {
-        id: "annotate.comment",
+        id: "annotate.code.comment",
         title: "Comment",
         category: "Annotate",
         key: ACTION_KEYS.comment,
@@ -363,7 +368,7 @@ function TextView(props: {
         run: () => startDraft("comment"),
       },
       {
-        id: "annotate.deletion",
+        id: "annotate.code.deletion",
         title: "Suggest Deletion",
         category: "Annotate",
         key: ACTION_KEYS.deletion,
@@ -371,7 +376,7 @@ function TextView(props: {
         run: () => startDraft("deletion"),
       },
       {
-        id: "annotate.insertion",
+        id: "annotate.code.insertion",
         title: "Suggest Insertion",
         category: "Annotate",
         key: ACTION_KEYS.insertion,
@@ -508,7 +513,11 @@ function TextView(props: {
           onFocus={() => {
             if (props.active) setEditorFocus(true);
           }}
-          onBlur={() => setEditorFocus(false)}
+          onBlur={() => {
+            // Find's field is the editor's too: its keys were bound after the
+            // app's, and keeping the editor's focus here leaves them newer.
+            if (!props.find.open() && draft() === null && editing() === null) setEditorFocus(false);
+          }}
           onScroll={() => {
             if (Date.now() < ignoreScrollUntil) return;
             clearTimeout(scrollTimer);

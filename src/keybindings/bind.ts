@@ -10,9 +10,11 @@ import { commands, type AppCommand } from "../app/commands";
 import { licensesOpen } from "../app/LicensesView";
 import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
+import { codeViewKeymap } from "../editor/baseKeymap";
 import { editorHasFocus } from "../editor/target";
-import { groupByKey, type KeybindingEntry } from "./model";
+import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
+import { reservedKeys } from "./reserved";
 
 /** Whether the code view's keys should be live: its editor has the focus and no overlay has taken over. */
 export function editorKeysActive(): boolean {
@@ -35,13 +37,17 @@ export function bindingsFor(
   entries: readonly KeybindingEntry[],
   editorActive: boolean,
   applies: (command: AppCommand) => boolean = () => true,
+  codeKeymap: "vscode" | "vim" = "vscode",
+  reserved: ReadonlySet<string> = new Set(),
 ): Map<string, AppCommand[]> {
   const order = new Map<string, number>();
   list.forEach((command, i) => order.set(command.id, i));
   const eligible = list.filter(
-    (command) => (command.scope !== "editor" || editorActive) && applies(command),
+    (command) =>
+      (command.scope !== "editor" || (editorActive && codeKeymap === "vscode")) && applies(command),
   );
   const groups = groupByKey(eligible, entries);
+  for (const key of reserved) groups.delete(key);
   for (const group of groups.values()) {
     group.sort((a, b) => {
       const editorA = a.scope === "editor" ? 1 : 0;
@@ -51,6 +57,23 @@ export function bindingsFor(
     });
   }
   return groups;
+}
+
+/**
+ * What a binding pass depends on: the commands, their effective keys, whether
+ * each applies, the editor's focus and the code view's keymap. Unchanged, the
+ * existing bindings stay, so a find bar's own keys are not shadowed by a
+ * rebind it caused.
+ */
+export function bindingsSignature(): string {
+  const active = editorKeysActive();
+  const map = codeViewKeymap();
+  const entries = keybindings();
+  const parts: string[] = [active ? "1" : "0", map, ...[...reservedKeys()].sort()];
+  for (const command of commands.unique()) {
+    parts.push(`${command.id}\u0000${effectiveKey(command, entries) ?? ""}\u0000${command.when?.() ?? true ? "1" : "0"}`);
+  }
+  return parts.join("\u0001");
 }
 
 /**
@@ -64,6 +87,8 @@ export function bindAppKeys(): () => void {
     keybindings(),
     editorKeysActive(),
     (command) => command.when?.() ?? true,
+    codeViewKeymap(),
+    reservedKeys(),
   );
   const unbinds: (() => void)[] = [];
   for (const [key, group] of groups) {

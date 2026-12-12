@@ -440,7 +440,7 @@ export function DiffPane(props: {
   cleanup(
     bindCommands([
       {
-        id: "annotate.comment",
+        id: "annotate.diff.comment",
         title: "Comment",
         category: "Annotate",
         key: ACTION_KEYS.comment,
@@ -448,7 +448,7 @@ export function DiffPane(props: {
         run: () => startDraft("comment"),
       },
       {
-        id: "annotate.deletion",
+        id: "annotate.diff.deletion",
         title: "Suggest Deletion",
         category: "Annotate",
         key: ACTION_KEYS.deletion,
@@ -456,7 +456,7 @@ export function DiffPane(props: {
         run: () => startDraft("deletion"),
       },
       {
-        id: "annotate.insertion",
+        id: "annotate.diff.insertion",
         title: "Suggest Insertion",
         category: "Annotate",
         key: ACTION_KEYS.insertion,

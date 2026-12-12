@@ -355,7 +355,7 @@ export function MarkdownView(props: {
     cleanup(
       bindCommands([
         {
-          id: "annotate.comment",
+          id: "annotate.markdown.comment",
           title: "Comment",
           category: "Annotate",
           key: ACTION_KEYS.comment,
@@ -363,7 +363,7 @@ export function MarkdownView(props: {
           run: () => startDraft("comment"),
         },
         {
-          id: "annotate.deletion",
+          id: "annotate.markdown.deletion",
           title: "Suggest Deletion",
           category: "Annotate",
           key: ACTION_KEYS.deletion,
@@ -371,7 +371,7 @@ export function MarkdownView(props: {
           run: () => startDraft("deletion"),
         },
         {
-          id: "annotate.insertion",
+          id: "annotate.markdown.insertion",
           title: "Suggest Insertion",
           category: "Annotate",
           key: ACTION_KEYS.insertion,

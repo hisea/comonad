@@ -97,7 +97,7 @@ const definitions: readonly Definition[] = [
   { command: "newlineBelow", id: "editor.newlineBelow", title: "Insert Line Below", category: "Edit", editing: true, key: same("mod+enter") },
   { command: "newlineAbove", id: "editor.newlineAbove", title: "Insert Line Above", category: "Edit", editing: true, key: same("mod+shift+enter") },
   { command: "indent", id: "editor.indent", title: "Indent Line", category: "Edit", editing: true, key: same("mod+]") },
-  { command: "outdent", id: "editor.outdent", title: "Outdent Line", category: "Edit", editing: true, key: same("mod+[") },
+  { command: "outdent", id: "editor.outdent", title: "Unindent Line", category: "Edit", editing: true, key: same("mod+[") },
   { command: "toggleComment", id: "editor.toggleComment", title: "Toggle Line Comment", category: "Edit", editing: true, key: same("mod+/") },
   { command: "toggleBlockComment", id: "editor.toggleBlockComment", title: "Toggle Block Comment", category: "Edit", editing: true, key: same("shift+alt+a") },
   { command: "moveLinesUp", id: "editor.moveLinesUp", title: "Move Line Up", category: "Edit", editing: true, key: same("alt+up") },
@@ -141,7 +141,6 @@ export const EDITOR_COMMANDS: readonly AppCommand[] = definitions.map((definitio
     title: definition.title,
     category: definition.category,
     key: value,
-    keyOptions: { when: "always" as const },
     scope: "editor" as const,
     when: () =>
       definition.editing

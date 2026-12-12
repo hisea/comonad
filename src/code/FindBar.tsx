@@ -9,6 +9,7 @@ import { cleanup, computed, effect, type InputRef, type JSX, keymap, signal, Tex
 import { Button, Input } from "nsh/base";
 import { EMPTY_QUERY, escapeRegex, type FindQuery, type FindResult, matchCount, selectionQuery } from "./find";
 import { codeInputStyle } from "../app/fonts";
+import { reserveKeys } from "../keybindings/reserved";
 
 /** The find keys. Next, previous and the toggles are bound while the bar is open. */
 export const FIND_KEYS = {
@@ -142,6 +143,19 @@ export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
   const toggle = (key: "caseSensitive" | "wholeWord" | "regex") => find.setQuery({ ...q(), [key]: !q()[key] });
   const next = () => find.target()?.next();
   const previous = () => find.target()?.previous();
+
+  // The bar's keys are its own while it is open: a rebind of the app's
+  // commands must not take them from the focused field.
+  cleanup(
+    reserveKeys([
+      "escape",
+      FIND_KEYS.next,
+      FIND_KEYS.previous,
+      FIND_KEYS.caseSensitive,
+      FIND_KEYS.wholeWord,
+      FIND_KEYS.regex,
+    ]),
+  );
 
   // "always": the find field has the focus, and a text input keeps these keys otherwise.
   keymap.bind(

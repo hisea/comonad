@@ -22,9 +22,13 @@ async function tempData(name: string): Promise<string> {
   return dir;
 }
 
-async function start(folder: string, data: string): Promise<App> {
+async function start(
+  folder: string,
+  data: string,
+  platform: "macos" | "windows" | "linux" = "macos",
+): Promise<App> {
   const app = await open("../App.tsx", {
-    platform: "macos",
+    platform,
     width: 1100,
     height: 800,
     colorScheme: "light",
@@ -181,6 +185,71 @@ test("the base keymap setting offers vim, which says it is coming and keeps VS C
     // The code view still takes VS Code's keys until the vim task lands.
     await app.keyboard.press("mod+shift+e");
     await app.waitFor("text:Edit");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("a key from keybindings.json runs an editor command while the code view has the focus", async () => {
+  const folder = await copyFixture("keys-editor");
+  const data = await tempData("keys-editor-data");
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify([{ key: "ctrl+alt+d", command: "editor.duplicateLinesDown" }], null, 2) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    await app.press("text:src");
+    await app.waitFor("text:main.rs");
+    await app.press("text:main.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
+    const before = (app.value("id:code-editor") ?? "").split("\n").length;
+    await app.keyboard.press("ctrl+alt+d");
+    await app.waitUntil(() => (app.value("id:code-editor") ?? "").split("\n").length === before + 1);
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("Open keybindings.json shows the file as unsaved defaults when it does not exist", async () => {
+  const folder = await copyFixture("keys-open-file");
+  const data = await tempData("keys-open-file-data");
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.press("id:keybindings-open-file");
+    await app.waitFor("id:code-editor");
+    await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("[]"));
+    await expect(fs.readFile(`${data}/keybindings.json`, "utf8")).rejects.toThrow();
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("default keys follow the platform, and every editor default resolves", async () => {
+  const folder = await copyFixture("keys-platforms");
+  const data = await tempData("keys-platforms-data");
+  try {
+    for (const platform of ["macos", "windows", "linux"] as const) {
+      const app = await start(folder, data, platform);
+      await openShortcuts(app);
+      await app.waitFor("id:keybinding:editor.moveWordLeft");
+      expect(app.accessibility("id:keybinding-key:editor.moveWordLeft")?.label).toBe(
+        platform === "macos" ? "alt+left" : "ctrl+left",
+      );
+      expect(app.accessibility("id:keybinding-key:editor.fold")?.label).toBe(
+        platform === "macos" ? "mod+alt+[" : "ctrl+shift+[",
+      );
+      expect(app.accessibility("id:keybinding-key:history.back")?.label).toBe(
+        platform === "macos" ? "ctrl+minus" : "alt+left",
+      );
+      await app.dispose();
+    }
   } finally {
     await removeCopy(folder);
     await removeCopy(data);
