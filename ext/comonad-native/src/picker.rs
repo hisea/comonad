@@ -195,7 +195,7 @@ impl Picker {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
-            dirty_reads: HashSet::new(),
+            running: HashSet::new(),
             queue: VecDeque::new(),
             workers: 0,
             statuses: 0,
@@ -268,7 +268,7 @@ impl Picker {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
-            dirty_reads: HashSet::new(),
+            running: HashSet::new(),
             queue: VecDeque::new(),
             workers: 0,
             statuses: 0,
@@ -336,9 +336,10 @@ struct Session {
     /// The dirty counts read so far, so a keystroke never repeats `git status`
     /// for a worktree it already asked about.
     dirty: HashMap<String, u32>,
-    /// The worktrees whose count is queued or being read right now: a second
-    /// query asks for no second `git status` of them.
-    dirty_reads: HashSet<String>,
+    /// The worktrees whose count is being read now: a second query asks for no
+    /// second `git status` of them. What waits is in `queue`, and only there,
+    /// so a path dropped from the screen is queued again when it comes back.
+    running: HashSet<String>,
     /// What the rows on screen want, in the order they asked. Each query
     /// replaces it, so what was drawn before and is gone now never starts.
     queue: VecDeque<String>,
@@ -415,7 +416,7 @@ fn begin(
     };
     let mut session = Session {
         dirty: HashMap::new(),
-        dirty_reads: HashSet::new(),
+        running: HashSet::new(),
         queue: VecDeque::new(),
         workers: 0,
         statuses: 0,
@@ -455,7 +456,7 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
         let rows = session.rows(query, agent_open, limit, false);
         session.plan_dirty(&rows);
-        (rows, session.workers_to_start())
+        (rows, session.reserve_workers())
     };
     for _ in 0..start {
         spawn_dirty_worker(Arc::clone(&session));
@@ -472,13 +473,7 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
 /// for `dirty`. It leaves when the queue is empty or the picker is closed, and
 /// a closed picker's `cancel` kills the `git status` it is in.
 fn spawn_dirty_worker(session: Arc<Mutex<Session>>) {
-    {
-        let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
-        if state.closed {
-            return;
-        }
-        state.workers += 1;
-    }
+    // Its slot is already counted in `workers` (`reserve_workers`).
     std::thread::spawn(move || loop {
         let next = {
             let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
@@ -488,6 +483,7 @@ fn spawn_dirty_worker(session: Arc<Mutex<Session>>) {
             }
             match state.queue.pop_front() {
                 Some(path) => {
+                    state.running.insert(path.clone());
                     state.statuses += 1;
                     state.max_statuses = state.max_statuses.max(state.statuses);
                     Some((path, Arc::clone(&state.cancel), state.slow_dirty))
@@ -516,7 +512,7 @@ fn spawn_dirty_worker(session: Arc<Mutex<Session>>) {
         let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
         state.statuses -= 1;
         state.statuses_run += 1;
-        state.dirty_reads.remove(&path);
+        state.running.remove(&path);
         if !cancel.load(Ordering::Relaxed) {
             state.apply_dirty(&path, dirty);
             state.pending.push(DirtyUpdate { path, dirty });
@@ -630,30 +626,35 @@ impl Session {
             wanted.push(path.clone());
         }
         // The queue is the rows on screen: what scrolled away or was filtered
-        // out of this query goes before it costs a `git status`.
+        // out of this query goes before it costs a `git status`, and is asked
+        // for again when it shows again, since only the queue holds it.
         self.queue.retain(|path| wanted.contains(path));
         for path in wanted {
-            if self.dirty_reads.insert(path.clone()) {
-                self.queue.push_back(path);
+            if self.running.contains(&path) || self.queue.contains(&path) {
+                continue;
             }
+            self.queue.push_back(path);
         }
     }
 
-    /// How many readers to start: the pool has at most `DIRTY_WORKERS`.
-    fn workers_to_start(&self) -> usize {
+    /// Starts as many readers as the pool has room for, reserving their slots
+    /// here so two queries at once can never start more than `DIRTY_WORKERS`.
+    fn reserve_workers(&mut self) -> usize {
         if self.closed {
             return 0;
         }
-        DIRTY_WORKERS
+        let start = DIRTY_WORKERS
             .saturating_sub(self.workers)
-            .min(self.queue.len())
+            .min(self.queue.len());
+        self.workers += start;
+        start
     }
 
     /// Keeps the count read for `path`, so no keystroke repeats `git status`
     /// for a worktree it already asked about.
     fn apply_dirty(&mut self, path: &str, dirty: u32) {
         self.dirty.insert(path.to_owned(), dirty);
-        self.dirty_reads.remove(path);
+        self.running.remove(path);
         if let Some(worktree) = self
             .overview
             .worktrees
@@ -939,7 +940,7 @@ mod tests {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
-            dirty_reads: HashSet::new(),
+            running: HashSet::new(),
             queue: VecDeque::new(),
             workers: 0,
             statuses: 0,
@@ -966,7 +967,6 @@ mod tests {
         // What a read answers is kept, and the rows show it.
         let queued: Vec<String> = session.queue.drain(..).collect();
         for path in &queued {
-            session.dirty_reads.remove(path);
             session.apply_dirty(path, 2);
         }
         let mut rows = session.rows("", true, 50, false);
@@ -1005,7 +1005,7 @@ mod tests {
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
-            dirty_reads: HashSet::new(),
+            running: HashSet::new(),
             queue: VecDeque::new(),
             workers: 0,
             statuses: 0,
@@ -1020,6 +1020,71 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id.to_owned(), Arc::new(Mutex::new(session)));
+    }
+
+    /// Rapid queries from several threads at once reserve their slots under
+    /// the session's lock, so the pool never grows past its two readers.
+    #[test]
+    fn concurrent_queries_never_start_more_than_two_readers() {
+        let id = format!("pool-wide-{}", std::process::id());
+        slow_picker(&id, 200, 30);
+        let watcher = session(&id).unwrap();
+        let shared = id.clone();
+        let mut threads = Vec::new();
+        for _ in 0..8 {
+            let shared = shared.clone();
+            threads.push(std::thread::spawn(move || {
+                for _ in 0..5 {
+                    let _ = rows_for(&shared, "", true, 50);
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        for _ in 0..2000 {
+            let idle = {
+                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+                state.queue.is_empty() && state.statuses == 0 && state.workers == 0
+            };
+            if idle {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(state.statuses_run > 0, "no count was read");
+            assert!(
+                state.max_statuses <= DIRTY_WORKERS,
+                "{} statuses ran at once",
+                state.max_statuses
+            );
+            assert!(state.workers <= DIRTY_WORKERS, "{} workers", state.workers);
+        }
+        Picker::finish(id);
+    }
+
+    /// A worktree filtered out while its count waits is asked for again when
+    /// it comes back: only the queue holds what was asked for.
+    #[test]
+    fn a_dropped_row_is_read_when_it_shows_again() {
+        let mut session = test_session();
+        let rows = session.rows("", true, 50, false);
+        session.plan_dirty(&rows);
+        assert_eq!(session.queue.len(), 2);
+        let one: Vec<PickerRow> = rows
+            .iter()
+            .filter(|row| row.key == "/repo/main")
+            .cloned()
+            .collect();
+        assert_eq!(one.len(), 1);
+        // The query no longer draws the agent worktree: it leaves the queue.
+        session.plan_dirty(&one);
+        assert_eq!(session.queue.len(), 1);
+        // It shows again: it is queued again, not left marked as asked for.
+        session.plan_dirty(&rows);
+        assert_eq!(session.queue.len(), 2);
     }
 
     /// A query after another over a large repository never runs more than the
