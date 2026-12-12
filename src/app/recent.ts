@@ -257,6 +257,22 @@ export class FolderMemory {
     return moved.location;
   }
 
+  /** Whether the store's lists were taken in (a later `restore` does nothing). */
+  restored = false;
+
+  /**
+   * Takes in what the store holds, read after the memory was made: only when
+   * nothing was visited since, so a file opened meanwhile is not pushed out.
+   */
+  restore(stored: { recent: readonly string[]; history: readonly Location[]; index: number }): void {
+    if (this.disposed || this.restored) return;
+    this.restored = true;
+    if (this.historyList().length > 0 || this.recentList().length > 0) return;
+    this.recentList.set(stored.recent.map((r) => absoluteIn(this.root, r)));
+    this.historyList.set(stored.history.map((h) => ({ file: absoluteIn(this.root, h.file), line: h.line })));
+    this.historyIndex.set(Math.max(0, Math.min(stored.index, Math.max(0, stored.history.length - 1))));
+  }
+
   /** Writes the lists to the store now (and after a moment, for scrolls). */
   save(soon = true): void {
     if (this.dir === null || this.disposed) return;
@@ -323,6 +339,8 @@ export class FolderMemory {
 }
 
 const prepared = new Map<string, FolderMemory>();
+/** How many folders keep their recent files and history in memory between visits. */
+export const PREPARED_FOLDERS = 12;
 // One writer at a time per stored file, across the memories of folders.
 const writeQueues = new Map<string, Promise<void>>();
 
@@ -342,14 +360,48 @@ async function prune(root: string, stored: Awaited<ReturnType<typeof readStored>
 /** Reads a folder's recent files and history from the store, keeping only the files that still exist. */
 export async function prepareFolderNavigation(root: string, dir: string | null): Promise<FolderMemory> {
   const stored = await prune(root, await readStored(dir, root));
-  const memory = new FolderMemory(root, dir, stored);
   const before = prepared.get(root);
   before?.dispose();
+  const memory = new FolderMemory(root, dir, stored);
+  memory.restored = true;
   prepared.set(root, memory);
+  keepWithinLimit();
   return memory;
 }
 
 /** The prepared recent files and history of `root`, if any. */
 export function folderNavigation(root: string): FolderMemory | null {
   return prepared.get(root) ?? null;
+}
+
+/**
+ * The recent files and history of `root`, at once: a folder shown before
+ * keeps them in memory, and a folder shown the first time starts with none
+ * while the store is read in the background, so a folder switch never waits
+ * for the disk. It becomes the most recent one remembered.
+ */
+export function navigationFor(root: string, dir: string | null): FolderMemory {
+  const known = prepared.get(root);
+  if (known) {
+    prepared.delete(root);
+    prepared.set(root, known);
+    return known;
+  }
+  const memory = new FolderMemory(root, dir, { recent: [], history: [], index: 0 });
+  prepared.set(root, memory);
+  keepWithinLimit();
+  void readStored(dir, root)
+    .then((stored) => prune(root, stored))
+    .then((stored) => memory.restore(stored))
+    .catch((e) => console.warn("recent files", e));
+  return memory;
+}
+
+/** Leaves at most `PREPARED_FOLDERS` folders remembered, the oldest forgotten. */
+function keepWithinLimit(): void {
+  while (prepared.size > PREPARED_FOLDERS) {
+    const oldest = prepared.keys().next().value;
+    if (oldest === undefined) break;
+    prepared.get(oldest)?.dispose();
+  }
 }

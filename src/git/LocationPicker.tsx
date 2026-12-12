@@ -98,97 +98,102 @@ export function footerFor(row: Row | null): string[] {
   return ["↵ Browse (read-only)", "⌘↵ New window", "⌥↵ Compare with current", "⇧⌘↵ Checkout…"];
 }
 
-/** One row of the picker, drawn the same whether it was filtered or not. */
-function RowView(props: { row: Row; selected: () => boolean; onPress: () => void }) {
-  const row = () => props.row;
+/**
+ * One row of the picker, drawn the same whether it was filtered or not. It
+ * reads its row from the `Each` item, so a keystroke, a cursor move or a
+ * count that arrives later updates the row it belongs to instead of making
+ * every row again.
+ */
+function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPress: () => void }) {
+  const row = () => props.item().row!;
   const selected = () => props.selected();
-  if (props.row.kind === "agent") {
+  if (row().kind === "agent") {
     return (
       <Button
         testID="location-agent-worktrees"
         accessibilityLabel="Agent worktrees"
-        accessibilityState={{ selected: selected(), expanded: props.row.open }}
+        accessibilityState={{ selected: selected(), expanded: row().open }}
         onPress={props.onPress}
         class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
       >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.open ? "▾" : "▸"}</Text>
-        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{props.row.name}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(props.row.count)}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
+        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(row().count)}</Text>
       </Button>
     );
   }
-  if (props.row.kind === "worktree") {
-    const unusable = unusableWorktree(props.row);
+  if (row().kind === "worktree") {
+    const unusable = unusableWorktree(row());
     return (
       <Button
-        testID={`location-worktree:${props.row.key}`}
-        accessibilityLabel={`${props.row.name}${props.row.missing ? " (missing)" : props.row.prunable ? " (prunable)" : ""}`}
+        testID={`location-worktree:${row().key}`}
+        accessibilityLabel={`${row().name}${row().missing ? " (missing)" : row().prunable ? " (prunable)" : ""}`}
         accessibilityState={{ selected: selected(), disabled: unusable }}
         disabled={unusable}
         onPress={props.onPress}
         class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""} ${unusable ? "opacity-50" : ""}`}
       >
-        <Text class="w-3 text-(length:--text-xs) text-foreground">{props.row.current ? "✓" : ""}</Text>
+        <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
         <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${unusable ? "text-muted-foreground" : "text-foreground"}`}>
-          {props.row.name}
+          {row().name}
         </Text>
-        <If when={!unusable && props.row.dirty > 0}>
-          <Text testID={`location-dirty:${props.row.key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {`${props.row.dirty} uncommitted`}
+        <If when={!unusable && row().dirty > 0}>
+          <Text testID={`location-dirty:${row().key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {`${row().dirty} uncommitted`}
           </Text>
         </If>
         <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {detailOf(props.row)}
+          {detailOf(row())}
         </Text>
         <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {props.row.missing ? "" : props.row.subject || (props.row.branch ?? `detached at ${props.row.short}`)}
+          {row().missing ? "" : row().subject || (row().branch ?? `detached at ${row().short}`)}
         </Text>
         <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {props.row.missing ? "" : props.row.date}
+          {row().missing ? "" : row().date}
         </Text>
         <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {props.row.missing ? "" : props.row.author}
+          {row().missing ? "" : row().author}
         </Text>
       </Button>
     );
   }
-  if (props.row.kind === "branch") {
+  if (row().kind === "branch") {
     return (
       <Button
-        testID={`location-branch:${props.row.key}`}
-        accessibilityLabel={props.row.key}
+        testID={`location-branch:${row().key}`}
+        accessibilityLabel={row().key}
         accessibilityState={{ selected: selected() }}
         onPress={props.onPress}
         class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
       >
-        <Text class="w-3 text-(length:--text-xs) text-foreground">{props.row.current ? "✓" : ""}</Text>
-        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{props.row.name}</Text>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.subject}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.date}</Text>
-        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.author}</Text>
+        <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
+        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
+        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
+        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
       </Button>
     );
   }
-  if (props.row.kind === "remote") {
+  if (row().kind === "remote") {
     return (
       <Button
-        testID={`location-remote:${props.row.key}`}
-        accessibilityLabel={props.row.key}
+        testID={`location-remote:${row().key}`}
+        accessibilityLabel={row().key}
         accessibilityState={{ selected: selected() }}
         onPress={props.onPress}
         class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
       >
         <Text class="w-3 text-(length:--text-xs) text-foreground" />
-        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{props.row.name}</Text>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.subject}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.date}</Text>
-        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.author}</Text>
+        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
+        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
+        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
+        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
       </Button>
     );
   }
   return (
-    <Text testID={moreTestID(props.row)} class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-      {`${props.row.count.toLocaleString("en-US")} more · type to filter`}
+    <Text testID={moreTestID(row())} class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+      {`${row().count.toLocaleString("en-US")} more · type to filter`}
     </Text>
   );
 }
@@ -358,11 +363,10 @@ export function LocationPicker(props: {
           >
             <Scroll class="max-h-[380px]">
               <View testID="location-results" class="py-1">
-                <Each of={display()}>
+                <Each of={display()} key={(item) => (item.row ? `${item.row.kind}:${item.row.key}` : `header:${item.header}`)}>
                   {(item) => {
-                    const row = item().row;
-                    return row ? (
-                      <RowView row={row} selected={() => item().index === at()} onPress={() => choose(item().index)} />
+                    return item().row ? (
+                      <RowView item={item} selected={() => item().index === at()} onPress={() => choose(item().index)} />
                     ) : (
                       <Text class="px-3 pb-0.5 pt-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{item().header}</Text>
                     );

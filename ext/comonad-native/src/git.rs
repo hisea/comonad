@@ -3,10 +3,12 @@
 //! branch with 100,000 files, reading its blobs in one batch, and the
 //! comparisons behind "Compare with…" never run in QuickJS.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use nsh_core::prelude::*;
@@ -157,15 +159,29 @@ impl GitRepo {
     }
 
     /// The worktrees, local branches and remote branches of `folder`'s
-    /// repository, with their last commits and whether their worktrees are
-    /// dirty. `not-repo` when the folder is outside a repository.
+    /// repository, with their last commits. `not-repo` when the folder is
+    /// outside a repository.
+    ///
+    /// The worktree list and the refs are read at most once every
+    /// `REFS_FRESH` milliseconds for a repository: the location picker and the
+    /// folder it switches to are the same repository, and neither waits while
+    /// the other reads it. `forget` drops what was read, after a checkout. No
+    /// worktree's dirty count is read here: the Changes panel reads the
+    /// current worktree's changes, and the picker fills in the counts of the
+    /// rows it draws.
     pub fn overview(folder: String) -> Later<GitOverview> {
         Later::new(async move {
-            let overview = blocking(move || overview(&folder))
+            let overview = blocking(move || overview(&folder, false))
                 .await
                 .map_err(|e| e.to_string())??;
             Ok::<_, String>(overview)
         })
+    }
+
+    /// Forgets the worktree list and refs read for the repository `folder` is
+    /// in, so the next `overview` reads git again: a checkout just changed them.
+    pub fn forget(folder: String) {
+        refs().lock().unwrap_or_else(|e| e.into_inner()).remove(&folder);
     }
 
     /// The tree of `rev` (a branch, tag or commit) as the directories it
@@ -393,6 +409,22 @@ impl GitRepo {
         })
     }
 
+    /// Builds the worktree-switch fixture: a repository whose `main` worktree
+    /// holds `files` files, an Obsidian vault of 400 notes in `docs`, and the
+    /// same tree checked out in `normal` worktrees beside it and `agent` under
+    /// `.operad-worktrees`, each with uncommitted changes. The linked
+    /// worktrees live under `<path>-worktrees`. Resolves with `main`'s path.
+    pub fn fixture_switch(path: String, files: u32, normal: u32, agent: u32) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || {
+                fixture_switch(&path, files as usize, normal as usize, agent as usize)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
+
     /// Removes a test fixture's folder tree, for the tests. `true` when it is
     /// gone (including when it never existed).
     pub fn fixture_cleanup(path: String) -> Later<bool> {
@@ -435,7 +467,63 @@ fn not_repo(message: &str) -> bool {
     message.to_ascii_lowercase().contains("not a git repository")
 }
 
-pub(crate) fn overview(folder: &str) -> Result<GitOverview, String> {
+/// How long a repository's worktree list and refs are reused, in milliseconds.
+/// The picker and the folder it switches to read them within a moment; a
+/// checkout calls `GitRepo.forget`, so this only saves git work, never shows
+/// stale branches.
+pub(crate) const REFS_FRESH: f64 = 2000.0;
+
+/// A repository's worktrees and refs, as `overview` reads them.
+#[derive(Clone)]
+struct Refs {
+    worktrees: Vec<GitWorktree>,
+    branches: Vec<GitBranch>,
+    remotes: Vec<GitBranch>,
+}
+
+fn refs() -> &'static Mutex<HashMap<String, (Instant, Refs)>> {
+    static REFS: OnceLock<Mutex<HashMap<String, (Instant, Refs)>>> = OnceLock::new();
+    REFS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The worktrees and refs of `root`, reusable while they are fresh. `fresh`
+/// reads them again and keeps what it read: the picker, which shows the
+/// worktrees themselves, always sees git's answer now.
+fn cached_refs(root: &str, fresh: bool) -> Refs {
+    let age = Duration::from_secs_f64(REFS_FRESH / 1000.0);
+    let now = Instant::now();
+    if !fresh {
+        let cached = refs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(root)
+            .filter(|(at, _)| now.duration_since(*at) < age)
+            .map(|(_, refs)| refs.clone());
+        if let Some(refs) = cached {
+            return refs;
+        }
+    }
+    let read = read_refs(root);
+    refs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(root.to_owned(), (Instant::now(), read.clone()));
+    read
+}
+
+/// The worktrees and refs of `root`: whatever git answers, and what was read
+/// before when it answers nothing.
+fn read_refs(root: &str) -> Refs {
+    let worktrees = worktrees(root).map(|(list, _)| list).unwrap_or_default();
+    let (branches, remotes) = branches(root, None).unwrap_or_default();
+    Refs {
+        worktrees,
+        branches,
+        remotes,
+    }
+}
+
+pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String> {
     let top = match run(folder, &["rev-parse", "--show-toplevel"]) {
         Ok(out) if out.status.success() => text(&out.stdout),
         Ok(out) => {
@@ -463,12 +551,19 @@ pub(crate) fn overview(folder: &str) -> Result<GitOverview, String> {
         .map(|o| text(&o.stdout));
     let detached = branch.is_none();
     let (head_sha, short) = head_ids(&root)?;
-    let (current_worktree, dirty) = worktrees(&root)?;
-    let current = current_worktree
-        .iter()
-        .find(|w| w.current)
-        .cloned();
-    let (branches, remotes) = branches(&root, branch.as_deref())?;
+    // The worktree list and the refs are the repository's: read once for the
+    // picker and the folder it switches to. Only which worktree this is, and
+    // its branch, change with the folder.
+    let shared = cached_refs(&root, fresh);
+    let mut worktrees = shared.worktrees;
+    mark_current(&mut worktrees, &root);
+    let (mut branches, remotes) = if shared.branches.is_empty() && shared.remotes.is_empty() {
+        branches(&root, branch.as_deref())?
+    } else {
+        (shared.branches, shared.remotes)
+    };
+    // Which branch is checked out here changes without the refs changing.
+    mark_branch(&mut branches, branch.as_deref());
     Ok(GitOverview {
         state: "ok".to_owned(),
         message: String::new(),
@@ -477,11 +572,33 @@ pub(crate) fn overview(folder: &str) -> Result<GitOverview, String> {
         short,
         branch,
         detached,
-        dirty: current.map(|w| w.dirty).unwrap_or(dirty),
-        worktrees: current_worktree,
+        dirty: 0,
+        worktrees,
         branches,
         remotes,
     })
+}
+
+/// Marks `branch` as the one checked out, and no other.
+fn mark_branch(branches: &mut [GitBranch], checked_out: Option<&str>) {
+    for b in branches.iter_mut() {
+        b.current = checked_out.is_some_and(|name| name == b.name);
+    }
+}
+
+/// Marks the worktree at `root` as the one being read, and no other. A
+/// symlinked path (`/tmp` and `/private/tmp` on macOS) is the same folder.
+fn mark_current(worktrees: &mut [GitWorktree], root: &str) {
+    let root_canonical = std::fs::canonicalize(root).ok();
+    for w in worktrees.iter_mut() {
+        w.dirty = 0;
+        w.current = same_path(&w.path, root)
+            || root_canonical.as_ref().is_some_and(|canonical| {
+                std::fs::canonicalize(&w.path)
+                    .map(|path| &path == canonical)
+                    .unwrap_or(false)
+            });
+    }
 }
 
 fn head_ids(folder: &str) -> Result<(String, String), String> {
@@ -552,39 +669,17 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
     if let Some(w) = current.take() {
         list.push(w);
     }
-    let mut current_dirty = 0;
-    let count = list.len();
-    let root_canonical = std::fs::canonicalize(root).ok();
+    // No worktree's dirty count is read here: a repository with dozens of
+    // worktrees (agents at work) would mean a `git status` each on every
+    // folder switch and every kick of the picker. The picker reads the count
+    // of each worktree it draws, in the background, and the Changes panel
+    // reads the current worktree's changes.
     for w in &mut list {
         w.missing = !Path::new(&w.path).is_dir();
-        // The same folder can be named with or without a resolved symlink
-        // (`/tmp` and `/private/tmp` on macOS), so compare both ways once.
-        w.current = same_path(&w.path, root)
-            || root_canonical.as_ref().is_some_and(|canonical| {
-                std::fs::canonicalize(&w.path)
-                    .map(|path| &path == canonical)
-                    .unwrap_or(false)
-            });
     }
-    // A normal repository has a handful of worktrees: read each one's dirty
-    // state. Thousands (agents at work) would mean thousands of `git status`
-    // processes, so only the current one is read; the picker asks for the
-    // dirty count of each worktree it draws.
-    if count <= 50 {
-        for w in &mut list {
-            if !w.missing && !w.bare {
-                w.dirty = worktree_dirty(&w.path);
-            }
-        }
-    }
-    if let Some(w) = list.iter_mut().find(|w| w.current) {
-        if count > 50 && !w.missing && !w.bare {
-            w.dirty = worktree_dirty(&w.path);
-        }
-        current_dirty = w.dirty;
-    }
+    mark_current(&mut list, root);
     list.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok((list, current_dirty))
+    Ok((list, 0))
 }
 
 /// The uncommitted files in a worktree, for the picker's dirty tag.
@@ -1093,6 +1188,135 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
 /// `.operad-worktrees`, registered the way `git worktree add` registers them.
 /// Their folders are not created: the picker lists them as missing, so no
 /// files are checked out and no dirty state is read.
+/// Builds the worktree-switch fixture: `files` files and a vault in `main`,
+/// checked out in `normal` linked worktrees and `agent` agent worktrees, with
+/// uncommitted changes in every one of them.
+fn fixture_switch(path: &str, files: usize, normal: usize, agent: usize) -> Result<String, String> {
+    let asked = Path::new(path);
+    let _ = std::fs::remove_dir_all(asked);
+    std::fs::create_dir_all(asked).map_err(|e| e.to_string())?;
+    // A resolved path (`/private/tmp` for `/tmp` on macOS): git reports the
+    // worktrees under it, and the tests name them the same way.
+    let resolved = std::fs::canonicalize(asked).map_err(|e| e.to_string())?;
+    let dir = resolved.as_path();
+    let name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let parent = dir.parent().unwrap_or_else(|| Path::new("."));
+    let linked = parent.join(format!("{name}-worktrees"));
+    let _ = std::fs::remove_dir_all(&linked);
+    std::fs::create_dir_all(&linked).map_err(|e| e.to_string())?;
+
+    let git = |folder: &Path, args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+    git(dir, &["init", "-q", "-b", "main"])?;
+    git(dir, &["config", "user.email", "test@example.com"])?;
+    git(dir, &["config", "user.name", "Test User"])?;
+
+    let write_tree = |folder: &Path| -> Result<(), String> {
+        std::fs::create_dir_all(folder.join("docs")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(folder.join(".obsidian")).map_err(|e| e.to_string())?;
+        std::fs::write(
+            folder.join(".obsidian").join("app.json"),
+            "{\"attachmentFolderPath\":\"assets\"}\n",
+        )
+        .map_err(|e| e.to_string())?;
+        for i in 0..files {
+            let bucket = folder.join("src").join(format!("d{}", i % 40));
+            std::fs::create_dir_all(&bucket).map_err(|e| e.to_string())?;
+            std::fs::write(
+                bucket.join(format!("file{i}.ts")),
+                format!("export const value{i} = {i};\nexport function f{i}() {{\n  return value{i};\n}}\n"),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for i in 1..=400 {
+            std::fs::write(
+                folder.join("docs").join(format!("note{i}.md")),
+                format!("---\ntags: [note]\n---\n\n# Note {i}\n\n[[Note {}]]\n\nSome text.\n", i % 400 + 1),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        std::fs::write(folder.join("README.md"), "# Readme\n").map_err(|e| e.to_string())?;
+        Ok(())
+    };
+    write_tree(dir)?;
+    git(dir, &["add", "-A"])?;
+    git(dir, &["commit", "-q", "-m", "Initial"])?;
+
+    let mut checked_out: Vec<std::path::PathBuf> = Vec::new();
+    for index in 0..normal {
+        let folder = linked.join(format!("wt-{index}"));
+        git(
+            dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                &format!("wt-{index}"),
+                &folder.to_string_lossy(),
+            ],
+        )?;
+        checked_out.push(folder);
+    }
+    for index in 0..agent {
+        let folder = linked.join(".operad-worktrees").join(format!("agent-{index}"));
+        git(
+            dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                &format!("agent-{index}"),
+                &folder.to_string_lossy(),
+            ],
+        )?;
+        checked_out.push(folder);
+    }
+
+    // Uncommitted changes in every worktree: modified files and new ones the
+    // changes panel lists, so a switch has something to read.
+    checked_out.push(dir.to_path_buf());
+    for folder in &checked_out {
+        for i in 0..40 {
+            let bucket = folder.join("src").join(format!("d{}", i % 40));
+            std::fs::write(
+                bucket.join(format!("file{i}.ts")),
+                format!("export const value{i} = {i}; // changed\nexport function f{i}() {{\n  return value{i};\n}}\n"),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for i in 0..10 {
+            std::fs::write(
+                folder.join("src").join(format!("new{i}.ts")),
+                format!("// untracked {i}\n"),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, String> {
     let dir = Path::new(path);
     let _ = std::fs::remove_dir_all(dir);

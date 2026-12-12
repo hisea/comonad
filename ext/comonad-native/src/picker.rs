@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::prelude::*;
 
@@ -73,7 +73,9 @@ pub struct PickerListing {
     /// starts collapsed.
     pub agent_open: bool,
     /// Every worktree's dirty state is already in `rows`, so the first query
-    /// need not reload them (a small repository).
+    /// need not reload them. Only a repository without worktrees is ready at
+    /// `begin`: the counts are read by the first query, so opening the picker
+    /// never waits for `git status` in every worktree.
     pub dirty_ready: bool,
     /// Every local branch, for "N more · type to filter".
     pub branch_total: u32,
@@ -119,7 +121,8 @@ impl Picker {
         })
     }
 
-    /// Forgets the rows kept for `id`.
+    /// Forgets the rows kept for `id`. Takes only the map: closing the picker
+    /// never waits for a query running on a blocking thread.
     pub fn finish(id: String) {
         sessions()
             .lock()
@@ -187,7 +190,7 @@ impl Picker {
         sessions()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(id, session);
+            .insert(id, Arc::new(Mutex::new(session)));
         listing
     }
 }
@@ -232,9 +235,21 @@ struct Session {
     dirty: HashMap<String, u32>,
 }
 
-fn sessions() -> &'static Mutex<HashMap<String, Session>> {
-    static SESSIONS: OnceLock<Mutex<HashMap<String, Session>>> = OnceLock::new();
+/// Each picker's rows are behind a lock of their own: a query on a blocking
+/// thread never blocks another picker, nor `finish`, which only takes one out
+/// of this map.
+fn sessions() -> &'static Mutex<HashMap<String, Arc<Mutex<Session>>>> {
+    static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Session>>>>> = OnceLock::new();
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The session kept under `id`, or `None` when it was forgotten.
+fn session(id: &str) -> Option<Arc<Mutex<Session>>> {
+    sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .cloned()
 }
 
 fn begin(
@@ -244,8 +259,10 @@ fn begin(
     recent_branches: Vec<String>,
     recent_remotes: Vec<String>,
 ) -> Result<PickerListing, String> {
-    let overview = git::overview(folder)?;
-    let dirty_ready = overview.worktrees.len() <= 50;
+    // The picker shows the worktrees themselves: it reads git now, never a
+    // list kept from a moment ago, and the folder it switches to reuses it.
+    let overview = git::overview(folder, true)?;
+    let dirty_ready = overview.worktrees.is_empty();
     let agent_open = overview
         .worktrees
         .iter()
@@ -264,7 +281,7 @@ fn begin(
         remote_total: overview.remotes.len() as u32,
     };
     let mut session = Session {
-        dirty: initial_dirty(&overview),
+        dirty: HashMap::new(),
         overview,
         recent_worktrees,
         recent_branches,
@@ -280,35 +297,47 @@ fn begin(
     sessions()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id.to_owned(), session);
+        .insert(id.to_owned(), Arc::new(Mutex::new(session)));
     Ok(listing)
 }
 
-/// The dirty counts `overview` already read: every worktree of a small
-/// repository, or only the current one of a huge one.
-fn initial_dirty(overview: &GitOverview) -> HashMap<String, u32> {
-    if overview.worktrees.len() <= 50 {
-        overview
-            .worktrees
-            .iter()
-            .map(|w| (w.path.clone(), w.dirty))
-            .collect()
-    } else {
-        overview
-            .worktrees
-            .iter()
-            .filter(|w| w.current)
-            .map(|w| (w.path.clone(), w.dirty))
-            .collect()
-    }
-}
-
 fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<PickerRow> {
-    let mut sessions = sessions().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(session) = sessions.get_mut(id) else {
+    let Some(session) = session(id) else {
         return Vec::new();
     };
-    session.rows(query, agent_open, limit, true)
+    // The rows are built, and then the shown worktrees whose dirty count is
+    // unknown are read, all outside the session's lock: `git status` on a big
+    // worktree must never block closing the picker or another keystroke.
+    let (mut rows, todo) = {
+        let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+        let rows = session.rows(query, agent_open, limit, false);
+        let todo = session.dirty_to_read(&rows);
+        (rows, todo)
+    };
+    if !todo.is_empty() {
+        let counts = read_dirty(&todo);
+        let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+        session.apply_dirty(&todo, &counts);
+    }
+    {
+        let session = session.lock().unwrap_or_else(|e| e.into_inner());
+        session.fill_row_dirty(&mut rows);
+    }
+    rows
+}
+
+/// The dirty counts of `paths`, read in parallel.
+fn read_dirty(paths: &[String]) -> Vec<u32> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = paths
+            .iter()
+            .map(|path| scope.spawn(move || git::worktree_dirty(path)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or(0))
+            .collect()
+    })
 }
 
 impl Session {
@@ -391,60 +420,45 @@ impl Session {
         rows
     }
 
-    /// Reads the dirty counts of the worktree rows drawn, in parallel and
-    /// only once each: a keystroke never repeats `git status` for a worktree
-    /// it already asked about.
-    fn fill_row_dirty(&mut self, rows: &mut [PickerRow]) {
-        let paths: Vec<String> = rows
-            .iter()
-            .filter(|row| row.kind == "worktree")
-            .map(|row| row.key.clone())
-            .collect();
-        self.fill_dirty(&paths);
-        for row in rows.iter_mut().filter(|row| row.kind == "worktree") {
-            if let Some(dirty) = self.dirty.get(&row.key) {
-                row.dirty = *dirty;
-            }
-        }
-    }
-
-    fn fill_dirty(&mut self, paths: &[String]) {
+    /// The worktree rows drawn whose dirty count has not been read yet, and
+    /// which can have one.
+    fn dirty_to_read(&mut self, rows: &[PickerRow]) -> Vec<String> {
         let mut todo: Vec<String> = Vec::new();
-        for path in paths {
-            if self.dirty.contains_key(path) {
+        for row in rows.iter().filter(|row| row.kind == "worktree") {
+            if self.dirty.contains_key(&row.key) || todo.contains(&row.key) {
                 continue;
             }
-            match self.overview.worktrees.iter().find(|w| &w.path == path) {
-                Some(worktree) if !worktree.missing && !worktree.bare => todo.push(path.clone()),
+            match self.overview.worktrees.iter().find(|w| w.path == row.key) {
+                Some(worktree) if !worktree.missing && !worktree.bare => todo.push(row.key.clone()),
                 _ => {
-                    self.dirty.insert(path.clone(), 0);
+                    self.dirty.insert(row.key.clone(), 0);
                 }
             }
         }
-        if todo.is_empty() {
-            return;
-        }
-        let mut found: Vec<(String, u32)> = Vec::new();
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = todo
-                .iter()
-                .map(|path| scope.spawn(move || (path.clone(), git::worktree_dirty(path))))
-                .collect();
-            for handle in handles {
-                if let Ok(result) = handle.join() {
-                    found.push(result);
-                }
-            }
-        });
-        for (path, dirty) in found {
-            self.dirty.insert(path.clone(), dirty);
+        todo
+    }
+
+    /// Keeps the counts read for `paths`, so no keystroke repeats `git status`
+    /// for a worktree it already asked about.
+    fn apply_dirty(&mut self, paths: &[String], counts: &[u32]) {
+        for (path, dirty) in paths.iter().zip(counts) {
+            self.dirty.insert(path.clone(), *dirty);
             if let Some(worktree) = self
                 .overview
                 .worktrees
                 .iter_mut()
-                .find(|w| w.path == path)
+                .find(|w| &w.path == path)
             {
-                worktree.dirty = dirty;
+                worktree.dirty = *dirty;
+            }
+        }
+    }
+
+    /// Gives the worktree rows drawn the dirty counts already read.
+    fn fill_row_dirty(&self, rows: &mut [PickerRow]) {
+        for row in rows.iter_mut().filter(|row| row.kind == "worktree") {
+            if let Some(dirty) = self.dirty.get(&row.key) {
+                row.dirty = *dirty;
             }
         }
     }
@@ -651,6 +665,60 @@ impl Session {
             text: String::new(),
             positions: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// A query holds its picker's own lock while it reads the worktrees'
+    /// dirty counts. Closing the picker — which the app does on the click that
+    /// switches — must not wait for that query: the window would freeze behind
+    /// the `git status` calls.
+    #[test]
+    fn closing_the_picker_never_waits_for_a_query() {
+        let id = format!("close-{}", std::process::id());
+        let session = Session {
+            overview: GitOverview {
+                state: "ok".to_owned(),
+                message: String::new(),
+                root: "/repo".to_owned(),
+                head: String::new(),
+                short: String::new(),
+                branch: Some("main".to_owned()),
+                detached: false,
+                dirty: 0,
+                worktrees: vec![fixture_worktree("/repo/main".to_owned(), true)],
+                branches: vec![fixture_branch()],
+                remotes: Vec::new(),
+            },
+            recent_worktrees: Vec::new(),
+            recent_branches: Vec::new(),
+            recent_remotes: Vec::new(),
+            dirty: HashMap::new(),
+        };
+        let session = Arc::new(Mutex::new(session));
+        sessions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone(), Arc::clone(&session));
+        let query = session.lock().unwrap_or_else(|e| e.into_inner());
+        let start = Instant::now();
+        Picker::finish(id.clone());
+        let waited = start.elapsed();
+        drop(query);
+        assert!(
+            waited < Duration::from_millis(50),
+            "finish waited {waited:?} for a query"
+        );
+        assert!(sessions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .is_none());
     }
 }
 
