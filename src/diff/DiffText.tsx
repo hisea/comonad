@@ -762,8 +762,11 @@ export function DiffText(props: {
       const wrapperX = wm.pagePosition.x;
       const wrapperY = wm.pagePosition.y;
       const height = wm.bounds.size.height;
-      const first = Math.max(0, visible.start.line - 2);
-      const last = Math.min(r.newLines - 1, visible.end.line + 2);
+      // A screenful, even before the editor first reports its visible rows:
+      // only rows near it need their separators measured.
+      const viewLines = Math.ceil(Math.max(height, 600) / Math.max(1, props.lineHeight)) + 4;
+      const first = Math.max(0, Math.min(visible.start.line - 2, visible.end.line - viewLines - 2));
+      const last = Math.min(r.newLines - 1, Math.max(visible.end.line + 2, visible.start.line + viewLines + 2));
       const textLines = newLines();
       const endLine = textLines[last] ?? "";
       const boxes = await at.rangeBounds({
@@ -784,8 +787,16 @@ export function DiffText(props: {
         yByLine.set(line, b.pageBounds.origin.y - wrapperY);
         xByLine.set(line, b.pageBounds.origin.x - wrapperX + scroll.x);
       }
+      // Folds were just set or the text just changed: the editor lays its
+      // rows out a moment later, so keep what shows and look again.
+      if (yByLine.size === 0 && last >= first) {
+        overlayTimer = setTimeout(() => void refreshGutter(), 50);
+        return;
+      }
 
-      const regions = collapsedFor("new");
+      // Only the separators whose first line is in view or just beside it can
+      // be drawn: measuring every gap of a large diff would stall a scroll.
+      const regions = collapsedFor("new").filter((region) => region.start >= first && region.start <= last);
       const regionLines = new Set(regions.map((region) => region.start));
       const wanted = new Set<number>();
       for (const region of regions) if (!yByLine.has(region.start)) wanted.add(region.start);
