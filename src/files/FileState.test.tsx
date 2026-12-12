@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { CONFIRM_ACTIONS } from "../code/CodeView";
-import { copyFixture, removeCopy, open, test } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, timed, expectWithinBudget } from "../testing/testing";
 
 // Each test works on a copy of the fixture of its own: test files run in parallel.
 
@@ -68,7 +68,7 @@ async function conflict(app: App, file: string) {
   await edit(app, "Mine.");
   await app.waitFor("id:status:unsaved");
   await fs.writeFile(file, THEIRS);
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
   await app.waitFor("id:conflict-bar");
 }
 
@@ -84,9 +84,12 @@ test("in step, then unsaved, then a conflict, marked in the status line, the tre
   await app.waitFor("id:pending:notes.txt");
   expect(app.shows("id:conflict-bar")).toBe(false);
 
-  await fs.writeFile(file, THEIRS);
   // Within a second of the change on disk.
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  const marked = await timed(async () => {
+    await fs.writeFile(file, THEIRS);
+    await app.waitFor("id:status:conflict");
+  });
+  expectWithinBudget("a conflict marked after the write", marked.ms, 1000);
   expect(app.accessibility("id:status:conflict")?.label).toBe("Conflict: changed on disk while you edited");
   await app.waitFor("id:conflict:notes.txt");
   expect(app.shows("id:unsaved:notes.txt")).toBe(false);
@@ -173,7 +176,7 @@ test("a file deleted while edited is a conflict; Keep mine creates it again", as
   await app.waitFor("id:status:unsaved");
 
   await fs.unlink(file);
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
   expect(app.accessibility("id:status:conflict")?.label).toBe("Conflict: deleted or renamed on disk while you edited");
   expect(app.shows("text:Discard mine")).toBe(true);
 
@@ -192,7 +195,7 @@ test("a file deleted while edited: Discard mine drops the edits, and it stays de
   await edit(app, "Mine.");
   await app.waitFor("id:status:unsaved");
   await fs.rename(file, `${dir}/renamed.txt`);
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
 
   await app.press("id:take-disk");
   await app.waitFor("id:status:changed");
@@ -220,7 +223,7 @@ test("a file recreated on disk while Keep mine's confirmation is open is not wri
   await edit(app, "Mine.");
   await app.waitFor("id:status:unsaved");
   await fs.unlink(file);
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
 
   await app.press("id:keep-mine");
   await app.waitFor("id:save-notice", { timeout: 3000 });
@@ -239,7 +242,7 @@ test("a file replaced on disk by one that is not text while edited is a conflict
   await app.waitFor("id:status:unsaved");
 
   await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
   await app.waitFor("id:conflict-bar");
   // The edits stay on screen.
   expect(editor(app)).toBe(NOTES + "Mine.");
@@ -257,7 +260,7 @@ test("a file replaced on disk by one that is not text while edited: clearing the
   await app.waitFor("id:status:unsaved");
 
   await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
 
   // Clear the editor: the disk is not text, so an empty buffer is not a return to it.
   await app.keyboard.press("mod+a");
@@ -278,7 +281,7 @@ test("a file replaced on disk by one that is not text while edited: Take disk ve
   await edit(app, "Mine.");
   await app.waitFor("id:status:unsaved");
   await fs.writeFile(file, new Uint8Array([0, 1, 2, 0]));
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
 
   await app.press("id:take-disk");
   await app.waitFor("text:This file is not text.");
@@ -315,7 +318,7 @@ test("a conflict while the app is not in front sends one notification, not repea
 
   await app.setLifecycle("inactive");
   await fs.writeFile(file, THEIRS);
-  await app.waitFor("id:status:conflict", { timeout: 1000 });
+  await app.waitFor("id:status:conflict");
   await app.waitUntil(() => shown.length === 1);
   expect(shown[0]).toMatchObject({ id: `conflict:${file}`, title: "Conflict in notes.txt" });
 

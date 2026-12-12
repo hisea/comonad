@@ -2,7 +2,15 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy, test } from "../testing/testing";
+import {
+  OBSIDIAN_FIXTURE,
+  WORK,
+  copyFixture,
+  removeCopy,
+  test,
+  bestOf,
+  expectWithinBudget,
+} from "../testing/testing";
 import { vaultFor, isImageName, type VaultState } from "./vault";
 
 /** Waits until `ready`, or fails after five seconds. */
@@ -248,33 +256,25 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
     await Promise.all(writes);
   }
   try {
-    // A loaded test machine can double a wall-clock measurement: the fastest
-    // of ten full indexes is the one that shows the code's own cost. The
-    // machine is shared with other work, whose spikes last seconds, so one
-    // sample is not enough; an index under the budget stops at once.
-    let started = performance.now();
-    let index = await Vault.index(dir, "");
-    let elapsed = performance.now() - started;
-    for (let attempt = 1; attempt < 10 && elapsed >= 1000; attempt++) {
-      await Vault.close(index.id);
-      started = performance.now();
-      index = await Vault.index(dir, "");
-      elapsed = Math.min(elapsed, performance.now() - started);
-    }
-    console.log(`vault index: ${count} notes in ${elapsed.toFixed(1)} ms (best of 10)`);
+    let index: Awaited<ReturnType<typeof Vault.index>> | undefined;
+    const indexed = await bestOf(async () => (index = await Vault.index(dir, "")), {
+      reset: async () => {
+        if (index) await Vault.close(index.id);
+      },
+    });
+    index = indexed.result;
     expect(index.entries.length).toBe(count);
     // The budget the task sets.
-    expect(elapsed).toBeLessThan(1000);
+    expectWithinBudget(`vault index: ${count} notes`, indexed.ms, 1000);
 
-    const at = performance.now();
     const rounds = 1000;
-    for (let i = 0; i < rounds; i++) {
-      const target = Vault.resolve(index.id, `Note ${i * 17 % count}`, "", true);
-      if (!target.path) throw new Error("not found");
-    }
-    const per = (performance.now() - at) / rounds;
-    console.log(`vault resolve: ${per.toFixed(4)} ms per link`);
-    expect(per).toBeLessThan(1);
+    const resolved = await bestOf(() => {
+      for (let i = 0; i < rounds; i++) {
+        const target = Vault.resolve(index!.id, `Note ${i * 17 % count}`, "", true);
+        if (!target.path) throw new Error("not found");
+      }
+    });
+    expectWithinBudget("vault resolve, per link", resolved.ms / rounds, 1);
     await Vault.close(index.id);
   } finally {
     await rm(dir);

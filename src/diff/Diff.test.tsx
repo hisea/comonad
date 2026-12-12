@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, open, test } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, timed, expectWithinBudget } from "../testing/testing";
 import { lineFate } from "./diffAnnotations";
 import { diffTexts } from "./nativeDiff";
 
@@ -300,12 +300,15 @@ test("a binary file and a file too large show a note; a 10,000-line change shows
   expect(app.shows("id:diff-view")).toBe(false);
 
   await app.press("id:change:huge.txt");
-  await app.waitFor("text:This file is too large to show as a diff.", { timeout: 3000 });
+  await app.waitFor("text:This file is too large to show as a diff.");
 
-  const started = Date.now();
-  await app.press("id:change:big.txt");
-  await app.waitUntil(() => app.texts().includes("+10000 −10000"), { timeout: 5000 });
-  expect(Date.now() - started).toBeLessThan(5000);
+  // Opened once, not the best of several: opening this diff a second time runs
+  // the app out of memory (a known problem of the diff view, not of this test).
+  const opened = await timed(async () => {
+    await app.press("id:change:big.txt");
+    await app.waitUntil(() => app.texts().includes("+10000 −10000"));
+  });
+  expectWithinBudget("a 10,000-line diff opened", opened.ms, 5_000);
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
 });
@@ -635,16 +638,16 @@ test("a 26,000-line diff with scattered changes opens within today's budget", as
     answers: blob("src/big.rs", "ddd3", base.join("\n") + "\n"),
   });
   await fs.writeFile(path.join(dir, "src", "big.rs"), changed.join("\n") + "\n");
-  const started = Date.now();
-  await app.press("id:change:src/big.rs");
-  await app.waitUntil(() => app.texts().includes("+260 −260"), { timeout: 10_000 });
-  const elapsed = Date.now() - started;
-  console.log(`a 26,000-line diff opened in ${elapsed} ms`);
+  // One run, not a best of several: a second open would find it already read.
+  const { ms } = await timed(async () => {
+    await app.press("id:change:src/big.rs");
+    await app.waitUntil(() => app.texts().includes("+260 −260"));
+  });
   // The old DiffView's 10,000-line case kept a 5 s budget; this is the
   // larger file the perf note asks for, still off the UI thread for its diff
   // and its colors.
-  expect(elapsed).toBeLessThan(5_000);
+  expectWithinBudget("a 26,000-line diff opened", ms, 5_000);
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
   await removeCopy(dir);
-}, 60_000);
+});

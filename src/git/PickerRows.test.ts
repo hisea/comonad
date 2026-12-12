@@ -1,6 +1,6 @@
 import { expect } from "nsh/test";
 import { Picker } from "comonad-native";
-import { test } from "../testing/testing";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 // Rows must never wait for a `git status`: the popover's rows come back at
 // once with the counts already read, and the ones still being read reach it
@@ -18,38 +18,20 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
   // the case the owner reported.
   Picker.fixtureSlow(id, 2, 2, DIRTY_MS);
   try {
-    // The call reaches the native picker on a blocking thread and comes back,
-    // so a machine shared with other work inflates a single sample: the
-    // fastest of five is the one that shows the query's own cost. A query
-    // that waited for the count read would take it in every sample.
-    const samples = async (query: string) => {
-      const times: number[] = [];
-      let rows: Awaited<ReturnType<typeof Picker.query>> = [];
-      for (let round = 0; round < 5; round++) {
-        const started = performance.now();
-        rows = await Picker.query(id, query, true, 50);
-        times.push(performance.now() - started);
-      }
-      return { rows, best: Math.min(...times), times };
-    };
+    // A query that waited for the count read would take it in every run.
+    const sample = (query: string) => bestOf(() => Picker.query(id, query, true, 50));
 
-    const expanded = await samples("");
-    console.log(
-      `expanded group rows: ${expanded.best.toFixed(2)} ms (best of 5: ${expanded.times.map((t) => t.toFixed(1)).join("/")})`,
-    );
-    expect(expanded.best).toBeLessThan(ROWS_BUDGET_MS);
-    const worktrees = expanded.rows.filter((row) => row.kind === "worktree");
+    const expanded = await sample("");
+    expectWithinBudget("expanded group rows", expanded.ms, ROWS_BUDGET_MS);
+    const worktrees = expanded.result.filter((row) => row.kind === "worktree");
     expect(worktrees.length).toBeGreaterThan(0);
     // Nothing was counted yet, so no row claims a count.
     expect(worktrees.every((row) => row.dirty === 0)).toBe(true);
 
     // A changed query answers just as quickly while the reads are running.
-    const typed = await samples("agent");
-    console.log(
-      `rows for a query: ${typed.best.toFixed(2)} ms (best of 5: ${typed.times.map((t) => t.toFixed(1)).join("/")})`,
-    );
-    expect(typed.best).toBeLessThan(ROWS_BUDGET_MS);
-    expect(typed.rows.length).toBeGreaterThan(0);
+    const typed = await sample("agent");
+    expectWithinBudget("rows for a query", typed.ms, ROWS_BUDGET_MS);
+    expect(typed.result.length).toBeGreaterThan(0);
     // Still nothing, and no second read was started for the same worktree.
     expect(Picker.dirty(id).length).toBe(0);
 

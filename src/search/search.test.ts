@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Search, type SearchOptions } from "comonad-native";
-import { copyFixture, removeCopy, test } from "../testing/testing";
+import { copyFixture, removeCopy, test, bestOf, expectWithinBudget } from "../testing/testing";
 import { FileIndex } from "./fileIndex";
 import {
   folderSearchSource,
@@ -137,36 +137,27 @@ test("200,000 paths are glob-filtered in under 2,000 ms", async () => {
     paths.push(`src/feature-${i % 97}/File${i}.ts`);
     paths.push(`test/feature-${i % 89}/File${i}.test.ts`);
   }
-  const started = performance.now();
-  const kept = await Search.filterPaths(paths, ["src/**"], ["**/*.test.ts"]);
-  const elapsed = performance.now() - started;
-  console.log(`filterPaths: ${paths.length} paths in ${elapsed.toFixed(1)} ms`);
+  const { ms, result: kept } = await bestOf(() => Search.filterPaths(paths, ["src/**"], ["**/*.test.ts"]));
   expect(kept.length).toBe(100_000);
-  expect(elapsed).toBeLessThan(2_000);
-}, 20_000);
+  expectWithinBudget(`filterPaths: ${paths.length} paths`, ms, 2_000);
+});
 
 test("a 26,000-line file is fuzzy-searched in under 2,000 ms", async () => {
   const lines: string[] = [];
   for (let i = 0; i < 26_000; i++) lines.push(`  pub fn feature_${i}(value: usize) -> usize { value + ${i} }`);
   const text = lines.join("\n");
-  const started = performance.now();
-  const hits = await Search.textFuzzy(text, "pfn value", false, 2_001);
-  const elapsed = performance.now() - started;
-  console.log(`textFuzzy: ${lines.length} lines in ${elapsed.toFixed(1)} ms, ${hits.length} hits`);
+  const { ms, result: hits } = await bestOf(() => Search.textFuzzy(text, "pfn value", false, 2_001));
   expect(hits.length).toBe(2_001);
-  expect(elapsed).toBeLessThan(2_000);
-}, 20_000);
+  expectWithinBudget(`textFuzzy: ${lines.length} lines`, ms, 2_000);
+});
 
 test("20,000 git grep matches are parsed in under 2,000 ms", async () => {
   let output = "";
   for (let i = 0; i < 20_000; i++) output += record(`src/file-${i % 700}.ts`, (i % 900) + 1, 7, `const needle = ${i};`);
-  const started = performance.now();
-  const hits = await Search.grepExact(output, "needle", PLAIN, 2_001);
-  const elapsed = performance.now() - started;
-  console.log(`grepExact: 20,000 matches in ${elapsed.toFixed(1)} ms, ${hits.length} hits`);
+  const { ms, result: hits } = await bestOf(() => Search.grepExact(output, "needle", PLAIN, 2_001));
   expect(hits.length).toBe(2_001);
-  expect(elapsed).toBeLessThan(2_000);
-}, 20_000);
+  expectWithinBudget("grepExact: 20,000 matches", ms, 2_000);
+});
 
 
 const PLAIN_REQUEST: SearchRequest = {

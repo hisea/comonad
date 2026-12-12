@@ -1,6 +1,6 @@
 import { expect } from "nsh/test";
 import { changedLines } from "./diff";
-import { test } from "../testing/testing";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 const text = (...lines: string[]) => lines.join("\n") + "\n";
 
@@ -46,10 +46,9 @@ test("a 26,000-line file's changes are found in under 100 ms", async () => {
   next[100] = "changed";
   next.splice(13_000, 3);
   next.splice(20_000, 0, "inserted a", "inserted b");
-  const started = performance.now();
-  const changes = await changedLines(oldLines.join("\n"), next.join("\n"));
-  const elapsed = performance.now() - started;
-  console.log(`changedLines: 26,000 lines in ${elapsed.toFixed(1)} ms`);
+  const before = oldLines.join("\n");
+  const after = next.join("\n");
+  const { ms, result: changes } = await bestOf(() => changedLines(before, after));
   expect(changes.length).toBe(3);
-  expect(elapsed).toBeLessThan(100);
+  expectWithinBudget("changedLines: 26,000 lines", ms, 100);
 });

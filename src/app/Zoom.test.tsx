@@ -1,6 +1,14 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, open, test } from "../testing/testing";
+import {
+  copyFixture,
+  MARKDOWN_FIXTURE,
+  removeCopy,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+} from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/sample", import.meta.url).pathname);
 const ZETA_LINE = 'text:name = "zeta"';
@@ -175,14 +183,21 @@ test("opening a large file at 200% stays as fast as before", async () => {
   try {
     const lines = Array.from({ length: 5000 }, (_, i) => `    let value_${i} = compute(${i}, "a fairly long line of text to search through");`);
     await fs.writeFile(`${dir}/big.rs`, `fn main() {\n${lines.join("\n")}\n}\n`);
-    const app = await openApp(dir, { zoom: "2" });
-    const t0 = Date.now();
-    await app.press("text:big.rs");
-    await app.waitUntil(() => (app.value("id:code-editor") ?? "").length > 0);
-    const opened = Date.now() - t0;
-    console.log(`big.rs at 200%: editor shown ${opened} ms after the press`);
+    let app: Awaited<ReturnType<typeof openApp>> | undefined;
+    const opened = await bestOf(
+      async () => {
+        await app!.press("text:big.rs");
+        await app!.waitUntil(() => (app!.value("id:code-editor") ?? "").length > 0);
+      },
+      {
+        reset: async () => {
+          app?.dispose();
+          app = await openApp(dir, { zoom: "2" });
+        },
+      },
+    );
     // Opening used to take 0.1-0.2 s; slower than three times the upper bound fails.
-    expect(opened).toBeLessThan(300);
+    expectWithinBudget("big.rs at 200%: editor shown after the press", opened.ms, 300);
   } finally {
     await removeCopy(dir);
   }

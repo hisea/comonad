@@ -1,7 +1,16 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
+import {
+  copyFixture,
+  MARKDOWN_FIXTURE,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  median,
+  expectWithinBudget,
+} from "../testing/testing";
 
 // Each test works on a copy of the fixture and a data directory of its own:
 // test files run in parallel.
@@ -336,18 +345,17 @@ test("switching files stays at about today's speed", async () => {
   await app.waitUntil(() => editor(app).includes("zeta"));
 
   const times: number[] = [];
-  for (let i = 0; i < 5; i++) {
+  // The first two switches warm up and are not counted.
+  for (let i = 0; i < 7; i++) {
     const name = i % 2 === 0 ? "notes.txt" : "Zeta.toml";
     const expectText = i % 2 === 0 ? NOTES : "zeta";
     const start = performance.now();
     await app.press(`text:${name}`);
     await app.waitUntil(() => editor(app).includes(expectText));
-    times.push(performance.now() - start);
+    if (i >= 2) times.push(performance.now() - start);
   }
-  const median = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
-  console.log(`file switch median: ${median.toFixed(0)} ms`);
   // About 0.1-0.2 s headless (docs/performance.md): 250 ms is the budget.
-  expect(median).toBeLessThan(250);
+  expectWithinBudget("file switch (median)", median(times), 250);
   await removeCopy(dir);
   await removeCopy(data);
 });

@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
 import { BranchFiles, readBranchTree } from "./branch";
-import { WORK, test } from "../testing/testing";
+import { WORK, test, bestOf, expectWithinBudget } from "../testing/testing";
 
 /** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
 async function fixture(name: string): Promise<{ root: string; agent: string }> {
@@ -88,9 +88,9 @@ test("overview: worktrees, branches and remote-less repository, in the picker's 
 
 test("branch tree and files come from git objects, not the working tree", async () => {
   const { root, agent } = await fixture("git-branch");
-  const started = Date.now();
-  const tree = await readBranchTree(root, root, "agent");
-  expect(Date.now() - started).toBeLessThan(1000);
+  const read = await bestOf(() => readBranchTree(root, root, "agent"));
+  const tree = read.result;
+  expectWithinBudget("a small branch's tree read", read.ms, 1000);
   expect(tree.short.length).toBeGreaterThan(0);
   expect(tree.files).toContain("src/main.txt");
   // The agent worktree has it too; the branch itself is read from objects.
@@ -126,22 +126,27 @@ test("the picker reads and ranks 2,000 branches off the UI thread in under 500 m
   const root = path.join(WORK, `git-refs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   await fs.mkdir(root, { recursive: true });
   await GitRepo.fixtureBranches(root, 2_000);
-  // The owner's budget is 0.1-0.2 s on a quiet machine; the best of two
-  // reads leaves room for the suite's other files building in parallel.
-  let took = Infinity;
-  for (let i = 0; i < 2; i++) {
-    const id = `picker-timing-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const started = Date.now();
-    const listing = await Picker.begin(id, root, [], [], []);
-    const rows = await Picker.query(id, "ref-09", true, 50);
-    took = Math.min(took, Date.now() - started);
-    Picker.finish(id);
-    expect(listing.branchTotal).toBe(2_001);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.length).toBeLessThanOrEqual(50);
-  }
-  console.log(`picker: 2,000 branches in ${took} ms`);
-  expect(took).toBeLessThan(500);
+  // The owner's budget is 0.1-0.2 s on a quiet machine. Each run reads with a
+  // picker of its own.
+  let id = "";
+  const read = await bestOf(
+    async () => {
+      const listing = await Picker.begin(id, root, [], [], []);
+      return { listing, rows: await Picker.query(id, "ref-09", true, 50) };
+    },
+    {
+      reset: () => {
+        if (id) Picker.finish(id);
+        id = `picker-timing-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      },
+    },
+  );
+  Picker.finish(id);
+  const { listing, rows } = read.result;
+  expect(listing.branchTotal).toBe(2_001);
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.length).toBeLessThanOrEqual(50);
+  expectWithinBudget("picker: 2,000 branches", read.ms, 500);
   await GitRepo.fixtureCleanup(root);
 });
 
@@ -208,17 +213,10 @@ test("a branch with 100,000 files lists in under a second, off the UI thread", a
   await GitRepo.fixtureTree(root, 100_000);
   const o = (await readRepository(root)).overview!;
   const real = o.root;
-  // Three reads, the best taken: a machine busy with the other test files is
-  // no reason to call the feature slow. The budget is the owner's 1 s.
-  let took = Infinity;
-  let tree;
-  for (let i = 0; i < 3; i++) {
-    const started = Date.now();
-    tree = await readBranchTree(real, real, "many");
-    took = Math.min(took, Date.now() - started);
-  }
-  expect(tree!.files.length).toBe(100_000);
-  expect(took).toBeLessThan(1000);
+  // The budget is the owner's 1 s.
+  const read = await bestOf(() => readBranchTree(real, real, "many"));
+  expect(read.result.files.length).toBe(100_000);
+  expectWithinBudget("a branch with 100,000 files listed", read.ms, 1000);
   const rootListing = await GitRepo.listDir(real, "many", "");
   expect(rootListing.map((e) => e.name)).toEqual(["src"]);
   await removeTree(real);

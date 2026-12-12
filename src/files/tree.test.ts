@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK, test } from "../testing/testing";
+import { removeCopy, WORK, test, bestOf, expectWithinBudget } from "../testing/testing";
 import { arrange, finishTree, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, recentlyChanged, refreshTree, sameListing } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });
@@ -115,22 +115,21 @@ test("a 12,000-entry directory lists and polls in under 200 ms, and an idle poll
   }
   const id = `tree-bench-${Date.now()}`;
   try {
-    let started = performance.now();
-    const first = await refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
-    const firstMs = performance.now() - started;
+    const poll = () => refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
+    // Each timed listing starts from a forgotten tree.
+    const listed = await bestOf(poll, { reset: () => finishTree(id) });
+    const first = listed.result;
     expect(first.listings.length).toBe(1);
     expect(first.listings[0].entries.length).toBe(READDIR_LIMIT);
     expect(first.listings[0].truncated).toBe(true);
     expect(first.recent.length).toBe(RECENT_STAT_LIMIT);
 
-    started = performance.now();
-    const idle = await refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
-    const idleMs = performance.now() - started;
-    console.log(`tree: 12,000 entries listed in ${firstMs.toFixed(1)} ms, idle poll ${idleMs.toFixed(1)} ms`);
+    const idled = await bestOf(poll);
+    const idle = idled.result;
     expect(idle.listings.length).toBe(0);
     expect(idle.recentChanged).toBe(false);
-    expect(firstMs).toBeLessThan(200);
-    expect(idleMs).toBeLessThan(50);
+    expectWithinBudget("tree: 12,000 entries listed", listed.ms, 200);
+    expectWithinBudget("tree: 12,000 entries, idle poll", idled.ms, 50);
   } finally {
     finishTree(id);
     for (let start = 0; start < 12_000; start += 1_000) {

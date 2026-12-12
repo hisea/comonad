@@ -16,7 +16,7 @@ import {
   type ObsidianContext,
 } from "./obsidian";
 import type { VaultState } from "./vault";
-import { test } from "../testing/testing";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 /** A vault that knows `notes` by their exact name, for the transforms. */
 function fakeVault(notes: Record<string, string>): VaultState {
@@ -257,16 +257,13 @@ test("embeds become images, embedded notes and links for other files", () => {
   expect(file && file.type === "link" ? file.url : "").toBe(`${NOTE_SCHEME}${encodeURIComponent("/vault/attachments/paper.pdf")}`);
 });
 
-test("a note with 200 wikilinks resolves within today's budget", () => {
+test("a note with 200 wikilinks resolves within today's budget", async () => {
   const ctx: ObsidianContext = { vault: fakeVault({ "Note": "/vault/Note.md" }), file: "/vault/Home.md" };
   const source = Array.from({ length: 200 }, (_, i) => `[[Note|alias ${i}]]`).join(" ");
-  const started = performance.now();
-  const doc = parse(source, ctx);
-  const elapsed = performance.now() - started;
-  console.log(`200 wikilinks: ${elapsed.toFixed(1)} ms`);
+  const { ms, result: doc } = await bestOf(() => parse(source, ctx));
   const content = (doc.blocks[0] as { content: TextViewInline[] }).content;
   expect(content.filter((n) => n.type === "link").length).toBe(200);
-  expect(elapsed).toBeLessThan(50);
+  expectWithinBudget("200 wikilinks", ms, 50);
 });
 
 test("a heading text becomes the anchor GitHub and Obsidian write", () => {

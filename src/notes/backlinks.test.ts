@@ -6,7 +6,16 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { OBSIDIAN_FIXTURE, WORK, copyFixture, removeCopy, test } from "../testing/testing";
+import {
+  OBSIDIAN_FIXTURE,
+  WORK,
+  copyFixture,
+  removeCopy,
+  test,
+  bestOf,
+  expectWithinBudget,
+  waitFor,
+} from "../testing/testing";
 
 function note(name: string): string {
   return path.join(OBSIDIAN_FIXTURE, name);
@@ -14,22 +23,15 @@ function note(name: string): string {
 
 type VaultChange = Awaited<ReturnType<typeof Vault.refresh>>;
 
-/**
- * Refreshes until `done` sees the change. A machine shared with other work
- * delays the watcher's events, so this waits twenty seconds; the refresh times
- * themselves are what the timing cases hold to their budgets.
- */
+/** Refreshes until `done` sees the change, and says how long that took. */
 async function refreshWithin(
   id: string,
   done: (change: VaultChange) => boolean,
 ): Promise<{ change: VaultChange; elapsed: number }> {
-  const started = Date.now();
-  while (Date.now() - started < 20_000) {
-    const change = await Vault.refresh(id);
-    if (done(change)) return { change, elapsed: Date.now() - started };
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("the vault did not follow the change within twenty seconds");
+  const started = performance.now();
+  let change!: VaultChange;
+  await waitFor(async () => done((change = await Vault.refresh(id))), { what: "the vault following the change" });
+  return { change, elapsed: performance.now() - started };
 }
 
 test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {
@@ -344,21 +346,14 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
   }
   const target = path.join(dir, "d0", "Note 0.md");
   try {
-    // A loaded test machine can double a wall-clock measurement: the fastest
-    // of five full indexes is the one that shows the code's own cost, and an
-    // index under the budget stops the sampling at once.
-    let started = performance.now();
-    let index = await Vault.index(dir, "");
-    let indexed = performance.now() - started;
-    for (let attempt = 1; attempt < 5 && indexed >= 2000; attempt++) {
-      await Vault.close(index.id);
-      started = performance.now();
-      index = await Vault.index(dir, "");
-      indexed = Math.min(indexed, performance.now() - started);
-    }
-    console.log(`backlinks index: ${count} notes, ${count * linksPerNote} links in ${indexed.toFixed(1)} ms (best of 5)`);
+    let index!: Awaited<ReturnType<typeof Vault.index>>;
+    const indexed = await bestOf(async () => (index = await Vault.index(dir, "")), {
+      reset: async () => {
+        if (index) await Vault.close(index.id);
+      },
+    });
     expect(index.entries.length).toBe(count);
-    expect(indexed).toBeLessThan(2000);
+    expectWithinBudget(`backlinks index: ${count} notes, ${count * linksPerNote} links`, indexed.ms, 2000);
 
     // No change: an idle refresh makes no metadata call and reports nothing.
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -372,69 +367,45 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     expect(idle.removed.length).toBe(0);
     expect(idleCalls).toBe(0);
 
-    let links: Awaited<ReturnType<typeof Vault.backlinks>> = [];
-    let shown = Infinity;
-    // A machine shared with other work spikes: the fastest of ten shows the
-    // code's own cost, as the index above does.
-    for (let round = 0; round < 10; round++) {
-      const at = performance.now();
-      links = await Vault.backlinks(index.id, target);
-      shown = Math.min(shown, performance.now() - at);
-    }
-    console.log(`backlinks show: ${links.length} links to one note in ${shown.toFixed(1)} ms (best of 10)`);
-    expect(links.length).toBe(count - 1);
-    expect(shown).toBeLessThan(50);
+    const shown = await bestOf(() => Vault.backlinks(index.id, target));
+    expect(shown.result.length).toBe(count - 1);
+    expectWithinBudget(`backlinks show: ${shown.result.length} links to one note`, shown.ms, 50);
 
-    const beforeMentions = performance.now();
-    const mentions = await Vault.unlinked(index.id, target);
-    const mentionTime = performance.now() - beforeMentions;
-    console.log(`unlinked mentions: ${mentions.length} in ${mentionTime.toFixed(1)} ms`);
-    expect(mentionTime).toBeLessThan(1000);
+    const mentions = await bestOf(() => Vault.unlinked(index.id, target));
+    expectWithinBudget(`unlinked mentions: ${mentions.result.length}`, mentions.ms, 1000);
 
-    // Each change follows within a second, and only its path is touched.
+    // Each change follows within a second, and only its path is touched. Three
+    // rounds, the fastest of each kind: the watcher's own delay is in each.
+    const best: Record<string, number> = {};
+    const follow = async (
+      kind: string,
+      change: () => Promise<unknown>,
+      done: (change: VaultChange) => boolean,
+      calls: number,
+    ) => {
+      Vault.resetMetadataCalls(index.id);
+      await change();
+      const next = await refreshWithin(index.id, done);
+      expect([kind, Vault.metadataCalls(index.id)]).toEqual([kind, calls]);
+      best[kind] = Math.min(best[kind] ?? Infinity, next.elapsed);
+    };
+    const has = (rel: string) => (change: VaultChange) => change.entries.some((entry) => entry.rel === rel);
     const edited = path.join(dir, "d0", "Note 1.md");
-    await fs.writeFile(edited, (await fs.readFile(edited, "utf8")) + "\n[[Note 1]]\n");
-    Vault.resetMetadataCalls(index.id);
-    let next = await refreshWithin(index.id, (change) =>
-      change.entries.some((entry) => entry.rel === "d0/Note 1.md"),
-    );
-    let calls = Vault.metadataCalls(index.id);
-    console.log(`backlinks refresh: edited one note in ${next.elapsed} ms, ${calls} calls`);
-    expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBe(1);
-
     const added = path.join(dir, "d0", "Added.md");
-    await fs.writeFile(added, "# Added\n\n[[Note 0]]\n");
-    Vault.resetMetadataCalls(index.id);
-    next = await refreshWithin(index.id, (change) =>
-      change.entries.some((entry) => entry.rel === "d0/Added.md"),
-    );
-    calls = Vault.metadataCalls(index.id);
-    console.log(`backlinks refresh: added one note in ${next.elapsed} ms, ${calls} calls`);
-    expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBe(1);
-
     const renamed = path.join(dir, "d0", "Renamed.md");
-    await fs.rename(added, renamed);
-    Vault.resetMetadataCalls(index.id);
-    next = await refreshWithin(
-      index.id,
-      (change) =>
-        change.entries.some((entry) => entry.rel === "d0/Renamed.md") &&
-        change.removed.includes("d0/Added.md"),
-    );
-    calls = Vault.metadataCalls(index.id);
-    console.log(`backlinks refresh: renamed one note in ${next.elapsed} ms, ${calls} calls`);
-    expect(next.elapsed).toBeLessThan(1000);
-    expect(calls).toBe(2);
-
-    await fs.unlink(renamed);
-    Vault.resetMetadataCalls(index.id);
-    next = await refreshWithin(index.id, (change) => change.removed.includes("d0/Renamed.md"));
-    const removedCalls = Vault.metadataCalls(index.id);
-    console.log(`backlinks refresh: removed one note in ${next.elapsed} ms, ${removedCalls} calls`);
-    expect(next.elapsed).toBeLessThan(1000);
-    expect(removedCalls).toBe(1);
+    for (let round = 0; round < 3; round++) {
+      const text = (await fs.readFile(edited, "utf8")) + "\n[[Note 1]]\n";
+      await follow("edited", () => fs.writeFile(edited, text), has("d0/Note 1.md"), 1);
+      await follow("added", () => fs.writeFile(added, "# Added\n\n[[Note 0]]\n"), has("d0/Added.md"), 1);
+      await follow(
+        "renamed",
+        () => fs.rename(added, renamed),
+        (change) => has("d0/Renamed.md")(change) && change.removed.includes("d0/Added.md"),
+        2,
+      );
+      await follow("removed", () => fs.unlink(renamed), (change) => change.removed.includes("d0/Renamed.md"), 1);
+    }
+    for (const [kind, ms] of Object.entries(best)) expectWithinBudget(`backlinks refresh: ${kind} one note`, ms, 1000);
     Vault.close(index.id);
   } finally {
     await rm(dir);

@@ -6,7 +6,17 @@ import { splitMarkdown } from "./blocks";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
 import type { RenderedSelection } from "./selection";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
+import {
+  copyFixture,
+  MARKDOWN_FIXTURE,
+  removeCopy,
+  WORK,
+  open,
+  test,
+  timed,
+  median,
+  expectWithinBudget,
+} from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -153,24 +163,20 @@ test("a 26,000-line note's preview follows a keystroke within 150 ms", async () 
     await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     await app.keyboard.press("mod+down");
     await app.wait(300);
-    // A loaded test machine can double a wall-clock measurement: the fastest
-    // keystroke is the one that shows the preview's own cost. The machine is
-    // shared with other work, whose spikes last seconds, so the samples run in
-    // rounds that let the queue drain between them rather than back to back.
-    const times: number[] = [];
+    const type = async (mark: string, typed: string) => {
+      await app.type("id:code-editor", mark);
+      await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)));
+    };
+    // Warm up, then the median keystroke.
     let typed = "";
-    for (const round of ["123", "456", "789", "0ab", "cde", "fgh"]) {
-      await app.wait(300);
-      for (const mark of round) {
-        typed += mark;
-        const started = performance.now();
-        await app.type("id:code-editor", mark);
-        await app.waitUntil(() => previewTexts(app).some((text) => text.includes(`The end line.${typed}`)), { timeout: 5000 });
-        times.push(performance.now() - started);
-      }
+    for (const mark of "123") await type(mark, (typed += mark));
+    const times: number[] = [];
+    for (const mark of "4567890ab") {
+      typed += mark;
+      times.push((await timed(() => type(mark, typed))).ms);
     }
-    console.log(`split preview updates: ${times.map((t) => t.toFixed(0)).join("/")} ms (best of ${times.length})`);
-    expect(Math.min(...times)).toBeLessThan(150);
+    console.log(`split preview updates: ${times.map((t) => t.toFixed(0)).join("/")} ms`);
+    expectWithinBudget("split preview follows a keystroke (median)", median(times), 150);
   } finally {
     app.dispose();
     await removeCopy(folder);

@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { Highlight } from "comonad-native";
 import { highlightTooLarge, MAX_HIGHLIGHT_BYTES } from "./highlight";
-import { removeCopy, WORK, open, test } from "../testing/testing";
+import { removeCopy, WORK, open, test, bestOf, expectWithinBudget } from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/highlight", import.meta.url).pathname);
 
@@ -81,18 +81,19 @@ test("slices of a 26,000-line file stay small and quick", async () => {
   const many = sample.repeat(1600);
   const id = `slices-${crypto.randomUUID()}`;
   await Highlight.begin(id, "big.rs", many, LIGHT, DARK);
-  const started = performance.now();
-  let runs = 0;
-  for (let i = 0; i < 200; i++) {
-    const top = (i * 137) % 26_000;
-    runs += (await Highlight.slice(id, top, top + 80)).runs.length;
-  }
-  const elapsed = performance.now() - started;
+  const { ms, result: runs } = await bestOf(async () => {
+    let count = 0;
+    for (let i = 0; i < 200; i++) {
+      const top = (i * 137) % 26_000;
+      count += (await Highlight.slice(id, top, top + 80)).runs.length;
+    }
+    return count;
+  });
   Highlight.finish(id);
-  console.log(`200 window slices over 26k lines: ${elapsed.toFixed(1)} ms (${runs} runs)`);
+  expect(runs).toBeGreaterThan(0);
   // A scroll asks for one window: this must stay well under a frame's budget
   // even in the headless build. The native release bench is in highlight.rs.
-  expect(elapsed).toBeLessThan(1_000);
+  expectWithinBudget("200 window slices over 26k lines", ms, 1_000);
 });
 
 test("the code view uses giallo by default and nsh when the setting says so", async () => {
@@ -121,7 +122,7 @@ test("the code view uses giallo by default and nsh when the setting says so", as
   expect(colors.giallo).toBeTruthy();
   expect(colors.nsh).toBeTruthy();
   expect(colors.giallo).not.toBe(colors.nsh);
-}, 60_000);
+});
 
 test("a built-in theme's code colors come from its giallo syntax theme", async () => {
   const id = `theme-${crypto.randomUUID()}`;
@@ -150,7 +151,7 @@ test("a built-in theme's code colors come from its giallo syntax theme", async (
   expect(actual.slice(0, 7)).toBe(expected.slice(0, 7));
   app.dispose();
   await removeCopy(data);
-}, 60_000);
+});
 
 test("a deletion keeps its red text and strike over highlighted tokens", async () => {
   const dir = path.join(WORK, `highlight-deletion-${Date.now()}`);
@@ -297,6 +298,25 @@ test("a long Markdown fence renders only its visible window", async () => {
   await removeCopy(dir);
 });
 
+/** The best time from the press on `file` to its text, each run in a fresh app; the last app too. */
+async function timeOpen(dir: string, file: string) {
+  let app: Awaited<ReturnType<typeof open>> | undefined;
+  const { ms } = await bestOf(
+    async () => {
+      await app!.press(`text:${file}`);
+      await app!.waitFor("id:code-editor");
+    },
+    {
+      reset: async () => {
+        app?.dispose();
+        app = await open("../App.tsx", { platform: "macos", width: 1000, height: 700, modules: native(dir) });
+        await app.waitFor(`text:${file}`);
+      },
+    },
+  );
+  return { ms, app: app! };
+}
+
 test("text over the highlighter budget is left to nsh", async () => {
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES))).toBe(false);
   expect(highlightTooLarge("x".repeat(MAX_HIGHLIGHT_BYTES + 1))).toBe(true);
@@ -306,41 +326,19 @@ test("text over the highlighter budget is left to nsh", async () => {
   const line = "fn f() {}\n";
   const text = line.repeat(Math.ceil((MAX_HIGHLIGHT_BYTES + 1024) / line.length));
   await fs.writeFile(path.join(dir, "huge.rs"), text);
-  const app = await open("../App.tsx", {
-    platform: "macos",
-    width: 1000,
-    height: 700,
-    modules: native(dir),
-  });
-  await app.waitFor("id:file-tree");
-  const start = performance.now();
-  await app.press("text:huge.rs");
-  await app.waitFor("id:code-editor");
-  const elapsed = performance.now() - start;
-  console.log(`open over-budget file: ${elapsed.toFixed(0)} ms to the text`);
-  expect(elapsed).toBeLessThan(1_000);
+  const { ms, app } = await timeOpen(dir, "huge.rs");
+  expectWithinBudget("open over-budget file, to the text", ms, 1_000);
   app.dispose();
   await removeCopy(dir);
-}, 60_000);
+});
 
 test("opening a 26,000-line file still shows its text within today's time", async () => {
   const dir = path.join(WORK, `highlight-big-${Date.now()}`);
   await fs.mkdir(dir, { recursive: true });
   const sample = await fs.readFile(path.join(FIXTURE, "showcase.rs"), "utf8");
   await fs.writeFile(path.join(dir, "big.rs"), sample.repeat(1600));
-  const app = await open("../App.tsx", {
-    platform: "macos",
-    width: 1000,
-    height: 700,
-    modules: native(dir),
-  });
-  await app.waitFor("id:file-tree");
-  const start = performance.now();
-  await app.press("text:big.rs");
-  await app.waitFor("id:code-editor");
-  const elapsed = performance.now() - start;
-  console.log(`open 32,001 lines with giallo: ${elapsed.toFixed(0)} ms to the text`);
-  expect(elapsed).toBeLessThan(500);
+  const { ms, app } = await timeOpen(dir, "big.rs");
+  expectWithinBudget("open 32,001 lines with giallo, to the text", ms, 500);
   app.dispose();
   await removeCopy(dir);
-}, 60_000);
+});

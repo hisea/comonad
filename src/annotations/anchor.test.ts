@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import { anchor, anchorAll } from "./anchor";
 import { type Content, type Range, createAnnotation, createRemovedComment } from "./model";
-import { test } from "../testing/testing";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 const FILE = [
   "use std::fmt;", // 0
@@ -159,19 +159,10 @@ test("100 annotations are re-anchored in a 26,000-line file in under 100 ms", as
       content: { kind: "comment", text: "note" },
     }),
   );
-  // A loaded test machine can double a wall-clock measurement: the fastest
-  // of five runs is the one that shows the code's own cost.
-  let elapsed = Infinity;
-  let found = await anchorAll(annotations, text + "\nextra\n");
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const started = performance.now();
-    found = await anchorAll(annotations, text + "\nextra\n");
-    elapsed = Math.min(elapsed, performance.now() - started);
-    if (elapsed < 100) break;
-  }
-  console.log(`anchorAll: 100 annotations in 26,000 lines in ${elapsed.toFixed(1)} ms (best of 3)`);
+  const next = text + "\nextra\n";
+  const { ms, result: found } = await bestOf(() => anchorAll(annotations, next));
   expect(found.every((r) => !r.stale)).toBe(true);
-  expect(elapsed).toBeLessThan(100);
+  expectWithinBudget("anchorAll: 100 annotations in 26,000 lines", ms, 100);
 });
 
 test("an insertion and a removed comment with non-ASCII context do not panic when the full context is gone", async () => {
