@@ -159,7 +159,7 @@ test("a 26,000-line note's preview follows a keystroke within 150 ms", async () 
     // rounds that let the queue drain between them rather than back to back.
     const times: number[] = [];
     let typed = "";
-    for (const round of ["123", "456", "789", "0ab"]) {
+    for (const round of ["123", "456", "789", "0ab", "cde", "fgh"]) {
       await app.wait(300);
       for (const mark of round) {
         typed += mark;
