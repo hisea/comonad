@@ -6,11 +6,12 @@
 //   bun scripts/scroll-bench/run.ts --check         the same, and fail a view over its frame budget
 //   --views ts,diff-unified   --themes light,dark   --runs 3
 //   --no-package              reuse .nsh/out/Comonad.app
+//   --app <Comonad.app>       measure that build instead
 //   --sample                  also write a `sample` profile of each scroll
 //   --out <dir>               keep results and screenshots there
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg, tmpdir } from "node:os";
 import path from "node:path";
 import { type Fixtures, makeFixtures } from "./fixtures";
@@ -93,8 +94,10 @@ const out = path.resolve(option("out", path.join(work, "out")));
 mkdirSync(out, { recursive: true });
 
 const userData = path.join(homedir(), "Library/Application Support/app.comonad/annotations");
-const app = path.join(repo, ".nsh/out/Comonad.app/Contents/MacOS/Comonad");
-if (!flag("no-package")) execFileSync("nsh", ["package", "--target", "macos"], { cwd: repo, stdio: "inherit" });
+// --app measures another build (a package of an earlier commit, to compare).
+const given = option("app", "");
+const app = path.join(path.resolve(given || path.join(repo, ".nsh/out/Comonad.app")), "Contents/MacOS/Comonad");
+if (!flag("no-package") && !given) execFileSync("nsh", ["package", "--target", "macos"], { cwd: repo, stdio: "inherit" });
 if (!existsSync(app)) throw new Error(`no packaged app at ${app}`);
 
 const probe = path.join(work, "probe.dylib");
@@ -120,6 +123,7 @@ interface Scroll {
   turn: Record<"n" | "p50" | "p95" | "p99" | "max", number>;
   latePct: number;
   layerDisplays: number;
+  cpuMs: number;
   gestureEvents: number;
   momentumEvents: number;
 }
@@ -162,7 +166,7 @@ async function launch(view: View | null, theme: string, run: number): Promise<Re
     // nsh finds the app's data directory from HOME, AppKit and WebKit from
     // CFFIXED_USER_HOME: both, so a run never reads or writes the user's own.
     env: { ...process.env, HOME: dir, CFFIXED_USER_HOME: dir, SB_PLAN: plan, DYLD_INSERT_LIBRARIES: probe },
-    stdio: ["ignore", "ignore", "ignore"],
+    stdio: ["ignore", "ignore", flag("log") ? openSync(path.join(out, `${tag}.log`), "w") : "ignore"],
   });
   let sampler: ReturnType<typeof spawn> | undefined;
   const watch = setInterval(() => {
@@ -198,6 +202,7 @@ interface Row {
   work95: number;
   workMax: number;
   frames: number;
+  cpu: number;
 }
 
 const budgets: { headroom: string; views: Record<string, Budget> } = JSON.parse(
@@ -234,12 +239,13 @@ for (const view of targets) {
       work95: s.turn.p95,
       workMax: s.turn.max,
       frames: s.layerDisplays,
+      cpu: s.cpuMs,
     };
     rows.push(row);
     console.log(
       `${name.padEnd(18)} ${theme.padEnd(5)} gap ${s.gap.p50.toFixed(1)}/${s.gap.p95.toFixed(1)}/${s.gap.max.toFixed(1)} ms, ` +
         `late ${s.latePct.toFixed(2)}%, turn p95 ${s.turn.p95.toFixed(2)} max ${s.turn.max.toFixed(1)} ms, ` +
-        `${s.layerDisplays} layer draws, events ${s.gestureEvents}+${s.momentumEvents}`,
+        `main CPU ${s.cpuMs.toFixed(0)} ms, ${s.layerDisplays} layer draws, events ${s.gestureEvents}+${s.momentumEvents}`,
     );
     // Events that never arrive, or a view that never redraws, would pass any budget.
     if (s.gestureEvents + s.momentumEvents < 400) failures.push(`${name} ${theme}: only ${s.gestureEvents + s.momentumEvents} events arrived`);
@@ -258,11 +264,11 @@ for (const view of targets) {
 
 const load = loadavg()[0].toFixed(1);
 console.log(`\n${note}, load average ${load}`);
-console.log("| view | theme | p50 | p95 | max | late % | turn p95 | turn max |");
-console.log("|---|---|---|---|---|---|---|---|");
+console.log("| view | theme | p50 | p95 | max | late % | turn p95 | turn max | main CPU ms |");
+console.log("|---|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   console.log(
-    `| ${r.view} | ${r.theme} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.max.toFixed(1)} | ${r.late.toFixed(2)} | ${r.work95.toFixed(2)} | ${r.workMax.toFixed(1)} |`,
+    `| ${r.view} | ${r.theme} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.max.toFixed(1)} | ${r.late.toFixed(2)} | ${r.work95.toFixed(2)} | ${r.workMax.toFixed(1)} | ${r.cpu.toFixed(0)} |`,
   );
 }
 writeFileSync(path.join(out, "summary.json"), JSON.stringify({ note, load, rows }, null, 2));

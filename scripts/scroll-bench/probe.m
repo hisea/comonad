@@ -25,6 +25,10 @@ static double turnLength[MAX_SAMPLES]; // main run loop turns
 static int tickCount, turnCount, displayCount;
 static BOOL recording;
 static double woke;
+// The main thread's own CPU time, which a busy machine does not stretch the
+// way it stretches the wall clock.
+static double cpuAtWake, cpuTotal;
+static double threadCpu(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1e9; }
 
 // The scroll view under the pointer, when the view there is one: its offset is
 // read at every frame, to show the content really moved and by how much.
@@ -47,12 +51,15 @@ static int movedFrames;
 
 static void endTurn(void) {
   if (woke <= 0) return;
-  if (recording && turnCount < MAX_SAMPLES) turnLength[turnCount++] = now() - woke;
+  if (recording && turnCount < MAX_SAMPLES) {
+    turnLength[turnCount++] = now() - woke;
+    cpuTotal += threadCpu() - cpuAtWake;
+  }
   woke = 0;
 }
 
 static void observe(CFRunLoopObserverRef o, CFRunLoopActivity activity, void *info) {
-  if (activity == kCFRunLoopAfterWaiting) woke = now();
+  if (activity == kCFRunLoopAfterWaiting) woke = now(), cpuAtWake = threadCpu();
   else if (activity == kCFRunLoopBeforeWaiting) endTurn();
 }
 
@@ -262,6 +269,7 @@ static void measure(NSDictionary *step) {
   onMain(^{
     tickCount = turnCount = displayCount = gestureEvents = momentumEvents = 0;
     travelled = 0;
+    cpuTotal = 0;
     woke = 0;
     moved = movedFrames = 0;
     NSView *hit = [mainWindow().contentView hitTest:NSMakePoint(x, mainWindow().contentView.frame.size.height - y)];
@@ -307,6 +315,7 @@ static void measure(NSDictionary *step) {
     @"slowTurns" : @(slow),
     @"busyPct" : @(seconds > 0 ? 100 * total / seconds : 0),
     @"layerDisplays" : @(displayCount),
+    @"cpuMs" : @(cpuTotal * 1000),
     @"gestureEvents" : @(gestureEvents),
     @"momentumEvents" : @(momentumEvents),
     @"travelled" : @(travelled),

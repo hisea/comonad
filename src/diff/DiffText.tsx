@@ -611,7 +611,8 @@ function DiffGutter(props: {
         class="absolute left-0 right-0"
         style={{ top: props.origin() - props.scroll(), height: props.rows().height }}
       >
-        <Each of={cells()}>
+        {/* Kept by key: a bucket's scroll makes only the numbers that came into view. */}
+        <Each of={cells()} key={(n) => n.key}>
           {(n) => (
             <View
               class="absolute"
