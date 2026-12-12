@@ -22,7 +22,7 @@ const FOLDER = path.join(ROOT, "fixtures/sample");
 type App = Awaited<ReturnType<typeof open>>;
 
 /** The commit a loose or packed ref names. */
-async function refCommit(common: string, ref: string): Promise<string> {
+export async function refCommit(common: string, ref: string): Promise<string> {
   try {
     return (await fs.readFile(path.join(common, ref), "utf8")).trim();
   } catch {
@@ -78,6 +78,22 @@ async function worktreeScope(folder: string): Promise<Scope> {
     short: commit.slice(0, 8),
   };
 }
+
+test("a packed ref names its commit, after Git's maintenance", async () => {
+  const common = path.join(WORK, `packed-refs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  await fs.mkdir(common, { recursive: true });
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  await fs.writeFile(
+    path.join(common, "packed-refs"),
+    `# pack-refs with: peeled fully-peeled sorted\n${commit} refs/heads/main\n^fedcba9876543210fedcba9876543210fedcba98\n`,
+  );
+  expect(await refCommit(common, "refs/heads/main")).toBe(commit);
+  // A loose ref that exists is still the first answer.
+  await fs.mkdir(path.join(common, "refs/heads"), { recursive: true });
+  await fs.writeFile(path.join(common, "refs/heads/main"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n");
+  expect(await refCommit(common, "refs/heads/main")).toBe("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  await removeCopy(common);
+});
 
 /** The test's store and settings, away from the worktree. */
 async function prepare(name: string, scheme: "light" | "dark"): Promise<string> {
