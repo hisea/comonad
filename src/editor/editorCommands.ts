@@ -134,6 +134,8 @@ const definitions: readonly Definition[] = [
   { command: "foldSelection", id: "editor.foldSelection", title: "Fold Selection", category: "Edit", editing: false, key: same("mod+alt+l") },
 ];
 
+const structural: ReadonlySet<EditorCommand> = new Set(["expandSelection", "shrinkSelection"]);
+
 /** Every editor command that applies to editing text, as `scope`'s app exposes it. */
 export function editorCommands(scope: string): readonly AppCommand[] {
   return definitions.map((definition) => {
@@ -145,8 +147,10 @@ export function editorCommands(scope: string): readonly AppCommand[] {
       key: value,
       scope: "editor" as const,
       // The app binds these over nsh's Editor, so a removed or re-keyed
-      // shortcut takes its default key with it.
-      keyOptions: { overFocused: true },
+      // shortcut takes its default key with it. An input keeps the keys that
+      // move and select for itself; expanding and shrinking the selection are
+      // taken from it, to go by the syntax tree.
+      keyOptions: structural.has(definition.command) ? { overFocused: true, when: "always" as const } : { overFocused: true },
       when: () => {
         const target = editorTarget(scope);
         return definition.editing ? target?.active() === true && target.editable() === true : target?.active() === true;

@@ -681,6 +681,40 @@ fn current(index: &Index, path: &str, session: &str) -> (Vec<Arc<FileSymbols>>, 
     }
 }
 
+fn fixture(path: &str) -> Result<(), String> {
+    let dir = Path::new(path);
+    std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=Test User", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| format!("Cannot run git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
+    };
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).map_err(|e| e.to_string())
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    write("src/lib.rs", "pub fn shared() {}\n")?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "First commit"])?;
+    git(&["checkout", "-q", "-b", "feature"])?;
+    write("src/feature.rs", "pub fn only_on_feature() {}\n")?;
+    write("src/use.rs", "fn call() {\n    only_on_feature();\n}\n")?;
+    git(&["add", "."])?;
+    git(&["commit", "-q", "-m", "Feature"])?;
+    git(&["checkout", "-q", "main"])
+}
+
 /// The folder's symbol index, as TSX uses it.
 #[module]
 pub struct SymbolIndex;
@@ -757,6 +791,17 @@ impl SymbolIndex {
     pub fn references(id: String, name: String, path: String, session: String) -> Later<References> {
         Later::new(async move {
             blocking(move || references(&id, &name, &path, &session))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// Builds a repository at `path` for the tests, which cannot run git:
+    /// `main` holds `src/lib.rs`, and the branch `feature` adds a file that
+    /// is in no working tree. `main` stays checked out. Resolves with `path`.
+    pub fn fixture(path: String) -> Later<String> {
+        Later::new(async move {
+            blocking(move || fixture(&path).map(|()| path))
                 .await
                 .map_err(|e| e.to_string())?
         })
