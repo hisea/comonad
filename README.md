@@ -75,6 +75,33 @@ per-window widths, tree and sidebar state and focus mode and the per-folder side
 work — find and replace, the Outline view, the Markdown split, the vim status — uses these rather
 than new toolbars or columns.
 
+## Writing tests
+
+`nsh test` runs the test files in parallel, and two full runs often share one machine, so a test
+must not depend on how fast it goes. Import `test` and `open` from `src/testing/testing.ts`, not
+from `nsh/test`: they give each test three minutes and each wait thirty seconds, and `press` and
+`rightClick` wait for their target to show.
+
+Wait for the condition, not for a time: `app.waitFor`, `app.waitUntil`, `waitFor(condition)` for
+a file or anything else outside the app, and `refreshUntil` for the vault's watcher. A short
+timeout is not a timing assertion. A fixed `app.wait` is only for showing that something does
+*not* happen.
+
+A timing budget is a product requirement, stated for a quiet machine. Time only the code under
+test, with fixtures built outside it, and assert with `expectWithinBudget(label, ms, budgetMs)`:
+
+- `bestOf(run, { reset })` warms up, then takes the fastest of five runs; `reset` puts things
+  back before each run and is not timed.
+- `median(samples)` is for a cost paid on every keystroke, after a few untimed keystrokes.
+- `timed(run)` is for what can only be measured once.
+
+The limit is twice the budget by default. On a quiet machine, hold the code to the budgets
+themselves:
+
+```sh
+COMONAD_PERF_STRICT=1 nsh test
+```
+
 ## Opening files from the system and the terminal
 
 Comonad opens Markdown, the source-code files the code view highlights, plain text, JSON/YAML/TOML and the image formats the image viewer shows. The list lives in one place, `nsh.json`'s `fileTypes`; macOS shows Comonad in Finder's Open With for those types, and double-clicking one opens it. A file opens in a window for its git repository root (or its parent folder outside a repository), with the file open and selected in the tree. A window already showing that folder is reused and brought to the front; another folder opens another window. A path that does not exist shows a quiet notice and changes nothing.
