@@ -11,6 +11,7 @@ import {
   autoIndent,
   baseKeymap,
   DEFAULT_SETTINGS,
+  fileIconTheme,
   fontSettings,
   highlighter,
   setAppearance,
@@ -20,12 +21,18 @@ import {
   setCodeFont,
   setConfirmDelete,
   confirmDelete,
+  setDarkThemeId,
+  setFileIconTheme,
   setHighlighter,
+  setLightThemeId,
   setReadingFont,
   setThemeId,
   setUiFontSize,
+  themeDarkId,
+  themeLightId,
   type Appearance,
   type BaseKeymap,
+  type FileIconTheme,
   type Highlighter,
 } from "./settings";
 import { hasKeybindingChanges, resetAllKeybindings } from "../keybindings/store";
@@ -59,7 +66,9 @@ export type SettingsControl =
   | "choice"
   | "number"
   | "font"
-  | "theme"
+  | "themeLight"
+  | "themeDark"
+  | "iconTheme"
   | "width"
   | "zoom"
   | "action"
@@ -88,8 +97,8 @@ const codeFont = () => fontSettings().code;
 const readingFont = () => fontSettings().reading;
 
 /** A theme's default name, as the row shows it. */
-function defaultThemeName(): string {
-  return themeById(DEFAULT_SETTINGS.theme)?.name ?? "Comonad";
+function defaultThemeName(id: string): string {
+  return themeById(id)?.name ?? "Paper";
 }
 
 /**
@@ -147,15 +156,37 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     reset: () => setAppearance(DEFAULT_SETTINGS.appearance),
   },
   {
-    key: "theme",
+    key: "themeLight",
     part: "appearance",
-    title: "Color theme",
-    description: "The colors of the code and the interface.",
-    control: "theme",
-    keywords: ["colors", "palette", "themes", "import"],
-    defaultText: defaultThemeName,
-    changed: () => activeThemeId() !== DEFAULT_SETTINGS.theme,
-    reset: () => setThemeId(DEFAULT_SETTINGS.theme),
+    title: "Theme for light",
+    description: "The colors of the code and the interface in the light appearance.",
+    control: "themeLight",
+    keywords: ["colors", "palette", "themes", "light", "import"],
+    defaultText: () => defaultThemeName(DEFAULT_SETTINGS.themeLight),
+    changed: () => themeLightId() !== DEFAULT_SETTINGS.themeLight,
+    reset: () => setLightThemeId(DEFAULT_SETTINGS.themeLight),
+  },
+  {
+    key: "themeDark",
+    part: "appearance",
+    title: "Theme for dark",
+    description: "The colors of the code and the interface in the dark appearance.",
+    control: "themeDark",
+    keywords: ["colors", "palette", "themes", "dark", "import"],
+    defaultText: () => defaultThemeName(DEFAULT_SETTINGS.themeDark),
+    changed: () => themeDarkId() !== DEFAULT_SETTINGS.themeDark,
+    reset: () => setDarkThemeId(DEFAULT_SETTINGS.themeDark),
+  },
+  {
+    key: "fileIcons",
+    part: "appearance",
+    title: "File icons",
+    description: "The icons in the tree, Changes and Quick Open.",
+    control: "iconTheme",
+    keywords: ["icons", "files", "folders", "material", "none"],
+    defaultText: () => "Comonad",
+    changed: () => fileIconTheme() !== DEFAULT_SETTINGS.fileIcons,
+    reset: () => setFileIconTheme(DEFAULT_SETTINGS.fileIcons),
   },
 
   // Fonts.
@@ -381,6 +412,13 @@ export const NUMBER_LIMITS: Record<string, { min: number; max: number }> = {
 
 /** The reading widths, for the width row. */
 export const READING_WIDTH_OPTIONS: readonly { id: ReadingWidth; label: string }[] = READING_WIDTHS;
+
+/** The file icon choices. */
+export const FILE_ICON_OPTIONS: readonly { id: FileIconTheme; label: string; detail: string }[] = [
+  { id: "comonad", label: "Comonad", detail: "Comonad's own set" },
+  { id: "material", label: "Material", detail: "Material Icon Theme" },
+  { id: "none", label: "None", detail: "No file icons" },
+];
 
 /** The appearance choices. */
 export const APPEARANCE_OPTIONS: readonly { id: Appearance; label: string; detail: string }[] = [

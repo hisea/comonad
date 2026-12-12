@@ -44,8 +44,9 @@ function foreground(app: App): string {
   }
 }
 
-const COMONAD_LIGHT = "#252525ff";
-const COMONAD_DARK = "#fbfbfbff";
+const PAPER_LIGHT = "#2b2722ff";
+const NIGHT_DARK = "#e6e8ebff";
+const INSTRUMENT_LIGHT = "#16181dff";
 const GITHUB_DARK = "#e6edf3ff";
 const GITHUB_LIGHT = "#1f2328ff";
 
@@ -67,28 +68,30 @@ test("Settings switches the UI theme and appearance, and keeps them in settings.
   const folder = await copyFixture("theme-settings");
   const data = await tempData("theme-settings-data");
   const app = await start(folder, data);
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
   await app.press("id:settings-part:appearance");
   await app.waitFor("id:settings-appearance:system");
   expect(app.shows("id:settings-appearance:system")).toBe(true);
-  await app.press("id:settings-theme:github");
+  await app.press("id:settings-theme-light:github");
   await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  await app.press("id:settings-theme-dark:github");
   await app.press("id:settings-appearance:dark");
   await app.waitUntil(() => foreground(app) === GITHUB_DARK);
 
   await app.waitUntil(async () => {
     try {
       const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
-      return saved.theme === "github" && saved.appearance === "dark";
+      return saved.themeLight === "github" && saved.themeDark === "github" && saved.appearance === "dark";
     } catch {
       return false;
     }
   });
   const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
-  expect(saved.theme).toBe("github");
+  expect(saved.themeLight).toBe("github");
+  expect(saved.themeDark).toBe("github");
   expect(saved.appearance).toBe("dark");
 
   await app.keyboard.press("escape");
@@ -103,7 +106,7 @@ test("an invalid settings file falls back to defaults, says so, and is only repl
   const broken = "{ this is not json\n";
   await fs.writeFile(`${data}/settings.json`, broken);
   const app = await start(folder, data);
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
   await app.waitFor("id:settings-invalid-notice");
   expect(await fs.readFile(`${data}/settings.json`, "utf8")).toBe(broken);
 
@@ -121,7 +124,8 @@ test("an invalid settings file falls back to defaults, says so, and is only repl
     }
   });
   const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
-  expect(saved.theme).toBe("comonad");
+  expect(saved.themeLight).toBe("paper");
+  expect(saved.themeDark).toBe("night");
   expect(saved.appearance).toBe("dark");
 
   app.dispose();
@@ -132,19 +136,19 @@ test("the Color theme palette previews as the selection moves, and Escape restor
   const folder = await copyFixture("theme-preview");
   const data = await tempData("theme-preview-data");
   const app = await start(folder, data);
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
 
   await app.keyboard.press("mod+shift+p");
   await app.type("id:quick-input", "color theme");
   await app.waitFor("id:command:theme.color");
   await app.keyboard.press("enter");
   await app.waitFor("id:theme-palette");
-  await app.waitFor("id:theme:comonad");  expect(app.accessibility("id:theme:comonad")?.selected).toBe(true);
+  await app.waitFor("id:theme:paper");  expect(app.accessibility("id:theme:paper")?.selected).toBe(true);
 
-  // GitHub is the next theme: moving previews it before Enter or a press.
-  await app.keyboard.press("down");  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  // Instrument is the next theme: moving previews it before Enter or a press.
+  await app.keyboard.press("down");  await app.waitUntil(() => foreground(app) === INSTRUMENT_LIGHT);
   await app.keyboard.press("escape");
-  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
 
   // Escape kept no preview: nothing was written.
   await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
@@ -157,11 +161,11 @@ test("the Color theme palette previews as the selection moves, and Escape restor
   await app.waitFor("id:theme-palette");
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
-  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  await app.waitFor("id:theme-palette", { state: "gone" });  await app.waitUntil(() => foreground(app) === INSTRUMENT_LIGHT);
   await app.waitUntil(async () => {
     try {
       const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
-      return saved.theme === "github";
+      return saved.themeLight === "instrument";
     } catch {
       return false;
     }
@@ -202,12 +206,12 @@ test("System follows the system appearance live", async () => {
   const folder = await copyFixture("theme-system");
   const data = await tempData("theme-system-data");
   const app = await start(folder, data);
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
   // The setting is System (the default), so the app follows the system.
   await app.setColorScheme("dark");
-  await app.waitUntil(() => foreground(app) === COMONAD_DARK);
+  await app.waitUntil(() => foreground(app) === NIGHT_DARK);
   await app.setColorScheme("light");
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
   app.dispose();
   await removeCopy(folder);
 });
@@ -216,13 +220,13 @@ test("Toggle light/dark switches the appearance and persists it", async () => {
   const folder = await copyFixture("theme-toggle");
   const data = await tempData("theme-toggle-data");
   const app = await start(folder, data);
-  await app.waitUntil(() => foreground(app) === COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
 
   await app.keyboard.press("mod+shift+p");
   await app.type("id:quick-input", "toggle light");
   await app.waitFor("id:command:theme.toggle");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => foreground(app) !== COMONAD_LIGHT);
+  await app.waitUntil(() => foreground(app) !== PAPER_LIGHT);
   await app.waitUntil(async () => {
     try {
       const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
@@ -234,4 +238,63 @@ test("Toggle light/dark switches the appearance and persists it", async () => {
 
   app.dispose();
   await removeCopy(folder);
+});
+
+test("light and dark themes are chosen separately, and the icon set follows the setting", async () => {
+  const folder = await copyFixture("theme-pair");
+  const data = await tempData("theme-pair-data");
+  const app = await start(folder, data);
+  try {
+    await app.waitUntil(() => foreground(app) === PAPER_LIGHT);
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:appearance");
+    await app.waitFor("id:settings-theme-light:paper");
+
+    // The light choice leaves the dark choice alone.
+    await app.press("id:settings-theme-light:github");
+    await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+    const lightOnly = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+    expect(lightOnly.themeLight).toBe("github");
+    expect(lightOnly.themeDark).toBe("night");
+
+    await app.press("id:settings-theme-dark:paper");
+    await app.press("id:settings-appearance:dark");
+    await app.waitUntil(() => foreground(app) === "#2b2722ff".replace("2b2722", "e8e0d4"));
+    const both = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+    expect(both.themeLight).toBe("github");
+    expect(both.themeDark).toBe("paper");
+
+    // The icon set is a setting of its own and is written at once.
+    await app.press("id:settings-file-icons:material");
+    await app.waitUntil(async () => {
+      try {
+        const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+        return saved.fileIcons === "material";
+      } catch {
+        return false;
+      }
+    });
+    await app.press("id:settings-file-icons:none");
+    await app.waitUntil(async () => {
+      try {
+        const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+        return saved.fileIcons === "none";
+      } catch {
+        return false;
+      }
+    });
+    await app.press("id:settings-file-icons:comonad");
+    await app.waitUntil(async () => {
+      try {
+        const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
+        return saved.fileIcons === "comonad";
+      } catch {
+        return false;
+      }
+    });
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+  }
 });

@@ -95,7 +95,7 @@ const CLASSES: TextViewClasses = {
   tableCell: "px-3 py-1.5",
   tableHeaderCell: "font-semibold",
   tableHead: "bg-muted/60",
-  link: "text-blue-600 dark:text-blue-400",
+  link: "text-primary underline decoration-primary/40",
   rule: "border-border",
   // An annotation's highlight has a tint of each appearance's own (`markdown/marks.ts`): the text keeps its color.
   highlight: "text-foreground",

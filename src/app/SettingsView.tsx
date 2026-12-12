@@ -20,6 +20,7 @@ import {
   autoClose,
   autoIndent,
   baseKeymap,
+  fileIconTheme,
   fontSettings,
   highlighter,
   setAppearance,
@@ -27,21 +28,27 @@ import {
   setAutoIndent,
   setBaseKeymap,
   setCodeFont,
+  setDarkThemeId,
+  setFileIconTheme,
   setHighlighter,
+  setLightThemeId,
   setConfirmDelete,
   setReadingFont,
-  setThemeId,
   setUiFontSize,
   settings,
   settingsFile,
   settingsNotice,
   settingsOpen,
+  themeDarkId,
+  themeLightId,
   type Appearance,
   type BaseKeymap,
+  type FileIconTheme,
   type Highlighter,
 } from "./settings";
 import {
   APPEARANCE_OPTIONS,
+  FILE_ICON_OPTIONS,
   HIGHLIGHTER_OPTIONS,
   KEYMAP_OPTIONS,
   NUMBER_LIMITS,
@@ -226,18 +233,20 @@ function SwitchField(props: { testID: string; label: string; value: boolean; onC
 }
 
 /** The color themes, each with its light and dark background, and the files. */
-function ThemeField() {
+function ThemeField(props: { for: "light" | "dark" }) {
+  const chosen = () => (props.for === "light" ? themeLightId() : themeDarkId());
+  const choose = (id: string) => (props.for === "light" ? setLightThemeId(id) : setDarkThemeId(id));
   return (
     <View class="w-[340px] gap-1.5">
       <Each of={themes()}>
         {(theme) => (
           <Button
-            testID={`settings-theme:${theme().id}`}
+            testID={`settings-theme-${props.for}:${theme().id}`}
             accessibilityLabel={theme().name}
-            accessibilityState={{ selected: activeThemeId() === theme().id }}
-            onPress={() => setThemeId(theme().id)}
+            accessibilityState={{ selected: chosen() === theme().id }}
+            onPress={() => choose(theme().id)}
             class={`flex-row items-center gap-2 rounded-sm border px-2 py-1.5 text-left hover:bg-accent ${
-              activeThemeId() === theme().id ? "border-primary bg-accent" : "border-border"
+              chosen() === theme().id ? "border-primary bg-accent" : "border-border"
             }`}
           >
             <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().light.background }}>
@@ -248,29 +257,31 @@ function ThemeField() {
             </View>
             <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
             <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {activeThemeId() === theme().id ? "current" : ""}
+              {chosen() === theme().id ? "current" : ""}
             </Text>
           </Button>
         )}
       </Each>
-      <View class="flex-row gap-1.5">
-        <Button
-          testID="settings-theme-install"
-          accessibilityLabel="Install theme from file"
-          onPress={() => void installThemeFromFile()}
-          class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
-        </Button>
-        <Button
-          testID="settings-theme-folder"
-          accessibilityLabel="Open themes folder"
-          onPress={() => void openThemesFolder()}
-          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
-        </Button>
-      </View>
+      <If when={props.for === "light"}>
+        <View class="flex-row gap-1.5">
+          <Button
+            testID={`settings-theme-install-${props.for}`}
+            accessibilityLabel="Install theme from file"
+            onPress={() => void installThemeFromFile()}
+            class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
+          </Button>
+          <Button
+            testID={`settings-theme-folder-${props.for}`}
+            accessibilityLabel="Open themes folder"
+            onPress={() => void openThemesFolder()}
+            class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
+          </Button>
+        </View>
+      </If>
       <If when={themeNotice()}>
         {(text) => (
           <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
@@ -462,8 +473,20 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
           onChange={(value) => setAppearance(value as Appearance)}
         />
       );
-    case "theme":
-      return <ThemeField />;
+    case "themeLight":
+      return <ThemeField for="light" />;
+    case "themeDark":
+      return <ThemeField for="dark" />;
+    case "fileIcons":
+      return (
+        <ChoiceField
+          testID="settings-file-icons"
+          label="File icons"
+          options={FILE_ICON_OPTIONS}
+          value={fileIconTheme()}
+          onChange={(value) => setFileIconTheme(value as FileIconTheme)}
+        />
+      );
     case "highlighter":
       return (
         <ChoiceField

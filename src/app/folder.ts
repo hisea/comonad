@@ -63,6 +63,10 @@ export function storeDir(): string | null {
 
 /** Opens the folder or file given on the command line, if any. */
 export async function openLaunchFolder(host: OpenHost): Promise<void> {
-  testStoreDir = (await Launch.storeDirForTests()) ?? null;
-  await openLaunch({ args: await Launch.args(), cwd: await Launch.cwd() }, host);
+  const params = host.params ?? {};
+  const store = typeof params.storeDir === "string" ? params.storeDir : null;
+  testStoreDir = (await Launch.storeDirForTests()) ?? store;
+  const args = await Launch.args();
+  const folder = typeof params.folder === "string" ? params.folder : null;
+  await openLaunch({ args: folder === null ? args : [folder], cwd: await Launch.cwd() }, host);
 }

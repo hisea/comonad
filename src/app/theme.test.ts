@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { COLOR_THEMES, NEUTRAL_DARK, type ThemeColors } from "./theme";
+import { COLOR_THEMES, NEUTRAL_DARK, NEUTRAL_LIGHT, type ThemeColors } from "./theme";
 import { importThemeColors } from "./themeImport";
 
 /** A color's channels, from `#rrggbb` or `#rrggbbaa`. */
@@ -46,6 +46,79 @@ function eachTheme(check: (theme: (typeof COLOR_THEMES)[number], colors: ThemeCo
     check(theme, theme.dark, "dark");
   }
 }
+
+test("every theme defines every UI token for both appearances", () => {
+  const tokens = Object.keys(NEUTRAL_LIGHT).sort();
+  for (const theme of COLOR_THEMES) {
+    for (const [scheme, colors] of [
+      ["light", theme.light],
+      ["dark", theme.dark],
+    ] as const) {
+      expect([`${theme.id} ${scheme}`, Object.keys(colors).sort()]).toEqual([`${theme.id} ${scheme}`, tokens]);
+      for (const token of tokens) {
+        const value = (colors as unknown as Record<string, string>)[token];
+        expect([`${theme.id} ${scheme} ${token}`, /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)]).toEqual([
+          `${theme.id} ${scheme} ${token}`,
+          true,
+        ]);
+      }
+    }
+  }
+});
+
+test("every surface's text and icons read at AA in every variant", () => {
+  eachTheme((theme, c, scheme) => {
+    const at = `${theme.id} ${scheme}`;
+    const surfaces = [c.background, c.card, c.chrome, c.sidebar, c.muted] as const;
+    for (const surface of surfaces) {
+      expect([`${at} foreground on ${surface}`, contrast(c.foreground, surface) >= 4.5]).toEqual([
+        `${at} foreground on ${surface}`,
+        true,
+      ]);
+      expect([`${at} muted on ${surface}`, contrast(c["muted-foreground"], surface) >= 4.5]).toEqual([
+        `${at} muted on ${surface}`,
+        true,
+      ]);
+    }
+    expect([`${at} card text`, contrast(c["card-foreground"], c.card) >= 4.5]).toEqual([`${at} card text`, true]);
+    expect([`${at} popover text`, contrast(c["popover-foreground"], c.popover) >= 4.5]).toEqual([
+      `${at} popover text`,
+      true,
+    ]);
+    expect([`${at} accent text`, contrast(c["accent-foreground"], c.accent) >= 4.5]).toEqual([
+      `${at} accent text`,
+      true,
+    ]);
+    expect([`${at} sidebar text`, contrast(c["sidebar-foreground"], c.sidebar) >= 4.5]).toEqual([
+      `${at} sidebar text`,
+      true,
+    ]);
+    const selected = blend(c.selection, c.background, alpha(c.selection));
+    expect([`${at} selected code text`, contrast(c.foreground, selected) >= 4.5]).toEqual([
+      `${at} selected code text`,
+      true,
+    ]);
+    for (const token of [
+      "icon-code",
+      "icon-markup",
+      "icon-data",
+      "icon-config",
+      "icon-docs",
+      "icon-media",
+      "icon-test",
+      "icon-build",
+      "icon-default",
+      "icon-folder",
+    ] as const) {
+      for (const surface of [c.chrome, c.sidebar, c.background, c.accent] as const) {
+        expect([`${at} ${token} on ${surface}`, contrast(c[token], surface) >= 3]).toEqual([
+          `${at} ${token} on ${surface}`,
+          true,
+        ]);
+      }
+    }
+  });
+});
 
 test("every theme reads: text, muted text and primary buttons meet WCAG AA", () => {
   eachTheme((theme, c, scheme) => {

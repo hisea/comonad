@@ -28,7 +28,9 @@ import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
 import { isImage, isSvg } from "../images/image";
 import { type FileState, STATE_DOT_CLASS, stateText } from "../files/fileState";
+import { Icon, type IconTone } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
+import type { IconName } from "../app/iconNames";
 import { bindCommands } from "../app/commands";
 import { type AnchorRequest, MarkdownView } from "../markdown/MarkdownView";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
@@ -52,12 +54,13 @@ import { highlighter, activeThemeId, autoClose, autoIndent } from "../app/settin
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
 import { themeById } from "../app/theme";
-import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize } from "../app/fonts";
+import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize, codeSelectionStyles } from "../app/fonts";
 
-/** A plain message in place of the editor. */
-function Message(props: { text: string }) {
+/** A plain message in place of the editor, with an optional quiet icon. */
+function Message(props: { text: string; icon?: IconName; tone?: IconTone }) {
   return (
-    <View class="flex-1 items-center justify-center bg-background p-6">
+    <View class="flex-1 items-center justify-center gap-3 bg-background p-6">
+      {props.icon ? <Icon name={props.icon} tone={props.tone ?? "muted"} size={24} /> : null}
       <Text testID="code-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
         {props.text}
       </Text>
@@ -755,8 +758,10 @@ function TextView(props: {
           completionTriggerCharacters={props.completionTriggers ? [...props.completionTriggers] : undefined}
           onCompletionRequest={(e) => props.onCompletionRequest?.(e)}
           highlighting={highlighter() === "nsh" || tooLarge()}
+          classes={{ lineNumber: "tabular-nums" }}
           styles={{
             ...codeEditorStyles(),
+            ...codeSelectionStyles(),
             content: {
               ...codeEditorStyles().content,
               ...(parse() ? { color: highlightTextColor(parse()!, colorScheme() === "dark") } : {}),
@@ -1541,7 +1546,7 @@ export function CodeView(props: {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
     <View class="flex-1">
-      <If when={props.session} else={<Message text="No file open" />}>
+      <If when={props.session} else={<Message text="No file open" icon="book-open" />}>
         {(session) => (
           <Each of={[session().file]}>
             {(f) => (

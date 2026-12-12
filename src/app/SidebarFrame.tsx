@@ -6,6 +6,7 @@
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { IconButton } from "./IconButton";
+import { activeThemeId } from "./settings";
 import { SIDEBAR_VIEWS, type SidebarView } from "./sidebar";
 
 export function SidebarViewIcon(props: {
@@ -34,7 +35,10 @@ export function Sidebar(props: {
 }) {
   const views = () => SIDEBAR_VIEWS.filter((view) => view.available());
   return (
-    <View testID="sidebar" class="flex-1 bg-background">
+    <View
+      testID="sidebar"
+      class={`flex-1 ${activeThemeId() === "night" ? "bg-sidebar/85" : "bg-sidebar"}`}
+    >
       <View testID="sidebar-strip" class="h-9 flex-row items-center gap-0.5 border-b border-border px-2">
         <Each of={views()}>
           {(view) => <SidebarViewIcon view={view().id} current={props.view} onChoose={(next) => props.onView(next)} />}

@@ -1,11 +1,13 @@
 import { expect, open, test } from "nsh/test";
-import { NEUTRAL_LIGHT } from "../app/theme";
+import { themeById } from "../app/theme";
 
 // The headless engine cannot start processes (nsh 0.9.0), so git's answers
 // are stood in for: `process.run` answers from a table of recorded output,
 // which a test can change to play the disk changing.
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/sample", import.meta.url).pathname);
+
+const PAPER_LIGHT = themeById("paper").light;
 
 type Answer = { code?: number; stdout?: string; stderr?: string };
 
@@ -116,21 +118,21 @@ test("a changed file and its collapsed folder take their kind's colors; the sele
   await app.waitFor("id:changed:README.md");
   expect(app.shows("id:icon:README.md")).toBe(true);
   expect(app.shows("id:icon:src")).toBe(true);
-  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:Zeta.toml")?.color).toBe(NEUTRAL_LIGHT["change-renamed"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:Zeta.toml")?.color).toBe(PAPER_LIGHT["change-renamed"] + "ff");
   // The folder holds changed files and is closed: its name still says so.
-  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(NEUTRAL_LIGHT["change-modified"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
   expect(app.shows("text:main.rs")).toBe(false);
 
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:changed:main.rs");
   expect(app.accessibility("id:changed:main.rs")?.label).toBe("Untracked");
-  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(NEUTRAL_LIGHT["change-untracked"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(PAPER_LIGHT["change-untracked"] + "ff");
 
   await app.press("id:file-tree >> text:README.md");
-  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.color === NEUTRAL_LIGHT["accent-foreground"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(NEUTRAL_LIGHT["accent-foreground"] + "ff");
+  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.color === PAPER_LIGHT["accent-foreground"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["accent-foreground"] + "ff");
 });
 
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {

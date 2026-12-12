@@ -607,7 +607,7 @@ export function FileTree(props: {
     return (
       <View
         testID={`tree-row:${item.label}`}
-        class="relative flex-row items-center gap-1 py-0.5"
+        class="relative h-7 flex-row items-center gap-1 py-0"
         style={{ paddingLeft: 8 + item.depth * 12 }}
         ref={(ref) => {
           if (ref) rows.set(id, { ref, folder: item.folder });
@@ -870,7 +870,7 @@ export function FileTree(props: {
         accessibilityLabel="Files"
         class="flex-1"
         listClass="py-1"
-        itemClass="group mx-1 rounded-sm selected:bg-accent hover:bg-accent/50"
+        itemClass="group mx-1 rounded-sm transition-colors duration-150 ease-out selected:bg-accent hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         items={items()}
         expanded={expanded()}
         selected={selected()}
