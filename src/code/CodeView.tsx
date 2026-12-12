@@ -107,6 +107,17 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
   });
 }
 
+/** The find-in-selection scope, as a faint highlight over what it covers; a caret covers its line. */
+function findScopeDecorations(find: FindSession, lines: readonly string[]): EditorDecoration[] {
+  let range = find.selectionScope();
+  if (!find.inSelection() || !range) return [];
+  if (range.start.line === range.end.line && range.start.column === range.end.column) {
+    const line = range.start.line;
+    range = { start: { line, column: 0 }, end: { line, column: (lines[line] ?? "").length } };
+  }
+  return [{ range, class: "bg-sky-400/10" }];
+}
+
 /** `range` without `cut`, as the parts before and after it. */
 function subtractRange(range: Range, cut: Range): Range[] {
   if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
@@ -362,6 +373,7 @@ function TextView(props: {
     return [
       ...withoutTokenStyles(colored(), deletions),
       ...props.decorations,
+      ...findScopeDecorations(props.find, lines()),
       ...annotationDecorations(live(), lines(), draftRange()),
     ];
   });

@@ -89,7 +89,37 @@ export function findSession(): FindSession {
   const preserve = signal(false);
   const inSelection = signal(false);
   const scope = signal<Range | null>(null);
+  // The view's selection when Find opened, before its own find moved it: the
+  // range Find in selection uses, and the multi-line selection it turns on for.
+  const candidate = signal<Range | null>(null);
   const active = computed(() => (open() && query().text ? query() : null));
+
+  /** `range` from its start to its end, whichever way it was made. */
+  const orderedRange = (range: Range): Range => {
+    const before =
+      range.start.line < range.end.line ||
+      (range.start.line === range.end.line && range.start.column <= range.end.column);
+    return before ? range : { start: range.end, end: range.start };
+  };
+
+  /**
+   * Remembers the selection the view has now, before Find adopts a query or
+   * moves to a match. A multi-line selection is the find-in-selection scope
+   * and turns it on; a query already open or Find in selection already on
+   * keeps its scope.
+   */
+  const captureSelection = (): boolean => {
+    const current = untracked(() => target()?.current() ?? null);
+    if (!current) return false;
+    const range = orderedRange(current);
+    const multi = range.start.line !== range.end.line;
+    if (!inSelection()) candidate.set(range);
+    if (multi && !inSelection()) {
+      scope.set(range);
+      inSelection.set(true);
+    }
+    return multi;
+  };
 
   const setQuery = (q: FindQuery) => {
     query.set(q);
@@ -103,8 +133,9 @@ export function findSession(): FindSession {
     setQuery,
     show() {
       untracked(() => {
+        const multi = captureSelection();
         const q = query();
-        const selected = selectionQuery(target()?.selectedText());
+        const selected = multi ? null : selectionQuery(target()?.selectedText());
         if (selected) setQuery({ ...q, text: q.regex ? escapeRegex(selected) : selected });
         else if (!q.text && lastQuery) setQuery(lastQuery);
         open.set(true);
@@ -114,18 +145,26 @@ export function findSession(): FindSession {
     showReplace() {
       untracked(() => {
         if (!open()) {
+          const multi = captureSelection();
           const q = query();
-          const selected = selectionQuery(target()?.selectedText());
+          const selected = multi ? null : selectionQuery(target()?.selectedText());
           if (selected) setQuery({ ...q, text: q.regex ? escapeRegex(selected) : selected });
           else if (!q.text && lastQuery) setQuery(lastQuery);
           open.set(true);
           focusN.update((n) => n + 1);
+        } else {
+          captureSelection();
         }
         replaceOpen.set(true);
-        replaceFocusN.update((n) => n + 1);      });
+        replaceFocusN.update((n) => n + 1);
+      });
     },
     close() {
       open.set(false);
+      // The next Find captures the selection it opens with afresh.
+      inSelection.set(false);
+      scope.set(null);
+      candidate.set(null);
       untracked(target)?.focus();
     },
     replaceOpen,
@@ -144,7 +183,8 @@ export function findSession(): FindSession {
         scope.set(null);
         return;
       }
-      scope.set(untracked(() => target()?.current() ?? null));
+      // The selection Find opened with, not the match its findNext moved to.
+      scope.set(candidate());
       inSelection.set(true);
     },
     selectionScope: scope,

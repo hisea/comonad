@@ -437,6 +437,55 @@ test("replace: a caret scopes its whole line for find in selection", async () =>
   }
 });
 
+test("replace: find in selection keeps the selection Find opened with, not the hit Find moved to", async () => {
+  const dir = await copyFixture("find-replace-opened-scope");
+  try {
+    const lines = Array.from({ length: 9 }, (_, i) => `needle ${i + 1}`);
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // An existing query, closed, before the selection is made.
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "needle");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+
+    // Select lines 3 to 8, then open Find: it keeps this range.
+    await app.keyboard.press("home");
+    await app.keyboard.press("down");
+    await app.keyboard.press("down");
+    for (let i = 0; i < 5; i++) await app.keyboard.press("shift+down");
+    await app.keyboard.press("shift+end");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    expect(app.value("id:find-input")).toBe("needle");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    expect(String(app.accessibility("id:replace-in-selection")?.pressed)).toBe("true");
+    await app.type("id:replace-input", "thread");
+    await app.press("id:replace-all");
+
+    const want = [
+      "needle 1",
+      "needle 2",
+      "thread 3",
+      "thread 4",
+      "thread 5",
+      "thread 6",
+      "thread 7",
+      "thread 8",
+      "needle 9",
+    ].join("\n") + "\n";
+    await app.waitUntil(() => editor(app) === want);
+  } finally {
+    await removeCopy(dir);
+  }
+});
 test("replace: a regex can span lines in the open file", async () => {
   const dir = await copyFixture("find-replace-lines");
   try {
