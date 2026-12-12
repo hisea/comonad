@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use nsh_core::prelude::*;
@@ -97,7 +97,9 @@ impl Tree {
         })
     }
 
-    /// Forgets a watcher and its listings.
+    /// Forgets a watcher and its listings. Takes only the map, never waits for
+    /// a poll running on a blocking thread: forgetting a tree must never hold
+    /// the UI thread.
     pub fn finish(id: String) {
         watchers()
             .lock()
@@ -120,8 +122,11 @@ struct WatchState {
     recent_initialized: bool,
 }
 
-fn watchers() -> &'static Mutex<HashMap<String, WatchState>> {
-    static WATCHERS: OnceLock<Mutex<HashMap<String, WatchState>>> = OnceLock::new();
+/// Each watcher's state is behind a lock of its own, so a poll on a blocking
+/// thread never blocks another session's, nor `finish`, which only takes a
+/// watcher out of this map.
+fn watchers() -> &'static Mutex<HashMap<String, Arc<Mutex<WatchState>>>> {
+    static WATCHERS: OnceLock<Mutex<HashMap<String, Arc<Mutex<WatchState>>>>> = OnceLock::new();
     WATCHERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -166,8 +171,13 @@ fn refresh(
     recent_ms: f64,
     recent_limit: usize,
 ) -> TreeRefresh {
-    let mut all = watchers().lock().unwrap_or_else(|e| e.into_inner());
-    let state = all.entry(id.to_owned()).or_default();
+    let watcher = {
+        let mut all = watchers().lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(all.entry(id.to_owned()).or_default())
+    };
+    // Locked for this poll alone: another session's poll, starting a session,
+    // and forgetting one do not wait for the disk reads below.
+    let mut state = watcher.lock().unwrap_or_else(|e| e.into_inner());
     let mut updates = Vec::new();
 
     for dir in dirs {
@@ -288,6 +298,36 @@ fn refresh(
 #[cfg(test)]
 mod tests {
     use super::read_listing;
+
+    /// A poll holds its watcher's own lock while it reads the disk. Forgetting
+    /// the watcher — which the app does when a folder goes — must not wait for
+    /// that poll: the window would freeze behind it.
+    #[test]
+    fn forgetting_a_watcher_never_waits_for_its_poll() {
+        use super::{watchers, Tree};
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        let id = format!("forget-{}", std::process::id());
+        let watcher = {
+            let mut all = watchers().lock().unwrap_or_else(|e| e.into_inner());
+            Arc::clone(all.entry(id.clone()).or_default())
+        };
+        let poll = watcher.lock().unwrap_or_else(|e| e.into_inner());
+        let start = Instant::now();
+        Tree::finish(id.clone());
+        let waited = start.elapsed();
+        drop(poll);
+        assert!(
+            waited < Duration::from_millis(50),
+            "finish waited {waited:?} for a poll"
+        );
+        assert!(watchers()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .is_none());
+    }
 
     #[test]
     fn lists_folders_first_and_leaves_git_out() {

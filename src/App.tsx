@@ -87,11 +87,11 @@ import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
-import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir } from "./app/folder";
+import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir, switchToFolder } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
 import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
-import { FolderMemory, folderNavigation } from "./app/recent";
+import { folderNavigation, navigationFor } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
 import {
   canRestoreFromTrash,
@@ -117,6 +117,13 @@ import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from 
 import { readFileContent } from "./files/file";
 import { confirmCheckout, redirectToWorktree, refuseDirty, showGitError } from "./git/Checkout";
 import { folderTrail, type FolderTrail } from "./app/folderTrail";
+import {
+  cachedChanges,
+  cachedRepository,
+  rememberChanges,
+  rememberRepository,
+} from "./app/folderCache";
+import { cancelSwitch, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
 
 // A file the system, a link or the command line asked the main window to
@@ -500,13 +507,13 @@ function FolderView(props: {
   // file's state while the folder is open.
   if (props.trail.history().length === 0) props.trail.reset({ folder: props.path, file: null, line: 0 });
   const sessions = fileSessions();
-  // Recent files and the back/forward history, remembered across launches.
-  const memory =
-    folderNavigation(props.path) ??
-    new FolderMemory(props.path, null, { recent: [], history: [], index: 0 });
+  // Recent files and the back/forward history, remembered across launches and
+  // kept in memory for the next visit: they are there when the folder shows,
+  // and what the store has arrives after.
+  const memory = navigationFor(props.path, storeDir());
   cleanup(() => {
     sessions.dispose();
-    memory.dispose();
+    memory.save();
     branchFilesSignal()?.dispose();
     branchSessionsSignal()?.dispose();
     props.titleState.set(null);
@@ -583,21 +590,42 @@ function FolderView(props: {
 
   // What git says changed, followed while the folder is open: the tree marks it, the panel lists it.
   const git = gitIn(props.path);
-  const changes = folderChanges(git);
+  const changes = folderChanges(git, cachedChanges(props.path));
+  // The switch is over once the new folder shows its tree and its changes,
+  // from the cache at once or from the disk after it; the timing test holds
+  // that to its budget (see `switchTiming`).
+  const treeReady = signal(false);
+  let settled = false;
+  effect(() => {
+    if (settled || !treeReady() || changes.result() === null) return;
+    settled = true;
+    // One tick later, so the commit that draws the tree and the changes is
+    // part of what the switch cost.
+    setTimeout(() => switchSettled(), 0);
+  });
   const changeList = computed(() => {
     const r = changes.result();
     return r?.state === "ok" ? r.changes : [];
+  });
+  let rememberedChanges: ChangesResult | null = cachedChanges(props.path);
+  effect(() => {
+    const result = changes.result();
+    if (result !== null && result !== rememberedChanges) {
+      rememberedChanges = result;
+      rememberChanges(props.path, result);
+    }
   });
   const searchQuery = signal<string | null>(null);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
 
   // The repository's worktrees and branches, for the location pill and picker.
-  const repository = signal<RepositoryResult | null>(null);
+  const repository = signal<RepositoryResult | null>(cachedRepository(props.path));
   let repositoryGeneration = 0;
   const readRepositoryNow = async () => {
     const mine = ++repositoryGeneration;
     const next = await readRepository(props.path);
+    rememberRepository(props.path, next);
     if (mine === repositoryGeneration) repository.set(next);
   };
   void readRepositoryNow();
@@ -1005,8 +1033,13 @@ function FolderView(props: {
     }
   };
 
-  /** Switches the window to a worktree in place, remembering where it came from. */
-  const switchWorktree = async (worktree: WorktreeInfo, newWindow = false) => {
+  /**
+   * Switches the window to a worktree in place, remembering where it came
+   * from. The folder changes in the frame of the click: the picker has
+   * already closed, the toolbar shows the target's name at once, and the
+   * tree, the changes and the file to keep open are read after it.
+   */
+  const switchWorktree = (worktree: WorktreeInfo, newWindow = false) => {
     if (worktree.missing) return;
     rememberPlace("worktree", worktree.path);
     if (newWindow) {
@@ -1017,22 +1050,31 @@ function FolderView(props: {
     const current = openFile();
     const line = activeSession()?.topLine() ?? 0;
     const relative = current ? relativePath(props.path, current) : null;
-    // The same relative path stays open in the worktree when it exists there.
-    let keep: string | null = null;
-    if (relative && relative !== current && !relative.startsWith("../")) {
-      const target = path.join(worktree.path, ...relative.split("/"));
-      try {
-        if ((await fs.stat(target)).isFile()) keep = target;
-      } catch {
-        keep = null;
-      }
-    }
-    const visit = { folder: worktree.path, file: keep, line: keep ? line : 0 };
     props.trail.update(props.path, current, line);
-    props.trail.insert(visit);
-    props.trail.setPending(visit);
-    const switched = props.switchFolder ? await props.switchFolder(worktree.path) : await setOpenFolder(worktree.path);
-    if (!switched) props.trail.setPending(null);
+    // The worktree the picker chose exists (git just listed it): no `stat`
+    // stands between the choice and the window showing it.
+    const switched = measureSwitch(() =>
+      props.switchFolder ? props.switchFolder(worktree.path) : switchToFolder(worktree.path),
+    );
+    void switched.then(async (done) => {
+      if (!done) {
+        cancelSwitch();
+        return;
+      }
+      props.trail.update(worktree.path, null, 0);
+      if (!relative || relative === current || relative.startsWith("../")) return;
+      // The same relative path stays open in the worktree when it exists there.
+      const target = path.join(worktree.path, ...relative.split("/"));
+      let isFile = false;
+      try {
+        isFile = (await fs.stat(target)).isFile();
+      } catch {
+        isFile = false;
+      }
+      if (!isFile) return;
+      props.trail.update(worktree.path, target, line);
+      props.onRequest({ folder: worktree.path, file: target, line, column: 0 });
+    });
   };
 
   /** A real checkout, after confirming it; git's own errors are shown. */
@@ -1045,7 +1087,7 @@ function FolderView(props: {
       const choice = await redirectToWorktree(branch, other);
       if (choice === "switch") {
         if (browsing()) leaveBranch();
-        await switchWorktree(other);
+        switchWorktree(other);
       } else if (choice === "window") {
         if (browsing()) leaveBranch();
         openFolderInNewWindow(other.path);
@@ -1068,6 +1110,7 @@ function FolderView(props: {
       return;
     }
     if (browsing()) leaveBranch();
+    await GitRepo.forget(folder);
     await readRepositoryNow();
     // The checkout is noticed at once, not at the next poll.
     await notes.refreshScope();
@@ -1448,8 +1491,11 @@ function FolderView(props: {
     const visit = props.trail.step(delta);
     if (!visit) return;
     props.trail.setPending(visit);
-    if (props.switchFolder) void props.switchFolder(visit.folder);
-    else void setOpenFolder(visit.folder);
+    void measureSwitch(() =>
+      props.switchFolder ? props.switchFolder(visit.folder) : switchToFolder(visit.folder),
+    ).then((done) => {
+      if (!done) cancelSwitch();
+    });
   };
   keymap.bind("mod+[", () => stepHistory(-1), { when: "always", overFocused: true });
   keymap.bind("mod+]", () => stepHistory(1), { when: "always", overFocused: true });
@@ -1936,6 +1982,7 @@ function FolderView(props: {
                     watch={browsing() === null}
                     scope={props.windowId}
                     onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
+                    onReady={() => treeReady.set(true)}
                     request={treeRequest()}
                     revision={treeRevision()}
                     onCreateFile={createNewFile}

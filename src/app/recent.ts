@@ -257,9 +257,40 @@ export class FolderMemory {
     return moved.location;
   }
 
+  /** Whether the store's lists were taken in (a later `restore` does nothing). */
+  restored = false;
+  /** A save asked for before the store was in: it runs once it is. */
+  private saveWanted = false;
+
+  /**
+   * Takes in what the store holds, read after the memory was made: only when
+   * nothing was visited since, so a file opened meanwhile is not pushed out.
+   * A view that went away meanwhile had asked for a save; it runs now, with
+   * what the store holds in it, rather than before this read and over it.
+   */
+  restore(stored: { recent: readonly string[]; history: readonly Location[]; index: number }): void {
+    if (this.disposed || this.restored) return;
+    this.restored = true;
+    if (this.historyList().length === 0 && this.recentList().length === 0) {
+      this.recentList.set(stored.recent.map((r) => absoluteIn(this.root, r)));
+      this.historyList.set(stored.history.map((h) => ({ file: absoluteIn(this.root, h.file), line: h.line })));
+      this.historyIndex.set(Math.max(0, Math.min(stored.index, Math.max(0, stored.history.length - 1))));
+    }
+    if (this.saveWanted) {
+      this.saveWanted = false;
+      this.save();
+    }
+  }
+
   /** Writes the lists to the store now (and after a moment, for scrolls). */
   save(soon = true): void {
     if (this.dir === null || this.disposed) return;
+    if (!this.restored) {
+      // The store's lists are still on their way in. Writing now would put the
+      // memory's empty lists over them; `restore` saves what it brought.
+      this.saveWanted = true;
+      return;
+    }
     if (soon) {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
@@ -279,6 +310,10 @@ export class FolderMemory {
    * over a newer one.
    */
   private write(): void {
+    if (!this.restored) {
+      this.saveWanted = true;
+      return;
+    }
     const file = fileName(this.dir, this.root);
     if (!file) return;
     const before = writeQueues.get(file) ?? Promise.resolve();
@@ -323,6 +358,8 @@ export class FolderMemory {
 }
 
 const prepared = new Map<string, FolderMemory>();
+/** How many folders keep their recent files and history in memory between visits. */
+export const PREPARED_FOLDERS = 12;
 // One writer at a time per stored file, across the memories of folders.
 const writeQueues = new Map<string, Promise<void>>();
 
@@ -342,14 +379,53 @@ async function prune(root: string, stored: Awaited<ReturnType<typeof readStored>
 /** Reads a folder's recent files and history from the store, keeping only the files that still exist. */
 export async function prepareFolderNavigation(root: string, dir: string | null): Promise<FolderMemory> {
   const stored = await prune(root, await readStored(dir, root));
-  const memory = new FolderMemory(root, dir, stored);
   const before = prepared.get(root);
   before?.dispose();
+  const memory = new FolderMemory(root, dir, stored);
+  memory.restored = true;
   prepared.set(root, memory);
+  keepWithinLimit();
   return memory;
 }
 
 /** The prepared recent files and history of `root`, if any. */
 export function folderNavigation(root: string): FolderMemory | null {
   return prepared.get(root) ?? null;
+}
+
+/**
+ * The recent files and history of `root`, at once: a folder shown before
+ * keeps them in memory, and a folder shown the first time starts with none
+ * while the store is read in the background, so a folder switch never waits
+ * for the disk. It becomes the most recent one remembered.
+ */
+export function navigationFor(root: string, dir: string | null): FolderMemory {
+  const known = prepared.get(root);
+  if (known) {
+    prepared.delete(root);
+    prepared.set(root, known);
+    return known;
+  }
+  const memory = new FolderMemory(root, dir, { recent: [], history: [], index: 0 });
+  prepared.set(root, memory);
+  keepWithinLimit();
+  void readStored(dir, root)
+    .then((stored) => prune(root, stored))
+    .then((stored) => memory.restore(stored))
+    .catch((e) => {
+      // The store could not be read; the lists start empty and can still be
+      // written, so a later save is not held back for ever.
+      console.warn("recent files", e);
+      memory.restore({ recent: [], history: [], index: 0 });
+    });
+  return memory;
+}
+
+/** Leaves at most `PREPARED_FOLDERS` folders remembered, the oldest forgotten. */
+function keepWithinLimit(): void {
+  while (prepared.size > PREPARED_FOLDERS) {
+    const oldest = prepared.keys().next().value;
+    if (oldest === undefined) break;
+    prepared.get(oldest)?.dispose();
+  }
 }

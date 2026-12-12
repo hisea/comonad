@@ -38,13 +38,46 @@ export async function copyFixture(name: string, from: string = FIXTURE): Promise
   return dir;
 }
 
-/** Removes a copy made by `copyFixture`. */
+/**
+ * Removes a copy made by `copyFixture`. An app disposed a moment ago can still
+ * be writing into it (the annotation store keeps its file outside the folder,
+ * but a data directory does not), so a folder that is not empty when it is
+ * removed again is tried a few more times.
+ */
 export async function removeCopy(dir: string): Promise<void> {
   if (!dir.startsWith(WORK + "/")) throw new Error(`not a test copy: ${dir}`);
-  for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await removeTree(dir);
+      return;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "ENOENT") return;
+      if (attempt >= 5) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+/** Removes `dir` and everything under it. */
+async function removeTree(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ENOENT") throw e;
+    return;
+  }
+  for (const e of entries) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) await removeCopy(p);
-    else await fs.unlink(p);
+    if (e.isDirectory()) await removeTree(p);
+    else {
+      try {
+        await fs.unlink(p);
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ENOENT") throw error;
+      }
+    }
   }
   await fs.rmdir(dir);
 }

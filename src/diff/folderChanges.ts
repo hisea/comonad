@@ -22,10 +22,16 @@ export interface FolderChanges {
  * Follows the changes of the folder `git` runs in. Reads start at least
  * `MIN_INTERVAL_MS` apart, and a slow read waits as long again before the
  * next, so git never takes more than half the time. Stops with the owner.
+ *
+ * `known` is what the folder showed the last time it was open: it is shown at
+ * once, and the read that follows replaces it, so a switch back to a worktree
+ * never waits for `git status` to show its changes.
  */
-export function folderChanges(git: Git): FolderChanges {
+export function folderChanges(git: Git, known: ChangesResult | null = null): FolderChanges {
   const base = signal<Base>(HEAD_BASE);
-  const result = signal<{ base: Base; result: ChangesResult } | null>(null);
+  const result = signal<{ base: Base; result: ChangesResult } | null>(
+    known ? { base: HEAD_BASE, result: known } : null,
+  );
 
   let stopped = false;
   let running = false;

@@ -159,10 +159,10 @@ test("100 annotations are re-anchored in a 26,000-line file in under 100 ms", as
     }),
   );
   // A loaded test machine can double a wall-clock measurement: the fastest
-  // of three runs is the one that shows the code's own cost.
+  // of five runs is the one that shows the code's own cost.
   let elapsed = Infinity;
   let found = await anchorAll(annotations, text + "\nextra\n");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const started = performance.now();
     found = await anchorAll(annotations, text + "\nextra\n");
     elapsed = Math.min(elapsed, performance.now() - started);

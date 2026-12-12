@@ -507,12 +507,21 @@ impl Vault {
             .remove(&plan);
     }
 
-    /// Forgets an index.
-    pub fn close(id: String) {
-        indexes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+    /// Forgets an index. Runs off the engine thread: a rescan holds the
+    /// indexes while it walks the vault, and closing one must never hold the
+    /// UI thread behind it.
+    pub fn close(id: String) -> Later<()> {
+        Later::new(async move {
+            blocking(move || {
+                indexes()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<(), String>(())
+        })
     }
 }
 

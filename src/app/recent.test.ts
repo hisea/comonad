@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { prepareFolderNavigation } from "./recent";
+import { navigationFor, prepareFolderNavigation } from "./recent";
 import { JUMP_LINES, pushLocation, scrolled, setLocationLine, stepHistory, touchRecent } from "./recent";
 import { removeCopy, WORK } from "../testing/testing";
 
@@ -92,6 +92,34 @@ test("rapid navigation writes leave the newest recent files and history on disk"
   expect(stored.recent).toEqual(["b.txt", "a.txt", "c.txt"]);
   expect(stored.history.map((h: { file: string }) => h.file)).toEqual(["a.txt", "b.txt", "c.txt", "a.txt", "b.txt"]);
   expect(stored.history[stored.index]).toEqual({ file: "b.txt", line: 9 });
+
+  await removeCopy(root);
+  await removeCopy(data);
+});
+
+test("a view that leaves before the store is read leaves the stored lists in place", async () => {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const root = path.join(WORK, `nav-early-${stamp}`);
+  const data = path.join(WORK, `nav-early-data-${stamp}`);
+  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(data, { recursive: true });
+  for (const name of ["a.txt", "b.txt"]) await fs.writeFile(path.join(root, name), name);
+  // A folder shown before: its recent files and history are in the store.
+  const before = await prepareFolderNavigation(root, data);
+  before.visit(path.join(root, "a.txt"), 3);
+  before.visit(path.join(root, "b.txt"), 7);
+  before.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  const file = (await fs.readdir(data)).find((name) => name.startsWith("nav-"))!;
+  const stored = await fs.readFile(path.join(data, file), "utf8");
+  // A view opens and leaves again at once, as a quick switch does: its save
+  // runs before the read that would bring the stored lists in.
+  const memory = navigationFor(root, data);
+  memory.save();
+  memory.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(await fs.readFile(path.join(data, file), "utf8")).toBe(stored);
 
   await removeCopy(root);
   await removeCopy(data);

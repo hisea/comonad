@@ -50,7 +50,6 @@ export interface RepositoryOverview {
   /** The branch HEAD is on; `null` when detached. */
   branch: string | null;
   detached: boolean;
-  dirty: number;
   worktrees: WorktreeInfo[];
   branches: BranchInfo[];
   remotes: BranchInfo[];
@@ -82,7 +81,6 @@ export async function readRepository(folder: string): Promise<RepositoryResult> 
         short: o.short,
         branch: o.branch ?? null,
         detached: o.detached,
-        dirty: o.dirty,
         worktrees: o.worktrees.map((w) => ({
           path: w.path,
           branch: w.branch ?? null,

@@ -125,7 +125,7 @@ function indexOf(session: Session, file: string, fallback: string) {
   return Vault.index(file, fallback)
     .then((index) => {
       if (session.disposed) {
-        Vault.close(index.id);
+        void Vault.close(index.id);
         return;
       }
       session.id = index.id;
@@ -282,7 +282,7 @@ export function vaultFor(root: string | null, file: string): VaultState {
         current.disposed = true;
         clearInterval(current.timer);
         clearTimeout(current.disposeTimer);
-        if (current.id) Vault.close(current.id);
+        if (current.id) void Vault.close(current.id);
         sessions.delete(key);
       },
       release() {
