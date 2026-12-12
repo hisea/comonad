@@ -120,3 +120,41 @@ test("on screen: a press in the tree shows the file, across a launch and worktre
     await removeCopy(base);
   }
 }, 180_000);
+
+test("on screen: a double press does not rename, and a drag still moves a file", async () => {
+  const base = path.join(WORK, `open-drag-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const folder = `/private${base}/repo`;
+  await put(path.join(folder, "a.txt"), "alpha\n");
+  await put(path.join(folder, "dir/kept.txt"), "kept\n");
+  let app: App;
+  try {
+    app = await open("../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      host: { params: { folder, storeDir: `/private${base}/data` } },
+    });
+  } catch (e) {
+    await removeCopy(base);
+    if ((e as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") return;
+    throw e;
+  }
+  try {
+    await app.waitFor("id:tree-row:a.txt", { timeout: 30_000 });
+    await app.press("id:tree-row:a.txt");
+    await app.press("id:tree-row:a.txt");
+    await shows(app, "alpha");
+    await app.wait(500);
+    expect(app.shows("id:tree-name-input")).toBe(false);
+
+    const from = app.layout("id:tree-row:a.txt")!;
+    const to = app.layout("id:tree-row:dir")!;
+    await app.drag("id:tree-row:a.txt", { y: to.y - from.y });
+    await app.wait(1000);
+    expect((await fs.stat(path.join(folder, "dir/a.txt"))).isFile()).toBe(true);
+    await shows(app, "alpha");
+  } finally {
+    app.dispose();
+    await removeCopy(base);
+  }
+}, 120_000);
