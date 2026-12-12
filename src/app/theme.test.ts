@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
-import { COLOR_THEMES, NEUTRAL_DARK, NEUTRAL_LIGHT, type ThemeColors } from "./theme";
+import { expect } from "nsh/test";
+import { COLOR_THEMES, NEUTRAL_DARK, NEUTRAL_LIGHT, themeById, type ThemeColors } from "./theme";
 import { importThemeColors } from "./themeImport";
+import { test } from "../testing/testing";
 
 /** A color's channels, from `#rrggbb` or `#rrggbbaa`. */
 function rgb(color: string): [number, number, number] {
@@ -126,7 +127,20 @@ test("every theme reads: text, muted text and primary buttons meet WCAG AA", () 
     expect([at, contrast(c.foreground, c.background) >= 4.5]).toEqual([at, true]);
     expect([at, contrast(c["muted-foreground"], c.background) >= 4.5]).toEqual([at, true]);
     expect([at, contrast(c["primary-foreground"], c.primary) >= 4.5]).toEqual([at, true]);
+    expect([at, contrast(c["primary-fill-foreground"], c["primary-fill"]) >= 4.5]).toEqual([at, true]);
   });
+});
+
+test("Night dark's teal is soft, readable as text and quiet as a fill", () => {
+  const c = themeById("night").dark;
+  for (const token of ["primary", "ring", "caret", "sidebar-primary", "sidebar-ring"] as const) {
+    expect([token, c[token]]).toEqual([token, "#4cc5a4"]);
+  }
+  for (const surface of [c.background, c.card, c.popover]) {
+    expect([surface, contrast(c.primary, surface) >= 4.5]).toEqual([surface, true]);
+  }
+  expect([c["primary-fill"], c["primary-fill-foreground"]]).toEqual(["#235a4c", "#e6f2ef"]);
+  expect(contrast(c["primary-fill-foreground"], c["primary-fill"]) >= 4.5).toBe(true);
 });
 
 test("find matches and the current match keep the code readable", () => {
@@ -195,6 +209,8 @@ test("an imported theme's colors map onto the app's UI tokens", () => {
   expect(mapped.foreground).toBe("#eeeeee");
   expect(mapped.card).toBe("#0b0e11");
   expect(mapped.primary).toBe("#4c7899");
+  expect(mapped["primary-fill"]).toBe("#4c7899");
+  expect(mapped["primary-fill-foreground"]).toBe(mapped["primary-foreground"]);
   expect(mapped.border).toBe("#333333");
   expect(mapped.find).toBe("#ffcc0080");
   expect(mapped["change-modified"]).toBe(NEUTRAL_DARK["change-modified"]);

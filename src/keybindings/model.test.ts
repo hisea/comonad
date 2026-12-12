@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   effectiveKey,
   entryFor,
@@ -14,6 +14,7 @@ import {
   withEntry,
   withoutEntries,
 } from "./model";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 test("keybindings.json is a VS Code style array of key, command and optional when", () => {
   const parsed = parseKeybindings(
@@ -134,7 +135,7 @@ test("the first command that applies of a key's group runs, in the group's order
   expect(resolveKey(groups, "mod+l", () => true)).toBeNull();
 });
 
-test("a key press resolves in under 1 ms with 500 bindings", () => {
+test("a key press resolves in under 1 ms with 500 bindings", async () => {
   // The budget: a press looks its key up once in the Map and walks the small
   // group at that key; 500 commands over 500 keys must average under 1 ms in
   // QuickJS. The loop is 10,000 presses, so even a slow run has a stable mean.
@@ -147,12 +148,13 @@ test("a key press resolves in under 1 ms with 500 bindings", () => {
   const groups = groupByKey(keyed, []);
   expect(groups.size).toBe(500);
   const keys = [...groups.keys()];
-  const start = Date.now();
-  let found = 0;
-  for (let i = 0; i < 10_000; i++) {
-    if (resolveKey(groups, keys[i % keys.length], () => true)) found++;
-  }
-  const perPress = (Date.now() - start) / 10_000;
-  expect(found).toBe(10_000);
-  expect(perPress).toBeLessThan(1);
+  const presses = await bestOf(() => {
+    let found = 0;
+    for (let i = 0; i < 10_000; i++) {
+      if (resolveKey(groups, keys[i % keys.length], () => true)) found++;
+    }
+    return found;
+  });
+  expect(presses.result).toBe(10_000);
+  expectWithinBudget("key press resolved, per press", presses.ms / 10_000, 1);
 });

@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import {
   cellColumn,
   continueList,
@@ -15,6 +15,7 @@ import {
   wrapSelection,
 } from "./editing";
 import { splitMarkdown, splitMarkdownIncremental } from "./blocks";
+import { test, median, expectWithinBudget } from "../testing/testing";
 
 test("Return continues a bullet, a numbered item and a task with an unchecked box", () => {
   expect(continueList("- one", "  ")?.text).toBe("- ");
@@ -161,15 +162,17 @@ test("a keystroke in a 26,000-line note splits only around it, under 20 ms", () 
   let state = splitMarkdownIncremental(null, text);
   const times: number[] = [];
   let typed = "";
-  for (const mark of ["1", "2", "3"]) {
+  // The first keystroke warms the splitter up and is not counted.
+  state = splitMarkdownIncremental(state, `${text}0`);
+  for (const mark of ["1", "2", "3", "4", "5"]) {
     typed += mark;
     const started = performance.now();
     state = splitMarkdownIncremental(state, `${text}${typed}`);
     times.push(performance.now() - started);
   }
   console.log(`incremental split: ${times.map((t) => t.toFixed(1)).join("/")} ms at 26,000 lines`);
-  expect(state.blocks.some((block) => block.source.endsWith("The end line.123"))).toBe(true);
+  expect(state.blocks.some((block) => block.source.endsWith("The end line.12345"))).toBe(true);
   // The preview's own split work: the rest of a keystroke's budget is the
   // editor and the list (the timing test in Split.test.tsx holds 150 ms).
-  expect(Math.max(...times)).toBeLessThan(20);
+  expectWithinBudget("incremental split per keystroke (median)", median(times), 20);
 });

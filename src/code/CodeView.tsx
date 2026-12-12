@@ -9,6 +9,7 @@ import {
   type EditorCompletionRequest,
   type EditorDecoration,
   type EditorEdit,
+  type EditorSelection,
   type EditorRange,
   type EditorRef,
   type EditorSearch,
@@ -51,7 +52,10 @@ import { continueAfterNewline, indentListLine, indentUnit, linkMarkdown, looksLi
 import { MarkdownSplitter } from "../markdown/split";
 import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
-import { highlighter, activeThemeId, autoClose, autoIndent } from "../app/settings";
+import { highlighter, activeThemeId, autoClose, autoIndent, stickyHeader } from "../app/settings";
+import { Structure, type Span } from "comonad-native";
+import { STICKY_LIMIT, StickyHeader, stickyScopes } from "../structure/StickyHeader";
+import { clearOpenStructure, fileStructure, type FileStructure, type Place, setOpenStructure } from "../structure/store";
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
 import { themeById } from "../app/theme";
@@ -204,8 +208,46 @@ function TextView(props: {
   completion?: boolean;
   completionTriggers?: readonly string[];
   onCompletionRequest?: (event: EditorCompletionRequest) => void;
+  /** The file's syntax tree: folds, the sticky header and syntax-aware selection. */
+  structure: FileStructure;
+  /** Mod-click or F12 on a name asks for its definition. */
+  onDefinition?: (at: Place) => void;
 }) {
   let editor: EditorRef | undefined;
+  const structured = () => props.structure.language() !== "";
+  // What each expansion grew from, so shrinking goes back the way it came.
+  let expansions: { before: EditorSelection[]; after: string }[] = [];
+  const selectionsKey = (list: readonly EditorSelection[]) =>
+    list.map((s) => `${s.anchor.line}:${s.anchor.column}-${s.head.line}:${s.head.column}`).join(",");
+  /** Moves the selections over the syntax tree. */
+  const syntaxSelect = async (movement: string) => {
+    const ed = editor;
+    if (!ed) return;
+    await props.structure.flush();
+    const current = await ed.selections();
+    if (movement === "shrink") {
+      const last = expansions[expansions.length - 1];
+      if (last && last.after === selectionsKey(current)) {
+        expansions.pop();
+        ed.setSelections(last.before);
+        ed.focus();
+        return;
+      }
+      expansions = [];
+    }
+    const flat = current.flatMap((s) => [s.anchor.line, s.anchor.column, s.head.line, s.head.column]);
+    const spans: Span[] = await Structure.select(props.structure.session, movement === "shrink" ? "child" : movement, flat);
+    if (spans.length === 0) return;
+    const next = spans.map((s) => ({
+      anchor: { line: s.startLine, column: s.startColumn },
+      head: { line: s.endLine, column: s.endColumn },
+    }));
+    if (selectionsKey(next) === selectionsKey(current)) return;
+    if (movement === "expand") expansions.push({ before: current, after: selectionsKey(next) });
+    ed.setSelections(next);
+    // A command run from the palette or a menu leaves the focus elsewhere.
+    ed.focus();
+  };
   // The app's editor commands act on this editor while its file is shown, and
   // its keys are live only while it has the keyboard focus.
   effect(() => {
@@ -226,6 +268,11 @@ function TextView(props: {
           props.find.show();
           return;
         }
+        // With a syntax tree, expanding and shrinking go by its nodes.
+        if (structured() && (command === "expandSelection" || command === "shrinkSelection")) {
+          void syntaxSelect(command === "expandSelection" ? "expand" : "shrink");
+          return;
+        }
         editor?.run(command);
       },
     };
@@ -234,6 +281,7 @@ function TextView(props: {
   });
   // The scroll from putting the view back where it was is not a jump.
   let ignoreScrollUntil = 0;
+  let readerScrolled = false;
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(scrollTimer));
   // The editor's text follows the font settings and the zoom; the line at
@@ -338,6 +386,11 @@ function TextView(props: {
     if (!info) return [];
     return highlightDecorations(runs(), info.styles, colorScheme() === "dark");
   });
+
+  // How many lines the sticky header covers now.
+  const pinned = computed(() =>
+    stickyHeader() && structured() ? stickyScopes(props.structure.symbols(), visibleTop()).length : 0,
+  );
 
   const selection = () => props.selection;
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
@@ -652,6 +705,28 @@ function TextView(props: {
     );
   });
 
+  effect(() => {
+    if (!props.active || !structured()) return;
+    return bindCommands(
+      (
+        [
+          ["syntax.parent", "Go to Parent Node", "parent"],
+          ["syntax.next", "Go to Next Sibling Node", "next"],
+          ["syntax.previous", "Go to Previous Sibling Node", "previous"],
+          ["syntax.child", "Go to First Child Node", "child"],
+          ["syntax.function", "Select Enclosing Function", "function"],
+          ["syntax.class", "Select Enclosing Class", "class"],
+        ] as const
+      ).map(([id, title, movement]) => ({
+        id,
+        title,
+        category: "Selection",
+        run: () => void syntaxSelect(movement),
+      })),
+      props.scope,
+    );
+  });
+
   // Scrolls to an annotation chosen in the panel, once it is found in the text.
   let revealedN = -1;
   effect(() => {
@@ -724,6 +799,20 @@ function TextView(props: {
     return () => clearTimeout(timer);
   });
 
+  // The editor keeps what is typed into it. Handed back as a controlled
+  // `value`, its own `onChange` text can reach it after the next keys and
+  // rewrite them, moving the caret (nsh 0.9.0). So `value` is only the text it
+  // mounts with, and a change made elsewhere (a reload, an undo, Take disk
+  // version) is pushed into it.
+  const mountedValue = untracked(() => props.value);
+  let held = mountedValue;
+  effect(() => {
+    const value = props.value;
+    if (value === held) return;
+    held = value;
+    editor?.setValue(value);
+  });
+
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
@@ -740,6 +829,7 @@ function TextView(props: {
           accessibilityLabel={path.basename(props.file)}
           ref={(r) => {
             editor = r;
+            if (held !== mountedValue) r.setValue(held);
             props.onEditor?.(r);
             // Back from another file: the selection and the line it was left at.
             const restore = props.selection;
@@ -772,7 +862,7 @@ function TextView(props: {
           fontFamily={codeFontFamily()}
           fontSize={editorFont()}
           lineHeight={editorLine()}
-          value={props.value}
+          value={mountedValue}
           language={editorLanguage(props.file, parse()?.language)}
           autoIndent={autoIndent()}
           autoClose={autoClose()}
@@ -790,7 +880,12 @@ function TextView(props: {
             },
           }}
           readOnly={!props.editable}
-          onChange={(e) => handleEdit(e.value)}
+          onChange={(e) => {
+            // `setValue` reports the text it was given back.
+            if (e.value === held) return;
+            held = e.value;
+            handleEdit(e.value);
+          }}
           onFocus={() => {
             if (props.active) setEditorFocus(props.scope, true);
           }}
@@ -799,16 +894,38 @@ function TextView(props: {
             // palette): the editor's keys must not reach the file from it.
             setEditorFocus(props.scope, false);
           }}
+          foldRanges={props.structure.folds() ? [...props.structure.folds()!] : null}
+          // Keeps the caret clear of the sticky header. The margin does not
+          // follow the header's height: changing it can move the view.
+          cursorSurroundingLines={stickyHeader() && structured() ? STICKY_LIMIT : null}
+          onDefinitionRequest={(e) => {
+            if (!structured()) return;
+            if (e.trigger !== "hover") {
+              props.onDefinition?.(e.position);
+              return;
+            }
+            void Structure.lookup(props.structure.session, e.position.line, e.position.column).then((found) => {
+              if (!found) return;
+              editor?.presentDefinitionLink(e.id, {
+                start: { line: found.span.startLine, column: found.span.startColumn },
+                end: { line: found.span.endLine, column: found.span.endColumn },
+              });
+            });
+          }}
           onScroll={() => {
-            if (Date.now() < ignoreScrollUntil) return;
+            // A scroll that is not the reader's (putting the view back, a
+            // jump) still moves what is in view, but is no visit.
+            if (Date.now() >= ignoreScrollUntil) readerScrolled = true;
             clearTimeout(scrollTimer);
             scrollTimer = setTimeout(() => {
               const at = editor;
               if (!at) return;
+              const record = readerScrolled;
+              readerScrolled = false;
               void at
                 .visibleRange()
                 .then((r) => {
-                  props.onTopLine(r.start.line);
+                  if (record) props.onTopLine(r.start.line);
                   visibleTop.set(r.start.line);
                   visibleBottom.set(r.end.line);
                 })
@@ -829,6 +946,18 @@ function TextView(props: {
             });
           }}
         />
+        <If when={pinned() > 0}>
+          <StickyHeader
+            symbols={props.structure.symbols()}
+            topLine={visibleTop()}
+            lines={lines()}
+            onGo={(line, column) => {
+              editor?.setSelections([{ anchor: { line, column }, head: { line, column } }]);
+              editor?.revealPosition({ line, column }, true);
+              editor?.focus();
+            }}
+          />
+        </If>
         <If when={props.notes !== null && selected() && draft() === null}>
           <SelectionActions onAction={startDraft} />
         </If>
@@ -1133,6 +1262,7 @@ function FileView(props: {
   onReveal?: (file: string) => void;
   /** The folder's recent files, most recent first: notes come first in a vault's completion. */
   recent?: readonly string[];
+  onDefinition?: (at: Place) => void;
 }) {
   const s = props.session;
   const file = s.file;
@@ -1212,6 +1342,18 @@ function FileView(props: {
   const split = computed(() => markdown && showsText() && s.mode() === "split");
   const previewing = computed(() => markdown && showsText() && (s.mode() === "rendered" || s.mode() === "split"));
   const sourceActive = computed(() => split() || (!previewing() && !comparing()));
+  // The file's syntax tree, following the editor's text; the Outline panel and
+  // the go-to commands read it while the file is shown.
+  const structure = fileStructure(
+    file,
+    () => s.value(),
+    () =>
+      markdown && s.mode() === "rendered"
+        ? { line: s.topLine(), column: 0 }
+        : { line: s.selection().end.line, column: s.selection().end.column },
+  );
+  setOpenStructure(props.scope, structure);
+  cleanup(() => clearOpenStructure(props.scope, structure));
   // Scroll sync in split: a scroll on one side brings the other to the same
   // source line; the scroll it causes is not taken as another move.
   const syncAsk = signal<{ line: number; n: number } | null>(null);
@@ -1532,6 +1674,8 @@ function FileView(props: {
                       completion={markdown && s.editable()}
                       completionTriggers={COMPLETION_TRIGGERS}
                       onCompletionRequest={onCompletionRequest}
+                      structure={structure}
+                      onDefinition={props.onDefinition}
                     />
                   </View>
                   <If when={previewing() && !comparing()}>
@@ -1645,6 +1789,8 @@ export function CodeView(props: {
   onReveal?: (file: string) => void;
   /** The folder's recent files, most recent first: notes come first in completion. */
   recent?: readonly string[];
+  /** A name's definition was asked for in the code (mod+click, F12). */
+  onDefinition?: (at: Place) => void;
 }) {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
@@ -1671,6 +1817,7 @@ export function CodeView(props: {
                 short={props.short}
                 onReveal={props.onReveal}
                 recent={props.recent}
+                onDefinition={props.onDefinition}
               />
             )}
           </Each>

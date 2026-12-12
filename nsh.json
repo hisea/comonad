@@ -18,7 +18,7 @@
       "extensions": [
         "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs", "py", "pyi", "go",
         "sh", "bash", "zsh", "css", "html", "htm", "c", "h", "cc", "cpp", "cxx", "hpp",
-        "java", "rb", "ruby", "php", "swift", "kt", "kts", "lua", "sql"
+        "java", "cs", "rb", "ruby", "php", "swift", "kt", "kts", "lua", "sql"
       ],
       "mimeTypes": ["text/plain"]
     },
@@ -59,7 +59,7 @@
     },
     "process": {
       "execute": ["git", "chmod"],
-      "env": ["PATH"]
+      "env": ["PATH", "COMONAD_PERF_STRICT"]
     },
     "windows": {
       "kinds": ["normal"]

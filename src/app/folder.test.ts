@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { agentConfig } from "../annotations/connect";
 import { openFolder, setOpenFolder } from "./folder";
+import { test } from "../testing/testing";
 
 const FIXTURE = decodeURIComponent(new URL("../../fixtures/sample", import.meta.url).pathname);
 

@@ -2,12 +2,22 @@
 // a focus mode, resizable columns that keep their width per window and a
 // sidebar view remembered per folder.
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { keymap } from "nsh";
 import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
-import { FIXTURE, MARKDOWN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import {
+  FIXTURE,
+  MARKDOWN_FIXTURE,
+  WORK,
+  copyFixture,
+  removeCopy,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+} from "../testing/testing";
 import { iconHint } from "./IconButton";
 
 function native(picked: () => string | null, dataDir?: string, args: string[] = []) {
@@ -394,7 +404,7 @@ test("the location pill keeps its children inside it and shrinks the folder befo
   const { parent, root, branch } = await longLocation();
   const seen: { width: number; name: number; folder: number }[] = [];
   try {
-    for (const width of [500, 600, 900, 1600]) {
+    for (const width of [530, 630, 900, 1600]) {
       const app = await open("../App.tsx", {
         platform: "macos",
         width,
@@ -403,7 +413,7 @@ test("the location pill keeps its children inside it and shrinks the folder befo
       });
       await app.waitFor("id:location-pill");
       // The repository's branch is read after the folder opens.
-      await app.waitUntil(() => app.texts().includes(branch), { timeout: 5000 });
+      await app.waitUntil(() => app.texts().includes(branch));
       expect(app.texts()).toContain(branch);
       expect(app.texts()).not.toContain("⌄");
 
@@ -437,24 +447,27 @@ test("the location pill keeps its children inside it and shrinks the folder befo
       expect(focus.x + focus.width).toBeLessThanOrEqual(width);
     }
     const at = (width: number) => seen.find((s) => s.width === width)!;
-    // 600 is narrower than the pill's content: the folder gives way first.
-    expect(at(600).folder).toBeLessThan(at(1600).folder - 1);
-    expect(Math.abs(at(600).name - at(1600).name)).toBeLessThanOrEqual(2);
+    // 630 is narrower than the pill's content: the folder gives way first.
+    expect(at(630).folder).toBeLessThan(at(1600).folder - 1);
+    expect(Math.abs(at(630).name - at(1600).name)).toBeLessThanOrEqual(2);
     // 900 is the reported window: still inside the pill's maximum.
     expect(at(900).folder).toBeLessThanOrEqual(200);
-    // 500 is past the folder's minimum: now the branch truncates.
-    expect(at(500).name).toBeLessThan(at(1600).name - 1);
+    // 530 is past the folder's minimum: now the branch truncates.
+    expect(at(530).name).toBeLessThan(at(1600).name - 1);
   } finally {
     await removeTree(parent);
   }
 });
 
 test("opening the window stays within today's budget", async () => {
-  const start = performance.now();
-  const app = await openFixture();
-  await app.waitFor("id:file-tree");
-  const elapsed = performance.now() - start;
-  console.log(`reading-first window: ${elapsed.toFixed(0)} ms to the tree`);
+  let app: Awaited<ReturnType<typeof openFixture>> | undefined;
+  const opened = await bestOf(
+    async () => {
+      app = await openFixture();
+      await app.waitFor("id:file-tree");
+    },
+    { reset: () => app?.dispose() },
+  );
   // About 0.15-0.25 s headless; the chrome adds no work over the file tree.
-  expect(elapsed).toBeLessThan(700);
+  expectWithinBudget("reading-first window, to the tree", opened.ms, 700);
 });

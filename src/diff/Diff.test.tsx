@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, timed, expectWithinBudget, waitFor } from "../testing/testing";
 import { lineFate } from "./diffAnnotations";
 import { diffTexts } from "./nativeDiff";
 
@@ -115,6 +115,37 @@ async function numberChecks(oldText: string, newText: string, layout: "unified" 
   return out;
 }
 
+/**
+ * Waits until every drawn number sits on its row and nothing moved since the
+ * last look. Standing still is not enough: the gutter's offset is measured a
+ * moment after the editors are laid out, later still on a busy machine, and
+ * until then it stands still where it started.
+ */
+async function settled(app: App, checks: Awaited<ReturnType<typeof numberChecks>>): Promise<void> {
+  let before = "";
+  const look = async () => {
+    await app.wait(50);
+    const now = JSON.stringify(
+      checks.map((c) => (app.shows(c.id) ? [app.layout(c.id)?.y, c.code ? app.layout(c.code)?.y : null] : null)),
+    );
+    const still = now === before;
+    before = now;
+    if (!still) return false;
+    try {
+      return expectGutterPlaced(app, checks) > 0;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    await waitFor(look, { app, what: "the gutter settling on its rows" });
+  } catch (e) {
+    // Which number is off, and by how much, says more than the timeout.
+    expectGutterPlaced(app, checks);
+    throw e;
+  }
+}
+
 /** Every drawn number sits on its row's top and no two numbers cover each other. */
 function expectGutterPlaced(app: App, checks: Awaited<ReturnType<typeof numberChecks>>): number {
   const drawn: { id: string; x: number; y: number; width: number; height: number }[] = [];
@@ -211,13 +242,13 @@ test("the diff follows the file and the base, and stays at the change it was at"
   const file = path.join(dir, "src", "main.rs");
   const text = (await fs.readFile(file, "utf8")) as string;
   await fs.writeFile(file, text.replace("fn main() {", "// Added by the agent.\nfn main() {"));
-  await app.waitUntil(() => app.texts().includes("// Added by the agent."), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("// Added by the agent."));
   await app.waitUntil(() => position(app) === "Change 3 of 3");
   expect(app.texts()).toContain("+3 −2");
 
   // The base changes (a commit): its main.rs has the first line as the file has it now.
   Object.assign(git.answers, blob("src/main.rs", "aaa2", MAIN_BASE.replace("// A small Rust file.", "// A small Rust file for Comonad's tests.")));
-  await app.waitUntil(() => app.texts().includes("+2 −1"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("+2 −1"));
   await app.waitUntil(() => position(app) === "Change 2 of 2");
 });
 
@@ -239,7 +270,7 @@ test("a refresh keeps the change scrolled to, not the one last gone to by keyboa
   // The reader scrolls down to the last change, then the file changes above the first one.
   await app.scroll("id:diff-view", 4000);
   await fs.writeFile(file, ["line 0 changed", ...changed.slice(1)].join("\n") + "\n");
-  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false, { timeout: 3000 });
+  await app.waitUntil(() => position(app)?.endsWith("of 4") ?? false);
   // The change scrolled to (the third, or the second near it), not the first plus one.
   expect(["Change 3 of 4", "Change 4 of 4"]).toContain(position(app));
 });
@@ -300,12 +331,15 @@ test("a binary file and a file too large show a note; a 10,000-line change shows
   expect(app.shows("id:diff-view")).toBe(false);
 
   await app.press("id:change:huge.txt");
-  await app.waitFor("text:This file is too large to show as a diff.", { timeout: 3000 });
+  await app.waitFor("text:This file is too large to show as a diff.");
 
-  const started = Date.now();
-  await app.press("id:change:big.txt");
-  await app.waitUntil(() => app.texts().includes("+10000 −10000"), { timeout: 5000 });
-  expect(Date.now() - started).toBeLessThan(5000);
+  // Opened once, not the best of several: opening this diff a second time runs
+  // the app out of memory (a known problem of the diff view, not of this test).
+  const opened = await timed(async () => {
+    await app.press("id:change:big.txt");
+    await app.waitUntil(() => app.texts().includes("+10000 −10000"));
+  });
+  expectWithinBudget("a 10,000-line diff opened", opened.ms, 5_000);
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
 });
@@ -355,7 +389,7 @@ test("find in the diff: the new text by default, the old one on demand; a collap
   await app.clear("id:find-input");
   await app.type("id:find-input", "needle");
   await app.waitUntil(() => findCount(app) === "1 of 1");
-  await app.waitUntil(() => app.texts().includes("fn needle() {}"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("fn needle() {}"));
   expect(app.texts()).not.toContain("// changed here");
   // The view scrolled there: its new number is drawn beside it.
   await app.waitUntil(() => app.shows("id:diff-number:new:200"));
@@ -390,22 +424,22 @@ test("find in the diff keeps each occurrence's place on a line, not only the lin
   await app.type("id:find-input", "foo");
   await app.waitUntil(() => findCount(app) === "1 of 2");
   const at = () => app.accessibility("id:diff-find-match")?.label ?? "";
-  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 1"));
 
   // The second occurrence is another match, not the same line again.
   await app.keyboard.press("mod+g");
   await app.waitUntil(() => findCount(app) === "2 of 2");
-  await app.waitUntil(() => at().includes("column 5"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 5"));
   await app.keyboard.press("mod+g");
   await app.waitUntil(() => findCount(app) === "1 of 2");
-  await app.waitUntil(() => at().includes("column 1"), { timeout: 3000 });
+  await app.waitUntil(() => at().includes("column 1"));
 
   // A line selected in the diff fills the query with its text.
   await app.keyboard.press("escape");
   await app.waitFor("id:find-bar", { state: "gone" });
   await app.press("text:foo foo");
   await app.keyboard.press("mod+f");
-  await app.waitUntil(() => app.value("id:find-input") === "foo foo", { timeout: 3000 });
+  await app.waitUntil(() => app.value("id:find-input") === "foo foo");
   await removeCopy(dir);
 });
 
@@ -425,7 +459,7 @@ test("side by side keeps its two editors scrolled together", async () => {
   // Scrolling the old side moves the new side to the same row: both the old
   // line and the new changed line at 180 are on screen.
   await app.scroll("id:diff-editor-old", 3200);
-  await app.waitUntil(() => app.texts().includes("line 180 changed"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("line 180 changed"));
   expect(app.texts()).toContain("line 180");
   await removeCopy(dir);
 });
@@ -447,7 +481,7 @@ test("a scroll on the other side right after a synced scroll still moves both", 
   // real input, not the echo of the first move, so the old side follows.
   await app.scroll("id:diff-editor-old", 3200);
   await app.scroll("id:diff-editor-new", -1600);
-  await app.waitUntil(() => app.texts().includes("line 100 changed"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().includes("line 100 changed"));
   expect(app.texts()).toContain("line 100");
   await removeCopy(dir);
 });
@@ -491,7 +525,7 @@ test("switching the color theme recolors an open diff", async () => {
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   await app.waitFor("id:theme-palette", { state: "gone" });
-  await app.waitUntil(() => app.spanStyle(token).color !== before, { timeout: 3000 });
+  await app.waitUntil(() => app.spanStyle(token).color !== before);
   expect(app.spanStyle(token).color).not.toBe(before);
   await removeCopy(dir);
 });
@@ -611,21 +645,28 @@ test("every drawn number sits on its row and none covers another, at the top and
   await app.waitFor("id:diff-number:new:0");
 
   const unified = await numberChecks(gutterOld, gutterNew, "unified");
+  await settled(app, unified);
   expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
   await app.scroll("id:diff-editor-new", 2400);
-  await app.wait(300);
+  // The first line has left the view: the scroll happened.
+  await app.waitFor("id:diff-number:new:0", { state: "gone" });
+  await settled(app, unified);
   expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
 
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
-  await app.wait(300);
   const split = await numberChecks(gutterOld, gutterNew, "split");
+  await app.waitFor("id:diff-number:old:0");
+  await settled(app, split);
   expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
   await app.scroll("id:diff-editor-old", 2400);
-  await app.wait(300);
+  // Both sides went there, and stayed.
+  await app.waitFor("id:diff-number:old:0", { state: "gone" });
+  await app.waitFor("id:diff-number:new:0", { state: "gone" });
+  await settled(app, split);
   expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
   await removeCopy(dir);
-}, 30_000);
+});
 
 test("a 26,000-line diff with scattered changes opens within today's budget", async () => {
   const base = Array.from({ length: 26_000 }, (_, i) => `fn line_${i}() { let value = ${i}; }`);
@@ -635,16 +676,16 @@ test("a 26,000-line diff with scattered changes opens within today's budget", as
     answers: blob("src/big.rs", "ddd3", base.join("\n") + "\n"),
   });
   await fs.writeFile(path.join(dir, "src", "big.rs"), changed.join("\n") + "\n");
-  const started = Date.now();
-  await app.press("id:change:src/big.rs");
-  await app.waitUntil(() => app.texts().includes("+260 −260"), { timeout: 10_000 });
-  const elapsed = Date.now() - started;
-  console.log(`a 26,000-line diff opened in ${elapsed} ms`);
+  // One run, not a best of several: a second open would find it already read.
+  const { ms } = await timed(async () => {
+    await app.press("id:change:src/big.rs");
+    await app.waitUntil(() => app.texts().includes("+260 −260"));
+  });
   // The old DiffView's 10,000-line case kept a 5 s budget; this is the
   // larger file the perf note asks for, still off the UI thread for its diff
   // and its colors.
-  expect(elapsed).toBeLessThan(5_000);
+  expectWithinBudget("a 26,000-line diff opened", ms, 5_000);
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
   await removeCopy(dir);
-}, 60_000);
+});

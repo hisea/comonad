@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import type { TextViewDocument } from "nsh/base";
 import { imagePath, linkTarget, referenceDefinitions, resolveImages, uniqueAnchors } from "./links";
+import { test } from "../testing/testing";
 
 const ROOT = "/r";
 const FILE = "/r/docs/guide.md";

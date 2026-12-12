@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { TextView } from "nsh/base";
 import fs from "fs/promises";
 import { splitMarkdown } from "./blocks";
@@ -6,7 +6,7 @@ import { mermaidSource } from "./diagrams";
 import type { RenderedSelection } from "./selection";
 import { blockMap } from "./sourceMap";
 import { SELECT_EVENT } from "./MarkdownView";
-import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, MARKDOWN_FIXTURE, removeCopy, WORK, open, test } from "../testing/testing";
 
 // Annotations in the rendered view of a Markdown file. A headless run selects
 // nothing with the mouse or the keys (nor did the test agent's drags in a
@@ -268,7 +268,7 @@ test("on a reload, rendered annotations follow their text; stale ones go to the 
   // Two lines added above, the deleted row changed.
   const edited = source.replace("# Guide\n", "# Guide\n\nAn intro.\n").replace("| guide.md | Markdown | 40 |", "| guide.md | Markdown | 41 |");
   await fs.writeFile(file, edited);
-  await app.waitFor("text:An intro.", { timeout: 3000 });
+  await app.waitFor("text:An intro.");
   await app.waitFor(card(10));
   expect(app.shows(card(8))).toBe(false);
   expect(app.texts()).toContain("Follows");
@@ -374,7 +374,7 @@ test("on screen: text selected with the keys in a scrolled rendered view is anno
   expect(paragraph).toBeTruthy();
   await app.drag(`text:${paragraph}`, { x: 2, y: 0 });
   for (let i = 0; i < 3; i++) await app.keyboard.press("shift+alt+right");
-  await app.waitFor("id:selection-actions", { timeout: 3000 });
+  await app.waitFor("id:selection-actions");
   // The press clears the platform's selection before the button hears it: the actions keep it.
   await app.press("id:annotate-comment");
   await app.waitFor("id:annotation-form");
@@ -404,7 +404,7 @@ test("on screen: text selected with the keys in a scrolled rendered view is anno
   expect(code).toBeTruthy();
   await app.drag(`text:${code}`, { x: 2, y: 0 });
   for (let i = 0; i < 2; i++) await app.keyboard.press("shift+alt+right");
-  await app.waitFor("id:selection-actions", { timeout: 3000 });
+  await app.waitFor("id:selection-actions");
   await app.keyboard.press("mod+alt+d");
   await app.waitFor("id:annotation-form");
   await app.type("id:annotation-input", "Not needed");
@@ -420,4 +420,4 @@ test("on screen: text selected with the keys in a scrolled rendered view is anno
   await app.wait(500);
   await app.screenshot("docs/shots/markdown-annotate-scrolled-dark.png");
   await removeCopy(dir);
-}, 120000);
+});

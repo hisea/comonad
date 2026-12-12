@@ -178,6 +178,7 @@ The license texts follow the component list. This file and
 | smallvec | 1.16.6 | crate | MIT OR Apache-2.0 | https://crates.io/crates/smallvec/1.16.6 |
 | socket2 | 0.6.5 | crate | MIT OR Apache-2.0 | https://crates.io/crates/socket2/0.6.5 |
 | stable_deref_trait | 1.2.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/stable_deref_trait/1.2.1 |
+| streaming-iterator | 0.1.9 | crate | MIT OR Apache-2.0 | https://crates.io/crates/streaming-iterator/0.1.9 |
 | syn | 2.0.119 | crate | MIT OR Apache-2.0 | https://crates.io/crates/syn/2.0.119 |
 | syn | 3.0.10 | crate | MIT OR Apache-2.0 | https://crates.io/crates/syn/3.0.10 |
 | synstructure | 0.14.0 | crate | MIT | https://crates.io/crates/synstructure/0.14.0 |
@@ -191,6 +192,29 @@ The license texts follow the component list. This file and
 | toml_edit | 0.22.27 | crate | MIT OR Apache-2.0 | https://crates.io/crates/toml_edit/0.22.27 |
 | toml_write | 0.1.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/toml_write/0.1.2 |
 | trash | 5.4.0 | crate | MIT | https://crates.io/crates/trash/5.4.0 |
+| tree-sitter | 0.27.2 | crate | MIT | https://crates.io/crates/tree-sitter/0.27.2 |
+| tree-sitter-bash | 0.25.1 | crate | MIT | https://crates.io/crates/tree-sitter-bash/0.25.1 |
+| tree-sitter-c | 0.24.2 | crate | MIT | https://crates.io/crates/tree-sitter-c/0.24.2 |
+| tree-sitter-c-sharp | 0.24.0 | crate | MIT | https://crates.io/crates/tree-sitter-c-sharp/0.24.0 |
+| tree-sitter-cpp | 0.23.4 | crate | MIT | https://crates.io/crates/tree-sitter-cpp/0.23.4 |
+| tree-sitter-css | 0.25.0 | crate | MIT | https://crates.io/crates/tree-sitter-css/0.25.0 |
+| tree-sitter-go | 0.25.0 | crate | MIT | https://crates.io/crates/tree-sitter-go/0.25.0 |
+| tree-sitter-html | 0.23.2 | crate | MIT | https://crates.io/crates/tree-sitter-html/0.23.2 |
+| tree-sitter-java | 0.23.5 | crate | MIT | https://crates.io/crates/tree-sitter-java/0.23.5 |
+| tree-sitter-javascript | 0.25.0 | crate | MIT | https://crates.io/crates/tree-sitter-javascript/0.25.0 |
+| tree-sitter-json | 0.24.8 | crate | MIT | https://crates.io/crates/tree-sitter-json/0.24.8 |
+| tree-sitter-kotlin-ng | 1.1.0 | crate | MIT | https://crates.io/crates/tree-sitter-kotlin-ng/1.1.0 |
+| tree-sitter-language | 0.1.9 | crate | MIT | https://crates.io/crates/tree-sitter-language/0.1.9 |
+| tree-sitter-lua | 0.5.0 | crate | MIT | https://crates.io/crates/tree-sitter-lua/0.5.0 |
+| tree-sitter-md | 0.5.4 | crate | MIT | https://crates.io/crates/tree-sitter-md/0.5.4 |
+| tree-sitter-php | 0.25.2 | crate | MIT | https://crates.io/crates/tree-sitter-php/0.25.2 |
+| tree-sitter-python | 0.25.0 | crate | MIT | https://crates.io/crates/tree-sitter-python/0.25.0 |
+| tree-sitter-ruby | 0.23.1 | crate | MIT | https://crates.io/crates/tree-sitter-ruby/0.23.1 |
+| tree-sitter-rust | 0.24.2 | crate | MIT | https://crates.io/crates/tree-sitter-rust/0.24.2 |
+| tree-sitter-swift | 0.7.4 | crate | MIT | https://crates.io/crates/tree-sitter-swift/0.7.4 |
+| tree-sitter-toml-ng | 0.7.0 | crate | MIT | https://crates.io/crates/tree-sitter-toml-ng/0.7.0 |
+| tree-sitter-typescript | 0.23.2 | crate | MIT | https://crates.io/crates/tree-sitter-typescript/0.23.2 |
+| tree-sitter-yaml | 0.7.2 | crate | MIT | https://crates.io/crates/tree-sitter-yaml/0.7.2 |
 | triomphe | 0.1.17 | crate | MIT OR Apache-2.0 | https://crates.io/crates/triomphe/0.1.17 |
 | typenum | 1.20.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/typenum/1.20.1 |
 | unicode-ident | 1.0.27 | crate | (MIT OR Apache-2.0) AND Unicode-3.0 | https://crates.io/crates/unicode-ident/1.0.27 |
@@ -8228,6 +8252,30 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License (114)
 
 ```text
+Copyright (c) 2016 Steven Fackler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (115)
+
+```text
 Copyright 2016 Nika Layzell
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -8237,7 +8285,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (115)
+### MIT License (116)
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -8247,7 +8295,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (116)
+### MIT License (117)
 
 ```text
 MIT License
@@ -8273,7 +8321,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (117)
+### MIT License (118)
 
 ```text
 MIT License
@@ -8300,7 +8348,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (118)
+### MIT License (119)
 
 ```text
 Copyright 2019 Artúr Barnabás Kovács
@@ -8321,7 +8369,241 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Apache License 2.0 (119)
+### MIT License (120)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2018 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (121)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2017 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (122)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2014 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (123)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2014-2023 Max Brunsfeld, Damien Guard, Amaan Qureshi, and contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (124)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2017 Josh Vera, GitHub
+Copyright (c) 2019 Max Brunsfeld, Amaan Qureshi, Christian Frøystad, Caleb White
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (125)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2016 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (126)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2017 Maxim Sokolov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (127)
+
+```text
+MIT License
+
+Copyright (c) 2021 alex-pinkus
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (128)
+
+```text
+Copyright (c) 2024 tree-sitter-grammars contributors
+Copyright (c) 2019-2021 Ika
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Apache License 2.0 (129)
 
 ```text
                               Apache License
@@ -8527,7 +8809,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### MIT License (120)
+### MIT License (130)
 
 ```text
 MIT License
@@ -8559,13 +8841,13 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Other license (LICENSE) (121)
+### Other license (LICENSE) (131)
 
 ```text
 MIT OR Apache-2.0
 ```
 
-### Apache License 2.0 (122)
+### Apache License 2.0 (132)
 
 ```text
                               Apache License
@@ -8771,7 +9053,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### MIT License (123)
+### MIT License (133)
 
 ```text
 The MIT License (MIT)
@@ -8797,7 +9079,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Unicode License v3 (124)
+### Unicode License v3 (134)
 
 ```text
 UNICODE LICENSE V3
@@ -8841,7 +9123,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### Apache License 2.0 (125)
+### Apache License 2.0 (135)
 
 ```text
                                  Apache License
@@ -9047,7 +9329,7 @@ authorization of the copyright holder.
    limitations under the License.
 ```
 
-### MIT License (126)
+### MIT License (136)
 
 ```text
 Copyright (c) 2015 The Rust Project Developers
@@ -9077,7 +9359,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Unicode License v3 (127)
+### Unicode License v3 (137)
 
 ```text
 UNICODE LICENSE V3
@@ -9121,7 +9403,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### MIT License (128)
+### MIT License (138)
 
 ```text
 © 2016 Bertram Truong
@@ -9146,7 +9428,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT License (129)
+### MIT License (139)
 
 ```text
 The MIT License (MIT)
@@ -9170,7 +9452,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Apache License 2.0 (130)
+### Apache License 2.0 (140)
 
 ```text
                                  Apache License
@@ -9376,7 +9658,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    limitations under the License.
 ```
 
-### MIT License (131)
+### MIT License (141)
 
 ```text
     MIT License
@@ -9402,7 +9684,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     SOFTWARE
 ```
 
-### MIT License (132)
+### MIT License (142)
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining
@@ -9425,7 +9707,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (133)
+### MIT License (143)
 
 ```text
 Boost Software License - Version 1.0 - August 17th, 2003
@@ -9453,7 +9735,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### zlib License (134)
+### zlib License (144)
 
 ```text
 (C) 2024 Trifecta Tech Foundation 
@@ -9477,7 +9759,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### BSD 3-Clause License (135)
+### BSD 3-Clause License (145)
 
 ```text
 BSD 3-Clause License
@@ -9510,7 +9792,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### BSD 2-Clause License (136)
+### BSD 2-Clause License (146)
 
 ```text
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
@@ -9544,7 +9826,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### BSD 3-Clause License (137)
+### BSD 3-Clause License (147)
 
 ```text
 The auto-generated bindings are under the 3-clause BSD license:
@@ -9581,7 +9863,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Other license (vendor/themes/LICENSE.comonad.txt) (138)
+### Other license (vendor/themes/LICENSE.comonad.txt) (148)
 
 ```text
 Comonad's bundled syntax themes (comonad-paper-light.json, comonad-paper-dark.json,
@@ -9590,7 +9872,7 @@ comonad-night-light.json and comonad-night-dark.json) are part of Comonad.
 Their license follows the app's; the app's license is not decided yet.
 ```
 
-### MIT License (139)
+### MIT License (149)
 
 ```text
 Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
@@ -9688,7 +9970,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### MIT License (140)
+### MIT License (150)
 
 ```text
 MIT License
@@ -9714,7 +9996,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (141)
+### MIT License (151)
 
 ```text
 MIT License
@@ -9741,7 +10023,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (142)
+### MIT License (152)
 
 ```text
 The MIT License (MIT)
@@ -9767,7 +10049,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT License (143)
+### MIT License (153)
 
 ```text
 The MIT License (MIT)
@@ -9780,7 +10062,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT License (144)
+### MIT License (154)
 
 ```text
 ISC License
@@ -9828,7 +10110,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Apache License 2.0 (145)
+### Apache License 2.0 (155)
 
 ```text
 Copyright 2022 - 2025 Zed Industries, Inc.

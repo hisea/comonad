@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test } from "../testing/testing";
 
 // Diagrams are drawn by a web view, which a headless run does not load: there,
 // a diagram shows its source. The tests that need drawn diagrams, and the
@@ -71,7 +71,7 @@ test("a diagram block edited on disk shows its new source", async () => {
     const file = `${dir}/diagrams.md`;
     const text = await fs.readFile(file, "utf8");
     await fs.writeFile(file, text.replace("Agent[Coding agent]", "Agent[An agent]"));
-    await app.waitUntil(() => app.texts().some((t) => t.includes("Agent[An agent]")), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Agent[An agent]")));
     expect(app.texts().some((t) => t.startsWith("sequenceDiagram\n"))).toBe(true);
   } finally {
     await removeCopy(dir);
@@ -104,7 +104,7 @@ test("a Mermaid fence nested in a list or a quote is a diagram too", async () =>
     );
     const app = await openDiagrams(dir);
     if (!app) return;
-    await app.waitUntil(() => app.count("label:Mermaid diagram") === 2, { timeout: 3000 });
+    await app.waitUntil(() => app.count("label:Mermaid diagram") === 2);
     expect(app.texts()).toContain("A diagram in a list item:");
     expect(app.texts()).toContain("A diagram in a quote:");
     expect(app.texts().some((t) => t.includes("X --> Y"))).toBe(true);
@@ -165,7 +165,7 @@ async function openOnScreen(
 /** Waits until the cards `ids` are drawn (they have a toggle) or, `failing`, show Mermaid's message. */
 async function waitDrawn(app: App, ids: readonly string[], failing: readonly string[] = []) {
   for (const id of ids) {
-    await app.waitFor(failing.includes(id) ? `id:${id}-error` : `id:${id}-toggle`, { timeout: 30000 });
+    await app.waitFor(failing.includes(id) ? `id:${id}-error` : `id:${id}-toggle`);
   }
   // The pictures report their heights.
   await app.wait(700);
@@ -221,7 +221,7 @@ test("on screen: a theme switch draws the diagrams again, and they still fit", a
   for (const id of page.ids) expectFits(app, id);
   // The dark theme's diagrams have the same layout.
   expect(page.ids.map((id) => app.layout(`id:${id}-picture`)!.height)).toEqual(before);
-}, 120000);
+});
 
 test("on screen: the toggle shows the source and the diagram again", async () => {
   const page = await pageOf(["Flowchart"]);
@@ -238,7 +238,7 @@ test("on screen: the toggle shows the source and the diagram again", async () =>
   await app.press(`id:${id}-copy`);
   await app.waitFor("text:Copied");
   expect(app.clipboard()?.startsWith("flowchart LR\n")).toBe(true);
-}, 120000);
+});
 
 test("on screen: a narrower window scales a wide diagram down, and its card follows", async () => {
   const page = await pageOf(["Gantt"]);
@@ -253,4 +253,4 @@ test("on screen: a narrower window scales a wide diagram down, and its card foll
   expect(narrow.width).toBeLessThan(wide.width);
   expect(narrow.height).toBeLessThan(wide.height);
   expectFits(app, id);
-}, 120000);
+});

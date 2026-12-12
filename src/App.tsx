@@ -51,6 +51,11 @@ import { type Annotation, type Filter, shownBy } from "./annotations/model";
 import { absoluteIn, relativeTo } from "./annotations/paths";
 import { agentConfig } from "./annotations/connect";
 import { CodeView, type GoTo, relativePath, type Reveal } from "./code/CodeView";
+import { folderIndexes } from "./structure/folderIndex";
+import { navigation } from "./structure/navigation";
+import { OutlinePanel } from "./structure/OutlinePanel";
+import { StructurePalette } from "./structure/StructurePalette";
+import { openStructure } from "./structure/store";
 import { DiagramEngineView } from "./markdown/Diagram";
 import { BacklinksPanel } from "./notes/BacklinksPanel";
 import { backlinksFor } from "./notes/backlinks";
@@ -69,7 +74,7 @@ import {
   ZOOM_COMMANDS,
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
-import { closePalette, openPalette, paletteRequest } from "./app/palette";
+import { closePalette, isStructureMode, openPalette, paletteRequest } from "./app/palette";
 import { AppKeys } from "./keybindings/AppKeys";
 import { editorHasFocus } from "./editor/target";
 import { effectiveKey, hasEntry } from "./keybindings/model";
@@ -384,9 +389,9 @@ function EmptyState() {
       <Button
         testID="open-folder"
         onPress={() => void chooseFolder()}
-        class="rounded-(--radius) bg-primary px-4 py-2 active:bg-primary/90"
+        class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
       >
-        <Text class="text-primary-foreground">Open Folder</Text>
+        <Text class="text-primary-fill-foreground">Open Folder</Text>
       </Button>
     </View>
   );
@@ -1569,6 +1574,80 @@ function FolderView(props: {
     );
   });
 
+  // Code structure: the folder's symbol index, and going to definitions and
+  // references by name. A branch is indexed from its git objects.
+  const indexes = folderIndexes();
+  cleanup(() => indexes.dispose());
+  const shownIndex = () => indexes.get(browsing()?.folder ?? props.path, browsing()?.sha ?? "");
+  const structureNavigation = navigation({
+    windowId: props.windowId,
+    root: () => untracked(branchRoot),
+    rev: () => untracked(browsing)?.sha ?? "",
+    indexes,
+    open: (file, line, column) => showFile(file, { line, column, source: true }),
+    notice: showNotice,
+  });
+  const goToDefinition = (at?: { line: number; column: number }) =>
+    void structureNavigation.definition(at).catch((e) => console.warn("definition", e));
+  /** The open code file has a syntax tree. */
+  const structured = () => diffPath() === null && (openStructure(props.windowId)?.language() ?? "") !== "";
+  const namesKnown = () => structured() && openStructure(props.windowId)?.language() !== "markdown";
+  // Indexed in the background once a file with names is open, so the first
+  // question does not wait for it.
+  effect(() => {
+    if (!namesKnown()) return;
+    browsing();
+    untracked(shownIndex);
+  });
+  cleanup(
+    bindCommands(
+      [
+        {
+          id: "outline.show",
+          title: "Show Outline",
+          category: "Go",
+          run: () => openSidebarView("outline"),
+        },
+        {
+          id: "go.symbolInFile",
+          title: "Go to Symbol in File…",
+          category: "Go",
+          key: "mod+shift+o",
+          keyOptions: { when: "always", overFocused: true },
+          when: structured,
+          run: (windowId) => openPalette("symbols", windowId),
+        },
+        {
+          id: "go.symbolInFolder",
+          title: "Go to Symbol in Folder…",
+          category: "Go",
+          key: "mod+t",
+          keyOptions: { when: "always", overFocused: true },
+          run: (windowId) => openPalette("folderSymbols", windowId),
+        },
+        {
+          id: "go.definition",
+          title: "Go to Definition (by name)",
+          category: "Go",
+          key: "f12",
+          keyOptions: { when: "always", overFocused: true },
+          when: namesKnown,
+          run: () => goToDefinition(),
+        },
+        {
+          id: "go.references",
+          title: "Find References (by name)",
+          category: "Go",
+          key: "shift+f12",
+          keyOptions: { when: "always", overFocused: true },
+          when: namesKnown,
+          run: () => void structureNavigation.references().catch((e) => console.warn("references", e)),
+        },
+      ],
+      props.windowId,
+    ),
+  );
+
   cleanup(
     bindCommands([
       {
@@ -2046,6 +2125,7 @@ function FolderView(props: {
               commit={browsing()?.sha ?? null}
               short={browsing()?.short ?? null}
               onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
+              onDefinition={goToDefinition}
               recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
@@ -2119,6 +2199,13 @@ function FolderView(props: {
                   }}
                 />
               </If>
+              <If when={sidebarView() === "outline"}>
+                <OutlinePanel
+                  structure={openStructure(props.windowId)}
+                  onGo={(file, line, column) => showFile(file, { line, column })}
+                  onClose={closeSidebar}
+                />
+              </If>
               <If when={sidebarView() === "backlinks"}>
                 <BacklinksPanel
                   file={openFile()}
@@ -2172,6 +2259,21 @@ function FolderView(props: {
       </If>
       <If when={paletteRequest(props.windowId)}>
         {(request) => (
+          <If
+            when={!isStructureMode(request().mode)}
+            else={
+              <StructurePalette
+                request={request()}
+                windowId={props.windowId}
+                folderIndex={() => untracked(shownIndex)}
+                onGoInFile={(file, line, column) => showFile(file, { line, column })}
+                onGoInFolder={(relative, line, column) =>
+                  showFile(absoluteIn(branchRoot(), relative), { line, column, source: true })
+                }
+                onClose={closePalette}
+              />
+            }
+          >
           <QuickOpen
             request={request()}
             root={branchRoot()}
@@ -2189,6 +2291,7 @@ function FolderView(props: {
             }}
             onClose={closePalette}
           />
+          </If>
         )}
       </If>
     </View>

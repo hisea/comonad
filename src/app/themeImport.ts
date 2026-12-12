@@ -23,6 +23,9 @@ const TOKEN_KEYS: Record<keyof ThemeColors, readonly string[]> = {
   "popover-foreground": ["foreground", "editor.foreground", "text"],
   primary: ["button.background", "focusBorder", "textLink.foreground", "link_text", "accent"],
   "primary-foreground": ["button.foreground"],
+  // Both follow the primary pair, below.
+  "primary-fill": [],
+  "primary-fill-foreground": [],
   secondary: ["button.secondaryBackground", "input.background", "element.background", "editorWidget.background"],
   "secondary-foreground": ["foreground", "editor.foreground", "text"],
   muted: ["input.background", "element.background", "editorWidget.background", "surface.background"],
@@ -163,6 +166,11 @@ export function importThemeColors(colors: readonly ThemeColor[], base: ThemeColo
   if (!raw.has("sidebar-accent")) out["sidebar-accent"] = out.accent;
   if (!raw.has("input")) out.input = out.border;
   if (!raw.has("border")) out.border = out.input;
+  // An imported theme has one primary color: it fills buttons too.
+  if (TOKEN_KEYS.primary.some((key) => raw.has(key))) {
+    out["primary-fill"] = out.primary;
+    out["primary-fill-foreground"] = out["primary-foreground"];
+  }
   // The find tokens were folded into `out` above when the theme had them.
   // A theme without any: a readable yellow tint, as the built-ins use.
   if (out.find === base.find) out.find = tint(base.find, background, 0.35);

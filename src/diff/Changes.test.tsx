@@ -1,5 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { themeById } from "../app/theme";
+import { open, test } from "../testing/testing";
 
 // The headless engine cannot start processes (nsh 0.9.0), so git's answers
 // are stood in for: `process.run` answers from a table of recorded output,
@@ -142,14 +143,14 @@ test("follows the disk: the list changes within a second or two, and git runs at
   await app.waitFor("id:change:README.md");
 
   git.answers[STATUS] = { stdout: `1 .M N... 100644 100644 100644 ${H} ${H} docs/notes.txt\x00` };
-  await app.waitFor("id:change:docs/notes.txt", { timeout: 2500 });
+  await app.waitFor("id:change:docs/notes.txt");
   await app.waitFor("id:change:README.md", { state: "gone" });
   expect(app.texts()).toContain("1 file");
   expect(app.shows("id:toggle-changes-badge")).toBe(true);
   expect(app.texts()).toContain("1");
 
   git.answers[STATUS] = { stdout: "" };
-  await app.waitFor("id:no-changes", { timeout: 2500 });
+  await app.waitFor("id:no-changes");
   expect(app.texts()).toContain("Changes");
 
   const before = statusCalls(git).length;
@@ -184,7 +185,7 @@ test("the base switches to a branch's merge base and to a commit", async () => {
   expect(app.shows("id:base:branch:origin")).toBe(false);
   expect(app.texts()).toContain("First commit");
   await app.press("id:base:branch:main");
-  await app.waitFor("id:change:docs/notes.txt", { timeout: 2500 });
+  await app.waitFor("id:change:docs/notes.txt");
   expect(app.texts()).toContain("Branch main");
   expect(app.shows("id:change:README.md")).toBe(false);
   expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Untracked: src/main.rs");
@@ -192,18 +193,18 @@ test("the base switches to a branch's merge base and to a commit", async () => {
 
   await app.press("id:base-toggle");
   await app.press("id:base:commit:7898192");
-  await app.waitFor("id:change:Zeta.toml", { timeout: 2500 });
+  await app.waitFor("id:change:Zeta.toml");
   expect(app.texts()).toContain("Commit 7898192");
 
   await app.press("id:base-toggle");
   await app.type("id:base-rev", "v0.1");
   await app.press("id:base-rev-use");
-  await app.waitFor("id:change:gone.rs", { timeout: 2500 });
+  await app.waitFor("id:change:gone.rs");
   expect(app.texts()).toContain("Commit v0.1");
 
   await app.press("id:base-toggle");
   await app.press("id:base:head");
-  await app.waitFor("id:change:README.md", { timeout: 2500 });
+  await app.waitFor("id:change:README.md");
 });
 
 test("a commit that is not one is reported in the panel", async () => {
@@ -214,5 +215,5 @@ test("a commit that is not one is reported in the panel", async () => {
   await app.press("id:base-toggle");
   await app.type("id:base-rev", "nope");
   await app.keyboard.press("enter");
-  await app.waitFor("text:Not a commit: nope", { timeout: 2500 });
+  await app.waitFor("text:Not a commit: nope");
 });

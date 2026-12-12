@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, WORK } from "../testing/testing";
+import { copyFixture, removeCopy, WORK, open, test, waitFor } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -54,12 +54,7 @@ async function bindingsFile(data: string): Promise<unknown> {
 }
 
 async function untilBindings(app: App, data: string, check: (value: unknown) => boolean): Promise<void> {
-  const end = Date.now() + 5000;
-  while (Date.now() < end) {
-    if (check(await bindingsFile(data))) return;
-    await app.wait(25);
-  }
-  throw new Error(`keybindings.json did not match: ${JSON.stringify(await bindingsFile(data))}`);
+  await waitFor(async () => check(await bindingsFile(data)), { app, what: "keybindings.json matching" });
 }
 
 test("the Keyboard Shortcuts part lists every command with its key, searchable by title, id and key", async () => {
@@ -147,7 +142,7 @@ test("keybindings.json is followed while the app runs, and invalid JSON shows a 
     await app.waitFor("id:keybindings-invalid-notice", { state: "gone" });
     await app.keyboard.press("ctrl+alt+k");
     await app.waitFor("text:110%");
-    await app.waitFor("id:zoom-notice", { state: "gone", timeout: 3000 });
+    await app.waitFor("id:zoom-notice", { state: "gone" });
     await app.keyboard.press("mod+0");
     await app.waitUntil(() => app.storage().zoom === "1");
     // An entry with a "-" command removes a default.

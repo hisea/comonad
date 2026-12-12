@@ -1,7 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, open, test } from "../testing/testing";
 
 // The real macOS host draws the diff gutter in docs/screenshots/diff/: the
 // shape the owner saw in src/search/pathRank.test.ts (an edit at the top, a

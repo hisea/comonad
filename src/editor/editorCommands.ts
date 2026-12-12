@@ -35,7 +35,7 @@ const same = (keystroke: string) => (_os: OS) => keystroke;
 /** No default key: VS Code uses a chord there, or has none. */
 const none = (_os: OS): string | null => null;
 /** VS Code writes some keys with the Apple or the other modifier. */
-const appleOrOther = (apple: string, other: string) => (os: OS) => (os === "macos" ? apple : other);
+const appleOrOther = (apple: string, other: string | null) => (os: OS): string | null => (os === "macos" ? apple : other);
 
 const definitions: readonly Definition[] = [
   // Moving the caret.
@@ -105,7 +105,8 @@ const definitions: readonly Definition[] = [
   { command: "duplicateLinesUp", id: "editor.duplicateLinesUp", title: "Copy Line Up", category: "Edit", editing: true, key: same("shift+alt+up") },
   { command: "duplicateLinesDown", id: "editor.duplicateLinesDown", title: "Copy Line Down", category: "Edit", editing: true, key: same("shift+alt+down") },
   { command: "joinLines", id: "editor.joinLines", title: "Join Lines", category: "Edit", editing: true, key: same("ctrl+j") },
-  { command: "transposeCharacters", id: "editor.transposeCharacters", title: "Transpose Characters around the Cursor", category: "Edit", editing: true, key: same("ctrl+t") },
+  // Elsewhere ctrl+t is Go to Symbol in Folder, as in VS Code.
+  { command: "transposeCharacters", id: "editor.transposeCharacters", title: "Transpose Characters around the Cursor", category: "Edit", editing: true, key: appleOrOther("ctrl+t", null) },
   { command: "copy", id: "editor.copy", title: "Copy", category: "Edit", editing: false, key: same("mod+c") },
   { command: "cut", id: "editor.cut", title: "Cut", category: "Edit", editing: true, key: same("mod+x") },
   { command: "paste", id: "editor.paste", title: "Paste", category: "Edit", editing: true, key: same("mod+v") },
@@ -133,6 +134,8 @@ const definitions: readonly Definition[] = [
   { command: "foldSelection", id: "editor.foldSelection", title: "Fold Selection", category: "Edit", editing: false, key: same("mod+alt+l") },
 ];
 
+const structural: ReadonlySet<EditorCommand> = new Set(["expandSelection", "shrinkSelection"]);
+
 /** Every editor command that applies to editing text, as `scope`'s app exposes it. */
 export function editorCommands(scope: string): readonly AppCommand[] {
   return definitions.map((definition) => {
@@ -144,8 +147,10 @@ export function editorCommands(scope: string): readonly AppCommand[] {
       key: value,
       scope: "editor" as const,
       // The app binds these over nsh's Editor, so a removed or re-keyed
-      // shortcut takes its default key with it.
-      keyOptions: { overFocused: true },
+      // shortcut takes its default key with it. An input keeps the keys that
+      // move and select for itself; expanding and shrinking the selection are
+      // taken from it, to go by the syntax tree.
+      keyOptions: structural.has(definition.command) ? { overFocused: true, when: "always" as const } : { overFocused: true },
       when: () => {
         const target = editorTarget(scope);
         return definition.editing ? target?.active() === true && target.editable() === true : target?.active() === true;

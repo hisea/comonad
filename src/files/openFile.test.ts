@@ -1,26 +1,18 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Files } from "comonad-native";
 import { openFile } from "./openFile";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, test, waitFor } from "../testing/testing";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Polls far apart, so each test moves the file on with `check()` itself. */
 const MANUAL = { pollMs: 1_000_000, noticeMs: 100 };
 
-async function until(condition: () => boolean, ms = 2000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await sleep(10);
-  }
-}
-
 test("openFile reads the file, in step with the disk", async () => {
   const dir = await copyFixture("open-read");
   const file = openFile(`${dir}/docs/notes.txt`, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   expect(file.state()).toBe("inStep");
   expect(file.text()).toBe("Notes kept beside the code.\n");
   expect(file.changedLines()).toEqual([]);
@@ -32,7 +24,7 @@ test("openFile reloads a change and marks the changed lines; the notice ends by 
   const dir = await copyFixture("open-change");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.writeFile(path, "Notes kept beside the code.\nA second line.\n");
   await file.check();
@@ -40,7 +32,7 @@ test("openFile reloads a change and marks the changed lines; the notice ends by 
   expect(file.text()).toBe("Notes kept beside the code.\nA second line.\n");
   expect(file.changedLines()).toEqual([{ from: 1, to: 2 }]);
 
-  await until(() => file.state() === "inStep");
+  await waitFor(() => file.state() === "inStep");
   // The marks stay until the next reload.
   expect(file.changedLines()).toEqual([{ from: 1, to: 2 }]);
   file.close();
@@ -51,7 +43,7 @@ test("openFile clears the marks when a reload brings back the same text", async 
   const dir = await copyFixture("open-same");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.writeFile(path, "Notes kept beside the code.\nA second line.\n");
   await file.check();
@@ -83,7 +75,7 @@ test("openFile keeps the last text when the file is deleted, and is in step once
   const dir = await copyFixture("open-gone");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.unlink(path);
   await file.check();
@@ -102,7 +94,7 @@ test("openFile counts a rename as gone, and a different text back as a change", 
   const dir = await copyFixture("open-rename");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.rename(path, `${dir}/docs/moved.txt`);
   await file.check();
@@ -121,9 +113,9 @@ test("openFile polls on its own", async () => {
   const dir = await copyFixture("open-poll");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, { pollMs: 50 });
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   await fs.writeFile(path, "Polled.\n");
-  await until(() => file.text() === "Polled.\n", 1000);
+  await waitFor(() => file.text() === "Polled.\n");
   expect(file.state()).toBe("changed");
   file.close();
   await removeCopy(dir);
@@ -132,7 +124,7 @@ test("openFile polls on its own", async () => {
 test("openFile shows why a missing file cannot be read", async () => {
   const dir = await copyFixture("open-missing");
   const file = openFile(`${dir}/missing.txt`, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   expect(file.content()?.kind).toBe("error");
   expect(file.state()).toBe("inStep");
   file.close();
@@ -143,7 +135,7 @@ test("openFile saves: the file holds the text, and the save is not taken for a c
   const dir = await copyFixture("open-save");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   expect(await file.save("Saved notes.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
   expect(await fs.readFile(path, "utf8")).toBe("Saved notes.\n");
@@ -165,7 +157,7 @@ test("openFile refuses to save over a change on disk it has not read yet", async
   const dir = await copyFixture("open-save-conflict");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.writeFile(path, "Changed outside, and longer.\n");
   expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
@@ -178,7 +170,7 @@ test("openFile refuses to save edits made to a text that was reloaded since", as
   const dir = await copyFixture("open-save-reloaded");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.writeFile(path, "Changed outside.\n");
   await file.check();
@@ -194,7 +186,7 @@ test("openFile refuses to save a file that is gone", async () => {
   const dir = await copyFixture("open-save-gone");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.unlink(path);
   expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "conflict" });
@@ -207,7 +199,7 @@ test("openFile creates a gone file again, and the file it made is not taken for 
   const dir = await copyFixture("open-recreate");
   const path = `${dir}/docs/notes.txt`;
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   // Not gone: refused.
   expect(await file.recreate("Mine.\n")).toEqual({ kind: "conflict" });
@@ -236,7 +228,7 @@ test("openFile never creates a gone file over one another program made there", a
       return Files.create(p, t);
     },
   });
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   await fs.unlink(path);
   await file.check();
 
@@ -256,7 +248,7 @@ test("openFile reports a failed write and keeps its text", async () => {
       throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
     },
   });
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "error", message: "disk full" });
   expect(file.text()).toBe("Notes kept beside the code.\n");
   file.close();
@@ -268,7 +260,7 @@ test("openFile keeps a UTF-8 byte order mark through a save", async () => {
   const path = `${dir}/bom.txt`;
   await fs.writeFile(path, new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x0a]));
   const file = openFile(path, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
   expect(file.text()).toBe("a\n");
 
   expect(await file.save("b\n", "a\n")).toEqual({ kind: "saved" });
@@ -288,7 +280,7 @@ test("openFile refuses a save when the file changes between its check and the wr
       return Files.save(p, text, expected.size, expected.mtimeMs);
     },
   });
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   expect((await file.save("Mine.\n", "Notes kept beside the code.\n")).kind).toBe("conflict");
   expect(await fs.readFile(path, "utf8")).toBe("Theirs, in the gap.\n");
@@ -309,7 +301,7 @@ test("openFile reloads a file another program writes right after a save", async 
       return saved;
     },
   });
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
   expect(file.text()).toBe("Mine.\n");
@@ -326,7 +318,7 @@ test("openFile saves right after a move when the destination still holds the sam
   const from = `${dir}/docs/notes.txt`;
   const to = `${dir}/docs/moved.txt`;
   const file = openFile(from, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.rename(from, to);
   file.relocate(to);
@@ -341,7 +333,7 @@ test("openFile refuses a save after a move when another program changed the dest
   const from = `${dir}/docs/notes.txt`;
   const to = `${dir}/docs/moved.txt`;
   const file = openFile(from, MANUAL);
-  await until(() => file.content() !== null);
+  await waitFor(() => file.content() !== null);
 
   await fs.rename(from, to);
   file.relocate(to);

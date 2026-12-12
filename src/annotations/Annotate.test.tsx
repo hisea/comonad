@@ -1,6 +1,6 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
-import { copyFixture, removeCopy } from "../testing/testing";
+import { copyFixture, removeCopy, open, test } from "../testing/testing";
 
 // Selections are made with the keyboard: a press on a line gives the editor the
 // focus, mod+up goes to the top, and the arrows and shift select (a drag from
@@ -201,7 +201,7 @@ test("on a reload, annotations follow their text; stale ones go to the bar, wher
   const text = await fs.readFile(file, "utf8");
   const edited = "// one\n// two\n" + text.replace('greet("agent")', 'greet("user")');
   await fs.writeFile(file, edited);
-  await app.waitUntil(() => app.value("id:code-editor") === edited, { timeout: 2000 });
+  await app.waitUntil(() => app.value("id:code-editor") === edited);
 
   await app.waitFor("id:annotation:5");
   expect(app.shows("id:annotation:3")).toBe(false);

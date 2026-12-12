@@ -2,7 +2,7 @@
 // stroke and the folded-corner silhouette; every file type in the table has an
 // icon, and the default is always there to fall back to.
 
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -17,6 +17,7 @@ import {
   iconColorToken,
 } from "./comonadIconData";
 import { comonadIconUrls } from "./comonad-icon-urls.generated";
+import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 const ICON_DIR = new URL("./comonad-icons/", import.meta.url).pathname;
 
@@ -91,28 +92,21 @@ test("each category takes its own theme token", () => {
   expect(iconColorToken("folder")).toBe("icon-folder");
 });
 
-test("10,000 file names resolve within the icon lookup budget", () => {
+test("10,000 file names resolve within the icon lookup budget", async () => {
   const names: string[] = [];
   for (let i = 0; i < 10_000; i += 1) {
     const ext = COMONAD_EXTENSIONS[i % COMONAD_EXTENSIONS.length];
     names.push(`file-${i}.${ext}`);
   }
-  // A loaded test machine can double a wall-clock measurement: the fastest of
-  // five lookups is the one that shows the code's own cost.
-  let elapsed = Infinity;
-  let found = 0;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const started = performance.now();
-    found = 0;
+  const { ms, result: found } = await bestOf(() => {
+    let count = 0;
     for (const name of names) {
-      if (comonadFileIcon(name).id !== "file") found += 1;
+      if (comonadFileIcon(name).id !== "file") count += 1;
     }
-    elapsed = Math.min(elapsed, performance.now() - started);
-    if (elapsed < 30) break;
-  }
-  console.log(`comonad icon lookup: 10000 names in ${elapsed.toFixed(1)} ms (best of 5)`);
+    return count;
+  });
   expect(found).toBeGreaterThan(9_000);
   // As the Material icon set's lookup test: a few map reads per row, against
   // the icon lookup budget (docs/performance.md, under 100 ms).
-  expect(elapsed).toBeLessThan(100);
+  expectWithinBudget("comonad icon lookup: 10000 names", ms, 100);
 });

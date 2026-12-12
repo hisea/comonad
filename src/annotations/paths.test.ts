@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { absoluteIn, relativeTo } from "./paths";
+import { test } from "../testing/testing";
 
 test("on POSIX: relative paths with '/', and back", () => {
   expect(relativeTo("/work", "/work/src/main.rs", "/")).toBe("src/main.rs");

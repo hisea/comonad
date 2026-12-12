@@ -108,7 +108,8 @@ pub fn resolve(folder: &str) -> Result<Scope, String> {
         });
     }
     let common = PathBuf::from(text(&common.stdout));
-    let common = if common.is_absolute() { common } else { Path::new(&root).join(common) };
+    // A relative answer is relative to where git ran, not to the worktree's root.
+    let common = if common.is_absolute() { common } else { Path::new(&folder).join(common) };
     // A symlinked path and its target are one repository.
     let repo = std::fs::canonicalize(&common)
         .unwrap_or(common)
@@ -219,6 +220,18 @@ mod tests {
         assert_eq!(scope.kind, "folder");
         assert_eq!(scope.folder, clean(dir.to_str().unwrap()));
         assert_eq!(key(&scope), scope.folder);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_inside_a_repository_has_the_repository_of_its_root() {
+        let dir = temp("nested");
+        git(&dir, &["init", "-q", "-b", "main"]);
+        let nested = dir.join("a/b");
+        std::fs::create_dir_all(&nested).unwrap();
+        let root = resolve(dir.to_str().unwrap()).unwrap();
+        let inside = resolve(nested.to_str().unwrap()).unwrap();
+        assert_eq!(inside.repo, root.repo);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
