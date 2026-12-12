@@ -25,6 +25,7 @@ pub mod quick_open;
 pub mod replace;
 pub mod scope;
 pub mod search;
+pub mod structure;
 pub mod themes;
 pub mod tree_watch;
 pub mod vault;

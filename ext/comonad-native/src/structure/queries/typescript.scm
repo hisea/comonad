@@ -1,0 +1,11 @@
+(class_declaration name: (type_identifier) @name) @def.class
+(abstract_class_declaration name: (type_identifier) @name) @def.class
+(public_field_definition name: (property_identifier) @name) @def.field
+(interface_declaration name: (type_identifier) @name) @def.interface
+(type_alias_declaration name: (type_identifier) @name) @def.type
+(enum_declaration name: (identifier) @name) @def.enum
+(internal_module name: (identifier) @name) @def.module
+(method_signature name: (property_identifier) @name) @def.method
+(abstract_method_signature name: (property_identifier) @name) @def.method
+(property_signature name: (property_identifier) @name) @def.field
+(function_signature name: (identifier) @name) @def.function

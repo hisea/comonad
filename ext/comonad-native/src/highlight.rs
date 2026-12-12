@@ -486,7 +486,7 @@ fn parse(
 
 /// The language of `path` by its name or extension, in giallo's names;
 /// `text` when it is not one the app knows.
-fn language_family(path: &str) -> String {
+pub(crate) fn language_family(path: &str) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
     let ext = if let Some(dot) = name.rfind('.') {
         &name[dot + 1..]
@@ -511,6 +511,7 @@ fn language_family(path: &str) -> String {
         "html" | "htm" => "html",
         "c" | "h" => "c",
         "cc" | "cpp" | "cxx" | "hpp" => "cpp",
+        "cs" | "csharp" => "csharp",
         "java" => "java",
         "rb" | "ruby" => "ruby",
         "php" => "php",

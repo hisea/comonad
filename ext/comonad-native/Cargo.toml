@@ -33,6 +33,29 @@ imara-diff = "0.2.0"
 notify = "9.0.0"
 # The system trash for deleted files (file_ops.rs); restore where the platform allows it.
 trash = "5.4.0"
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-python = "0.25.0"
+tree-sitter-go = "0.25.0"
+tree-sitter-java = "0.23.5"
+tree-sitter-c = "0.24.2"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-c-sharp = "0.24.0"
+tree-sitter-ruby = "0.23.1"
+tree-sitter-swift = "0.7.4"
+tree-sitter-kotlin-ng = "1.1.0"
+tree-sitter-json = "0.24.8"
+tree-sitter-yaml = "0.7.2"
+tree-sitter-toml-ng = "0.7.0"
+tree-sitter-md = "0.5.4"
+tree-sitter-html = "0.23.2"
+tree-sitter-css = "0.25.0"
+tree-sitter-bash = "0.25.1"
+tree-sitter-php = "0.25.2"
+tree-sitter-lua = "0.5.0"
+ignore = "0.4.35"
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]
@@ -43,3 +66,8 @@ path = "src/bin/comonad-mcp.rs"
 [[bin]]
 name = "licenses"
 path = "src/bin/licenses.rs"
+
+# Tests time real parsing: the dependencies (the grammars among them) are
+# optimized even in a test build.
+[profile.dev.package."*"]
+opt-level = 2
