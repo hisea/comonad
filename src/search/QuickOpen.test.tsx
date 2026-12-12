@@ -118,7 +118,7 @@ test("path:line opens at that line; opening from the palette stays at today's sp
   expect(elapsed).toBeLessThan(250);
 
   await app.keyboard.press("mod+shift+e");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await app.type("id:code-editor", "X");
   await app.waitUntil(() => editor(app).includes("Xline 120"));
   await removeCopy(dir);

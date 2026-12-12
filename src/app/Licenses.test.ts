@@ -43,6 +43,7 @@ test("every bundled theme, grammar and asset is listed", () => {
     "textmate-grammars-themes",
     "mermaid",
     "material-icon-theme",
+    "Lucide",
   ]) {
     expect([name, names.has(name)]).toEqual([name, true]);
   }
@@ -57,6 +58,17 @@ test("material-icon-theme is listed at the version the app pins", async () => {
   expect(icons!.version).toBe(pkg.devDependencies?.["material-icon-theme"]);
   expect(icons!.kind).toBe("asset");
   expect(icons!.license).toBe("MIT");
+});
+
+test("Lucide is listed at the version the app pins, under ISC", async () => {
+  const pkg = JSON.parse(await fs.readFile(path.join(ROOT, "package.json"), "utf8")) as {
+    devDependencies?: Record<string, string>;
+  };
+  const lucide = notices.components.find((component) => component.name === "Lucide");
+  expect(lucide).toBeTruthy();
+  expect(lucide!.version).toBe(pkg.devDependencies?.["lucide-static"]);
+  expect(lucide!.kind).toBe("asset");
+  expect(lucide!.license).toBe("ISC");
 });
 
 test("giallo is stated as unmodified under EUPL-1.2, with its version and source", async () => {

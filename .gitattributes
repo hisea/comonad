@@ -4,3 +4,6 @@ THIRDPARTYNOTICES.md linguist-generated -diff
 src/files/material-icons.generated.ts linguist-generated -diff
 src/files/material-icon-urls.generated.ts linguist-generated -diff
 src/files/icons/** linguist-generated -diff
+src/app/icons/** linguist-generated -diff
+src/app/icons.generated.ts linguist-generated -diff
+src/app/iconNames.ts linguist-generated -diff

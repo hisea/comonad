@@ -55,6 +55,14 @@ export const STATE_CLASS: Record<FileState, string> = {
   conflict: "text-red-700 dark:text-red-300",
 };
 
+/** The same states as dots in the file header. */
+export const STATE_DOT_CLASS: Record<FileState, string> = {
+  inStep: "bg-muted-foreground/60",
+  changed: "bg-amber-500",
+  unsaved: "bg-sky-500",
+  conflict: "bg-red-500",
+};
+
 /** The notification of a conflict in `name`. */
 export function conflictNotification(file: string, name: string, gone: boolean) {
   return {

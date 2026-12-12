@@ -8,6 +8,7 @@ import {
   type EditorRef,
   type EditorSearch,
   type EditorSearchResult,
+  Tooltip,
 } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import path from "path";
@@ -22,10 +23,11 @@ import { editorText } from "../files/edit";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
 import { isImage, isSvg } from "../images/image";
-import { type FileState, STATE_CLASS, stateText } from "../files/fileState";
+import { type FileState, STATE_DOT_CLASS, stateText } from "../files/fileState";
+import { IconButton } from "../app/IconButton";
 import { bindCommands } from "../app/commands";
-import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import { type AnchorRequest, MarkdownView } from "../markdown/MarkdownView";
+import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import {
   type HighlightInfo,
   type HighlightRun,
@@ -510,6 +512,173 @@ function TextView(props: {
   );
 }
 
+/** The Markdown view control: rendered, source, and (later) split, as one segmented icon control. */
+function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode) => void }) {
+  return (
+    <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
+      <IconButton
+        testID="view-rendered"
+        name="book-open"
+        label="Rendered"
+        shortcut={MARKDOWN_TOGGLE_KEY}
+        pressed={props.current === "rendered"}
+        onPress={() => props.onMode("rendered")}
+      />
+      <IconButton
+        testID="view-source"
+        name="code"
+        label="Source"
+        shortcut={MARKDOWN_TOGGLE_KEY}
+        pressed={props.current === "source"}
+        onPress={() => props.onMode("source")}
+      />
+    </View>
+  );
+}
+
+/** How editing the open file stands, for its header. */
+interface EditState {
+  /** It is text, so it can be edited. */
+  canEdit: boolean;
+  editable: boolean;
+  unsaved: boolean;
+  /** Why the last save did not happen, if it did not. */
+  notice: string | null;
+  onToggle: () => void;
+  onSave: () => void;
+}
+
+/** The file's path from the folder, as breadcrumbs: a press on a segment shows it in the tree. */
+function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (file: string) => void }) {
+  const shown = () => relativePath(props.root, props.file);
+  const parts = () => shown().split("/").filter((part) => part !== "");
+  const reveal = (index: number) => {
+    if (!props.root || !props.onReveal) return;
+    props.onReveal(path.join(props.root, ...parts().slice(0, index + 1)));
+  };
+  return (
+    <If
+      when={props.root !== null && props.onReveal}
+      else={
+        <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+          {shown()}
+        </Text>
+      }
+    >
+      <Each of={parts()}>
+        {(part, index) => (
+          <>
+            <If when={index() > 0}>
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">/</Text>
+            </If>
+            <View
+              role="link"
+              accessibilityLabel={`Reveal ${parts().slice(0, index() + 1).join("/")} in the tree`}
+              onPress={() => reveal(index())}
+              class="hover:underline"
+            >
+              <Text
+                testID={index() === parts().length - 1 ? "file-path" : undefined}
+                class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+              >
+                {part()}
+              </Text>
+            </View>
+          </>
+        )}
+      </Each>
+    </If>
+  );
+}
+
+/** The file's header: its path, how it stands with the disk, editing it, and for Markdown, how it is shown. */
+function FileHeader(props: {
+  file: string;
+  root: string | null;
+  edit: EditState;
+  /** The file's state, drawn as a dot with its words in the tooltip; null while a branch is browsed. */
+  state: FileState | null;
+  gone: boolean;
+  /** Image files say it differently when they are gone. */
+  kind?: "text" | "image";
+  /** A Markdown file: how it is shown; `null` for other files. */
+  mode: MarkdownMode | null;
+  onMode: (mode: MarkdownMode) => void;
+  /** A read-only branch file: the line that says why it cannot be edited. */
+  readOnly?: string | null;
+  /** A breadcrumb was pressed: show that path in the tree. */
+  onReveal?: (file: string) => void;
+}) {
+  return (
+    <View testID="file-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
+      <View class="flex-1 flex-row items-center gap-1">
+        <If when={props.readOnly}>
+          {(label) => (
+            <>
+              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+                🔒
+              </Text>
+              <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
+              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+                {label()}
+              </Text>
+            </>
+          )}
+        </If>
+        <If when={!props.readOnly}>
+          <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
+        </If>
+      </View>
+      <If when={props.state}>
+        {(state) => (
+          <View
+            testID={`status:${state()}`}
+            accessibilityLabel={stateText(state(), props.gone, props.kind ?? "text")}
+            tooltip={
+              <Tooltip delay={300}>
+                <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">
+                    {stateText(state(), props.gone, props.kind ?? "text")}
+                  </Text>
+                </View>
+              </Tooltip>
+            }
+            class={`h-2 w-2 flex-none rounded-full ${STATE_DOT_CLASS[state()]}`}
+          />
+        )}
+      </If>
+      <If when={props.edit.notice}>
+        {(text) => (
+          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
+            {text()}
+          </Text>
+        )}
+      </If>
+      <If when={props.edit.unsaved}>
+        <IconButton
+          testID="save"
+          name="save"
+          label="Save"
+          shortcut={SAVE_KEY}
+          dot
+          onPress={props.edit.onSave}
+        />
+      </If>
+      <If when={props.mode}>{(mode) => <ModeSegment current={mode()} onMode={props.onMode} />}</If>
+      <If when={props.edit.canEdit && !props.readOnly}>
+        <IconButton
+          testID="toggle-edit"
+          name="pencil"
+          label={props.edit.editable ? "Stop editing" : "Edit"}
+          shortcut={EDIT_KEY}
+          pressed={props.edit.editable}
+          onPress={props.edit.onToggle}
+        />
+      </If>
+    </View>
+  );
+}
+
 /** The text of `range` in `value` (lines split at "\n"). */
 function rangeText(value: string, range: Range): string {
   const { start, end } = ordered(range);
@@ -534,119 +703,6 @@ export type MarkdownMode = "rendered" | "source";
 
 /** Switches a Markdown file between rendered and source. */
 export const MARKDOWN_TOGGLE_KEY = "mod+shift+v";
-
-function ModeButton(props: { mode: MarkdownMode; current: MarkdownMode; label: string; onPress: () => void }) {
-  const on = () => props.mode === props.current;
-  return (
-    <Button
-      testID={`view-${props.mode}`}
-      accessibilityLabel={`${props.label} (⌘⇧V)`}
-      onPress={props.onPress}
-      class={`rounded-sm px-2 py-0.5 ${on() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
-    >
-      <Text class={`text-(length:--text-xs) leading-[1.3333] ${on() ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
-    </Button>
-  );
-}
-
-/** How editing the open file stands, for its header. */
-interface EditState {
-  /** It is text, so it can be edited. */
-  canEdit: boolean;
-  editable: boolean;
-  unsaved: boolean;
-  /** Why the last save did not happen, if it did not. */
-  notice: string | null;
-  onToggle: () => void;
-  onSave: () => void;
-}
-
-/** The file's header: its path, how it stands with the disk, editing it, and for Markdown, how it is shown. */
-function FileHeader(props: {
-  file: string;
-  root: string | null;
-  edit: EditState;
-  /** A Markdown file: how it is shown; `null` for other files. */
-  mode: MarkdownMode | null;
-  onMode: (mode: MarkdownMode) => void;
-  /** A read-only branch file: the line that says why it cannot be edited. */
-  readOnly?: string | null;
-}) {
-  const shown = () => relativePath(props.root, props.file);
-  return (
-    <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
-      <View class="flex-1 flex-row items-center gap-2" selectable>
-        <If when={props.readOnly}>
-          {(label) => (
-            <>
-              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
-                🔒
-              </Text>
-              <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
-                {shown()}
-              </Text>
-              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
-                {label()}
-              </Text>
-            </>
-          )}
-        </If>
-        <If when={!props.readOnly}>
-          <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
-            {shown()}
-          </Text>
-        </If>
-      </View>
-      <If when={props.edit.notice}>
-        {(text) => (
-          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
-            {text()}
-          </Text>
-        )}
-      </If>
-      <If when={props.edit.unsaved}>
-        <Button
-          testID="save"
-          accessibilityLabel="Save"
-          onPress={props.edit.onSave}
-          class="rounded-sm px-2 py-0.5 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Save</Text>
-        </Button>
-      </If>
-      <If when={props.mode}>
-        {(mode) => (
-          <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
-            <ModeButton mode="rendered" current={mode()} label="Rendered" onPress={() => props.onMode("rendered")} />
-            <ModeButton mode="source" current={mode()} label="Source" onPress={() => props.onMode("source")} />
-          </View>
-        )}
-      </If>
-      <If when={props.edit.canEdit && !props.readOnly}>
-        <Button
-          testID="toggle-edit"
-          accessibilityLabel={props.edit.editable ? "Stop editing" : "Edit"}
-          onPress={props.edit.onToggle}
-          class={`rounded-sm px-2 py-0.5 hover:bg-accent ${props.edit.editable ? "bg-accent" : ""}`}
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.edit.editable ? "Editing" : "Edit"}</Text>
-        </Button>
-      </If>
-    </View>
-  );
-}
-
-/** The open file's status line: one of the four states, in words, in its color. */
-function StatusLine(props: { state: FileState; gone: boolean; kind?: "text" | "image" }) {
-  return (
-    <View class="flex-row items-center gap-1.5 border-t border-border px-3 py-1">
-      <Text class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>●</Text>
-      <Text testID={`status:${props.state}`} class={`text-(length:--text-xs) leading-[1.3333] ${STATE_CLASS[props.state]}`}>
-        {stateText(props.state, props.gone, props.kind ?? "text")}
-      </Text>
-    </View>
-  );
-}
 
 /** The bar over a file in conflict, until it is resolved: keep mine, take the disk's, or compare them. */
 function ConflictBar(props: {
@@ -735,6 +791,8 @@ function FileView(props: {
   branch?: string | null;
   commit?: string | null;
   short?: string | null;
+  /** A breadcrumb was pressed: show that path in the tree. */
+  onReveal?: (file: string) => void;
 }) {
   const s = props.session;
   const file = s.file;
@@ -911,6 +969,9 @@ function FileView(props: {
       <FileHeader
         file={file}
         root={props.root}
+        state={props.branch ? null : s.state()}
+        gone={s.gone()}
+        kind={showsImage() ? "image" : "text"}
         edit={{
           canEdit: showsText(),
           editable: s.editable(),
@@ -922,6 +983,7 @@ function FileView(props: {
         mode={markdown || svg ? (showsText() ? s.mode() : null) : null}
         onMode={(m) => void setMode(m)}
         readOnly={props.branch ? `at ${props.short ?? ""} · editing is off` : null}
+        onReveal={props.onReveal}
       />
       <If when={open.content()}>
         {(content) => (
@@ -1036,9 +1098,6 @@ function FileView(props: {
           </If>
         )}
       </If>
-      <If when={!props.branch && (showsText() || showsImage())}>
-        <StatusLine state={s.state()} gone={s.gone()} kind={showsImage() ? "image" : "text"} />
-      </If>
     </View>
   );
 }
@@ -1071,6 +1130,8 @@ export function CodeView(props: {
   branch?: string | null;
   commit?: string | null;
   short?: string | null;
+  /** A breadcrumb was pressed: show that path in the tree. */
+  onReveal?: (file: string) => void;
 }) {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
@@ -1094,6 +1155,7 @@ export function CodeView(props: {
                 branch={props.branch}
                 commit={props.commit}
                 short={props.short}
+                onReveal={props.onReveal}
               />
             )}
           </Each>

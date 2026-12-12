@@ -3,6 +3,7 @@
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { IconButton } from "../app/IconButton";
 import { type Base, baseLabel, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
 import { FileIcon } from "../files/FileIcon";
 import type { FolderChanges } from "./folderChanges";
@@ -105,9 +106,7 @@ function BaseChooser(props: { git: Git; base: Base; onChoose: (base: Base) => vo
           onChange={(e) => rev.set(e.value)}
           onSubmit={useRev}
         />
-        <Button testID="base-rev-use" onPress={useRev} class="rounded-sm px-2 py-0.5 hover:bg-accent">
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Use</Text>
-        </Button>
+        <IconButton testID="base-rev-use" name="check" label="Use this commit or ref" onPress={useRev} />
       </View>
     </View>
   );
@@ -157,7 +156,7 @@ export function ChangesPanel(props: {
   };
   return (
     <View testID="changes-panel" class="flex-1">
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+      <View testID="changes-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Changes</Text>
         <If when={result()?.state === "ok"}>
           <Text testID="changes-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">

@@ -131,3 +131,12 @@ second, one store `stat` a second while a folder is open, and one git read a
 second (with no parse when its output did not change). The tree's directory
 reads, sorting, comparisons and recent-file stats run in Rust and are not
 repeated when nothing changed.
+
+## Reading-first chrome
+
+The single right sidebar, icon buttons, breadcrumbs and focus mode are UI
+state only: they add no loop over files or lines. `src/app/ReadingFirst.test.tsx`
+opens the window and waits for the file tree, with a 700 ms budget on this
+machine (about 175 ms headless). It also holds the sidebar and tree widths and
+the folder's sidebar view, and checks that focus mode hides the chrome without
+re-reading anything.

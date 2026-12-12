@@ -149,13 +149,13 @@ test("Reveal, copy paths and Connect an Agent run from the palette", async () =>
   await app.keyboard.press("enter");
   await app.waitFor("id:code-editor");
   // The tree has not opened src: the file is only in the code view.
-  expect(app.shows("text:main.rs")).toBe(false);
+  expect(app.accessibility("role:treeitem[main.rs]")).toBe(null);
 
   await openPalette(app);
   await app.type("id:quick-input", "reveal");
   await app.waitUntil(() => app.shows("id:command:file.reveal"));
   await app.keyboard.press("enter");
-  await app.waitFor("text:main.rs");
+  await app.waitUntil(() => app.accessibility("role:treeitem[main.rs]") !== null);
 
   await openPalette(app);
   await app.type("id:quick-input", "relative");

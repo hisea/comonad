@@ -44,7 +44,7 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
   await app.waitUntil(() => app.value("id:code-editor")?.includes("line 200, changed") ?? false, { timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1000);
   expect(app.layout("text:line 150")!.y).toBe(before);
-  await app.waitFor("text:Changed on disk: reloaded");
+  await app.waitFor("label:Changed on disk: reloaded");
 
   // The notice goes away by itself; the text stays as reloaded.
   await app.waitFor("id:status:changed", { state: "gone", timeout: 5000 });
@@ -61,7 +61,7 @@ test("a deleted file stays on screen, marked gone, until it comes back", async (
   await app.waitUntil(() => app.value("id:code-editor") === text);
 
   await fs.unlink(file);
-  await app.waitFor("text:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
+  await app.waitFor("label:Deleted or renamed on disk: showing the last text read", { timeout: 1000 });
   expect(app.value("id:code-editor")).toBe(text);
   // It stays: it does not go away by itself.
   await app.wait(1500);
@@ -104,6 +104,6 @@ test("the tree follows the disk, keeping open folders and the selection, and mar
   expect(app.shows("text:main.rs")).toBe(true);
   expect(app.shows("text:util")).toBe(true);
   expect(app.accessibility("role:treeitem[main.rs]")?.selected).toBe(true);
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.shows("id:file-path")).toBe(true);
   await removeCopy(dir);
 });

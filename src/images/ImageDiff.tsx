@@ -4,7 +4,7 @@
 // both git sides.
 
 import { computed, effect, Image, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { IconButton } from "../app/IconButton";
 import path from "path";
 import { type Base, type Change, baseLabel } from "../diff/changes";
 import { baseBlob, revBlob } from "../diff/fileDiff";
@@ -81,14 +81,12 @@ function Pane(props: {
                 {problem() ?? fallbackNote()}
               </Text>
               <If when={props.side && big() && !props.confirmed}>
-                <Button
+                <IconButton
                   testID={`${props.testID}-open-anyway`}
-                  accessibilityLabel="Open anyway"
+                  name="eye"
+                  label="Open anyway"
                   onPress={props.onConfirm}
-                  class="rounded-sm bg-primary px-3 py-1 active:bg-primary/90"
-                >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Open anyway</Text>
-                </Button>
+                />
               </If>
             </View>
           }
