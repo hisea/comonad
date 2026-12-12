@@ -580,8 +580,12 @@ function FolderView(props: {
   // from the cache at once or from the disk after it; the timing test holds
   // that to its budget (see `switchTiming`).
   const treeReady = signal(false);
+  let settled = false;
   effect(() => {
-    if (!treeReady() || changes.result() === null) return;
+    if (settled || !treeReady() || changes.result() === null) return;
+    settled = true;
+    // One tick later, so the commit that draws the tree and the changes is
+    // part of what the switch cost.
     setTimeout(() => switchSettled(), 0);
   });
   const changeList = computed(() => {

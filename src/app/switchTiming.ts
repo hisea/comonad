@@ -47,6 +47,8 @@ export function switchBudget(): number | null {
  */
 export function measureSwitch(handler: () => Promise<boolean>): Promise<boolean> {
   if (budget === null) return handler();
+  // A switch that never settled before this one leaves its timer behind.
+  cancelSwitch();
   const started = performance.now();
   running = {
     started,
