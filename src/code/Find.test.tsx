@@ -381,6 +381,17 @@ test("replace: regex groups, whole word and find in selection in the open file",
     await removeCopy(dir);
   }
 });
+test("a read-only view has no replace row, by key or in the bar", async () => {
+  const app = await openMain();
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-input");
+  expect(app.shows("id:find-replace-toggle")).toBe(false);
+  await app.keyboard.press("mod+alt+f");
+  await app.waitFor("id:find-bar");
+  expect(app.shows("id:find-replace-row")).toBe(false);
+  expect(app.texts()).not.toContain("aB");
+});
+
 test("rendered: the 5,000-line Markdown file stays responsive while a query is typed", async () => {
   const app = await openMarkdown("big.md");
   await app.waitFor("text:A long plan");

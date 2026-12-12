@@ -308,6 +308,8 @@ export interface FileSessions {
   open(file: string): FileSession;
   /** The session of `file` if it was opened, without making one. */
   get(file: string): FileSession | null;
+  /** Every file opened in this folder, shown or not, with unsaved edits or not. */
+  all(): FileSession[];
   /** Every file with unsaved changes, for the header. */
   unsaved(): FileSession[];
   /** Closes every file and forgets them (the folder is closed). */
@@ -326,6 +328,7 @@ export function fileSessions(): FileSessions {
       return session;
     },
     get: (file) => map.get(file) ?? null,
+    all: () => [...map.values()],
     unsaved: () => [...map.values()].filter((s) => s.unsaved()),
     dispose() {
       for (const session of map.values()) session.dispose();

@@ -433,7 +433,15 @@ function TextView(props: {
   // Find: the editor finds by itself while the code is shown.
   const search = computed((): EditorSearch | null => {
     const q = props.active ? props.find.active() : null;
-    return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex } : null;
+    return q
+      ? {
+          query: q.text,
+          caseSensitive: q.caseSensitive,
+          wholeWord: q.wholeWord,
+          regex: q.regex,
+          inSelection: props.find.inSelection(),
+        }
+      : null;
   });
   const result = signal<EditorSearchResult | null>(null);
   effect(() => {

@@ -1,0 +1,104 @@
+import { expect, test } from "nsh/test";
+import fs from "fs/promises";
+import { Replace, Search, type SearchHit } from "comonad-native";
+import { copyFixture, removeCopy } from "../testing/testing";
+
+const PLAIN = { matchCase: false, wholeWord: false, regex: false, preserveCase: false };
+
+function hit(file: string, line: number, column: number, text: string): SearchHit {
+  return {
+    file,
+    line,
+    text,
+    matchStart: column,
+    matchEnd: column + "needle".length,
+    column,
+    length: "needle".length,
+    score: 0,
+  };
+}
+
+test("preserve case follows a lowercase replacement: lower, UPPER and Title", async () => {
+  const result = await Replace.text(
+    "alpha Alpha ALPHA alphabet\n",
+    "alpha",
+    "omega",
+    { ...PLAIN, preserveCase: true, wholeWord: true },
+    [],
+    null,
+  );
+  expect(result.text).toBe("omega Omega OMEGA alphabet\n");
+  expect(result.count).toBe(3);
+});
+
+test("regular expression groups and whole words replace as the editor's find matches them", async () => {
+  const groups = await Replace.text(
+    "name: ada\nname: grace\n",
+    "name: (\\w+)",
+    "$1 is here",
+    { ...PLAIN, regex: true },
+    [],
+    null,
+  );
+  expect(groups.text).toBe("ada is here\ngrace is here\n");
+  expect(groups.count).toBe(2);
+
+  const words = await Replace.text(
+    "needle needles needle\n",
+    "needle",
+    "thread",
+    { ...PLAIN, wholeWord: true },
+    [],
+    null,
+  );
+  expect(words.text).toBe("thread needles thread\n");
+  expect(words.count).toBe(2);
+});
+
+test("20,000 matches across 2,000 files preview in under 2,000 ms", async () => {
+  const hits: SearchHit[] = [];
+  for (let i = 0; i < 20_000; i++) {
+    hits.push(hit(`src/file-${i % 2_000}.ts`, i % 10, 6, `const needle = ${i};`));
+  }
+  const started = performance.now();
+  const previews = await Replace.preview(hits, "needle", "thread", PLAIN);
+  const elapsed = performance.now() - started;
+  console.log(`Replace.preview: ${hits.length} matches in ${elapsed.toFixed(1)} ms`);
+  expect(previews.length).toBe(20_000);
+  expect(previews[0]).toBe("thread");
+  expect(elapsed).toBeLessThan(2_000);
+}, 20_000);
+
+test("replace all over 20,000 matches in 2,000 files finishes in under 3,000 ms", async () => {
+  const dir = await copyFixture("replace-timing");
+  try {
+    const files: string[] = [];
+    for (let f = 0; f < 2_000; f++) {
+      const name = `src/file-${f}.ts`;
+      await fs.mkdir(`${dir}/src`, { recursive: true });
+      const lines: string[] = [];
+      for (let i = 0; i < 10; i++) lines.push(`const needle = ${f * 10 + i};`);
+      await fs.writeFile(`${dir}/${name}`, lines.join("\n") + "\n");
+      files.push(name);
+    }
+    const stamps = await Search.fileStamps(dir, files);
+    const targets = stamps.map((stamp) => ({ ...stamp, dismissed: [] }));
+    const started = performance.now();
+    const result = await Replace.commit("timing", dir, targets, "needle", "thread", PLAIN, 1_000_000);
+    const elapsed = performance.now() - started;
+    console.log(`Replace.commit: ${result.matches} matches in ${result.files} files, ${elapsed.toFixed(1)} ms`);
+    expect(result.matches).toBe(20_000);
+    expect(result.files).toBe(2_000);
+    expect(elapsed).toBeLessThan(3_000);
+    expect(await fs.readFile(`${dir}/src/file-7.ts`, "utf8")).toBe(
+      Array.from({ length: 10 }, (_, i) => `const thread = ${70 + i};`).join("\n") + "\n",
+    );
+    const undone = await Replace.undo("timing");
+    expect(undone.undone).toBe(2_000);
+    expect(await fs.readFile(`${dir}/src/file-7.ts`, "utf8")).toBe(
+      Array.from({ length: 10 }, (_, i) => `const needle = ${70 + i};`).join("\n") + "\n",
+    );
+  } finally {
+    await removeCopy(dir);
+  }
+}, 30_000);

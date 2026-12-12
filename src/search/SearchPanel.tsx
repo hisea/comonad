@@ -3,17 +3,21 @@
 // its file at its line with the match selected. The search reads the folder
 // and never writes it.
 
-import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
+import { AlertDialog, Button, Input } from "nsh/base";
+import { Replace, Search, type FileStamp } from "comonad-native";
 import { IconButton } from "../app/IconButton";
-import { absoluteIn } from "../annotations/paths";
+import { absoluteIn, relativeTo } from "../annotations/paths";
 import type { Git } from "../diff/git";
+import type { FileSession } from "../files/session";
 import { codeInputStyle } from "../app/fonts";
 import type { FileIndex } from "./fileIndex";
 import {
+  filesWithMatches,
   folderSearchSource,
   SEARCH_DEBOUNCE_MS,
   SEARCH_HIT_LIMIT,
+  SEARCH_MAX_FILE_BYTES,
   type SearchHit,
   type SearchRequest,
   type SearchSource,
@@ -31,6 +35,11 @@ export interface SearchSelection {
 interface Group {
   file: string;
   hits: SearchHit[];
+}
+
+/** A search result's key: the file, line and column of its match. */
+function hitKey(hit: SearchHit): string {
+  return `${hit.file}\u0000${hit.line}\u0000${hit.column}`;
 }
 
 /** A row's text with its match highlighted. */
@@ -52,27 +61,61 @@ function HitText(props: { hit: SearchHit; class?: string; testID?: string }) {
   );
 }
 
-function HitRow(props: { hit: SearchHit; fuzzy: boolean; onOpen: () => void }) {
+/** A row's text with its match highlighted, and its replacement previewed below when it has one. */
+function HitRow(props: {
+  hit: SearchHit;
+  fuzzy: boolean;
+  onOpen: () => void;
+  /** The replacement preview, when the replace row is open. */
+  preview?: string | null;
+  /** The file paths the replace row shows for it. */
+  onDismiss?: (() => void) | null;
+}) {
   const hit = () => props.hit;
+  const matchText = () => hit().text.slice(hit().matchStart, hit().matchEnd);
+  const key = () => `search-dismiss:${hit().file}:${hit().line}:${hit().column}`;
+  const preview = () => (props.preview === undefined ? null : props.preview);
   return (
-    <Button
-      testID={`search-result:${hit().file}:${hit().line}`}
-      accessibilityLabel={`${hit().file}:${hit().line + 1}`}
-      onPress={props.onOpen}
-      class="w-full gap-0.5 px-3 py-1 text-left hover:bg-accent"
-    >
-      <If when={props.fuzzy}>
-        <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
-          {`${hit().file}:${hit().line + 1}`}
-        </Text>
-      </If>
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>
-        <If when={!props.fuzzy}>
-          <Text class="text-muted-foreground">{`${hit().line + 1}  `}</Text>
+    <View class="flex-row items-center">
+      <Button
+        testID={`search-result:${hit().file}:${hit().line}`}
+        accessibilityLabel={`${hit().file}:${hit().line + 1}`}
+        onPress={props.onOpen}
+        class="flex-1 gap-0.5 px-3 py-1 text-left hover:bg-accent"
+      >
+        <If when={props.fuzzy}>
+          <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+            {`${hit().file}:${hit().line + 1}`}
+          </Text>
         </If>
-        <HitText hit={hit()} testID={`search-match:${hit().file}:${hit().line}`} />
-      </Text>
-    </Button>
+        <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>
+          <If when={!props.fuzzy}>
+            <Text class="text-muted-foreground">{`${hit().line + 1}  `}</Text>
+          </If>
+          <HitText hit={hit()} testID={`search-match:${hit().file}:${hit().line}`} />
+        </Text>
+        <If when={preview() !== null}>
+          <Text
+            testID={`search-replace-preview:${hit().file}:${hit().line}:${hit().column}`}
+            class="line-clamp-1 text-(length:--text-xs) leading-[1.3333]"
+            style={codeInputStyle()}
+          >
+            <Text class="text-red-600/90 line-through dark:text-red-400/90">{`- ${matchText()}`}</Text>
+            <Text class="text-muted-foreground">{"   "}</Text>
+            <Text class="text-emerald-700 dark:text-emerald-400">{`+ ${preview()}`}</Text>
+          </Text>
+        </If>
+      </Button>
+      <If when={props.onDismiss != null}>
+        <IconButton
+          testID={key()}
+          name="x"
+          label={`Dismiss ${hit().file}:${hit().line + 1}`}
+          focusable={false}
+          onPress={() => props.onDismiss?.()}
+        />
+      </If>
+    </View>
   );
 }
 
@@ -109,6 +152,13 @@ export function SearchPanel(props: {
   onClose: () => void;
   /** What is searched instead of the folder on disk (a branch's files). */
   source?: SearchSource;
+  /** The folder's opened files, for replacing in them; none in a branch view, which is read-only. */
+  replaceSessions?: {
+    all(): FileSession[];
+    get(file: string): FileSession | null;
+  } | null;
+  /** A count that changes when the palette or a key asks for the replace row. */
+  replaceRequest?: number;
 }) {
   const query = signal(props.initialQuery ?? "");
   const matchCase = signal(false);
@@ -123,6 +173,35 @@ export function SearchPanel(props: {
   const capped = signal(false);
   const error = signal<string | null>(null);
   const searching = computed(() => query().trim().length > 0 && !done() && error() === null);
+  // Replace: what matches become, and the results left out of it.
+  const replaceOpen = signal(false);
+  const replacement = signal("");
+  const preserveCase = signal(false);
+  const dismissed = signal<ReadonlySet<string>>(new Set());
+  const dismissedFiles = signal<ReadonlySet<string>>(new Set());
+  const previews = signal<readonly string[]>([]);
+  const candidates = signal<readonly string[]>([]);
+  const stamps = signal<ReadonlyMap<string, FileStamp>>(new Map());
+  const replaceMessage = signal<string | null>(null);
+  const undoAvailable = signal(false);
+  let undoId: string | null = null;
+  let sessionUndo: { session: FileSession; original: string; after: string }[] = [];
+  let replaceInput: { focus(): void } | undefined;
+
+  const canReplace = () => props.replaceSessions !== undefined && props.replaceSessions !== null;
+  const replaceOptions = () => ({
+    matchCase: matchCase(),
+    wholeWord: wholeWord(),
+    regex: regex(),
+    preserveCase: preserveCase(),
+  });
+  const dismissedFor = (file: string) => {
+    const out: { line: number; column: number }[] = [];
+    for (const hit of hits()) {
+      if (hit.file === file && dismissed().has(hitKey(hit))) out.push({ line: hit.line, column: hit.column });
+    }
+    return out;
+  };
 
   const source = props.source ?? folderSearchSource(props.root, props.files, props.git);
   let input: { focus(): void } | undefined;
@@ -145,6 +224,33 @@ export function SearchPanel(props: {
     globs: globs(),
   });
 
+  /**
+   * Reads the files a replace all would touch and the stamps they had now,
+   * so a later write can tell that one changed since the search. Only while
+   * the replace row is open: a plain search needs none of it.
+   */
+  const captureFiles = async (mine: number, asked: SearchRequest) => {
+    if (asked.fuzzy) {
+      batch(() => {
+        candidates.set([]);
+        stamps.set(new Map());
+      });
+      return;
+    }
+    const found = await filesWithMatches(source, asked, {
+      update: () => {},
+      cancelled: () => disposed || mine !== generation,
+    });
+    if (disposed || mine !== generation) return;
+    if (found.error) return;
+    const got = await Search.fileStamps(props.root, found.files);
+    if (disposed || mine !== generation) return;
+    batch(() => {
+      candidates.set(found.files);
+      stamps.set(new Map(got.map((stamp) => [stamp.file, stamp])));
+    });
+  };
+
   const run = async (mine: number, asked: SearchRequest) => {
     if (disposed || mine !== generation) return;
     const outcome = await searchFolder(source, asked, {
@@ -156,6 +262,7 @@ export function SearchPanel(props: {
           done.set(update.done);
           capped.set(update.capped);
         });
+        if (update.done && replaceOpen() && query().trim().length > 0) void captureFiles(mine, asked);
       },
       cancelled: () => disposed || mine !== generation,
     });
@@ -178,6 +285,11 @@ export function SearchPanel(props: {
       done.set(false);
       capped.set(false);
       error.set(null);
+      previews.set([]);
+      dismissed.set(new Set());
+      dismissedFiles.set(new Set());
+      candidates.set([]);
+      stamps.set(new Map());
     });
     if (query().trim().length === 0) {
       done.set(true);
@@ -196,15 +308,71 @@ export function SearchPanel(props: {
     refocus();
   });
 
+  const focusReplace = () => setTimeout(() => replaceInput?.focus(), 0);
+  const openReplace = () => {
+    if (!canReplace()) return;
+    if (!replaceOpen()) replaceOpen.set(true);
+    if (fuzzy()) fuzzy.set(false);
+    schedule();
+    focusReplace();
+  };
+  // A key or the palette asks for the replace row.
+  let askedReplace = 0;
+  effect(() => {
+    const n = props.replaceRequest ?? 0;
+    if (n === askedReplace) return;
+    askedReplace = n;
+    openReplace();
+  });
+
+  // The replacement each result would make, read natively off the UI thread.
+  let previewGeneration = 0;
+  effect(() => {
+    const list = hits();
+    const open = replaceOpen() && !fuzzy() && query().trim().length > 0;
+    const replacementText = replacement();
+    const options = replaceOptions();
+    if (!open) {
+      previews.set([]);
+      return;
+    }
+    const mine = ++previewGeneration;
+    void Replace.preview([...list], query(), replacementText, options)
+      .then((next) => {
+        if (mine === previewGeneration && !disposed) previews.set(next);
+      })
+      .catch((e) => console.warn("replace preview", e));
+  });
+
+  const previewByKey = computed(() => {
+    const map = new Map<string, string>();
+    hits().forEach((hit, i) => map.set(hitKey(hit), previews()[i] ?? ""));
+    return map;
+  });
+
   const groups = (): Group[] => {
     if (fuzzy()) return [];
     const byFile = new Map<string, SearchHit[]>();
     for (const hit of hits()) {
+      if (dismissed().has(hitKey(hit)) || dismissedFiles().has(hit.file)) continue;
       const list = byFile.get(hit.file);
       if (list) list.push(hit);
       else byFile.set(hit.file, [hit]);
     }
     return [...byFile].map(([file, list]) => ({ file, hits: list }));
+  };
+
+  const dismissHit = (hit: SearchHit) => {
+    dismissed.update((set) => new Set([...set, hitKey(hit)]));
+  };
+  const dismissFile = (file: string) => {
+    dismissedFiles.update((set) => new Set([...set, file]));
+  };
+  const restoreDismissed = () => {
+    batch(() => {
+      dismissed.set(new Set());
+      dismissedFiles.set(new Set());
+    });
   };
 
   const status = computed(() => {
@@ -240,6 +408,188 @@ export function SearchPanel(props: {
     });
     schedule();
     refocus();
+  };
+
+  const sessionFor = (file: string): FileSession | null => {
+    const sessions = props.replaceSessions;
+    return sessions ? sessions.get(absoluteIn(props.root, file)) : null;
+  };
+
+  const failureNote = (skipped: readonly { file: string; reason: string }[]) => {
+    if (skipped.length === 0) return "";
+    const names = skipped.slice(0, 3).map((s) => s.file).join(", ");
+    return ` Skipped ${skipped.length} ${skipped.length === 1 ? "file" : "files"} (${names}${skipped.length > 3 ? ", …" : ""}).`;
+  };
+
+  /** Replaces the matches of one file: in its open session, else on disk. */
+  const replaceFile = async (file: string) => {
+    const searchText = query();
+    if (!searchText.trim()) return;
+    const options = replaceOptions();
+    const text = replacement();
+    const dismissedHere = dismissedFor(file);
+    const session = sessionFor(file);
+    try {
+      if (session) {
+        const original = session.value();
+        const result = await Replace.text(original, searchText, text, options, dismissedHere, null);
+        if (result.count === 0) {
+          replaceMessage.set(`No matches left in ${file}.`);
+          return;
+        }
+        session.edit(result.text);
+        replaceMessage.set(`Replaced ${result.count} ${result.count === 1 ? "match" : "matches"} in ${file}. Save the file to keep the change.`);
+      } else {
+        const stamp = stamps().get(file);
+        const id = crypto.randomUUID();
+        const result = await Replace.commit(
+          id,
+          props.root,
+          [{
+            file,
+            size: stamp?.size ?? -1,
+            mtimeMs: stamp?.mtimeMs ?? -1,
+            dismissed: dismissedHere,
+          }],
+          searchText,
+          text,
+          options,
+          SEARCH_MAX_FILE_BYTES,
+        );
+        Replace.discard(id);
+        if (result.failed.length > 0) {
+          replaceMessage.set(`Could not replace in ${file}: ${result.failed[0].reason}`);
+        } else if (result.skipped.length > 0) {
+          replaceMessage.set(`Not replaced: ${result.skipped[0].reason}.`);
+        } else {
+          replaceMessage.set(`Replaced ${result.matches} ${result.matches === 1 ? "match" : "matches"} in ${file}.`);
+        }
+      }
+    } catch (e) {
+      replaceMessage.set(`Not replaced: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    schedule();
+  };
+
+  /** Replaces every match in the results, open files and files on disk, after naming the counts. */
+  const replaceAll = async () => {
+    const searchText = query();
+    if (!searchText.trim() || fuzzy()) return;
+    const options = replaceOptions();
+    const text = replacement();
+    // A new replace all has its own undo; the last one's originals are let go.
+    if (undoId) Replace.discard(undoId);
+    undoId = null;
+    sessionUndo = [];
+
+    // Open sessions first: their text, unsaved edits included, is what is replaced.
+    const sessionChanges: { session: FileSession; original: string; after: string; file: string; count: number }[] = [];
+    const openFiles = new Set<string>();
+    for (const session of props.replaceSessions?.all() ?? []) {
+      const relative = relativeTo(props.root, session.file);
+      if (relative === null || !session.canEdit()) continue;
+      openFiles.add(relative);
+      try {
+        const original = session.value();
+        const result = await Replace.text(original, searchText, text, options, dismissedFor(relative), null);
+        if (result.count > 0) sessionChanges.push({ session, original, after: result.text, file: relative, count: result.count });
+      } catch {
+        // An invalid regex is already shown by the find's count; nothing is replaced.
+      }
+    }
+
+    const files = candidates().length > 0 ? [...candidates()] : [...new Set(hits().map((hit) => hit.file))];
+    const targets = files
+      .filter((file) => !openFiles.has(file) && !dismissedFiles().has(file))
+      .map((file) => {
+        const stamp = stamps().get(file);
+        return {
+          file,
+          size: stamp?.size ?? -1,
+          mtimeMs: stamp?.mtimeMs ?? -1,
+          dismissed: dismissedFor(file),
+        };
+      });
+
+    let plan: Awaited<ReturnType<typeof Replace.plan>>;
+    try {
+      plan = await Replace.plan(props.root, targets, searchText, text, options, SEARCH_MAX_FILE_BYTES);
+    } catch (e) {
+      replaceMessage.set(`Not replaced: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const sessionMatches = sessionChanges.reduce((sum, change) => sum + change.count, 0);
+    const matches = plan.matches + sessionMatches;
+    const count = plan.files + sessionChanges.length;
+    if (matches === 0) {
+      replaceMessage.set("No matches to replace.");
+      return;
+    }
+    const skipped = plan.skipped;
+    const description = `Replace ${matches} ${matches === 1 ? "match" : "matches"} in ${count} ${count === 1 ? "file" : "files"}?${
+      skipped.length > 0 ? ` ${skipped.length} ${skipped.length === 1 ? "file" : "files"} changed on disk since the search and will be skipped.` : ""
+    }`;
+    const answer = await AlertDialog.show({
+      title: "Replace all",
+      description,
+      actions: [
+        { id: "replace", label: "Replace", role: "destructive" },
+        { id: "cancel", label: "Cancel", role: "cancel" },
+      ],
+    });
+    if (answer.action !== "replace") return;
+
+    for (const change of sessionChanges) change.session.edit(change.after);
+    sessionUndo = sessionChanges.map((change) => ({ session: change.session, original: change.original, after: change.after }));
+    undoAvailable.set(sessionUndo.length > 0);
+    let written = 0;
+    const failures = [...plan.skipped];
+    if (targets.length > 0) {
+      const id = crypto.randomUUID();
+      try {
+        const result = await Replace.commit(id, props.root, targets, searchText, text, options, SEARCH_MAX_FILE_BYTES);
+        written = result.written;
+        failures.push(...result.skipped, ...result.failed);
+        if (written > 0) undoId = id;
+      } catch (e) {
+        replaceMessage.set(`Partially replaced: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+    }
+    undoAvailable.set(written > 0 || sessionUndo.length > 0);
+    const changed = failureNote(failures);
+    replaceMessage.set(`Replaced ${matches} ${matches === 1 ? "match" : "matches"} in ${count} ${count === 1 ? "file" : "files"}.${changed}`);
+    schedule();
+  };
+
+  const undoReplaceAll = async () => {
+    // Check everything before putting anything back: one changed file and
+    // "Undo replace all" leaves them all as they are.
+    const changed = sessionUndo
+      .filter((change) => change.session.value() !== change.after)
+      .map((change) => change.session.file);
+    if (changed.length > 0) {
+      replaceMessage.set(`Cannot undo: ${changed.length} ${changed.length === 1 ? "file changed" : "files changed"} since the replacement.`);
+      return;
+    }
+    if (undoId) {
+      try {
+        const result = await Replace.undo(undoId);
+        if (result.changed.length > 0) {
+          replaceMessage.set(`Cannot undo: ${result.changed.length} ${result.changed.length === 1 ? "file changed" : "files changed"} since the replacement.`);
+          return;
+        }
+        undoId = null;
+      } catch (e) {
+        replaceMessage.set(`Cannot undo: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+    }
+    for (const change of sessionUndo) change.session.edit(change.original);
+    sessionUndo = [];
+    undoAvailable.set(false);
+    replaceMessage.set("Replace all undone.");
+    schedule();
   };
 
   // Escape closes the panel while it is shown; the input keeps its own keys otherwise.
@@ -289,7 +639,78 @@ export function SearchPanel(props: {
           }} />
           <Toggle testID="search-toggle-regex" label="Regex" on={regex()} onPress={toggleRegex} />
           <Toggle testID="search-toggle-fuzzy" label="Fuzzy" on={fuzzy()} onPress={toggleFuzzy} />
+          <If when={canReplace()}>
+            <IconButton
+              testID="search-replace-toggle"
+              name="replace"
+              label="Replace"
+              pressed={replaceOpen()}
+              focusable={false}
+              onPress={() => {
+                if (replaceOpen()) {
+                  replaceOpen.set(false);
+                  previews.set([]);
+                } else openReplace();
+              }}
+            />
+          </If>
         </View>
+        <If when={canReplace() && replaceOpen() && !fuzzy()}>
+          <View class="mt-1 flex-row items-center gap-1">
+            <Input
+              testID="search-replace-input"
+              ref={(r) => (replaceInput = r)}
+              accessibilityLabel="Replace with"
+              class="flex-1 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+              style={codeInputStyle()}
+              placeholder="Replace with"
+              value={replacement()}
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChange={(e) => replacement.set(e.value)}
+            />
+            <Toggle
+              testID="search-replace-preserve-case"
+              label="Preserve case"
+              on={preserveCase()}
+              onPress={() => preserveCase.update((on) => !on)}
+            />
+            <IconButton
+              testID="search-replace-all"
+              name="replace-all"
+              label="Replace All"
+              disabled={query().trim().length === 0}
+              focusable={false}
+              onPress={() => void replaceAll()}
+            />
+            <If when={undoAvailable()}>
+              <IconButton
+                testID="search-undo-replace"
+                name="refresh-cw"
+                label="Undo replace all"
+                focusable={false}
+                onPress={() => void undoReplaceAll()}
+              />
+            </If>
+          </View>
+          <If when={dismissed().size > 0 || dismissedFiles().size > 0}>
+            <Button
+              testID="search-restore-dismissed"
+              focusable={false}
+              onPress={restoreDismissed}
+              class="mt-1 self-start rounded-sm px-1.5 py-0.5 hover:bg-accent"
+            >
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                {`Restore ${dismissed().size + dismissedFiles().size} dismissed`}
+              </Text>
+            </Button>
+          </If>
+        </If>
+        <If when={replaceMessage() !== null}>
+          <Text testID="search-replace-status" class="mt-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {replaceMessage()}
+          </Text>
+        </If>
         <Input
           testID="search-globs-input"
           accessibilityLabel="Files to include or exclude"
@@ -324,14 +745,40 @@ export function SearchPanel(props: {
               <Each of={groups()}>
                 {(group) => (
                   <View>
-                    <Text
-                      testID={`search-file:${group().file}`}
-                      class="block px-3 py-1 text-(length:--text-xs) leading-[1.3333] font-medium text-foreground"
-                    >
-                      {group().file}
-                    </Text>
+                    <View class="flex-row items-center gap-1 pr-2">
+                      <Text
+                        testID={`search-file:${group().file}`}
+                        class="flex-1 px-3 py-1 text-(length:--text-xs) leading-[1.3333] font-medium text-foreground"
+                      >
+                        {group().file}
+                      </Text>
+                      <If when={canReplace() && replaceOpen()}>
+                        <IconButton
+                          testID={`search-replace-file:${group().file}`}
+                          name="replace"
+                          label={`Replace in ${group().file}`}
+                          focusable={false}
+                          onPress={() => void replaceFile(group().file)}
+                        />
+                        <IconButton
+                          testID={`search-dismiss-file:${group().file}`}
+                          name="x"
+                          label={`Dismiss ${group().file}`}
+                          focusable={false}
+                          onPress={() => dismissFile(group().file)}
+                        />
+                      </If>
+                    </View>
                     <Each of={group().hits}>
-                      {(hit) => <HitRow hit={hit()} fuzzy={false} onOpen={() => open(hit())} />}
+                      {(hit) => (
+                        <HitRow
+                          hit={hit()}
+                          fuzzy={false}
+                          onOpen={() => open(hit())}
+                          preview={replaceOpen() ? (previewByKey().get(hitKey(hit())) ?? "") : null}
+                          onDismiss={canReplace() && replaceOpen() ? () => dismissHit(hit()) : null}
+                        />
+                      )}
                     </Each>
                   </View>
                 )}

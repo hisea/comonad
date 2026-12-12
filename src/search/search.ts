@@ -420,6 +420,51 @@ export async function searchFolder(
   return request.fuzzy ? fuzzySearch(source, request, repo, hooks) : exactSearch(source, request, repo, hooks);
 }
 
+/** What a replace all needs to know of a search before it writes: the files that match, and why none did. */
+export interface SearchFiles {
+  files: string[];
+  /** The search itself failed (an invalid regex, git's error); there are no files then. */
+  error: string | null;
+}
+
+/**
+ * The files `request` matches, for replace all: every matching file, not only
+ * the ones whose matches fit the result cap. A repository asks `git grep -l`
+ * with the same match case, whole word, regex and globs as the search; outside
+ * one, the folder's text files that pass the globs and size limit are returned
+ * and the replacement counts their matches. Files over the search's size limit
+ * are left out either way.
+ */
+export async function filesWithMatches(
+  source: SearchSource,
+  request: SearchRequest,
+  hooks: SearchHooks,
+): Promise<SearchFiles> {
+  const globs = parseGlobs(request.globs);
+  const repo = source.git !== null && (await isRepository(source.git));
+  if (hooks.cancelled()) return { files: [], error: null };
+  if (!repo || !source.git) {
+    const paths = await Search.filterPaths([...(await source.files())], globs.include, globs.exclude);
+    if (hooks.cancelled()) return { files: [], error: null };
+    const small = new Set(await source.small(paths));
+    return { files: paths.filter((path) => small.has(path)), error: null };
+  }
+  const prepared = await largeFiles(source, globs, hooks);
+  if (prepared.cancelled) return { files: [], error: null };
+  const args = ["grep", "-l", "-I", "-z", "--untracked", "--exclude-standard"];
+  if (!request.matchCase) args.push("-i");
+  if (request.wholeWord) args.push("-w");
+  args.push(request.regex ? "-E" : "-F", "-e", request.query, "--", ...gitPathspecs(globs), ...excludedFiles(prepared.large));
+  const run = await runGit(source, args, hooks);
+  if (run.cancelled) return { files: [], error: null };
+  if (run.error) return { files: [], error: run.error };
+  const output = run.output;
+  if (!output) return { files: [], error: null };
+  if (output.code === 1) return { files: [], error: null };
+  if (output.code !== 0) return { files: [], error: firstError(output, "git grep failed") };
+  return { files: await Search.grepPaths(output.stdout), error: null };
+}
+
 async function exactSearch(
   source: SearchSource,
   request: SearchRequest,

@@ -220,7 +220,7 @@ export function FindBar(props: {
   const next = () => find.target()?.next();
   const previous = () => find.target()?.previous();
   const replaceOne = () => {
-    if (!editable() || !q().text || !find.replacement()) return;
+    if (!editable() || !q().text) return;
     props.onReplace?.();
   };
   const replaceAll = () => {

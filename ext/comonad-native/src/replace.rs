@@ -17,7 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use nsh_core::prelude::*;
 use regex::{Regex, RegexBuilder};
 
-use crate::{Expected, Outcome, save};
+use crate::Expected;
 
 /// How replacement matches: the find options and whether the replacement
 /// keeps the matched text's case.
@@ -234,6 +234,11 @@ impl Replace {
                 .await
                 .map_err(|e| e.to_string())?
         })
+    }
+
+    /// Forgets replace all `id`'s originals: a replace in one file keeps none.
+    pub fn discard(id: String) {
+        undos().lock().unwrap().remove(&id);
     }
 }
 
@@ -632,84 +637,48 @@ fn commit_files(
             failed: Vec::new(),
         });
     }
+    // Files are independent: write them a few at a time, so thousands of
+    // saves do not run one after the other.
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8)
+        .min(files.len().max(1));
+    let chunk = files.len().div_ceil(workers).max(1);
+    let mut results: Vec<OneCommit> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in files.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter()
+                    .map(|target| commit_one(root, target, query, replacement, options, max_bytes))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(mut part) => results.append(&mut part),
+                Err(_) => results.push(OneCommit::Failed(ReplaceSkip {
+                    file: String::new(),
+                    reason: "a replacement thread stopped".to_owned(),
+                })),
+            }
+        }
+    });
     let mut undo = UndoBatch { files: Vec::new() };
     let mut matches = 0;
     let mut count_files = 0;
     let mut skipped = Vec::new();
     let mut failed = Vec::new();
-    for target in files {
-        let path = std::path::Path::new(root).join(&target.file);
-        let path_text = path.to_string_lossy().into_owned();
-        let meta = match std::fs::metadata(&path) {
-            Ok(meta) if meta.is_file() => meta,
-            Ok(_) => {
-                skipped.push(ReplaceSkip {
-                    file: target.file.clone(),
-                    reason: "not a file".to_owned(),
-                });
-                continue;
-            }
-            Err(e) => {
-                skipped.push(ReplaceSkip {
-                    file: target.file.clone(),
-                    reason: e.to_string(),
-                });
-                continue;
-            }
-        };
-        if max_bytes >= 0.0 && meta.len() as f64 > max_bytes {
-            skipped.push(ReplaceSkip {
-                file: target.file.clone(),
-                reason: "larger than the search's size limit".to_owned(),
-            });
-            continue;
-        }
-        if !unchanged(&meta, target.size, target.mtime_ms) {
-            skipped.push(ReplaceSkip {
-                file: target.file.clone(),
-                reason: "changed on disk since the search".to_owned(),
-            });
-            continue;
-        }
-        let (text, bom) = match read_text(&path) {
-            Ok(found) => found,
-            Err(reason) => {
-                skipped.push(ReplaceSkip {
-                    file: target.file.clone(),
-                    reason,
-                });
-                continue;
-            }
-        };
-        let replaced = replace_text(&text, query, replacement, options, &target.dismissed, None)?;
-        if replaced.count == 0 {
-            continue;
-        }
-        let written = joined(&path_text, &replaced.text, bom);
-        let (size, mtime_ms) = stamp(&meta);
-        match save(&path_text, &written, Expected { size, mtime_ms }) {
-            Ok(Outcome::Written {
-                size: new_size,
-                mtime_ms: new_mtime,
-            }) => {
-                matches += replaced.count;
+    for result in results {
+        match result {
+            OneCommit::Written { count, file } => {
+                matches += count;
                 count_files += 1;
-                undo.files.push(UndoFile {
-                    path: path_text,
-                    original: text,
-                    bom,
-                    size: new_size,
-                    mtime_ms: new_mtime,
-                });
+                undo.files.push(file);
             }
-            Ok(Outcome::Conflict(reason)) => skipped.push(ReplaceSkip {
-                file: target.file.clone(),
-                reason,
-            }),
-            Err(reason) => failed.push(ReplaceSkip {
-                file: target.file.clone(),
-                reason,
-            }),
+            OneCommit::Skipped(skip) => skipped.push(skip),
+            OneCommit::Failed(skip) => failed.push(skip),
         }
     }
     let written = undo.files.len() as u32;
@@ -723,6 +692,144 @@ fn commit_files(
         written,
         failed,
     })
+}
+
+/// Writes `text` over `path` when the file still has `expected`'s size and
+/// mtime, as a temporary file renamed over it. Unlike a manual save it does
+/// not wait for the disk: a replace all writes many files, and the check
+/// before the rename keeps a changed file.
+fn write_replacement(path: &str, text: &str, expected: Expected) -> Result<Option<(f64, f64)>, String> {
+    use std::io::Write;
+    let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("{path} is not a file"));
+    }
+    if !expected.matches(&meta) {
+        return Ok(None);
+    }
+    let dir = target
+        .parent()
+        .ok_or_else(|| format!("{path} has no directory"))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let temp = dir.join(format!(".{name}.comonad-{}-{unique}.tmp", std::process::id()));
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        drop(file);
+        std::fs::set_permissions(&temp, meta.permissions())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e.to_string());
+    }
+    if let Err(e) = std::fs::rename(&temp, &target) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e.to_string());
+    }
+    let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
+    Ok(Some(stamp(&meta)))
+}
+
+enum OneCommit {
+    Written { count: u32, file: UndoFile },
+    Skipped(ReplaceSkip),
+    Failed(ReplaceSkip),
+}
+
+fn commit_one(
+    root: &str,
+    target: &ReplaceTarget,
+    query: &str,
+    replacement: &str,
+    options: &ReplaceOptions,
+    max_bytes: f64,
+) -> OneCommit {
+    let path = std::path::Path::new(root).join(&target.file);
+    let path_text = path.to_string_lossy().into_owned();
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => {
+            return OneCommit::Skipped(ReplaceSkip {
+                file: target.file.clone(),
+                reason: "not a file".to_owned(),
+            });
+        }
+        Err(e) => {
+            return OneCommit::Skipped(ReplaceSkip {
+                file: target.file.clone(),
+                reason: e.to_string(),
+            });
+        }
+    };
+    if max_bytes >= 0.0 && meta.len() as f64 > max_bytes {
+        return OneCommit::Skipped(ReplaceSkip {
+            file: target.file.clone(),
+            reason: "larger than the search's size limit".to_owned(),
+        });
+    }
+    if !unchanged(&meta, target.size, target.mtime_ms) {
+        return OneCommit::Skipped(ReplaceSkip {
+            file: target.file.clone(),
+            reason: "changed on disk since the search".to_owned(),
+        });
+    }
+    let (text, bom) = match read_text(&path) {
+        Ok(found) => found,
+        Err(reason) => {
+            return OneCommit::Skipped(ReplaceSkip {
+                file: target.file.clone(),
+                reason,
+            });
+        }
+    };
+    let replaced = match replace_text(&text, query, replacement, options, &target.dismissed, None) {
+        Ok(replaced) => replaced,
+        Err(reason) => {
+            return OneCommit::Failed(ReplaceSkip {
+                file: target.file.clone(),
+                reason,
+            });
+        }
+    };
+    if replaced.count == 0 {
+        return OneCommit::Skipped(ReplaceSkip {
+            file: target.file.clone(),
+            reason: "no matches left".to_owned(),
+        });
+    }
+    let written = joined(&path_text, &replaced.text, bom);
+    let (size, mtime_ms) = stamp(&meta);
+    match write_replacement(&path_text, &written, Expected { size, mtime_ms }) {
+        Ok(Some((new_size, new_mtime))) => OneCommit::Written {
+            count: replaced.count,
+            file: UndoFile {
+                path: path_text,
+                original: text,
+                bom,
+                size: new_size,
+                mtime_ms: new_mtime,
+            },
+        },
+        Ok(None) => OneCommit::Skipped(ReplaceSkip {
+            file: target.file.clone(),
+            reason: "changed on disk while it was replaced".to_owned(),
+        }),
+        Err(reason) => OneCommit::Failed(ReplaceSkip {
+            file: target.file.clone(),
+            reason,
+        }),
+    }
 }
 
 fn undo_files(id: &str) -> Result<ReplaceUndo, String> {
@@ -757,7 +864,7 @@ fn undo_files(id: &str) -> Result<ReplaceUndo, String> {
     let mut changed = Vec::new();
     for file in &batch.files {
         let text = joined(&file.path, &file.original, file.bom);
-        match save(
+        match write_replacement(
             &file.path,
             &text,
             Expected {
@@ -765,7 +872,7 @@ fn undo_files(id: &str) -> Result<ReplaceUndo, String> {
                 mtime_ms: file.mtime_ms,
             },
         ) {
-            Ok(Outcome::Written { .. }) => undone += 1,
+            Ok(Some(_)) => undone += 1,
             _ => changed.push(file.path.clone()),
         }
     }
