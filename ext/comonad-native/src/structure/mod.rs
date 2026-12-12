@@ -3,3 +3,4 @@
 
 pub mod document;
 pub mod lang;
+pub mod navigate;
