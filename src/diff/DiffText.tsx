@@ -4,7 +4,8 @@
 // unchanged lines collapse into separator rows the view draws itself. Unified
 // lays the deleted lines above the new text as one block; side by side uses
 // two editors, fillers keeping their rows aligned. Both layouts number their
-// real lines in a gutter the view draws, old and new in unified.
+// real lines in a gutter the view draws from a prefix-sum row table (see
+// diffLayout.ts), old and new in unified, and never measure a row on scroll.
 
 import { cleanup, colorScheme, computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
 import {
@@ -1238,41 +1239,41 @@ export function DiffText(props: {
       </If>
       <If when={props.layout === "unified"}>
         <View class="relative flex-1">
-        <DiffTextEditor
-          file={props.path}
-          text={props.newValue}
-          side="new"
-          fontFamily={props.fontFamily}
-          fontSize={props.fontSize}
-          lineHeight={props.lineHeight}
-          fontFeatures={props.fontFeatures}
-          decorations={() => diffDecorations("new")}
-          folds={() => foldsFor("new")}
-          blocks={() => newBlocks()}
-          renderBlock={renderBlock}
-          contentPaddingLeft={gutterGeometry().unifiedWidth}
-          onEditor={(at) => {
-            newEditor = at;
-            editorReady.set(editorReady() + 1);
-          }}
-          onPress={selectLine}
-          onHover={(side, line, y) => hovered.set({ side, line, y })}
-          onTopLine={noteTop}
-          onScroll={(e) => scrolled("unified", e)}
-          testID="diff-editor-new"
-        />
-        <DiffGutter
-          rows={() => newTable()}
-          scroll={() => scrollUnified()}
-          viewport={() => viewport()}
-          origin={() => origin().unified}
-          geometry={() => gutterGeometry()}
-          columns="both"
-          lineHeight={props.lineHeight}
-          fontFamily={props.fontFamily}
-          fontSize={props.fontSize}
-          fontFeatures={props.fontFeatures}
-        />
+          <DiffTextEditor
+            file={props.path}
+            text={props.newValue}
+            side="new"
+            fontFamily={props.fontFamily}
+            fontSize={props.fontSize}
+            lineHeight={props.lineHeight}
+            fontFeatures={props.fontFeatures}
+            decorations={() => diffDecorations("new")}
+            folds={() => foldsFor("new")}
+            blocks={() => newBlocks()}
+            renderBlock={renderBlock}
+            contentPaddingLeft={gutterGeometry().unifiedWidth}
+            onEditor={(at) => {
+              newEditor = at;
+              editorReady.set(editorReady() + 1);
+            }}
+            onPress={selectLine}
+            onHover={(side, line, y) => hovered.set({ side, line, y })}
+            onTopLine={noteTop}
+            onScroll={(e) => scrolled("unified", e)}
+            testID="diff-editor-new"
+          />
+          <DiffGutter
+            rows={() => newTable()}
+            scroll={() => scrollUnified()}
+            viewport={() => viewport()}
+            origin={() => origin().unified}
+            geometry={() => gutterGeometry()}
+            columns="both"
+            lineHeight={props.lineHeight}
+            fontFamily={props.fontFamily}
+            fontSize={props.fontSize}
+            fontFeatures={props.fontFeatures}
+          />
         </View>
       </If>
       <DiffSeparators
