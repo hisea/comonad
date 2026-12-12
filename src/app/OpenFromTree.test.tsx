@@ -60,6 +60,28 @@ async function shows(app: App, text: string): Promise<void> {
   await app.waitUntil(() => app.texts().includes(text), { timeout: 10_000 });
 }
 
+/**
+ * The app on the macOS host with `folder` open, or `null` headless: there a
+ * press reaches the Tree through the row and sends no touch, so these tests
+ * would prove nothing.
+ */
+async function onScreen(folder: string, store: string): Promise<App | null> {
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 820,
+    colorScheme: "dark",
+    host: { params: { folder, storeDir: store } },
+  });
+  try {
+    await app.screenshot(); // a headless run has none
+  } catch {
+    app.dispose();
+    return null;
+  }
+  return app;
+}
+
 async function switchTo(app: App, folder: string): Promise<void> {
   await app.keyboard.press("mod+shift+b");
   await app.waitFor(`id:location-worktree:${folder}`, { timeout: 30_000 });
@@ -68,19 +90,10 @@ async function switchTo(app: App, folder: string): Promise<void> {
 
 test("on screen: a press in the tree shows the file, across a launch and worktree switches", async () => {
   const { base, folder, linked, data } = await fixture();
-  let app: App;
-  try {
-    app = await open("../App.tsx", {
-      platform: "macos",
-      width: 1200,
-      height: 820,
-      colorScheme: "dark",
-      host: { params: { folder, storeDir: `${data}/annotations` } },
-    });
-  } catch (e) {
+  const app = await onScreen(folder, `${data}/annotations`);
+  if (!app) {
     await removeCopy(base);
-    if ((e as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") return;
-    throw e;
+    return;
   }
   try {
     // Right after launch, as soon as the row is there.
@@ -121,23 +134,15 @@ test("on screen: a press in the tree shows the file, across a launch and worktre
   }
 }, 180_000);
 
-test("on screen: a double press does not rename, and a drag still moves a file", async () => {
+test("on screen: a second press does not rename, and a drag still moves a file", async () => {
   const base = path.join(WORK, `open-drag-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const folder = `/private${base}/repo`;
   await put(path.join(folder, "a.txt"), "alpha\n");
   await put(path.join(folder, "dir/kept.txt"), "kept\n");
-  let app: App;
-  try {
-    app = await open("../App.tsx", {
-      platform: "macos",
-      width: 1200,
-      height: 820,
-      host: { params: { folder, storeDir: `/private${base}/data` } },
-    });
-  } catch (e) {
+  const app = await onScreen(folder, `/private${base}/data`);
+  if (!app) {
     await removeCopy(base);
-    if ((e as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") return;
-    throw e;
+    return;
   }
   try {
     await app.waitFor("id:tree-row:a.txt", { timeout: 30_000 });
