@@ -181,6 +181,16 @@ test("focus mode hides the chrome, shows the toolbar at the top edge, and Escape
   await app.keyboard.press("mod+k");
   await app.keyboard.press("z");
   await app.waitFor("id:tree-pane");
+
+  // The palette has the command too.
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("id:command-palette");
+  await app.type("id:command-palette", "focus mode");
+  await app.waitUntil(() => app.shows("id:command:view.focus"));
+  await app.keyboard.press("enter");
+  await app.waitFor("id:tree-pane", { state: "gone" });
+  await app.keyboard.press("escape");
+  await app.waitFor("id:tree-pane");
 });
 
 test("the tree and the sidebar resize within their bounds and keep their width", async () => {
