@@ -67,15 +67,17 @@ rewritten file stays row tints.
 
 The diff gutter keeps its rows in one prefix-sum table (`src/diff/diffLayout.ts`), built when the
 diff, layout or font changes. A scroll moves one container's top and later the virtualized
-window of made numbers; it never measures a row or repositions a visible number. The 5,000-line,
-200-hunk timing test scrolls the real `DiffText` through the harness and reads the actual
-`onScroll` work: its harness wraps the editor's and wrapper's real measurement methods
-(`rangeBounds`, `caretBounds`, `scrollOffset`, `measure`), then takes one untimed warm-up pass
-and one timed pass. Every timed handler call must stay under 2 ms (budget) and every measurement
-count must stay zero. The timed pass's worst call was 0.65 ms headless and 1.71 ms on the real
-macOS host. The real macOS host's `--fps` run of that test reported one-second readings of 9–26
-fps (mostly 10–16) during the test agent's synthetic fast drags, while the handler itself stayed
-under 1.71 ms and the same run passed. The screenshot run and its images are in
+window of made numbers; it never measures a row or repositions a visible number. The number
+window itself is rebuilt in a microtask after the event, so making newly visible numbers never
+rides the handler. The 5,000-line, 200-hunk timing test scrolls the real `DiffText` through the
+harness and reads the actual `onScroll` work: its harness wraps the editor's and wrapper's real
+measurement methods (`rangeBounds`, `caretBounds`, `scrollOffset`, `measure`), then takes one
+untimed warm-up pass and one timed pass. Every timed handler call must stay under 2 ms (budget)
+and every measurement count must stay zero. The timed pass's worst call was 0.02–0.06 ms
+headless and 0.07–0.14 ms on the real macOS host. The real macOS host's `--fps` run of that test
+reported one-second readings of 20–25 fps (median 22) with its window foreground, and 13–17 fps
+(median 15) with the window in the background, where macOS throttles it; the handler itself
+stayed under 0.14 ms and the same run passed. The screenshot run and its images are in
 `docs/screenshots/diff/`.
 
 ## UI times
