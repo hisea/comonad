@@ -107,12 +107,15 @@ What changed:
   tree.
 - `GitRepo.overview` no longer runs `git status` in every worktree: the
   Changes panel reads the current worktree's changes, and the picker's rows
-  come back with the counts already read while the missing ones are read in
-  the background and handed over by `Picker.dirty` as they arrive. The
-  worktree list and the refs are reused for two seconds under the
-  repository's common git directory, so opening the picker in one worktree
-  and switching to another read them once. A checkout drops that entry
-  without starting git (`GitRepo.forget` runs on the engine thread).
+  come back with the counts already read while the missing ones are handed
+  over by `Picker.dirty` as they arrive. Two workers per picker read them,
+  and each query replaces their queue with the rows on screen, so a worktree
+  that scrolled away never starts a `git status`; closing the picker drops
+  the queue and kills the statuses still running. The worktree list and the
+  refs are reused for two seconds under the repository's common git
+  directory, so opening the picker in one worktree and switching to another
+  read them once. A checkout drops that entry in the blocking pool, matching
+  the paths stored with it: no git, and no path resolved per cached worktree.
 - Tree watchers and pickers keep each session behind its own lock, so
   `Tree.finish` and `Picker.finish` take only the map (two Rust unit tests
   hold them to it); `Vault.close` runs off the engine thread.
