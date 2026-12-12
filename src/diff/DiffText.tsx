@@ -49,6 +49,7 @@ import {
 } from "./diffLayout";
 import { type CollapsedRegion, collapsedRegions, type ExpandedGaps } from "./diffRows";
 import { type DiffWord, diffTexts, type NativeDiff } from "./nativeDiff";
+import { scrollEchoes } from "./scrollEcho";
 
 type WordRanges = ReadonlyMap<number, readonly DiffWord[]>;
 
@@ -1187,22 +1188,20 @@ export function DiffText(props: {
   props.onRef?.(ref);
 
   // A side-by-side scroll moves the other side to the same row. The editor
-  // the move came from reports that offset too; it is recognized by the offset
-  // expected there and not taken as the reader scrolling that side.
-  let expected: { side: DiffSide; y: number } | null = null;
+  // the move came from reports that offset too; it is recognized by the
+  // offsets asked of it and not taken as the reader scrolling that side.
+  const echoes = scrollEchoes<DiffSide>();
   const syncScroll = (from: DiffSide, y: number) => {
     const offset = Math.max(0, y);
-    if (expected && expected.side === from && Math.abs(offset - expected.y) <= 1) {
-      expected = null;
-      return;
-    }
-    expected = null;
+    if (echoes.echoed(from, offset)) return;
     const target = from === "old" ? "new" : "old";
+    // Already there, or already asked to go there: no report would come back.
+    if ((target === "old" ? scrollOld() : scrollNew()) === offset) return;
     if (target === "old") scrollOld.set(offset);
     else scrollNew.set(offset);
     const editor = target === "old" ? oldEditor : newEditor;
     if (!editor) return;
-    expected = { side: target, y: offset };
+    echoes.asked(target, offset);
     editor.setScrollOffset({ x: 0, y: offset });
   };
 
