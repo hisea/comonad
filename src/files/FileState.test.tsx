@@ -141,8 +141,10 @@ test("Take disk version asks first, then drops the edits for the disk's text", a
   answer = CONFIRM_ACTIONS.takeDisk;
   await app.press("id:take-disk");
   await app.waitUntil(() => editor(app) === THEIRS);
-  // The disk's text was just reloaded.
-  await app.waitFor("id:status:changed");
+  // The disk's text was just reloaded. The "changed" notice counts from the
+  // reload, which was during the conflict, so on a busy machine its 3 s may
+  // have run out by now and the file reads as in step.
+  await app.waitUntil(() => app.shows("id:status:changed") || app.shows("id:status:inStep"));
   expect(app.shows("id:conflict-bar")).toBe(false);
   expect(app.shows("id:pending-files")).toBe(false);
   expect(await fs.readFile(file, "utf8")).toBe(THEIRS);

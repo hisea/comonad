@@ -190,6 +190,7 @@ test("a rename that fails leaves the vault's links exactly as they were", async 
     await app.waitFor("id:tree-name-input");
     await app.clear("id:tree-name-input");
     await app.type("id:tree-name-input", "Renamed.md");
+    expect(app.value("id:tree-name-input")).toBe("Renamed.md");
     await app.submit("id:tree-name-input");
     await app.waitUntil(() => asked !== null);
     await app.wait(500);
