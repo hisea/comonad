@@ -46,11 +46,14 @@ export class Buffer {
   private tail = 0;
   private before = 0;
   private beforeLast = 0;
+  /** The file ends with a newline: the empty line after it is not one of the text's. */
+  private readonly finalNewline: boolean;
   /** Told about every splice, so marks follow their lines. */
   onSplice: ((line: number, removed: number, added: number) => void) | null = null;
 
   constructor(text: string) {
     this.lines = text.split("\n");
+    this.finalNewline = text.endsWith("\n");
   }
 
   text(): string {
@@ -75,7 +78,7 @@ export class Buffer {
   /** The last line that holds text: a final newline's empty line is not one, as in vim. */
   get lastLine(): number {
     const n = this.lines.length;
-    return n > 1 && this.lines[n - 1] === "" ? n - 2 : n - 1;
+    return this.finalNewline && n > 1 && this.lines[n - 1] === "" ? n - 2 : n - 1;
   }
 
   /** Replaces `removed` lines at `at` with `added`. */
