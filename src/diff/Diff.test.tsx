@@ -116,24 +116,34 @@ async function numberChecks(oldText: string, newText: string, layout: "unified" 
 }
 
 /**
- * Waits until what is drawn has stopped moving: every number and the row it
- * numbers are where they were at the last look. It does not say they are placed
- * right; `expectGutterPlaced` does.
+ * Waits until every drawn number sits on its row and nothing moved since the
+ * last look. Standing still is not enough: the gutter's offset is measured a
+ * moment after the editors are laid out, later still on a busy machine, and
+ * until then it stands still where it started.
  */
 async function settled(app: App, checks: Awaited<ReturnType<typeof numberChecks>>): Promise<void> {
   let before = "";
-  await waitFor(
-    async () => {
-      await app.wait(50);
-      const now = JSON.stringify(
-        checks.map((c) => (app.shows(c.id) ? [app.layout(c.id)?.y, c.code ? app.layout(c.code)?.y : null] : null)),
-      );
-      const same = now === before;
-      before = now;
-      return same;
-    },
-    { app, what: "the diff settling" },
-  );
+  const look = async () => {
+    await app.wait(50);
+    const now = JSON.stringify(
+      checks.map((c) => (app.shows(c.id) ? [app.layout(c.id)?.y, c.code ? app.layout(c.code)?.y : null] : null)),
+    );
+    const still = now === before;
+    before = now;
+    if (!still) return false;
+    try {
+      return expectGutterPlaced(app, checks) > 0;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    await waitFor(look, { app, what: "the gutter settling on its rows" });
+  } catch (e) {
+    // Which number is off, and by how much, says more than the timeout.
+    expectGutterPlaced(app, checks);
+    throw e;
+  }
 }
 
 /** Every drawn number sits on its row's top and no two numbers cover each other. */
