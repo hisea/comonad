@@ -720,9 +720,9 @@ export function AnnotationsPanel(props: {
                         <Button
                           testID={`panel:${rowId(a())}`}
                           onPress={() => props.onSelect(a())}
-                          class={`flex-1 gap-0.5 rounded-sm px-2 py-1 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
+                          class={`min-w-0 flex-1 gap-0.5 overflow-hidden rounded-sm px-2 py-1 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
                         >
-                          <View class="flex-row gap-1.5">
+                          <View class="min-w-0 flex-row gap-1.5">
                             <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
                             <Text class={`text-(length:--text-xs) leading-[1.3333] ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
                             <If when={a().status === "sent"}>

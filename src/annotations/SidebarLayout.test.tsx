@@ -9,7 +9,7 @@ import path from "path";
 import { createAnnotation } from "./model";
 import { resolveScope } from "./scope";
 import { saveAnnotations } from "./store";
-import { FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
+import { WORK, copyFixture, removeCopy } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -56,7 +56,8 @@ async function openPanel(name: string, withNote: boolean): Promise<{ app: App; d
 /** Drags the sidebar's edge to `width` points and waits for it to settle. */
 async function setWidth(app: App, width: number): Promise<void> {
   const now = app.layout("id:sidebar-pane")!.width;
-  await app.drag("id:sidebar-resize", { x: width - now });
+  // The sidebar grows with a leftward drag, as the resize handle says.
+  await app.drag("id:sidebar-resize", { x: now - width });
   await app.waitUntil(() => Math.abs(app.layout("id:sidebar-pane")!.width - width) < 2);
 }
 

@@ -36,9 +36,9 @@ function ChoiceButton(props: { testID: string; label: string; detail?: string; c
       onPress={props.onPress}
       class={`mx-1 h-7 flex-row items-center gap-1.5 rounded-sm px-2 py-0 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
     >
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
       <If when={props.detail}>
-        {(d) => <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{d()}</Text>}
+        {(d) => <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{d()}</Text>}
       </If>
     </Button>
   );
@@ -127,8 +127,8 @@ function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: str
     >
       <FileIcon testID={`change-icon:${props.change.path}`} name={fileName(props.change.path)} />
       <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium aria-selected:text-accent-foreground ${mark().class}`}>{mark().letter}</Text>
-      <Text class={`line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
-      <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+      <Text class={`min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.change.from !== undefined ? `← ${props.change.from}` : dirName(props.change.path)}
       </Text>
     </Button>

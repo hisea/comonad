@@ -66,9 +66,9 @@ function GroupHeader(props: { rel: string; testIDPrefix: string }) {
   const folder = slash < 0 ? "" : props.rel.slice(0, slash);
   return (
     <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
       <If when={folder !== ""}>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
+        <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
       </If>
     </View>
   );
@@ -183,7 +183,7 @@ export function BacklinksPanel(props: {
             class="w-full flex-row items-center gap-1.5 px-3 py-1.5 hover:bg-accent"
           >
             <Icon name={props.state.unlinkedOpen() ? "chevron-down" : "chevron-right"} size={iconSize() * 0.75} class="flex-none" />
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
+            <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
           </Button>
           <If when={props.state.unlinkedOpen()}>
             <If

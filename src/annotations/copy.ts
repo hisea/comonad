@@ -9,9 +9,8 @@ import type { FolderAnnotations } from "./folder";
 import { absoluteIn } from "./paths";
 import { readFileContent } from "../files/file";
 
-/** The keys of "Copy for agent", and how the UI shows them. */
+/** The keys of "Copy for agent". */
 export const COPY_KEY = "mod+shift+c";
-export const COPY_HINT = "⌘⇧C";
 
 export type CopyResult = { copied: number } | { error: string };
 
