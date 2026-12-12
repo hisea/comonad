@@ -69,11 +69,14 @@ The diff gutter keeps its rows in one prefix-sum table (`src/diff/diffLayout.ts`
 diff, layout or font changes. A scroll moves one container's top and later the virtualized
 window of made numbers; it never measures a row or repositions a visible number. The 5,000-line,
 200-hunk timing test scrolls the real `DiffText` through the harness and reads the actual
-`onScroll` work: its best round's worst handler call was 0.6–1.9 ms across loaded runs (budget
-2 ms), with zero row measures during the scroll. On the real macOS host the `--fps` run on that
-5,000-line scroll reported 47 fps overall; the monitor's one-second readings during the test
-agent's synthetic fast drags were 20–22 fps, while the handler itself stayed under 1.7 ms and the
-same run passed. The screenshot run and its images are in `docs/screenshots/diff/`.
+`onScroll` work: its harness wraps the editor's and wrapper's real measurement methods
+(`rangeBounds`, `caretBounds`, `scrollOffset`, `measure`), then takes one untimed warm-up pass
+and one timed pass. Every timed handler call must stay under 2 ms (budget) and every measurement
+count must stay zero. The timed pass's worst call was 0.65 ms headless and 1.71 ms on the real
+macOS host. The real macOS host's `--fps` run of that test reported one-second readings of 9–26
+fps (mostly 10–16) during the test agent's synthetic fast drags, while the handler itself stayed
+under 1.71 ms and the same run passed. The screenshot run and its images are in
+`docs/screenshots/diff/`.
 
 ## UI times
 

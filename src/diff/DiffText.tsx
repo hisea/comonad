@@ -551,15 +551,23 @@ function DiffGutter(props: {
 }) {
   // The numbers' window follows in buckets, after the scroll handler has
   // moved the container: a scroll event usually changes one top, not a number.
+  // The window is made in a microtask, after the event: building the newly
+  // visible numbers never rides the scroll handler's synchronous work.
   const bucket = Math.max(props.lineHeight * 4, 80);
   const windowStart = signal(0);
   const wantedWindow = computed(() => {
     const top = Math.max(0, props.scroll() - props.lineHeight * 2);
     return Math.floor(top / bucket) * bucket;
   });
+  let pendingWindow = false;
   effect(() => {
-    const next = wantedWindow();
-    if (next !== windowStart()) windowStart.set(next);
+    if (wantedWindow() === windowStart() || pendingWindow) return;
+    pendingWindow = true;
+    queueMicrotask(() => {
+      pendingWindow = false;
+      const at = wantedWindow();
+      if (at !== windowStart()) windowStart.set(at);
+    });
   });
   const cells = computed<GutterNumber[]>(() => {
     const g = props.geometry();
@@ -656,9 +664,15 @@ function DiffSeparators(props: {
     const top = Math.max(0, props.scroll() - props.lineHeight * 2);
     return Math.floor(top / bucket) * bucket;
   });
+  let pendingWindow = false;
   effect(() => {
-    const next = wantedWindow();
-    if (next !== windowStart()) windowStart.set(next);
+    if (wantedWindow() === windowStart() || pendingWindow) return;
+    pendingWindow = true;
+    queueMicrotask(() => {
+      pendingWindow = false;
+      const at = wantedWindow();
+      if (at !== windowStart()) windowStart.set(at);
+    });
   });
   const shown = computed(() => {
     const table = props.rows();
@@ -1120,7 +1134,7 @@ export function DiffText(props: {
   };
 
   const noteTop = (line: number) => {
-    topLine.set(line);
+    if (topLine() !== line) topLine.set(line);
     if (Date.now() > ignoreScrollUntil) gone = null;
   };
 
@@ -1190,10 +1204,14 @@ export function DiffText(props: {
   // other side, never measure. Only the visible rows are made, from the table.
   const scrolled = (side: "unified" | DiffSide, e: Parameters<NonNullable<typeof props.onScroll>>[0]) => {
     const started = performance.now();
-    viewport.set(e.size.height);
-    if (side === "unified") scrollUnified.set(e.offset.y);
-    else if (side === "old") scrollOld.set(e.offset.y);
-    else scrollNew.set(e.offset.y);
+    if (viewport() !== e.size.height) viewport.set(e.size.height);
+    if (side === "unified") {
+      if (scrollUnified() !== e.offset.y) scrollUnified.set(e.offset.y);
+    } else if (side === "old") {
+      if (scrollOld() !== e.offset.y) scrollOld.set(e.offset.y);
+    } else if (scrollNew() !== e.offset.y) {
+      scrollNew.set(e.offset.y);
+    }
     // The change at hand follows the scroll at once, from the same table.
     const at = topLineAt(newTable(), e.offset.y, topLine());
     noteTop(at);

@@ -85,8 +85,7 @@ mount(() => (
               reported = w.calls;
               work.calls = w.calls - baseCalls;
               if (w.lastMs > work.maxMs) work.maxMs = w.lastMs;
-            }}
-            onMeasureHandles={(handles) => {
+            }}            onMeasureHandles={(handles) => {
               // The geometry the origin and the rows are read through. The
               // highlight's debounced `visibleRange` is not a row measure and
               // runs after the events, so it stays out of the guard.
