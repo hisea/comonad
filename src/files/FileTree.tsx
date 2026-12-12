@@ -562,16 +562,24 @@ export function FileTree(props: {
     </View>
   );
 
+  /** The fill over the row a drag would land on; it follows the drop target by itself. */
+  function DropHighlight(props: { id: string }) {
+    return (
+      <If when={dropTarget() === props.id}>
+        <View testID="drop-target" class="absolute inset-0 rounded-sm bg-accent/40 ring-1 ring-primary" />
+      </If>
+    );
+  }
+
   const renderItem = (item: TreeEntry) => {
     const current = editing();
     const id = item.id.startsWith(RENAME) ? item.id.slice(RENAME.length) : item.id;
     const isNew = current !== null && current.kind !== "rename" && item.id === NEW + current.dir;
     const renaming = current !== null && current.kind === "rename" && current.path === id;
-    const drop = dropTarget() === id;
     return (
       <View
-        testID={drop ? "drop-target" : `tree-row:${item.label}`}
-        class={`flex-row items-center gap-1 py-0.5 ${drop ? "rounded-sm bg-accent ring-1 ring-primary" : ""}`}
+        testID={`tree-row:${item.label}`}
+        class="relative flex-row items-center gap-1 py-0.5"
         style={{ paddingLeft: 8 + item.depth * 12 }}
         ref={(ref) => {
           if (ref) rows.set(id, { ref, folder: item.folder });
@@ -666,6 +674,7 @@ export function FileTree(props: {
             ●
           </Text>
         </If>
+        <DropHighlight id={id} />
       </View>
     );
   };

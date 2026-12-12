@@ -350,7 +350,8 @@ test("dragging a file onto a folder moves it, and resting on the folder opens it
       },
       { hold: 100 },
     );
-    // The folder opens under the pointer while the drag rests on it.
+    // The folder is the drop target, and opens under the pointer while the drag rests on it.
+    await app.waitFor("id:drop-target");
     await app.waitFor("text:main.rs");
     await app.drop();
     await until(app, async () => {
@@ -424,6 +425,49 @@ test("on Windows and Linux Delete is the delete key and F2 renames", async () =>
         return true;
       }
     });
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("mod+z in the tree undoes a new file, a duplicate and a rename", async () => {
+  const folder = await copyFixture("tree-undo");
+  const data = await dataDir("tree-undo-data");
+  await fs.writeFile(`${folder}/notes.txt`, NOTES);
+  const app = await start(folder, data);
+  try {
+    // A new file.
+    await app.rightClick("text:README.md");
+    await app.chooseMenuItem("New File");
+    await app.waitFor("id:tree-name-input");
+    await app.type("id:tree-name-input", "temp.txt");
+    await app.submit("id:tree-name-input");
+    await until(app, async () => fs.exists(`${folder}/temp.txt`));
+    await app.press("role:treeitem[temp.txt]");
+    await app.keyboard.press("mod+z");
+    await until(app, async () => !(await fs.exists(`${folder}/temp.txt`)));
+
+    // A duplicate.
+    await app.rightClick("text:README.md");
+    await app.chooseMenuItem("Duplicate");
+    await until(app, async () => fs.exists(`${folder}/README copy.md`));
+    await app.press("role:treeitem[README copy.md]");
+    await app.keyboard.press("mod+z");
+    await until(app, async () => !(await fs.exists(`${folder}/README copy.md`)));
+
+    // A rename, back to the old name.
+    await app.rightClick("text:notes.txt");
+    await app.chooseMenuItem("Rename");
+    await app.waitFor("id:tree-name-input");
+    await app.clear("id:tree-name-input");
+    await app.type("id:tree-name-input", "renamed.txt");
+    await app.submit("id:tree-name-input");
+    await until(app, async () => fs.exists(`${folder}/renamed.txt`));
+    await app.press("role:treeitem[renamed.txt]");
+    await app.keyboard.press("mod+z");
+    await until(app, async () => (await fs.exists(`${folder}/notes.txt`)) && !(await fs.exists(`${folder}/renamed.txt`)));
   } finally {
     app.dispose();
     await removeCopy(folder);
