@@ -1,7 +1,7 @@
-// The right sidebar's views: one at a time, chosen by the sidebar's icon
-// strip, the toolbar, the palette or a key. The registry is the one place a
-// later view (Outline, when tree-sitter parses the folder) is added; the
-// toolbar, the strip, the keys and the panel switch all read it.
+// The right sidebar's views: one at a time, chosen by the toolbar, the
+// palette or a key. The registry is the one place a later view (Outline, when
+// tree-sitter parses the folder) is added; the toolbar, the keys and the
+// panel switch all read it.
 
 import type { IconName } from "./iconNames";
 
@@ -22,7 +22,7 @@ export interface SidebarViewDef {
   available: () => boolean;
 }
 
-/** Every sidebar view, in the order the icon strip shows them. */
+/** Every sidebar view, in the order the toolbar shows them. */
 export const SIDEBAR_VIEWS: readonly SidebarViewDef[] = [
   { id: "changes", title: "Changes", icon: "file-diff", commandId: "changes.show", toggleTestID: "toggle-changes", key: "mod+shift+g", available: () => true },
   { id: "search", title: "Search", icon: "search", commandId: "search.files", toggleTestID: "toggle-search", key: "mod+shift+f", available: () => true },

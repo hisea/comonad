@@ -28,6 +28,10 @@ export function IconButton(props: {
   badge?: number | string | null;
   /** A small dot on the icon (unsaved changes). */
   dot?: boolean;
+  /** Shows the label beside the icon: for a primary action, whose words say what it does. */
+  showLabel?: boolean;
+  /** The label's text classes, over the ones the button's tone would give it. */
+  labelClass?: string;
   /** It is on: the accent background, the accent foreground, and `pressed` for screen readers. */
   pressed?: boolean;
   disabled?: boolean;
@@ -66,6 +70,16 @@ export function IconButton(props: {
         size={props.size}
         testID={props.testID ? `${props.testID}-icon` : undefined}
       />
+      <If when={props.showLabel}>
+        <Text
+          testID={props.testID ? `${props.testID}-label` : undefined}
+          class={`line-clamp-1 text-(length:--text-xs) leading-[1.3333] ${
+            props.labelClass ?? (props.pressed ? "text-accent-foreground" : "text-foreground")
+          }`}
+        >
+          {props.label}
+        </Text>
+      </If>
       <If when={badge() !== null}>
         <View class="absolute -top-1 -right-1 h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1" testID={props.testID ? `${props.testID}-badge` : undefined}>
           <Text class="text-[10px] leading-[1] font-semibold tabular-nums text-primary-foreground">{`${badge()}`}</Text>

@@ -62,10 +62,13 @@ async function start(folder: string, data: string, platform: "macos" | "windows"
     modules: native(folder, data),
   });
   await app.waitFor("id:file-tree");
+  // The tree shows its root's entries once it has read the folder.
+  await app.waitUntil(() => !app.shows("id:tree-loading"), { timeout: 20_000 });
   return app;
 }
 
 async function openFile(app: App, name: string): Promise<void> {
+  await app.waitFor(`text:${name}`);
   await app.press(`text:${name}`);
   await app.waitFor("id:code-editor");
 }

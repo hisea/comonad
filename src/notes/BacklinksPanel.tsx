@@ -7,6 +7,8 @@
 import { computed, List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
+import { Icon, iconSize } from "../app/Icon";
+import { SidebarTitle } from "../app/SidebarTitle";
 import type { BacklinksState } from "./backlinks";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -17,7 +19,7 @@ function Excerpt(props: { text: string; start: number; end: number; testID?: str
   const match = () => props.text.slice(props.start, props.end);
   const after = () => props.text.slice(props.end);
   return (
-    <Text testID={props.testID} class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+    <Text testID={props.testID} class="min-w-0 line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
       {before()}
       <Text class="font-medium text-blue-600 dark:text-blue-400">{match()}</Text>
       {after()}
@@ -36,7 +38,7 @@ function LinkRow(props: { link: VaultBacklink; onOpen: (file: string, line: numb
       <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {`${props.link.line + 1}`}
       </Text>
-      <Excerpt text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
+      <Excerpt testID={`backlink-text:${props.link.rel}:${props.link.line}:${props.link.matchStart}`} text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
     </Button>
   );
 }
@@ -52,7 +54,7 @@ function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line:
       <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {`${props.mention.line + 1}`}
       </Text>
-      <Excerpt text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
+      <Excerpt testID={`mention-text:${props.mention.rel}:${props.mention.line}:${props.mention.matchStart}`} text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
     </Button>
   );
 }
@@ -64,9 +66,9 @@ function GroupHeader(props: { rel: string; testIDPrefix: string }) {
   const folder = slash < 0 ? "" : props.rel.slice(0, slash);
   return (
     <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
       <If when={folder !== ""}>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
+        <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
       </If>
     </View>
   );
@@ -98,6 +100,8 @@ export function BacklinksPanel(props: {
   file: string | null;
   state: BacklinksState;
   onOpen: (file: string, line: number) => void;
+  /** Closes the sidebar, from the title row's button. */
+  onClose: () => void;
 }) {
   const note = () => props.file !== null && MARKDOWN.test(props.file);
   const backlinkRows = computed(() =>
@@ -128,14 +132,13 @@ export function BacklinksPanel(props: {
   };
   return (
     <View testID="backlinks-panel" class="flex-1">
-      <View testID="backlinks-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Backlinks</Text>
-        <If when={note() && props.state.count() > 0}>
-          <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {props.state.count() === 1 ? "1 link" : `${props.state.count()} links`}
-          </Text>
-        </If>
-      </View>
+      <SidebarTitle
+        testID="backlinks-header"
+        title="Backlinks"
+        badge={note() && props.state.count() > 0 ? (props.state.count() === 1 ? "1 link" : `${props.state.count()} links`) : null}
+        badgeTestID="backlinks-count"
+        onClose={props.onClose}
+      />
       <If
         when={note()}
         else={
@@ -179,10 +182,8 @@ export function BacklinksPanel(props: {
             onPress={() => props.state.toggleUnlinked()}
             class="w-full flex-row items-center gap-1.5 px-3 py-1.5 hover:bg-accent"
           >
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {props.state.unlinkedOpen() ? "▾" : "▸"}
-            </Text>
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
+            <Icon name={props.state.unlinkedOpen() ? "chevron-down" : "chevron-right"} size={iconSize() * 0.75} class="flex-none" />
+            <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
           </Button>
           <If when={props.state.unlinkedOpen()}>
             <If

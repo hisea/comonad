@@ -20,6 +20,7 @@ import {
   stemLength,
 } from "./operations";
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing } from "./tree";
+import { cachedTree, rememberTree } from "../app/folderCache";
 
 /** The id of the note under a directory whose list `readdir` cut. */
 const CUT = "\u0000cut";
@@ -111,6 +112,8 @@ export function FileTree(props: {
   request?: TreeRequest | null;
   /** Counts the app's file operations, so the tree reads the disk again at once. */
   revision?: number;
+  /** The root's entries are shown: from the folder's last visit, or from the disk. */
+  onReady?: () => void;
   onCreateFile?: (file: string) => Promise<string | null>;
   onCreateFolder?: (folder: string) => Promise<string | null>;
   onRename?: (from: string, to: string) => Promise<string | null>;
@@ -121,9 +124,14 @@ export function FileTree(props: {
   onCopyPath?: (target: string, relative: boolean) => void;
   onReveal?: (target: string) => void;
 }) {
-  const listings = signal<ReadonlyMap<string, Listing>>(new Map());
+  // What this folder's tree showed the last time it was open comes back at
+  // once; the poll below replaces it with what the disk says, so a switch
+  // back to a worktree never waits for a directory read. A branch's tree is
+  // read from git objects, and is not kept between visits.
+  const kept = props.watch === false ? undefined : cachedTree(props.root);
+  const listings = signal<ReadonlyMap<string, Listing>>(new Map(kept?.listings));
   const failed = signal<ReadonlyMap<string, string>>(new Map());
-  const expanded = signal<string[]>([]);
+  const expanded = signal<string[]>([...(kept?.expanded ?? [])]);
   const selected = signal<string | null>(null);
   const recent = signal<ReadonlySet<string>>(new Set());
   const editing = signal<Editing | null>(null);
@@ -212,6 +220,17 @@ export function FileTree(props: {
   };
   if (stopped) void load(props.root).catch((e) => console.warn("tree load", e));
   else void loop();
+  if (props.watch !== false) {
+    effect(() => {
+      rememberTree(props.root, { expanded: expanded(), listings: listings() });
+    });
+  }
+  let ready = false;
+  effect(() => {
+    if (ready || !listings().has(props.root)) return;
+    ready = true;
+    props.onReady?.();
+  });
   cleanup(() => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
@@ -864,6 +883,11 @@ export function FileTree(props: {
         if (menuKey && !editing()) openMenu(selectedItem());
       }}
     >
+      <If when={!listings().has(props.root) && !failed().has(props.root)}>
+        <Text testID="tree-loading" class="px-3 py-2 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          Reading folder…
+        </Text>
+      </If>
       <Tree
         ref={(ref) => (tree = ref)}
         testID="file-tree"

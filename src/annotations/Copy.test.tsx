@@ -85,6 +85,9 @@ test("with nothing pending, Copy for agent is disabled and says why", async () =
   const app = await openMain(dir);
   await openPanel(app);
   expect(app.enabled("id:copy-for-agent")).toBe(false);
+  // The button says why in its tooltip, not as a row of squeezed text.
+  await app.hover("id:copy-for-agent");
+  await app.wait(400);
   expect(app.texts()).toContain("No pending annotations to copy");
 
   // The shortcut copies nothing, and says so.
@@ -96,7 +99,6 @@ test("with nothing pending, Copy for agent is disabled and says why", async () =
   // One pending annotation enables it.
   await annotate(app, 2, "m", "Why a String?");
   await app.waitUntil(() => app.enabled("id:copy-for-agent"), { timeout: 2000 });
-  expect(app.shows("id:copy-disabled-reason")).toBe(false);
   await removeCopy(dir);
 });
 
@@ -119,7 +121,7 @@ test("Copy for agent copies the pending annotations, stale ones apart, and marks
   expect(app.clipboard()).toBe(COPIED);
 
   // Sent: still drawn, left out of the next copy.
-  expect(app.texts()).toContain("0 pending");
+  expect(app.shows("id:pending-count")).toBe(false);
   expect(app.enabled("id:copy-for-agent")).toBe(false);
   expect(app.shows("id:sent:src/main.rs:3")).toBe(true);
   expect(app.shows("id:annotation:3")).toBe(true);
@@ -148,7 +150,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   await annotate(app, 2, "m", "Why a String?");
   await openPanel(app);
   await app.press("id:copy-for-agent");
-  await app.waitFor("text:0 pending");
+  await app.waitFor("id:pending-count", { state: "gone" });
 
   // Changed after it was sent: pending again, as the agent has not seen it.
   await app.press("id:edit:3");
@@ -157,7 +159,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   await app.keyboard.press("mod+enter");
   await app.waitFor("text:1 pending");
   await app.press("id:copy-for-agent");
-  await app.waitFor("text:0 pending");
+  await app.waitFor("id:pending-count", { state: "gone" });
   expect(app.clipboard()).toContain("Why a String? Really?");
 
   // Back to pending.
@@ -168,7 +170,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
 
   // Sent again, then marked handled by hand: still drawn, muted, and reopened rather than edited.
   await app.press("id:copy-for-agent");
-  await app.waitFor("text:0 pending");
+  await app.waitFor("id:pending-count", { state: "gone" });
   await app.press("id:resolve:src/main.rs:3");
   await app.waitFor("id:handled:3");
   expect(app.texts()).toContain("Comment (handled)");

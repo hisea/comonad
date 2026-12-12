@@ -7,7 +7,6 @@ import path from "path";
 import { Folders, Launch } from "comonad-native";
 import { defaultStoreDir } from "../annotations/store";
 import { confirmUnsaved } from "../files/edit";
-import { prepareFolderNavigation } from "./recent";
 import { openLaunch, type OpenHost } from "../open/windows";
 
 const current = signal<string | null>(null);
@@ -21,6 +20,9 @@ export function openFolder(): string | null {
  * Makes `dir` the open folder if it is an existing directory, once the open
  * file's unsaved changes, if any, are saved or discarded (the user is asked);
  * says whether it did. `confirm` asks (tests stand in for the user).
+ *
+ * The folder is set as soon as the answer is in; its recent files and history
+ * are read in the background, so no switch waits for the disk.
  */
 export async function setOpenFolder(
   dir: string,
@@ -32,12 +34,26 @@ export async function setOpenFolder(
   } catch {
     return false;
   }
-  if (resolved !== current() && !(await confirm())) return false;
-  if (resolved !== current()) {
-    // Recent files and history are read before the folder shows, so a quick
-    // switch after it opens already has them.
-    await prepareFolderNavigation(resolved, storeDir()).catch((e) => console.warn("recent files", e));
-  }
+  return showFolder(resolved, confirm);
+}
+
+/**
+ * Switches to `dir`, which is known to be a folder already: the worktree the
+ * location picker chose, whose path git just listed. Nothing waits for a
+ * `stat` or for the folder's stored history: the window shows `dir` in the
+ * same frame as the choice, and what the folder needs arrives after it.
+ */
+export async function switchToFolder(
+  dir: string,
+  confirm: () => Promise<boolean> = confirmUnsaved,
+): Promise<boolean> {
+  return showFolder(path.resolve(dir), confirm);
+}
+
+/** Makes `resolved` the open folder, once its unsaved changes are answered. */
+async function showFolder(resolved: string, confirm: () => Promise<boolean>): Promise<boolean> {
+  if (resolved === current()) return true;
+  if (!(await confirm())) return false;
   current.set(resolved);
   return true;
 }
