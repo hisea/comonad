@@ -33,6 +33,8 @@ export interface AppSettings {
   highlighter: Highlighter;
   /** The code, reading and UI fonts. */
   fonts: FontSettings;
+  /** Ask before deleting a file or folder in the tree. */
+  confirmDelete: boolean;
 }
 
 /** The code highlighter: giallo (the default) or nsh's built-in palette. */
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: "system",
   highlighter: "giallo",
   fonts: DEFAULT_FONTS,
+  confirmDelete: true,
 };
 
 /** The leaf keys a settings object holds, as `fonts.code.size`; arrays stay leaves. */
@@ -91,6 +94,11 @@ export function fontSettings(): FontSettings {
   return current().fonts;
 }
 
+/** Whether deleting asks first (reactive). */
+export function confirmDelete(): boolean {
+  return current().confirmDelete;
+}
+
 /** Where the settings file is: beside nsh's storage in the app's data directory. */
 export function settingsFile(): string | null {
   const dir = storeDir();
@@ -131,9 +139,15 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const theme = value.theme === undefined ? DEFAULT_SETTINGS.theme : readTheme(value.theme);
   const mode = value.appearance === undefined ? DEFAULT_SETTINGS.appearance : readAppearance(value.appearance);
   const code = value.highlighter === undefined ? DEFAULT_SETTINGS.highlighter : readHighlighter(value.highlighter);
-  if (theme === null || mode === null || code === null) return null;
+  const confirm =
+    value.confirmDelete === undefined
+      ? DEFAULT_SETTINGS.confirmDelete
+      : typeof value.confirmDelete === "boolean"
+        ? value.confirmDelete
+        : null;
+  if (theme === null || mode === null || code === null || confirm === null) return null;
   return {
-    settings: { theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts) },
+    settings: { theme, appearance: mode, highlighter: code, fonts: readFonts(value.fonts), confirmDelete: confirm },
     raw: value,
   };
 }
@@ -231,7 +245,7 @@ export function watchSettingsFile(): void {
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
   return JSON.stringify(
-    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, highlighter: next.highlighter, fonts: next.fonts },
+    { ...raw, version: 1, theme: next.theme, appearance: next.appearance, highlighter: next.highlighter, fonts: next.fonts, confirmDelete: next.confirmDelete },
     null,
     2,
   ) + "\n";
@@ -262,6 +276,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     next.theme === current().theme &&
     next.appearance === current().appearance &&
     next.highlighter === current().highlighter &&
+    next.confirmDelete === current().confirmDelete &&
     sameFonts(next.fonts, current().fonts)
   ) {
     return;
@@ -311,4 +326,9 @@ export function setReadingFont(patch: Partial<ReadingFont>): void {
 export function setUiFontSize(size: number): void {
   const fonts = current().fonts;
   change({ fonts: { ...fonts, uiSize: size } }, true);
+}
+
+/** Asks before deleting in the tree, or not. */
+export function setConfirmDelete(on: boolean): void {
+  change({ confirmDelete: on }, true);
 }

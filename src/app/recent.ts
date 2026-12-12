@@ -7,6 +7,7 @@ import { signal } from "nsh";
 import fs from "fs/promises";
 import path from "path";
 import { absoluteIn, relativeTo } from "../annotations/paths";
+import { remapPath } from "../files/operations";
 import { storeFileName } from "../annotations/store";
 
 /** A place in the folder: a file and the line (from 0) in view. */
@@ -212,6 +213,25 @@ export class FolderMemory {
     const current = this.historyList()[this.historyIndex()];
     if (!current || current.file !== file || current.line === line) return;
     this.historyList.set(setLocationLine(this.historyList(), this.historyIndex(), file, Math.max(0, line)));
+    this.save();
+  }
+
+  /** Follows a renamed or moved file or folder, in the recent files and the history. */
+  relocate(from: string, to: string): void {
+    let changed = false;
+    const recent = this.recentList().map((file) => {
+      const next = remapPath(file, from, to);
+      if (next !== file) changed = true;
+      return next;
+    });
+    const history = this.historyList().map((place) => {
+      const next = remapPath(place.file, from, to);
+      if (next !== place.file) changed = true;
+      return next === place.file ? place : { file: next, line: place.line };
+    });
+    if (!changed) return;
+    this.recentList.set(recent);
+    this.historyList.set(history);
     this.save();
   }
 

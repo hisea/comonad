@@ -36,6 +36,8 @@ export interface OpenFile {
   changedLines(): readonly LineChange[];
   /** Checks the disk now, as a poll does. */
   check(): Promise<void>;
+  /** Follows the same file now at `next`: a rename or move the app made, so its session stays. */
+  relocate(next: string): void;
   /**
    * Writes `text` over the file, as the user's save of edits made to
    * `base`, the text they started from: refused when the file is gone, when
@@ -125,7 +127,8 @@ function messageOf(e: unknown): string {
 }
 
 /** Opens `path` and follows it on disk until `close()`. */
-export function openFile(path: string, options: OpenFileOptions = {}): OpenFile {
+export function openFile(initial: string, options: OpenFileOptions = {}): OpenFile {
+  let path = initial;
   const pollMs = options.pollMs ?? 250;
   const noticeMs = options.noticeMs ?? 3000;
   const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
@@ -359,13 +362,27 @@ export function openFile(path: string, options: OpenFileOptions = {}): OpenFile 
   };
   void loop();
 
+  const relocate = (next: string) => {
+    if (next === path) return;
+    path = next;
+    // The next poll reads the file at its new path, even when its size and
+    // mtime are the same as the old one's.
+    seen = null;
+    // A poll of the old path marked it gone just before the move: the session
+    // follows the file, with its edits unsaved rather than in conflict.
+    if (state() === "gone") state.set("inStep");
+  };
+
   return {
-    path,
+    get path() {
+      return path;
+    },
     state: () => state(),
     content: () => content(),
     text: () => textOf(content()),
     changedLines: () => changes(),
     check,
+    relocate,
     save,
     recreate,
     missing: isMissingFile,

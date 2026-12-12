@@ -31,6 +31,8 @@ imara-diff = "0.2.0"
 # Filesystem events for the vault index (FSEvents, ReadDirectoryChangesW,
 # inotify): a refresh follows only the paths that changed.
 notify = "9.0.0"
+# The system trash for deleted files (file_ops.rs); restore where the platform allows it.
+trash = "5.4.0"
 
 # The MCP server for coding agents (README: "Annotations over MCP").
 [[bin]]
