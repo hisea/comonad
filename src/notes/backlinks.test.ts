@@ -138,8 +138,10 @@ test("a file added, changed, renamed or removed updates the link index", async (
 
     const renamed = path.join(dir, "Renamed.md");
     await fs.rename(extra, renamed);
+    // The removal and the new name can be reported in separate refreshes:
+    // wait for the new entry itself before reading its links.
     await refreshWithin(index.id, (change) =>
-      change.entries.some((entry) => entry.rel === "Renamed.md") || change.removed.includes("Changed.md"),
+      change.entries.some((entry) => entry.rel === "Renamed.md"),
     );
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "Renamed.md")).toBe(true);
