@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { signal } from "nsh";
+import { expectWithinBudget, median, test } from "../testing/testing";
 import { fileStructure } from "./store";
 
 async function until(condition: () => boolean): Promise<void> {
@@ -25,7 +26,5 @@ test("the outline follows an edit of a 26,000-line file within 100 ms", async ()
     await until(() => structure.symbols().length > count);
     times.push(Date.now() - start);
   }
-  times.sort((a, b) => a - b);
-  console.log(`outline of 26,000 lines after an edit: ${times.join(", ")} ms`);
-  expect(times[2]).toBeLessThan(100);
+  expectWithinBudget("outline of 26,000 lines after an edit", median(times), 100);
 });
