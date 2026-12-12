@@ -50,7 +50,8 @@ export interface AppCommand {
   when?: () => boolean;
   /** Whether running it puts it first among the recently run commands (default true). */
   remember?: boolean;
-  run: () => void | Promise<void>;
+  /** Runs in `windowId`: the window whose key, menu item or palette row asked for it. */
+  run: (windowId: string) => void | Promise<void>;
   /** How the key is bound (the app needs "always" in the editor, and overFocused for some keys). */
   keyOptions?: KeyBindingOptions;
   /** `"editor"`: bound only while the code view has the keyboard focus, so its keys never take over a field. */
@@ -137,14 +138,14 @@ export class CommandRegistry {
   run(id: string, scope: CommandScope = MAIN_SCOPE): boolean {
     const command = this.unique(scope).find((entry) => entry.id === id);
     if (!command) return false;
-    return this.runCommand(command);
+    return this.runCommand(command, scope);
   }
 
-  /** Runs `command` when it applies now; says whether it did. */
-  runCommand(command: AppCommand): boolean {
+  /** Runs `command` in `scope` when it applies now; says whether it did. */
+  runCommand(command: AppCommand, scope: CommandScope = MAIN_SCOPE): boolean {
     if (!(command.when?.() ?? true)) return false;
     if (command.remember !== false) this.remember(command.id);
-    void command.run();
+    void command.run(scope ?? MAIN_SCOPE);
     return true;
   }
 

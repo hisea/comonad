@@ -291,7 +291,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     key: PALETTE_KEY,
     keyOptions: { when: "always", overFocused: true },
     remember: false,
-    run: () => openPalette("commands"),
+    run: (windowId) => openPalette("commands", windowId),
   },
   {
     id: "quick-open",
@@ -300,13 +300,13 @@ const APP_COMMANDS: readonly AppCommand[] = [
     key: QUICK_OPEN_KEY,
     keyOptions: { when: "always" },
     when: () => openFolder() !== null,
-    run: () => openPalette("files"),
+    run: (windowId) => openPalette("files", windowId),
   },
   {
     id: "theme.color",
     title: "Color theme",
     category: "View",
-    run: () => openPalette("themes"),
+    run: (windowId) => openPalette("themes", windowId),
   },
   {
     id: "theme.toggle",
@@ -349,7 +349,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     keyOptions: { when: "always", overFocused: true },
     when: () => openFolder() === null && !hasEntry(keybindings(), "palette.commands"),
     remember: false,
-    run: () => openPalette("commands"),
+    run: (windowId) => openPalette("commands", windowId),
   },
   {
     id: "zoom-in.shift",
@@ -1694,7 +1694,7 @@ function FolderView(props: {
         key: "ctrl+g",
         keyOptions: { when: "always", overFocused: true },
         when: () => openFile() !== null && diffPath() === null,
-        run: () => openPalette("line"),
+        run: (windowId) => openPalette("line", windowId),
       },
       {
         id: "file.new",
