@@ -179,18 +179,19 @@ export async function copyFixture(name: string, from: string = FIXTURE): Promise
  * Removes a copy made by `copyFixture`. An app disposed a moment ago can still
  * be writing into it (the annotation store keeps its file outside the folder,
  * but a data directory does not), so a folder that is not empty when it is
- * removed again is tried a few more times.
+ * removed is tried again until the writes are over, for up to `WAIT_TIMEOUT`.
  */
 export async function removeCopy(dir: string): Promise<void> {
   if (!dir.startsWith(WORK + "/")) throw new Error(`not a test copy: ${dir}`);
-  for (let attempt = 0; ; attempt++) {
+  const end = Date.now() + WAIT_TIMEOUT;
+  for (;;) {
     try {
       await removeTree(dir);
       return;
     } catch (e) {
       const code = (e as { code?: string }).code;
       if (code === "ENOENT") return;
-      if (attempt >= 5) throw e;
+      if (Date.now() >= end) throw e;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }

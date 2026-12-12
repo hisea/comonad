@@ -221,7 +221,7 @@ test("a note added in a new folder, changed and renamed updates the index withou
     await fs.unlink(path.join(later, "Renamed.md"));
     await fs.rmdir(later);
     await fs.rmdir(path.join(dir, "later"));
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) => change.removed.includes("later/deep/Renamed.md"));
     links = await Vault.backlinks(index.id, target);
     expect(links.length).toBe(0);
   } finally {
@@ -321,7 +321,7 @@ test("renaming a folder back and deleting it leaves no stale reverse-index entri
 });
 
 test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms, mentions answer under 1 s", async () => {
-  const dir = path.join(WORK, `backlinks-20k-${Date.now()}`);
+  const dir = path.join(WORK, `backlinks-20k-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
   const count = 20_000;
   const linksPerNote = 10;

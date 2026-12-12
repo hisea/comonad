@@ -430,6 +430,14 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
   const data = await dataDir("tree-undo-data");
   await fs.writeFile(`${folder}/notes.txt`, NOTES);
   const app = await start(folder, data);
+  // Presses the row, so the tree has the keys, then mod+z. Call it once the
+  // operation is over: its file is on disk before the app has recorded how to
+  // undo it, and the tree takes no keys while its name input is open.
+  const undoAt = async (row: string) => {
+    await app.press(`id:tree-row:${row}`);
+    await app.waitUntil(() => app.accessibility(`role:treeitem[${row}]`)?.selected === true);
+    await app.keyboard.press("mod+z");
+  };
   try {
     // A new file.
     await app.rightClick("text:README.md");
@@ -438,18 +446,16 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.type("id:tree-name-input", "temp.txt");
     await app.submit("id:tree-name-input");
     await waitFor(async () => fs.exists(`${folder}/temp.txt`), { app });
-    await app.press("id:tree-row:temp.txt");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
+    await app.waitFor("id:tree-name-input", { state: "gone" });
+    await undoAt("temp.txt");
     await waitFor(async () => !(await fs.exists(`${folder}/temp.txt`)), { app });
 
     // A duplicate.
     await app.rightClick("text:README.md");
     await app.chooseMenuItem("Duplicate");
     await waitFor(async () => fs.exists(`${folder}/README copy.md`), { app });
-    await app.press("id:tree-row:README copy.md");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
+    await app.waitFor("text:Duplicated as README copy.md");
+    await undoAt("README copy.md");
     await waitFor(async () => !(await fs.exists(`${folder}/README copy.md`)), { app });
 
     // A rename, back to the old name.
@@ -460,9 +466,8 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await app.type("id:tree-name-input", "renamed.txt");
     await app.submit("id:tree-name-input");
     await waitFor(async () => fs.exists(`${folder}/renamed.txt`), { app });
-    await app.press("id:tree-row:renamed.txt");
-    await app.wait(50);
-    await app.keyboard.press("mod+z");
+    await app.waitFor("id:tree-name-input", { state: "gone" });
+    await undoAt("renamed.txt");
     await waitFor(async () => (await fs.exists(`${folder}/notes.txt`)) && !(await fs.exists(`${folder}/renamed.txt`)), { app });
   } finally {
     app.dispose();

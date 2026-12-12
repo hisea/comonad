@@ -211,7 +211,7 @@ test("the index follows files added while the folder is open", async () => {
 });
 
 test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms", async () => {
-  const dir = path.join(WORK, `vault-20k-${Date.now()}`);
+  const dir = path.join(WORK, `vault-20k-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   await fs.mkdir(path.join(dir, ".obsidian"), { recursive: true });
   await fs.writeFile(path.join(dir, ".obsidian", "app.json"), JSON.stringify({ attachmentFolderPath: "attachments" }));
   const count = 20_000;
