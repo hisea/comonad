@@ -1544,11 +1544,14 @@ fn anchors(id: &str, path: &str) -> Result<Vec<VaultAnchor>, String> {
 /// `rel` without its `.md`/`.markdown`, for a wikilink's path form.
 fn rel_stem(rel: &str) -> String {
     let lower = rel.replace('\\', "/");
-    lower
-        .strip_suffix(".markdown")
-        .or_else(|| lower.strip_suffix(".md"))
-        .unwrap_or(&lower)
-        .to_owned()
+    let cut = if lower.to_lowercase().ends_with(".markdown") {
+        9
+    } else if lower.to_lowercase().ends_with(".md") {
+        3
+    } else {
+        0
+    };
+    lower[..lower.len().saturating_sub(cut)].to_owned()
 }
 
 fn recent_rank(recent: &[String], rel: &str) -> Option<usize> {
@@ -1719,31 +1722,11 @@ fn suggest(
     })
 }
 
-fn link_points_at(target: &RawTarget, old_rel: &str, old_base: &str, old_aliases: &[String], old_abs: &str) -> bool {
-    match target {
-        RawTarget::Wiki(name) | RawTarget::Embed(name) => {
-            let clean = name.trim().trim_start_matches('/').replace('\\', "/");
-            if clean.is_empty() {
-                return false;
-            }
-            let stem = note_stem(&clean);
-            let last = note_stem(clean.rsplit('/').next().unwrap_or(""));
-            let base = old_base.to_lowercase();
-            last == base
-                || stem == note_stem(old_rel)
-                || old_aliases.iter().any(|alias| last == alias.to_lowercase())
-        }
-        RawTarget::Markdown(path) => path_key(path) == path_key(old_abs),
-    }
-}
-
 fn link_count_in(index: &Index, old_rel: &str) -> u32 {
     let Some(old) = index.entries.get(old_rel) else {
         return 0;
     };
-    let old_base = old.entry.base.clone();
-    let old_aliases = old.entry.aliases.clone();
-    let old_abs = old.entry.path.clone();
+    let old_abs = path_key(&old.entry.path);
     let mut count = 0;
     for (rel, stored) in &index.entries {
         if rel == old_rel {
@@ -1752,7 +1735,11 @@ fn link_count_in(index: &Index, old_rel: &str) -> u32 {
         count += stored
             .links
             .iter()
-            .filter(|link| link_points_at(&link.target, old_rel, &old_base, &old_aliases, &old_abs))
+            .filter(|link| {
+                resolve_raw(link, &index.lookup, &index.attachment, rel)
+                    .map(|path| path_key(&path) == old_abs)
+                    .unwrap_or(false)
+            })
             .count() as u32;
     }
     count
@@ -1781,11 +1768,12 @@ fn rewrite_links(
     rel: &str,
     old_rel: &str,
     new_rel: &str,
-    old_base: &str,
     new_base: &str,
-    old_aliases: &[String],
+    lookup: &Lookup,
+    attachment: &str,
 ) -> (String, u32) {
     let visible = mask_code_comments(text);
+    let old_abs = path_key(&root.join(old_rel).to_string_lossy());
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for cap in wiki_re().captures_iter(&visible) {
         let Some(name) = cap.get(2) else { continue };
@@ -1794,12 +1782,19 @@ fn rewrite_links(
         if clean.is_empty() {
             continue;
         }
-        let stem = note_stem(clean);
-        let last = note_stem(clean.rsplit('/').next().unwrap_or(""));
-        let matches = last == old_base.to_lowercase()
-            || stem == note_stem(old_rel)
-            || old_aliases.iter().any(|alias| last == alias.to_lowercase());
-        if !matches {
+        // A link is updated only when it resolved to this note: `[[Note]]`
+        // in another folder may name that folder's note.
+        let link = RawLink {
+            line: 0,
+            start: 0,
+            end: 0,
+            key: String::new(),
+            target: RawTarget::Wiki(raw.to_owned()),
+            anchor: None,
+            excerpt: String::new(),
+        };
+        let resolved = resolve_raw(&link, lookup, attachment, rel).map(|path| path_key(&path));
+        if resolved.as_deref() != Some(&old_abs) {
             continue;
         }
         let next = if raw.contains('/') { rel_stem(new_rel) } else { new_base.to_owned() };
@@ -1807,8 +1802,7 @@ fn rewrite_links(
             edits.push((name.start(), name.end(), next));
         }
     }
-    let old_abs = root.join(old_rel);
-    let old_abs = path_key(&old_abs.to_string_lossy());
+    let old_abs = path_key(&root.join(old_rel).to_string_lossy());
     for cap in markdown_link_re().captures_iter(&visible) {
         let Some(destination) = cap.get(3) else { continue };
         let raw = &text[destination.start()..destination.end()];
@@ -1867,19 +1861,23 @@ fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdat
         let Some(old) = index.entries.get(&old_rel) else {
             return Ok(VaultLinkUpdate { files: 0, links: 0 });
         };
-        let old_base = old.entry.base.clone();
-        let old_aliases = old.entry.aliases.clone();
-        let old_abs = old.entry.path.clone();
-        let new_base = note_stem(new_rel.rsplit('/').next().unwrap_or(&new_rel));
+        let old_abs = path_key(&old.entry.path);
+        let new_name = new_rel.rsplit('/').next().unwrap_or(&new_rel);
+        let new_base = new_name
+            .strip_suffix(".md")
+            .or_else(|| new_name.strip_suffix(".markdown"))
+            .unwrap_or(new_name)
+            .to_owned();
         let mut updates: Vec<(std::path::PathBuf, String, u32)> = Vec::new();
         for (rel, stored) in &index.entries {
             if rel == &old_rel {
                 continue;
             }
-            let points = stored
-                .links
-                .iter()
-                .any(|link| link_points_at(&link.target, &old_rel, &old_base, &old_aliases, &old_abs));
+            let points = stored.links.iter().any(|link| {
+                resolve_raw(link, &index.lookup, &index.attachment, rel)
+                    .map(|path| path_key(&path) == old_abs)
+                    .unwrap_or(false)
+            });
             if !points {
                 continue;
             }
@@ -1891,9 +1889,9 @@ fn rename_links(id: &str, from_rel: &str, to_rel: &str) -> Result<VaultLinkUpdat
                 rel,
                 &old_rel,
                 &new_rel,
-                &old_base,
                 &new_base,
-                &old_aliases,
+                &index.lookup,
+                &index.attachment,
             );
             if count > 0 {
                 updates.push((path.to_path_buf(), next, count));

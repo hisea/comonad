@@ -114,8 +114,7 @@ test("Tab moves to the next cell, adds a row after the last, and Shift+Tab goes 
   expect(tableTab(["plain"], 0, 0, false)).toBe(null);
 });
 
-test("the incremental split matches a full split through edits", () => {
-  const lines = Array.from({ length: 60 }, (_, i) =>
+test("the incremental split matches a full split through edits", () => {  const lines = Array.from({ length: 60 }, (_, i) =>
     i % 4 === 0 ? `## Heading ${i}` : i % 4 === 1 ? `Paragraph ${i} with some text.` : i % 4 === 2 ? "" : `- item ${i}`,
   );
   let text = lines.join("\n");
@@ -153,4 +152,24 @@ test("the incremental split matches a full split through edits", () => {
   const removed = next.filter((_, i) => i !== 6 && i !== 7);
   state = splitMarkdownIncremental(state, removed.join("\n"));
   same();
+});
+
+test("a keystroke in a 26,000-line note splits only around it, under 20 ms", () => {
+  const lines: string[] = [];
+  for (let i = 0; i < 6500; i++) lines.push(`## Section ${i}`, "", `A paragraph of section ${i}.`, "");
+  const text = `${lines.join("\n")}\nThe end line.`;
+  let state = splitMarkdownIncremental(null, text);
+  const times: number[] = [];
+  let typed = "";
+  for (const mark of ["1", "2", "3"]) {
+    typed += mark;
+    const started = performance.now();
+    state = splitMarkdownIncremental(state, `${text}${typed}`);
+    times.push(performance.now() - started);
+  }
+  console.log(`incremental split: ${times.map((t) => t.toFixed(1)).join("/")} ms at 26,000 lines`);
+  expect(state.blocks.some((block) => block.source.endsWith("The end line.123"))).toBe(true);
+  // The preview's own split work: the rest of a keystroke's budget is the
+  // editor and the list (the timing test in Split.test.tsx holds 150 ms).
+  expect(Math.max(...times)).toBeLessThan(20);
 });

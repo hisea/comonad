@@ -60,6 +60,10 @@ export interface VaultState {
   load(path: string): Promise<string | null>;
   /** Looks at the vault now: a rename, move or delete the app made shows at once. */
   refresh(): void;
+  /** Stops the background look for a moment (a rename's link update reads the old index). */
+  pauseRefresh(): void;
+  /** Starts it again. */
+  resumeRefresh(): void;
   /** Stops the refresh and forgets the index, when no note uses it any more. */
   dispose(): void;
   /** A note stopped using the vault: it is disposed after a moment with no other. */
@@ -97,6 +101,8 @@ interface Session {
   disposeTimer: ReturnType<typeof setTimeout> | undefined;
   refs: number;
   disposed: boolean;
+  /** The background look is off while a rename reads the old index. */
+  paused: boolean;
   version: Signal<number>;
   ready: Promise<void>;
 }
@@ -128,11 +134,12 @@ function indexOf(session: Session, file: string, fallback: string) {
 }
 
 function refreshOf(session: Session) {
+  if (session.paused) return;
   const id = session.id;
   if (!id) return;
   void Vault.refresh(id)
     .then((change) => {
-      if (session.disposed || session.id !== id || change.missing) return;
+      if (session.disposed || session.paused || session.id !== id || change.missing) return;
       if (change.entries.length === 0 && change.removed.length === 0) return;
       for (const entry of change.entries) session.texts.delete(entry.path);
       for (const rel of change.removed) session.texts.delete(`${session.state.root}/${rel}`);
@@ -169,6 +176,7 @@ export function vaultFor(root: string | null, file: string): VaultState {
     disposeTimer: undefined,
     refs: 1,
     disposed: false,
+    paused: false,
     version,
     ready: Promise.resolve(),
     state: {
@@ -242,6 +250,16 @@ export function vaultFor(root: string | null, file: string): VaultState {
       },
       refresh() {
         refreshOf(current);
+      },
+      pauseRefresh() {
+        current.paused = true;
+        clearInterval(current.timer);
+        current.timer = undefined;
+      },
+      resumeRefresh() {
+        current.paused = false;
+        if (current.disposed || current.timer !== undefined) return;
+        current.timer = setInterval(() => refreshOf(current), 500);
       },
       dispose() {
         if (current.disposed) return;

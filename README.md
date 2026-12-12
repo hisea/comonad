@@ -17,11 +17,21 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Backlinks or Annotations, one at a time, chosen by its icon strip or the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and the folder's name, with the full path, worktree and commit in its tooltip; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
-- **Read Markdown**: rendered view for agent-generated plans, specs and reports.
+- **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode.
 - **Read Obsidian vaults**: wikilinks, embeds, callouts, properties, tags and Obsidian's inline
-  syntax render in the Markdown view, and links resolve across the vault. A Backlinks panel shows
-  the notes that link to the open note, with each link's line, and on request the notes that
-  mention its name or aliases as plain text; reading only, never creating or changing a note.
+  syntax render in the Markdown view, and links resolve across the vault. Notes are editable: on save
+  the vault's name and link index follows (not on every keystroke), and the Backlinks panel shows the
+  notes that link to the open note, with each link's line, and on request the notes that mention its
+  name or aliases as plain text. Renaming a note offers to update the vault's links to it, with the
+  count first. Typing `[[` completes notes by name and alias, recent first, `#` after `[[Note` its
+  headings, `^` its block ids, `![[` attachments, `#` in the text existing tags, and a standard link's
+  `](` the folder's paths.
+- **Edit Markdown comfortably**: list and task items continue on Return (an empty item ends the
+  list), Tab and Shift+Tab indent them, `cmd+B`/`I`/`E` and `cmd+shift+X` wrap the selection in
+  bold, italic, code and strike, `cmd+K` makes a link, `cmd+enter` or a press on the preview's box
+  ticks a task, a pasted address over a selection becomes a link, and Tab formats a table as it
+  moves between cells. Every one is an unsaved edit, as typing is; the disk is still the source of
+  truth and saving is by hand.
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.

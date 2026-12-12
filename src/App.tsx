@@ -356,7 +356,7 @@ async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
     description: `The vault's notes that link to ${name} will name its new path.`,
     actions: [
       { id: "update", label: "Update links" },
-      { id: "skip", label: "Skip", role: "cancel" },
+      { id: "skip", label: "Skip" },
     ],
     closeOnEscape: true,
   });
@@ -1184,9 +1184,11 @@ function FolderView(props: {
   /** Renames or moves an entry, and remembers the reverse for mod+z in the tree. */
   const applyRename = async (from: string, to: string, remember = true): Promise<string | null> => {
     // A note renamed in a vault: count the links that point at it, and offer
-    // to update them once the file has moved, as Obsidian does.
+    // to update them, showing the count first, as Obsidian does. The links are
+    // rewritten while the old name is still on disk, so they resolve.
     const note = /\.(md|markdown)$/i.test(from) && /\.(md|markdown)$/i.test(to);
     const links = note ? vaultFor(props.path, from) : null;
+    links?.pauseRefresh();
     let linkCount = 0;
     if (links) {
       try {
@@ -1195,8 +1197,20 @@ function FolderView(props: {
         linkCount = 0;
       }
     }
+    let update = false;
+    if (links && linkCount > 0 && note) {
+      const oldName = path.basename(from).replace(/\.(md|markdown)$/i, "");
+      // After the rename's input has closed: the Return that submitted it must
+      // not reach the dialog that asks about the links.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      update = await offerLinkUpdate(linkCount, oldName);
+      if (update) await links.renameLinks(from, to);
+    }
     const error = await renameEntry(props.path, from, to);
     if (error) {
+      // The rename did not happen: the links named a note that is still here.
+      if (update && links) await links.renameLinks(to, from);
+      links?.resumeRefresh();
       links?.release();
       return error;
     }
@@ -1208,15 +1222,9 @@ function FolderView(props: {
         return undone;
       });
     }
-    if (links && linkCount > 0 && note) {
-      const oldName = path.basename(from).replace(/\.(md|markdown)$/i, "");
-      const update = await offerLinkUpdate(linkCount, oldName);
-      if (update) {
-        await links.renameLinks(from, to);
-        links.refresh();
-      }
-      links.release();
-    }
+    if (update && links) links.refresh();
+    links?.resumeRefresh();
+    links?.release();
     return null;
   };
 

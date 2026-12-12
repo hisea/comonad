@@ -71,7 +71,6 @@ export function blockDocuments(file: string, root: string | null, vault: VaultSt
 
   return {
     update(next) {
-      const started = performance.now();
       const was = blocks;
       blocks = next;
       anchors = null;
@@ -106,9 +105,6 @@ export function blockDocuments(file: string, root: string | null, vault: VaultSt
         }
         if (added.length > 0) definitions = `${definitions}\n${added.join("\n")}`;
       }
-      if (next.length > 5000) console.log("docs update ms", (performance.now() - started).toFixed(1));
-      // The documents of blocks no longer in the file are dropped now and then,
-      // not on every keystroke: keeping a few old ones is what makes typing cheap.
       if (cache.size > next.length * 2 + 32) {
         const wanted = new Set(next.map((b) => (b.kind === "frontMatter" ? b.source : input(b))));
         const kept = new Map<string, { version: number; doc: TextViewDocument }>();
