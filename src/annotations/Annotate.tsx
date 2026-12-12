@@ -4,7 +4,7 @@
 
 import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Icon } from "../app/Icon";
+import { Icon, iconSize } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
 import type { AgentConfig } from "./connect";
 import { COPY_HINT } from "./copy";
@@ -582,7 +582,7 @@ export function AnnotationsPanel(props: {
           <If when={!props.notes.viewingCurrent()}>
             <Text testID="scope-older" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">older</Text>
           </If>
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
+          <Icon testID="scope-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
         </Button>
       </View>
       <If when={scopeMenu()}>

@@ -5,29 +5,30 @@ import icon1 from "./icons/arrow-left.svg?url";
 import icon2 from "./icons/arrow-up.svg?url";
 import icon3 from "./icons/book-open.svg?url";
 import icon4 from "./icons/check.svg?url";
-import icon5 from "./icons/chevron-left.svg?url";
-import icon6 from "./icons/chevron-right.svg?url";
-import icon7 from "./icons/circle-dot.svg?url";
-import icon8 from "./icons/clipboard-copy.svg?url";
-import icon9 from "./icons/code.svg?url";
-import icon10 from "./icons/columns-2.svg?url";
-import icon11 from "./icons/copy.svg?url";
-import icon12 from "./icons/external-link.svg?url";
-import icon13 from "./icons/eye.svg?url";
-import icon14 from "./icons/file-diff.svg?url";
-import icon15 from "./icons/git-branch.svg?url";
-import icon16 from "./icons/git-compare.svg?url";
-import icon17 from "./icons/link-2.svg?url";
-import icon18 from "./icons/list-tree.svg?url";
-import icon19 from "./icons/maximize-2.svg?url";
-import icon20 from "./icons/message-square.svg?url";
-import icon21 from "./icons/panel-left.svg?url";
-import icon22 from "./icons/pencil.svg?url";
-import icon23 from "./icons/plug.svg?url";
-import icon24 from "./icons/refresh-cw.svg?url";
-import icon25 from "./icons/save.svg?url";
-import icon26 from "./icons/search.svg?url";
-import icon27 from "./icons/x.svg?url";
+import icon5 from "./icons/chevron-down.svg?url";
+import icon6 from "./icons/chevron-left.svg?url";
+import icon7 from "./icons/chevron-right.svg?url";
+import icon8 from "./icons/circle-dot.svg?url";
+import icon9 from "./icons/clipboard-copy.svg?url";
+import icon10 from "./icons/code.svg?url";
+import icon11 from "./icons/columns-2.svg?url";
+import icon12 from "./icons/copy.svg?url";
+import icon13 from "./icons/external-link.svg?url";
+import icon14 from "./icons/eye.svg?url";
+import icon15 from "./icons/file-diff.svg?url";
+import icon16 from "./icons/git-branch.svg?url";
+import icon17 from "./icons/git-compare.svg?url";
+import icon18 from "./icons/link-2.svg?url";
+import icon19 from "./icons/list-tree.svg?url";
+import icon20 from "./icons/maximize-2.svg?url";
+import icon21 from "./icons/message-square.svg?url";
+import icon22 from "./icons/panel-left.svg?url";
+import icon23 from "./icons/pencil.svg?url";
+import icon24 from "./icons/plug.svg?url";
+import icon25 from "./icons/refresh-cw.svg?url";
+import icon26 from "./icons/save.svg?url";
+import icon27 from "./icons/search.svg?url";
+import icon28 from "./icons/x.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -36,29 +37,30 @@ export const iconUrls: Record<IconName, string> = {
   "arrow-up": icon2,
   "book-open": icon3,
   "check": icon4,
-  "chevron-left": icon5,
-  "chevron-right": icon6,
-  "circle-dot": icon7,
-  "clipboard-copy": icon8,
-  "code": icon9,
-  "columns-2": icon10,
-  "copy": icon11,
-  "external-link": icon12,
-  "eye": icon13,
-  "file-diff": icon14,
-  "git-branch": icon15,
-  "git-compare": icon16,
-  "link-2": icon17,
-  "list-tree": icon18,
-  "maximize-2": icon19,
-  "message-square": icon20,
-  "panel-left": icon21,
-  "pencil": icon22,
-  "plug": icon23,
-  "refresh-cw": icon24,
-  "save": icon25,
-  "search": icon26,
-  "x": icon27,
+  "chevron-down": icon5,
+  "chevron-left": icon6,
+  "chevron-right": icon7,
+  "circle-dot": icon8,
+  "clipboard-copy": icon9,
+  "code": icon10,
+  "columns-2": icon11,
+  "copy": icon12,
+  "external-link": icon13,
+  "eye": icon14,
+  "file-diff": icon15,
+  "git-branch": icon16,
+  "git-compare": icon17,
+  "link-2": icon18,
+  "list-tree": icon19,
+  "maximize-2": icon20,
+  "message-square": icon21,
+  "panel-left": icon22,
+  "pencil": icon23,
+  "plug": icon24,
+  "refresh-cw": icon25,
+  "save": icon26,
+  "search": icon27,
+  "x": icon28,
 };
 
 export const lucideVersion = "1.90.0";

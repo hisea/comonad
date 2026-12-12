@@ -7,6 +7,7 @@ export type IconName =
   | "arrow-up"
   | "book-open"
   | "check"
+  | "chevron-down"
   | "chevron-left"
   | "chevron-right"
   | "circle-dot"
