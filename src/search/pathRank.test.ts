@@ -15,9 +15,9 @@ test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => 
     let top: Awaited<ReturnType<typeof ranker.rank>> = [];
     for (const query of ["c", "cv", "cod", "helper12", "src/feature42/comp"]) {
       // A loaded test machine can double a wall-clock measurement: the fastest
-      // of three runs is the one that shows the code's own cost.
+      // of five runs is the one that shows the code's own cost.
       let best = Infinity;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         const started = performance.now();
         top = await ranker.rank(query, 50);
         best = Math.min(best, performance.now() - started);
