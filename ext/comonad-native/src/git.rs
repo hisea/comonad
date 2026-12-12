@@ -181,27 +181,17 @@ impl GitRepo {
     /// in, so the next `overview` reads git again: a checkout just changed
     /// them. Any worktree of the repository names the same entry.
     ///
-    /// This runs on the engine thread, so it starts no git: it drops every
-    /// entry that lists `folder` as one of its worktrees (by path, resolved
-    /// with the file system alone). When none does, every entry goes, which
-    /// costs the next overview one read and can never show stale branches.
-    pub fn forget(folder: String) {
-        let clean = folder.trim_end_matches('/');
-        let canonical = std::fs::canonicalize(&folder).ok();
-        let matches = |worktree: &GitWorktree| {
-            same_path(&worktree.path, clean)
-                || canonical.as_ref().is_some_and(|canonical| {
-                    std::fs::canonicalize(&worktree.path)
-                        .map(|path| &path == canonical)
-                        .unwrap_or(false)
-                })
-        };
-        let mut all = refs().lock().unwrap_or_else(|e| e.into_inner());
-        let before = all.len();
-        all.retain(|_, (_, cached)| !cached.worktrees.iter().any(matches));
-        if all.len() == before {
-            all.clear();
-        }
+    /// Runs off the engine thread: `folder` is resolved once here, on a
+    /// blocking thread, and the entries are then matched by string against the
+    /// paths stored when they were read. Nothing walks the cached worktrees,
+    /// and git never runs.
+    pub fn forget(folder: String) -> Later<()> {
+        Later::new(async move {
+            blocking(move || forget(&folder))
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok::<(), String>(())
+        })
     }
 
     /// The tree of `rev` (a branch, tag or commit) as the directories it
@@ -514,9 +504,57 @@ struct Refs {
     remotes: Option<Vec<GitBranch>>,
 }
 
-fn refs() -> &'static Mutex<HashMap<String, (Instant, Refs)>> {
-    static REFS: OnceLock<Mutex<HashMap<String, (Instant, Refs)>>> = OnceLock::new();
+/// What one repository's refs were read as, and the paths that name it: its
+/// worktrees as git wrote them and as the file system resolves them. They are
+/// computed once, when the entry is stored on a blocking thread, so `forget`
+/// matches by string alone.
+struct CachedRefs {
+    at: Instant,
+    refs: Refs,
+    paths: Vec<String>,
+}
+
+fn refs() -> &'static Mutex<HashMap<String, CachedRefs>> {
+    static REFS: OnceLock<Mutex<HashMap<String, CachedRefs>>> = OnceLock::new();
     REFS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The paths that name a repository: each worktree's, as git writes it and as
+/// the file system resolves it.
+fn cached_paths(refs: &Refs) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::with_capacity(refs.worktrees.len() * 2);
+    for worktree in &refs.worktrees {
+        let path = worktree.path.trim_end_matches('/').to_owned();
+        if let Ok(canonical) = std::fs::canonicalize(&path) {
+            let canonical = canonical.to_string_lossy().into_owned();
+            if canonical != path {
+                paths.push(canonical);
+            }
+        }
+        paths.push(path);
+    }
+    paths
+}
+
+/// `folder` with its `.` and `..` removed and its trailing slashes gone,
+/// without touching the file system.
+fn lexical_path(folder: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in folder.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    let joined = parts.join("/");
+    if folder.starts_with('/') {
+        format!("/{joined}")
+    } else {
+        joined
+    }
 }
 
 /// The repository's common git directory, which every worktree of it shares:
@@ -555,18 +593,42 @@ fn cached_refs(folder: &str, root: &str, fresh: bool) -> Refs {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
-            .filter(|(at, _)| now.duration_since(*at) < age)
-            .map(|(_, refs)| refs.clone());
+            .filter(|cached| now.duration_since(cached.at) < age)
+            .map(|cached| cached.refs.clone());
         if let Some(refs) = cached {
             return refs;
         }
     }
     let read = read_refs(root);
-    refs()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, (Instant::now(), read.clone()));
+    let paths = cached_paths(&read);
+    refs().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key,
+        CachedRefs {
+            at: Instant::now(),
+            refs: read.clone(),
+            paths,
+        },
+    );
     read
+}
+
+/// Drops the cached refs of the repository `folder` names: one path resolved
+/// here, then string comparison against what each entry was stored with.
+/// Called on a blocking thread.
+fn forget(folder: &str) {
+    let mut names = vec![lexical_path(folder)];
+    if let Ok(canonical) = std::fs::canonicalize(folder) {
+        let canonical = canonical.to_string_lossy().into_owned();
+        if !names.contains(&canonical) {
+            names.push(canonical);
+        }
+    }
+    let mut all = refs().lock().unwrap_or_else(|e| e.into_inner());
+    let before = all.len();
+    all.retain(|_, cached| !cached.paths.iter().any(|path| names.contains(path)));
+    if all.len() == before {
+        all.clear();
+    }
 }
 
 /// The worktrees and refs of the repository `root` is in: whatever git
@@ -1453,8 +1515,23 @@ mod tests {
         let root = super::fixture(&path.to_string_lossy()).unwrap();
         // An overview fills the refs cache.
         super::overview(&root, true).unwrap();
+        // Its paths are stored with it, so forgetting resolves none of them.
+        let stored = super::refs()
+            .lock()
+            .unwrap()
+            .values()
+            .flat_map(|cached| cached.paths.clone())
+            .collect::<Vec<_>>();
+        // The fixture's name may be an alias (`/tmp` for `/private/tmp`): the
+        // stored paths are the resolved ones, and forget resolves its one
+        // argument to match them.
+        let resolved = std::fs::canonicalize(&root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(stored.contains(&resolved));
         super::GIT_RUNS.store(0, std::sync::atomic::Ordering::Relaxed);
-        super::GitRepo::forget(root.clone());
+        super::forget(&root);
         assert_eq!(
             super::git_runs(),
             0,

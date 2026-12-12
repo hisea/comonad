@@ -1110,7 +1110,7 @@ function FolderView(props: {
       return;
     }
     if (browsing()) leaveBranch();
-    GitRepo.forget(folder);
+    await GitRepo.forget(folder);
     await readRepositoryNow();
     // The checkout is noticed at once, not at the next poll.
     await notes.refreshScope();
