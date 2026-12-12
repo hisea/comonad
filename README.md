@@ -99,7 +99,8 @@ live. Three designed themes ship, each with a light and a dark variant: Paper (s
 warm paper), Instrument (flat, cool and precise) and Night (layered dark tones with one teal
 accent). Comonad, GitHub, Solarized, One and Nord ship too. The theme for the light appearance
 and the theme for the dark one are settings of their own, as VS Code's preferred light and dark
-themes are; Paper is the light default and Night the dark one. The palette's "Color theme"
+themes are; Paper is the light default and Night the dark one. Screenshots of the six
+variants are in `docs/screenshots/`. The palette's "Color theme"
 command previews the themes for the appearance now shown as the selection moves (Escape puts
 the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists the
 themes for each.

@@ -12,6 +12,7 @@ import { effectiveKey } from "../keybindings/model";
 import { parseGoToLine } from "../editor/goToLine";
 import { activeThemeId, setThemeId } from "../app/settings";
 import { FileIcon } from "../files/FileIcon";
+import { Icon } from "../app/Icon";
 import { themes } from "../app/theme";
 import { RESULT_LIMIT, type RankedPath } from "./fuzzy";
 import { openPathRanker, type PathRanker } from "./pathRank";
@@ -441,7 +442,8 @@ export function QuickOpen(props: {
             </Scroll>
           </If>
           <If when={shownCommands().length === 0}>
-            <View class="px-3 py-4">
+            <View class="flex-row items-center gap-2 px-3 py-4">
+              <Icon name="search" tone="muted" />
               <Text testID="command-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 {commandQuery().length > 0 ? "No matching commands" : "No commands available"}
               </Text>
@@ -461,7 +463,8 @@ export function QuickOpen(props: {
             </Scroll>
           </If>
           <If when={loaded() && showFileSearch() && recentFiles().length === 0}>
-            <View class="px-3 py-4">
+            <View class="flex-row items-center gap-2 px-3 py-4">
+              <Icon name="search" tone="muted" />
               <Text testID="quick-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 No matching files
               </Text>

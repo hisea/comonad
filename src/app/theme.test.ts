@@ -93,6 +93,11 @@ test("every surface's text and icons read at AA in every variant", () => {
       `${at} sidebar text`,
       true,
     ]);
+    const selected = blend(c.selection, c.background, alpha(c.selection));
+    expect([`${at} selected code text`, contrast(c.foreground, selected) >= 4.5]).toEqual([
+      `${at} selected code text`,
+      true,
+    ]);
     for (const token of [
       "icon-code",
       "icon-markup",

@@ -264,7 +264,7 @@ function ThemeField(props: { for: "light" | "dark" }) {
       </Each>
       <View class="flex-row gap-1.5">
         <Button
-          testID="settings-theme-install"
+          testID={`settings-theme-install-${props.for}`}
           accessibilityLabel="Install theme from file"
           onPress={() => void installThemeFromFile()}
           class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
@@ -272,7 +272,7 @@ function ThemeField(props: { for: "light" | "dark" }) {
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
         </Button>
         <Button
-          testID="settings-theme-folder"
+          testID={`settings-theme-folder-${props.for}`}
           accessibilityLabel="Open themes folder"
           onPress={() => void openThemesFolder()}
           class="rounded-sm border border-border px-2 py-1 hover:bg-accent"

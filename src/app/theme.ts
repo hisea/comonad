@@ -390,6 +390,8 @@ const ONE_DARK: ThemeColors = {
   border: "#3a404b",
   input: "#3a404b",
   ring: "#61afef",
+  selection: "#61afef33",
+  caret: "#61afef",
   find: "#fbbf241a",
   "find-current": "#f59e0b26",
   sidebar: "#21252b",
