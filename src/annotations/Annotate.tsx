@@ -12,6 +12,7 @@ import { anchor, anchorAll } from "./anchor";
 import type { FolderAnnotations } from "./folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./draw";
 import { scopeKey, scopeLabel } from "./scope";
+import { reserveKeys } from "../keybindings/reserved";
 import {
   type Annotation,
   type Filter,
@@ -99,6 +100,8 @@ export function AnnotationForm(props: {
   onSave: () => void;
   onCancel: () => void;
 }) {
+  // The form is an input over the code: the editor's keys stay out of it.
+  cleanup(reserveKeys(["escape", "mod+enter", "mod+a", "backspace", "delete"]));
   // "always" and over the focused input: the input has the focus, and keeps these keys otherwise.
   keymap.bind("escape", () => props.onCancel(), { when: "always", overFocused: true });
   keymap.bind("mod+enter", () => props.canSave && props.onSave(), { when: "always", overFocused: true });

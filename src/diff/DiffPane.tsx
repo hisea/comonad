@@ -140,6 +140,8 @@ interface HunkMap {
  * one is in the list.
  */
 export function DiffPane(props: {
+  /** The window this view belongs to. */
+  scope?: string;
   folder: string;
   git: Git;
   change: Change;
@@ -158,6 +160,7 @@ export function DiffPane(props: {
     return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} newRev={props.newRev ?? undefined} newLabel={props.newLabel ?? undefined} />;
   }
   const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
+  const bind = (list: Parameters<typeof bindCommands>[0]) => bindCommands(list, props.scope ?? "main");
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
   const rendered = signal(false);
@@ -241,7 +244,7 @@ export function DiffPane(props: {
   };
 
   cleanup(
-    bindCommands([
+    bind([
       {
         id: "diff.nextChange",
         title: "Next Change",
@@ -439,9 +442,9 @@ export function DiffPane(props: {
   };
 
   cleanup(
-    bindCommands([
+    bind([
       {
-        id: "annotate.comment",
+        id: "annotate.diff.comment",
         title: "Comment",
         category: "Annotate",
         key: ACTION_KEYS.comment,
@@ -449,7 +452,7 @@ export function DiffPane(props: {
         run: () => startDraft("comment"),
       },
       {
-        id: "annotate.deletion",
+        id: "annotate.diff.deletion",
         title: "Suggest Deletion",
         category: "Annotate",
         key: ACTION_KEYS.deletion,
@@ -457,7 +460,7 @@ export function DiffPane(props: {
         run: () => startDraft("deletion"),
       },
       {
-        id: "annotate.insertion",
+        id: "annotate.diff.insertion",
         title: "Suggest Insertion",
         category: "Annotate",
         key: ACTION_KEYS.insertion,
@@ -508,7 +511,7 @@ export function DiffPane(props: {
   // find bar shows them in a small preview, the current one stronger.
   const find = findSession();
   cleanup(
-    bindCommands([
+    bind([
       {
         id: "find.inFile",
         title: "Find in File",

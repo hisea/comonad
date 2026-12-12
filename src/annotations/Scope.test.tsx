@@ -76,7 +76,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:toggle-annotations");
     await app.waitFor("id:annotations-panel");
     await app.waitFor("label:Annotations of main");
-    expect(app.texts()).toContain("2 pending");
+    await app.waitUntil(() => app.texts().includes("2 pending"), { timeout: 10_000 });
 
     // The agent's branch, browsed read-only from the same worktree, has its own set.
     await app.press("id:location-pill");
@@ -84,7 +84,7 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:location-branch:agent");
     await app.waitFor("id:branch-banner", { timeout: 15000 });
     await app.waitFor("label:Annotations of agent", { timeout: 5000 });
-    expect(app.texts()).toContain("1 pending");
+    await app.waitUntil(() => app.texts().includes("1 pending"), { timeout: 10_000 });
     expect(app.texts()).toContain("On the agent branch.");
     expect(app.texts()).not.toContain("On the main branch.");
 

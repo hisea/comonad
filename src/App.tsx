@@ -17,7 +17,7 @@ import {
   windowLayout,
   writeSidebarView,
 } from "./app/layout";
-import { Application, isAvailable, Menu, Window } from "nsh/desktop";
+import { Application, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
@@ -65,6 +65,16 @@ import {
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
+import { AppKeys } from "./keybindings/AppKeys";
+import { editorHasFocus } from "./editor/target";
+import { effectiveKey, hasEntry } from "./keybindings/model";
+import {
+  defaultKeybindingsText,
+  keybindings,
+  keybindingsFile,
+  keybindingsNotice,
+  loadKeybindings,
+} from "./keybindings/store";
 import { FileTree } from "./files/FileTree";
 import { QuickOpen } from "./search/QuickOpen";
 import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
@@ -78,7 +88,7 @@ import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { FolderMemory, folderNavigation } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
-import { loadZoom, zoomLevel, zoomNotice } from "./app/zoom";
+import { loadZoom, zoomIn, zoomLevel, zoomNotice } from "./app/zoom";
 import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
@@ -175,10 +185,24 @@ function openFolderInNewWindow(folder: string, branch?: string, compare = false)
 function defaultSettingsText(): string {
   const d = DEFAULT_SETTINGS;
   return JSON.stringify(
-    { version: 1, theme: d.theme, appearance: d.appearance, highlighter: d.highlighter, fonts: d.fonts },
+    {
+      version: 1,
+      theme: d.theme,
+      appearance: d.appearance,
+      highlighter: d.highlighter,
+      fonts: d.fonts,
+      autoIndent: d.autoIndent,
+      autoClose: d.autoClose,
+      keymap: d.keymap,
+    },
     null,
     2,
   ) + "\n";
+}
+
+/** The text a missing settings or keybindings file starts with, unsaved until the user saves it. */
+function seedFor(file: string): string {
+  return path.basename(file) === "keybindings.json" ? defaultKeybindingsText() : defaultSettingsText();
 }
 
 /**
@@ -197,7 +221,7 @@ function openSettingsFile(file: string): void {
     }
     const folder = openFolder();
     if (folder === null) return;
-    mainRequest.set({ folder, file, line: 0, column: 0, seed: defaultSettingsText() });
+    mainRequest.set({ folder, file, line: 0, column: 0, seed: seedFor(file) });
   })();
 }
 
@@ -283,6 +307,30 @@ const APP_COMMANDS: readonly AppCommand[] = [
   { id: "font.readingWidth", title: "Reading width", category: "Fonts", run: () => openSettings("fonts") },
   { id: "font.uiSize", title: "Interface font size", category: "Fonts", run: () => openSettings("fonts") },
   ...ZOOM_COMMANDS,
+  // The palette and zoom keys that came before the palette moved and the
+  // platform key for `=`: the same commands' older shortcuts, still bound and
+  // changeable, and gone once the main shortcut is changed.
+  {
+    id: "palette.commands.alias",
+    title: "Show All Commands (mod+k)",
+    category: "View",
+    hidden: true,
+    key: PALETTE_ALIAS_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    when: () => openFolder() === null && !hasEntry(keybindings(), "palette.commands"),
+    remember: false,
+    run: () => openPalette("commands"),
+  },
+  {
+    id: "zoom-in.shift",
+    title: "Zoom in (Command+Shift+=)",
+    category: "View",
+    hidden: true,
+    key: ZOOM_IN_SHIFT_KEY,
+    keyOptions: { when: "always", overFocused: true },
+    when: () => !hasEntry(keybindings(), "zoom-in"),
+    run: zoomIn,
+  },
 ];
 
 function EmptyState() {
@@ -1316,6 +1364,15 @@ function FolderView(props: {
         run: () => moveSwitcher(1),
       },
       {
+        id: "go.toLine",
+        title: "Go to Line…",
+        category: "Go",
+        key: "ctrl+g",
+        keyOptions: { when: "always", overFocused: true },
+        when: () => openFile() !== null && diffPath() === null,
+        run: () => openPalette("line"),
+      },
+      {
         id: "file.reveal",
         title: "Reveal Open File in Tree",
         category: "File",
@@ -1339,7 +1396,7 @@ function FolderView(props: {
         when: () => openFile() !== null,
         run: copyAbsolute,
       },
-    ]),
+    ], props.windowId),
   );
 
   // Command+K starts this window's chord: Command+K Z toggles its focus mode.
@@ -1354,10 +1411,29 @@ function FolderView(props: {
     chordTimer = setTimeout(() => {
       if (!untracked(paletteChord)) return;
       paletteChord.set(false);
+      // A changed or removed palette shortcut takes this fallback with it.
+      if (hasEntry(keybindings(), "palette.commands")) return;
       openPalette("commands", props.windowId);
     }, 500);
   };
-  cleanup(keymap.bind(PALETTE_ALIAS_KEY, startChord, { when: "always", overFocused: true }));
+  // The chord is a command of its own, so keybindings.json changes its key too.
+  cleanup(
+    bindCommands(
+      [
+        {
+          id: "palette.chord",
+          title: "Show All Commands (Command+K)",
+          category: "View",
+          hidden: true,
+          key: PALETTE_ALIAS_KEY,
+          keyOptions: { when: "always", overFocused: true },
+          remember: false,
+          run: startChord,
+        },
+      ],
+      props.windowId,
+    ),
+  );
   effect(() => {
     if (!paletteChord()) return;
     return keymap.bind(
@@ -1566,6 +1642,7 @@ function FolderView(props: {
           when={diffPath()}
           else={
             <CodeView
+              scope={props.windowId}
               session={activeSession()}
               root={branchRoot()}
               notes={notes}
@@ -1605,6 +1682,7 @@ function FolderView(props: {
                 <Each of={[key()]}>
                   {() => (
                     <DiffPane
+                      scope={props.windowId}
                       folder={branchRoot()}
                       git={git}
                       change={diffChange()!}
@@ -1717,6 +1795,11 @@ function FolderView(props: {
               closePalette();
               showFile(absoluteIn(branchRoot(), file), line === null ? {} : { line, source: true });
             }}
+            onGoToLine={(line, column) => {
+              const file = openFile();
+              if (!file) return;
+              showFile(file, { line, column: column ?? undefined, source: true, history: false });
+            }}
             onClose={closePalette}
           />
         )}
@@ -1726,22 +1809,10 @@ function FolderView(props: {
 }
 
 function App() {
-  cleanup(bindCommands(APP_COMMANDS));
-  // With no folder open there is no folder view to start the Command+K chord:
-  // Command+K alone still opens the palette there, as its former alias did.
-  cleanup(
-    keymap.bind(
-      {
-        [PALETTE_ALIAS_KEY]: () => {
-          if (openFolder() === null) openPalette("commands");
-        },
-        [ZOOM_IN_SHIFT_KEY]: () => void commands.run("zoom-in"),
-      },
-      { when: "always", overFocused: true },
-    ),
-  );
+  cleanup(bindCommands(APP_COMMANDS, null));
   return (
     <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
+      <AppKeys scope="main" />
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
           <Each of={[path()]}>
@@ -1759,7 +1830,7 @@ function App() {
         )}
       </If>
       <If when={!openFolder()}>
-        <If when={paletteRequest("main")}>{(request) => <QuickOpen request={request()} onClose={closePalette} />}</If>
+        <If when={paletteRequest("main")}>{(request) => <QuickOpen windowId="main" request={request()} onClose={closePalette} />}</If>
       </If>
       <If when={zoomNotice()}>
         {(level) => (
@@ -1797,6 +1868,18 @@ function App() {
           </View>
         )}
       </If>
+      <If when={keybindingsNotice() && !paletteRequest() && !settingsOpen()}>
+        {(notice) => (
+          <View class="absolute left-0 right-0 top-10 items-center">
+            <Text
+              testID="keybindings-invalid-notice"
+              class="rounded-md border border-border bg-popover px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground shadow-sm"
+            >
+              {notice()}
+            </Text>
+          </View>
+        )}
+      </If>
       <If when={settingsOpen()}>
         <Settings onOpenFile={openSettingsFile} />
       </If>
@@ -1813,6 +1896,7 @@ function App() {
 void (async () => {
   await openLaunchFolder(openHost);
   await loadSettings();
+  await loadKeybindings();
   void loadInstalledFonts();
 })();
 void loadZoom();
@@ -1821,26 +1905,56 @@ void loadSettingsPart();
 effect(() => setColorScheme(appearance()));
 effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));
 
-// The View menu: the same commands as the keys and the palette.
+// The Edit menu is the commands' Edit and Selection categories, and the View
+// menu is zoom; both follow the keys, including the user's changes.
 if (isAvailable) {
-  Menu.setApplicationMenu([
-    {
-      label: "View",
-      submenu: ZOOM_COMMANDS.map((command) => ({
+  effect(() => {
+    // The menu follows the window with the keyboard focus: its items run in
+    // that window's scope, and their enabled state is that window's.
+    const scope = focusedWindow()?.id ?? "main";
+    const list = commands.unique(scope);
+    const entries = keybindings();
+    // The item's enabled state is read here, so the menu follows an editor
+    // becoming editable or read-only and a selection changing.
+    const item = (command: AppCommand) => {
+      const key = effectiveKey(command, entries);
+      // An editor command's key is the code view's, not a native menu
+      // accelerator: while a field has the focus the menu must not take it.
+      const shortcut = command.scope !== "editor" || editorHasFocus(scope) ? (key ?? undefined) : undefined;
+      return {
         label: command.title,
-        shortcut: command.key ?? undefined,
+        shortcut,
+        // A field keeps its own editing keys: the menu is for the editor.
+        when: "auto" as const,
+        disabled: !(command.when?.() ?? true),
         // Through the registry, so a command picked here is remembered as recently run too.
-        onSelect: () => void commands.run(command.id),
+        onSelect: () => void commands.run(command.id, scope),
+      };
+    };
+    const items = {
+      edit: list.filter((command) => command.category === "Edit").map(item),
+      selection: list.filter((command) => command.category === "Selection").map(item),
+      view: ZOOM_COMMANDS.map((command) => ({
+        label: command.title,
+        shortcut: effectiveKey(command, entries) ?? undefined,
+        onSelect: () => void commands.run(command.id, scope),
       })),
-    },
-    {
-      label: "Help",
-      submenu: [
-        { label: "Third-party licenses", onSelect: openLicenses },
-        { label: "About Comonad", onSelect: openAbout },
-      ],
-    },
-  ]);
+    };
+    Menu.setApplicationMenu([
+      {
+        label: "Edit",
+        submenu: [...items.edit, ...(items.selection.length > 0 ? [{ type: "separator" as const }] : []), ...items.selection],
+      },
+      { label: "View", submenu: items.view },
+      {
+        label: "Help",
+        submenu: [
+          { label: "Third-party licenses", onSelect: openLicenses },
+          { label: "About Comonad", onSelect: openAbout },
+        ],
+      },
+    ]);
+  });
 }
 
 // Closing the window or quitting asks once about every file with unsaved changes.
@@ -1917,6 +2031,7 @@ mount(() => (
         >
           <View class="flex-1 text-(length:--text-base)">
             <DiagramEngineView />
+            <AppKeys scope={window().id} />
             <Each of={[window().folder()]}>
               {(folder) => (
                 <FolderView
