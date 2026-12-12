@@ -156,16 +156,6 @@ test("keybindings.json is followed while the app runs, and invalid JSON shows a 
     await app.keyboard.press("mod+plus");
     await app.wait(300);
     expect(app.storage().zoom).toBe("1");
-    // The older Command+Shift+= alias follows the command's own removal too.
-    await app.keyboard.press("mod+shift+plus");
-    await app.wait(300);
-    expect(app.storage().zoom).toBe("1");
-    // The palette's older mod+k alias follows the command's removal too.
-    await fs.writeFile(`${data}/keybindings.json`, JSON.stringify([{ command: "-palette.commands" }], null, 2) + "\n");
-    await app.wait(300);
-    await app.keyboard.press("mod+k");
-    await app.wait(300);
-    expect(app.shows("id:command-palette")).toBe(false);
   } finally {
     await removeCopy(folder);
     await removeCopy(data);
@@ -299,6 +289,35 @@ test("an editor shortcut does not reach the file while a field has the focus", a
     await app.keyboard.press("ctrl+alt+d");
     await app.wait(200);
     expect(app.value("id:code-editor")).toBe(before);
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("the palette and zoom aliases follow their commands' removals", async () => {
+  const folder = await copyFixture("keys-aliases");
+  const data = await tempData("keys-aliases-data");
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify([{ command: "-palette.commands" }, { command: "-zoom-in" }], null, 2) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    // Settings lists the removals: the file is loaded and the bindings follow it.
+    await openShortcuts(app);
+    await app.waitFor("id:keybinding-reset:palette.commands");
+    await app.waitFor("id:keybinding-reset:zoom-in");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    // The older mod+k palette key and Command+Shift+= zoom key are gone with
+    // the commands they stand for.
+    await app.keyboard.press("mod+k");
+    await app.wait(300);
+    expect(app.shows("id:command-palette")).toBe(false);
+    await app.keyboard.press("mod+shift+plus");
+    await app.wait(300);
+    expect(app.shows("id:zoom-notice")).toBe(false);
   } finally {
     await removeCopy(folder);
     await removeCopy(data);

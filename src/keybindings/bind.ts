@@ -8,6 +8,7 @@ import { keymap } from "nsh";
 import { aboutOpen } from "../app/AboutView";
 import { commands, type AppCommand } from "../app/commands";
 import { licensesOpen } from "../app/LicensesView";
+import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
 import { codeViewKeymap } from "../editor/baseKeymap";
 import { editorHasFocus, editorTarget } from "../editor/target";
@@ -144,6 +145,9 @@ export function bindAppKeys(scope: string): () => void {
           key,
           () => {
             for (const command of group) {
+              // A stale binding, or one made before an overlay opened: an
+              // editor command never reaches the file from outside the editor.
+              if (command.scope === "editor" && (!editorKeysActive(scope) || paletteRequest() !== null)) continue;
               if (commands.runCommand(command)) return;
             }
           },
