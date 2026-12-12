@@ -283,9 +283,21 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       const bom = shown.kind === "text" && shown.bom === true;
       let stats: { size: number; mtimeMs: number };
       try {
-        stats = await fs.stat(path);
-        // A move just made: the new path holds the same text, and was not read yet.
-        if (seen === null ? !relocated : signature(stats) !== seen) return { kind: "conflict" };
+        if (relocated) {
+          // A move just made: the destination must still hold the text the
+          // edits began from, or another program changed it before the next
+          // poll. The read's own size and mtime are what the writer checks,
+          // so a change during the read is a conflict rather than overwritten.
+          const moved = await readFileContent(path);
+          if (moved.kind !== "text" || moved.text !== base) return { kind: "conflict" };
+          stats = { size: moved.size ?? 0, mtimeMs: moved.mtimeMs ?? 0 };
+          if (stats.size === 0 && stats.mtimeMs === 0) return { kind: "conflict" };
+          seen = signature(stats);
+          relocated = false;
+        } else {
+          stats = await fs.stat(path);
+          if (seen === null || signature(stats) !== seen) return { kind: "conflict" };
+        }
       } catch (e) {
         if (isMissing(e)) return { kind: "conflict" };
         return { kind: "error", message: messageOf(e) };

@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
-import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
+import { Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import fs from "fs/promises";
@@ -8,6 +8,8 @@ import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import { FileIcon } from "./FileIcon";
 import { treeHasFocus } from "./treeFocus";
+import { settingsOpen } from "../app/settings";
+import { editorHasFocus } from "../editor/target";
 import { STATE_CLASS } from "./fileState";
 import {
   copyName,
@@ -102,6 +104,8 @@ export function FileTree(props: {
   list?: (dir: string) => Promise<Listing>;
   /** Whether the tree follows the disk (default true; a branch's tree cannot move). */
   watch?: boolean;
+  /** The window whose code view focus keeps the explorer keys quiet. */
+  scope?: string;
   /** A palette command's ask to name a new entry or rename one. */
   request?: TreeRequest | null;
   /** Counts the app's file operations, so the tree reads the disk again at once. */
@@ -126,6 +130,7 @@ export function FileTree(props: {
   const dragging = signal(false);
   const notice = signal<string | null>(null);
   const rows = new Map<string, { ref: ViewRef; folder: boolean }>();
+  let tree: TreeRef | null = null;
   const folders = new Set<string>();
   const watcher = `tree-${Date.now()}-${nextWatcher++}`;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,7 +283,11 @@ export function FileTree(props: {
     });
   };
 
-  const cancelEditing = () => editing.set(null);
+  const cancelEditing = () => {
+    editing.set(null);
+    tree?.focus();
+    treeHasFocus.set(true);
+  };
 
   const targetOf = (editing: Editing): string =>
     editing.kind === "rename"
@@ -297,7 +306,7 @@ export function FileTree(props: {
     }
     const target = targetOf(current);
     if (current.kind === "rename" && current.path === target) {
-      editing.set(null);
+      cancelEditing();
       return;
     }
     let exists = false;
@@ -406,6 +415,15 @@ export function FileTree(props: {
     return { id: real, label: path.basename(real), depth: 0, folder: folders.has(real), disabled: false };
   };
 
+  /** Whether the explorer keys are the tree's now: it has the focus and no other view has taken it. */
+  const treeKeysActive = (): boolean => {
+    const tree = treeHasFocus();
+    const settings = settingsOpen();
+    const editor = editorHasFocus(props.scope ?? "main");
+    const busy = editing() !== null;
+    return tree && !settings && !editor && !busy && props.watch !== false;
+  };
+
   const beginNewSelected = (kind: "new-file" | "new-folder") => {
     const id = selected();
     const folder = id && folders.has(id) ? id : id ? path.dirname(id) : props.root;
@@ -413,20 +431,28 @@ export function FileTree(props: {
   };
 
   const beginRenameSelected = () => {
+    if (!treeKeysActive()) return;
     const id = selected();
     if (id && id !== props.root && !id.startsWith(NEW)) beginRename(id);
   };
 
   const deleteSelected = () => {
+    if (!treeKeysActive()) return;
     const item = selectedItem();
     if (item) void remove(item);
   };
+
+  // Another view taking the keyboard focus ends the tree's explorer keys,
+  // even before its own focus events reach the wrapper.
+  effect(() => {
+    if (editorHasFocus(props.scope ?? "main") || settingsOpen()) treeHasFocus.set(false);
+  });
 
   // The keys of VS Code's explorer. A focused editor or input keeps its own
   // (when: "notEditing"); overFocused puts Return, F2 and Delete before the
   // tree's own Return action.
   effect(() => {
-    if (editing() || props.watch === false) return;
+    if (!treeKeysActive()) return;
     return keymap.bind(
       {
         f2: () => {
@@ -456,7 +482,7 @@ export function FileTree(props: {
 
   // The tree owns mod+z while it has the focus; a file view leaves it alone then.
   effect(() => {
-    if (!treeHasFocus() || editing() || props.watch === false) return;
+    if (!treeKeysActive()) return;
     return keymap.bind("mod+z", () => void undo(), { when: "notEditing", overFocused: true });
   });
 
@@ -587,8 +613,8 @@ export function FileTree(props: {
         }}
         onPressDown={(e) => {
           if (id.endsWith(CUT) || id.startsWith(NEW) || props.watch === false) return;
-          // A press, and a dialog's focus coming back to a row it was on, makes
-          // the tree the place the explorer keys act on.
+          // A press makes the tree the place the explorer keys act on.
+          tree?.focus();
           treeHasFocus.set(true);
           rowPressedAt = Date.now();
           drag = { item: { ...item, id }, start: e.pagePosition };
@@ -609,6 +635,8 @@ export function FileTree(props: {
           hoverOver(id, item.folder);
         }}
         onContextMenu={(e) => {
+          tree?.focus();
+          treeHasFocus.set(true);
           rowContextAt = Date.now();
           openMenu({ ...item, id }, e.pagePosition);
         }}
@@ -789,6 +817,7 @@ export function FileTree(props: {
         }
       }}
       onMouseUp={(e) => {
+        tree?.focus();
         treeHasFocus.set(true);
         void drop(e);
       }}
@@ -821,6 +850,7 @@ export function FileTree(props: {
       }}
     >
       <Tree
+        ref={(ref) => (tree = ref)}
         testID="file-tree"
         accessibilityLabel="Files"
         class="flex-1"
@@ -842,6 +872,7 @@ export function FileTree(props: {
         onAction={(e) => {
           // Return on a file renames it on macOS. (A double press reports it
           // too, right after the press that selected the row.)
+          if (!treeKeysActive()) return;
           const id = e.id;
           if (platform.os !== "macos" || Date.now() - rowPressedAt < 300) return;
           if (!id || folders.has(id) || id.endsWith(CUT) || id.startsWith(NEW) || id.startsWith(RENAME)) return;

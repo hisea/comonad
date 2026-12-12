@@ -1847,6 +1847,7 @@ function FolderView(props: {
                         : undefined
                     }
                     watch={browsing() === null}
+                    scope={props.windowId}
                     onListing={browsing() ? undefined : (dir, listing) => files.syncListing(dir, listing)}
                     request={treeRequest()}
                     revision={treeRevision()}

@@ -38,6 +38,7 @@ import {
   type HighlightSession,
 } from "./highlight";
 import type { FileSession } from "../files/session";
+import { treeHasFocus } from "../files/treeFocus";
 import { highlighter, activeThemeId, autoClose, autoIndent } from "../app/settings";
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
@@ -966,7 +967,7 @@ function FileView(props: {
           category: "Edit",
           key: "mod+z",
           keyOptions: { when: "always", overFocused: true },
-          when: () => s.editable() && !find.open(),
+          when: () => s.editable() && !find.open() && !treeHasFocus(),
           run: () => {
             s.undo();
           },

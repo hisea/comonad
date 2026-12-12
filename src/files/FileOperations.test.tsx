@@ -474,3 +474,39 @@ test("mod+z in the tree undoes a new file, a duplicate and a rename", async () =
     await removeCopy(data);
   }
 });
+
+test("the explorer keys do nothing when another view has the focus", async () => {
+  const folder = await copyFixture("tree-unfocused");
+  const data = await dataDir("tree-unfocused-data");
+  await fs.writeFile(`${folder}/notes.txt`, NOTES);
+  const app = await start(folder, data);
+  try {
+    await openFile(app, "notes.txt");
+    await app.press("id:tree-row:notes.txt");
+
+    // Settings is not a place for the explorer's keys.
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.keyboard.press("mod+backspace");
+    await app.wait(200);
+    expect(app.dialogs()).toEqual([]);
+    await app.keyboard.press("enter");
+    await app.wait(200);
+    expect(app.shows("id:tree-name-input")).toBe(false);
+    await app.keyboard.press("shift+f10");
+    await app.wait(200);
+    expect(app.menu()).toBe(null);
+
+    // Back in the tree, the keys work again.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    await app.press("id:tree-row:notes.txt");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:tree-name-input");
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
