@@ -28,8 +28,18 @@ function readBudget(value: unknown): number | null {
 }
 
 const budget = readBudget(host.params?.switchBudgetMs);
+const restoreDelay = readBudget(host.params?.restoreDelayMs);
 let running: Running | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
+
+/**
+ * Waits before a switch's restored file is asked for, when a test's params say
+ * so (`restoreDelayMs`): the time in which the reader can choose something else.
+ */
+export function holdRestore(): Promise<void> {
+  if (restoreDelay === null) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, restoreDelay));
+}
 
 /** Whether a test asked for the switch to be held to its budget. */
 export function switchMeasured(): boolean {

@@ -123,7 +123,7 @@ import {
   rememberChanges,
   rememberRepository,
 } from "./app/folderCache";
-import { cancelSwitch, measureSwitch, switchSettled } from "./app/switchTiming";
+import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
 
 // A file the system, a link or the command line asked the main window to
@@ -1074,10 +1074,10 @@ function FolderView(props: {
       } catch {
         isFile = false;
       }
+      await holdRestore();
       // A file opened here while the disk answered is the newer choice.
       if (!isFile || !props.trail.awaitingFile(worktree.path)) return;
-      props.trail.update(worktree.path, target, line);
-      props.onRequest({ folder: worktree.path, file: target, line, column: 0 });
+      props.onRequest({ folder: worktree.path, file: target, line, column: 0, restore: true });
     });
   };
 
@@ -1165,6 +1165,11 @@ function FolderView(props: {
     // starts them leaves the editor without its text.
     setTimeout(() => {
       if (disposed || props.request() !== request) return;
+      // A file, a diff or a branch chosen while the disk answered is newer.
+      if (request.restore && (openFile() !== null || diffPath() !== null || browsing() !== null)) {
+        props.onRequest(null);
+        return;
+      }
       if (request.branch) {
         void (async () => {
           const result = repository() ?? (await readRepository(props.path));
