@@ -49,6 +49,7 @@ import {
 } from "./app/commands";
 import { closePalette, openPalette, paletteRequest } from "./app/palette";
 import { AppKeys } from "./keybindings/AppKeys";
+import { editorHasFocus } from "./editor/target";
 import { effectiveKey, hasEntry } from "./keybindings/model";
 import {
   defaultKeybindingsText,
@@ -1677,9 +1678,12 @@ if (isAvailable) {
     // becoming editable or read-only and a selection changing.
     const item = (command: AppCommand) => {
       const key = effectiveKey(command, entries);
+      // An editor command's key is the code view's, not a native menu
+      // accelerator: while a field has the focus the menu must not take it.
+      const shortcut = command.scope !== "editor" || editorHasFocus("main") ? (key ?? undefined) : undefined;
       return {
         label: command.title,
-        shortcut: key ?? undefined,
+        shortcut,
         // A field keeps its own editing keys: the menu is for the editor.
         when: "auto" as const,
         disabled: !(command.when?.() ?? true),

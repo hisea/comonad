@@ -72,3 +72,22 @@ test("every command id is unique where the UI and the keys see the commands", ()
   expect(new Set(ids).size).toBe(ids.length);
   expect(unique.find((c) => c.id === "a")?.title).toBe("Alpha Again");
 });
+
+test("each window sees its own commands, and every window sees the app's", () => {
+  const registry = new CommandRegistry();
+  registry.register([command("shared", "Shared")], null);
+  registry.register([command("file.save", "Save Main")], "main");
+  registry.register([command("file.save", "Save Extra")], "extra");
+  // The global command is in both windows, and one window's commands never
+  // replace the other's.
+  expect(registry.unique("main").map((c) => `${c.id}:${c.title}`)).toEqual([
+    "shared:Shared",
+    "file.save:Save Main",
+  ]);
+  expect(registry.unique("extra").map((c) => `${c.id}:${c.title}`)).toEqual([
+    "shared:Shared",
+    "file.save:Save Extra",
+  ]);
+  // Settings lists each id once across the windows.
+  expect(registry.every().map((c) => c.title)).toEqual(["Shared", "Save Extra"]);
+});

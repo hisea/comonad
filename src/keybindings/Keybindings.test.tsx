@@ -156,6 +156,16 @@ test("keybindings.json is followed while the app runs, and invalid JSON shows a 
     await app.keyboard.press("mod+plus");
     await app.wait(300);
     expect(app.storage().zoom).toBe("1");
+    // The older Command+Shift+= alias follows the command's own removal too.
+    await app.keyboard.press("mod+shift+plus");
+    await app.wait(300);
+    expect(app.storage().zoom).toBe("1");
+    // The palette's older mod+k alias follows the command's removal too.
+    await fs.writeFile(`${data}/keybindings.json`, JSON.stringify([{ command: "-palette.commands" }], null, 2) + "\n");
+    await app.wait(300);
+    await app.keyboard.press("mod+k");
+    await app.wait(300);
+    expect(app.shows("id:command-palette")).toBe(false);
   } finally {
     await removeCopy(folder);
     await removeCopy(data);
@@ -225,6 +235,70 @@ test("Open keybindings.json shows the file as unsaved defaults when it does not 
     await app.waitFor("id:code-editor");
     await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("[]"));
     await expect(fs.readFile(`${data}/keybindings.json`, "utf8")).rejects.toThrow();
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("a removed editor shortcut consumes the Editor's own key, and a rebound one takes the new key", async () => {
+  const folder = await copyFixture("keys-editor-remove");
+  const data = await tempData("keys-editor-remove-data");
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify(
+      [
+        { command: "-editor.toggleComment" },
+        { key: "ctrl+alt+k", command: "editor.toggleComment" },
+      ],
+      null,
+      2,
+    ) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    await app.press("text:src");
+    await app.waitFor("text:main.rs");
+    await app.press("text:main.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
+    const before = app.value("id:code-editor") ?? "";
+    // The default key is gone, although nsh's Editor binds it itself.
+    await app.keyboard.press("mod+/");
+    await app.wait(200);
+    expect(app.value("id:code-editor")).toBe(before);
+    // The new key runs the command (the fixture's first line starts commented).
+    await app.keyboard.press("ctrl+alt+k");
+    await app.waitUntil(() => (app.value("id:code-editor") ?? "").startsWith("A small Rust"));
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("an editor shortcut does not reach the file while a field has the focus", async () => {
+  const folder = await copyFixture("keys-editor-focus");
+  const data = await tempData("keys-editor-focus-data");
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify([{ key: "ctrl+alt+d", command: "editor.duplicateLinesDown" }], null, 2) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    await app.press("text:src");
+    await app.waitFor("text:main.rs");
+    await app.press("text:main.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-edit");
+    await app.waitFor("text:Editing");
+    const before = app.value("id:code-editor") ?? "";
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-bar");
+    // Find's field has the focus now: the editor's shortcut must not edit.
+    await app.keyboard.press("ctrl+alt+d");
+    await app.wait(200);
+    expect(app.value("id:code-editor")).toBe(before);
   } finally {
     await removeCopy(folder);
     await removeCopy(data);

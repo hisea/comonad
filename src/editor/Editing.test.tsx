@@ -101,6 +101,10 @@ test("editor commands are in the palette, editing ones only when the text is edi
     await app.type("id:quick-input", "Delete Line");
     await app.wait(80);
     expect(app.shows("id:command:editor.deleteLine")).toBe(false);
+    // Paragraph movement moves the caret: it works in a read-only view.
+    await app.clear("id:quick-input");
+    await app.type("id:quick-input", ">Move Paragraph Up");
+    await app.waitFor("id:command:editor.moveParagraphUp");
     await app.keyboard.press("escape");
     await app.waitFor("id:command-palette", { state: "gone" });
 

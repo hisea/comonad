@@ -314,6 +314,11 @@ function TextView(props: {
   effect(() => {
     if (draft() !== null || editing() !== null) setEditorFocus(props.scope, false);
   });
+  // Find's field is an input over the code too: the editor's keys are off as
+  // soon as the bar opens, before its field takes the focus.
+  effect(() => {
+    if (props.find.open()) setEditorFocus(props.scope, false);
+  });
 
   // An annotation without a block of its own gets one while the caret touches it, or when it is revealed.
   const open = computed(() => {
