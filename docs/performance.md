@@ -127,12 +127,12 @@ folder view and the picker). After: `src/git/Switch.test.tsx`, whose own
 
 | | Before | After |
 |---|---|---|
-| Location picker: click to rows | 0.30–0.38 s | 0.23 s, the counts a moment later |
+| Location picker: click to rows | 0.30–0.38 s | 0.23–0.31 s, the counts a moment later |
 | "Agent worktrees": collapse and expand | 0.30 + 0.21 s, 490–549 mount items each | 0.45 s for both, 85–130 mount items each |
-| Click a worktree: the step, to the new folder's tree | 0.48–0.52 s | 0.43 s (the settle included) |
-| The click handler itself | 2 ms, after the waits above | 1.2–1.4 ms |
+| Click a worktree: the step, to the new folder's tree | 0.48–0.52 s | 0.43–0.49 s (the settle included) |
+| What the click waited for before the folder was set | a `stat`, the unsaved answer, then the folder's recent files with up to 120 stats | the unsaved answer alone: 1.2–1.4 ms |
 | Worktree list and refs (`overview`) | 0.45–0.54 s (`git status` × 6) | 25–36 ms cold, 17 ms reused |
-| Longest main-thread task during the switch | 20–31 ms | 2–11 ms |
+| Longest main-thread task during the switch | 20–31 ms | 2–10 ms |
 | Worst turn in the whole host run | 31 ms | 12–14 ms |
 
 The switch's budgets are tests: the app holds the click handler to 16 ms and
