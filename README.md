@@ -14,7 +14,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 
 ## What it does
 
-- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Backlinks or Annotations, one at a time, chosen by the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
+- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Outline, Backlinks or Annotations, one at a time, chosen by the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and the folder's name, with the full path, worktree and commit in its tooltip; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
 - **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode.
@@ -32,6 +32,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
   ticks a task, a pasted address over a selection becomes a link, and Tab formats a table as it
   moves between cells. Every one is an unsaved edit, as typing is; the disk is still the source of
   truth and saving is by hand.
+- **Read code by its structure**: an Outline panel, Go to Symbol in the file and in the folder, Go to Definition and Find References by name, syntax-aware selection, folding and a sticky header, from tree-sitter grammars. No language server is run: see [Code structure](#code-structure).
 - **Review changes**: see what changed since the last commit, file by file.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
@@ -55,7 +56,7 @@ Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` ho
 opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
 reading, disk sync and editing, `src/code/` the code view and find, `src/editor/` the editor's
 commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part,
-`src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
+`src/structure/` the outline, symbol palettes, navigation and sticky header, `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
 changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
 `src/search/` Quick Open, the fuzzy matcher and search. The file icon set's table is
 `src/files/comonadIconData.ts`, its SVG sources are in `src/files/comonad-icons/` (written by
@@ -167,6 +168,35 @@ reading and interface fonts), `autoIndent`, `autoClose`, `keymap` (the base keym
 written at once. An unreadable or invalid file falls back to the defaults with a quiet notice
 and is left untouched until the user changes a setting; editing the file by hand reloads the
 page, and a file that no longer parses shows the notice until a setting is changed.
+
+## Code structure
+
+Files are parsed with [tree-sitter](https://tree-sitter.github.io/) in
+`ext/comonad-native/src/structure/`, off the UI thread and incrementally as the text is edited.
+Rust, TypeScript and TSX, JavaScript and JSX, Python, Go, Java, C, C++, C#, Ruby, Swift, Kotlin,
+PHP, Lua, JSON, YAML, TOML, Markdown, HTML, CSS and shell scripts have grammars; the language is
+detected as the highlighter detects it. A file of another language, or over 4 MiB, has no
+structure features.
+
+- **Outline**: a sidebar view (toolbar, or "Show Outline" in the palette) of the file's symbols as
+  a tree, or of a Markdown file's headings. It follows the caret and has a filter; a press goes
+  there.
+- **Go to Symbol in File** (`cmd+shift+O` / `ctrl+shift+O`) and **in Folder** (`cmd+T` /
+  `ctrl+T`), matched fuzzily. The folder's index is built in the background, follows files as they
+  change, respects `.gitignore`, and leaves out files over 1 MiB and `node_modules`. While a
+  branch is browsed it is read from the branch's git objects.
+- **Go to Definition** (`F12`, or Mod-click) and **Find References** (`shift+F12`) are **by name**,
+  not by type: local names resolve within their scopes first, then the folder's symbols, ranking
+  the same file, imported files and the same folder first. One result is jumped to; several are
+  listed. A name shared by unrelated definitions lists them all. They work in read-only views.
+- **Selection**: Expand and Shrink Selection go by syntax node. "Go to Parent / Next Sibling /
+  Previous Sibling / First Child Node" and "Select Enclosing Function / Class" are in the palette,
+  without default keys. Folding ranges come from the tree too.
+- **Sticky header**: the first lines of the enclosing scopes stay at the top of the code view; a
+  press goes there. On by default, with a switch in Settings' Code part.
+
+On Linux and Windows `ctrl+T` is Go to Symbol in Folder, so Transpose Characters has its default
+key on macOS only.
 
 ## Editing and shortcuts
 

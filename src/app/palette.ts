@@ -3,7 +3,12 @@
 
 import { signal } from "nsh";
 
-export type PaletteMode = "files" | "commands" | "themes" | "line";
+export type PaletteMode = "files" | "commands" | "themes" | "line" | "symbols" | "folderSymbols" | "locations";
+
+/** The modes the structure palette draws: symbols, and lists of places. */
+export function isStructureMode(mode: PaletteMode): boolean {
+  return mode === "symbols" || mode === "folderSymbols" || mode === "locations";
+}
 
 /** What the palette was last asked to show; `n` counts the asks, so asking again resets it. */
 export interface PaletteRequest {

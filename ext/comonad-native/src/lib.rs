@@ -25,6 +25,7 @@ pub mod quick_open;
 pub mod replace;
 pub mod scope;
 pub mod search;
+pub mod structure;
 pub mod themes;
 pub mod tree_watch;
 pub mod vault;
@@ -56,7 +57,9 @@ fn native(registry: &mut Registry) {
         .module::<git::GitRepo>()
         .module::<picker::Picker>()
         .module::<tree_watch::Tree>()
-        .module::<vault::Vault>();
+        .module::<vault::Vault>()
+        .module::<structure::session::Structure>()
+        .module::<structure::index::SymbolIndex>();
 }
 
 /// The MCP server's answers, for the app's tests: `nsh test` runs TSX tests

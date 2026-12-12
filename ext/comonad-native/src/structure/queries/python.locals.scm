@@ -1,0 +1,11 @@
+[(module) (function_definition) (lambda) (list_comprehension) (generator_expression) (dictionary_comprehension) (set_comprehension)] @scope
+(parameters (identifier) @local)
+(lambda_parameters (identifier) @local)
+(default_parameter name: (identifier) @local)
+(typed_parameter (identifier) @local)
+(typed_default_parameter name: (identifier) @local)
+(assignment left: (_) @local)
+(for_statement left: (_) @local)
+(for_in_clause left: (_) @local)
+(as_pattern alias: (as_pattern_target) @local)
+(aliased_import alias: (identifier) @local)

@@ -26,8 +26,7 @@ export interface SidebarViewDef {
 export const SIDEBAR_VIEWS: readonly SidebarViewDef[] = [
   { id: "changes", title: "Changes", icon: "file-diff", commandId: "changes.show", toggleTestID: "toggle-changes", key: "mod+shift+g", available: () => true },
   { id: "search", title: "Search", icon: "search", commandId: "search.files", toggleTestID: "toggle-search", key: "mod+shift+f", available: () => true },
-  // The tree-sitter task adds the Outline view; until it does, it is not shown.
-  { id: "outline", title: "Outline", icon: "list-tree", commandId: "outline.show", toggleTestID: "toggle-outline", available: () => false },
+  { id: "outline", title: "Outline", icon: "list-tree", commandId: "outline.show", toggleTestID: "toggle-outline", available: () => true },
   { id: "backlinks", title: "Backlinks", icon: "link-2", commandId: "backlinks.show", toggleTestID: "toggle-backlinks", key: "mod+shift+l", available: () => true },
   { id: "annotations", title: "Annotations", icon: "message-square", commandId: "annotations.show", toggleTestID: "toggle-annotations", key: "mod+shift+a", available: () => true },
 ];

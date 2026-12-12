@@ -6,7 +6,7 @@
       "name": "Lucide",
       "source": "https://github.com/lucide-icons/lucide",
       "texts": [
-        144
+        154
       ],
       "version": "1.90.0"
     },
@@ -16,7 +16,7 @@
       "name": "material-icon-theme",
       "source": "https://github.com/material-extensions/vscode-material-icon-theme",
       "texts": [
-        143
+        153
       ],
       "version": "5.40.0"
     },
@@ -26,7 +26,7 @@
       "name": "mermaid",
       "source": "https://github.com/mermaid-js/mermaid",
       "texts": [
-        142
+        152
       ],
       "version": "12.3.0"
     },
@@ -36,7 +36,7 @@
       "name": "Newsreader",
       "source": "https://github.com/productiontype/Newsreader",
       "texts": [
-        139
+        149
       ],
       "version": "26"
     },
@@ -1815,6 +1815,17 @@
     {
       "kind": "crate",
       "license": "MIT OR Apache-2.0",
+      "name": "streaming-iterator",
+      "source": "https://crates.io/crates/streaming-iterator/0.1.9",
+      "texts": [
+        10,
+        114
+      ],
+      "version": "0.1.9"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT OR Apache-2.0",
       "name": "syn",
       "source": "https://crates.io/crates/syn/2.0.119",
       "texts": [
@@ -1840,7 +1851,7 @@
       "name": "synstructure",
       "source": "https://crates.io/crates/synstructure/0.14.0",
       "texts": [
-        114
+        115
       ],
       "version": "0.14.0"
     },
@@ -1871,7 +1882,7 @@
       "source": "https://crates.io/crates/tinyvec/1.13.3",
       "texts": [
         39,
-        115,
+        116,
         28
       ],
       "version": "1.13.3"
@@ -1882,7 +1893,7 @@
       "name": "tokio",
       "source": "https://crates.io/crates/tokio/1.54.1",
       "texts": [
-        116
+        117
       ],
       "version": "1.54.1"
     },
@@ -1892,7 +1903,7 @@
       "name": "tokio-macros",
       "source": "https://crates.io/crates/tokio-macros/2.7.2",
       "texts": [
-        117
+        118
       ],
       "version": "2.7.2"
     },
@@ -1946,9 +1957,239 @@
       "name": "trash",
       "source": "https://crates.io/crates/trash/5.4.0",
       "texts": [
-        118
+        119
       ],
       "version": "5.4.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter",
+      "source": "https://crates.io/crates/tree-sitter/0.27.2",
+      "texts": [
+        120
+      ],
+      "version": "0.27.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-bash",
+      "source": "https://crates.io/crates/tree-sitter-bash/0.25.1",
+      "texts": [
+        121
+      ],
+      "version": "0.25.1"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-c",
+      "source": "https://crates.io/crates/tree-sitter-c/0.24.2",
+      "texts": [
+        122
+      ],
+      "version": "0.24.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-c-sharp",
+      "source": "https://crates.io/crates/tree-sitter-c-sharp/0.24.0",
+      "texts": [
+        123
+      ],
+      "version": "0.24.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-cpp",
+      "source": "https://crates.io/crates/tree-sitter-cpp/0.23.4",
+      "texts": [
+        2
+      ],
+      "version": "0.23.4"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-css",
+      "source": "https://crates.io/crates/tree-sitter-css/0.25.0",
+      "texts": [
+        120
+      ],
+      "version": "0.25.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-go",
+      "source": "https://crates.io/crates/tree-sitter-go/0.25.0",
+      "texts": [
+        122
+      ],
+      "version": "0.25.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-html",
+      "source": "https://crates.io/crates/tree-sitter-html/0.23.2",
+      "texts": [
+        2
+      ],
+      "version": "0.23.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-java",
+      "source": "https://crates.io/crates/tree-sitter-java/0.23.5",
+      "texts": [
+        2
+      ],
+      "version": "0.23.5"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-javascript",
+      "source": "https://crates.io/crates/tree-sitter-javascript/0.25.0",
+      "texts": [
+        122
+      ],
+      "version": "0.25.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-json",
+      "source": "https://crates.io/crates/tree-sitter-json/0.24.8",
+      "texts": [
+        2
+      ],
+      "version": "0.24.8"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-kotlin-ng",
+      "source": "https://crates.io/crates/tree-sitter-kotlin-ng/1.1.0",
+      "texts": [
+        2
+      ],
+      "version": "1.1.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-language",
+      "source": "https://crates.io/crates/tree-sitter-language/0.1.9",
+      "texts": [
+        120
+      ],
+      "version": "0.1.9"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-lua",
+      "source": "https://crates.io/crates/tree-sitter-lua/0.5.0",
+      "texts": [
+        2
+      ],
+      "version": "0.5.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-md",
+      "source": "https://crates.io/crates/tree-sitter-md/0.5.4",
+      "texts": [
+        2
+      ],
+      "version": "0.5.4"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-php",
+      "source": "https://crates.io/crates/tree-sitter-php/0.25.2",
+      "texts": [
+        124
+      ],
+      "version": "0.25.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-python",
+      "source": "https://crates.io/crates/tree-sitter-python/0.25.0",
+      "texts": [
+        125
+      ],
+      "version": "0.25.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-ruby",
+      "source": "https://crates.io/crates/tree-sitter-ruby/0.23.1",
+      "texts": [
+        2
+      ],
+      "version": "0.23.1"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-rust",
+      "source": "https://crates.io/crates/tree-sitter-rust/0.24.2",
+      "texts": [
+        126
+      ],
+      "version": "0.24.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-swift",
+      "source": "https://crates.io/crates/tree-sitter-swift/0.7.4",
+      "texts": [
+        127
+      ],
+      "version": "0.7.4"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-toml-ng",
+      "source": "https://crates.io/crates/tree-sitter-toml-ng/0.7.0",
+      "texts": [
+        2
+      ],
+      "version": "0.7.0"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-typescript",
+      "source": "https://crates.io/crates/tree-sitter-typescript/0.23.2",
+      "texts": [
+        2
+      ],
+      "version": "0.23.2"
+    },
+    {
+      "kind": "crate",
+      "license": "MIT",
+      "name": "tree-sitter-yaml",
+      "source": "https://crates.io/crates/tree-sitter-yaml/0.7.2",
+      "texts": [
+        128
+      ],
+      "version": "0.7.2"
     },
     {
       "kind": "crate",
@@ -1956,8 +2197,8 @@
       "name": "triomphe",
       "source": "https://crates.io/crates/triomphe/0.1.17",
       "texts": [
-        119,
-        120
+        129,
+        130
       ],
       "version": "0.1.17"
     },
@@ -1967,9 +2208,9 @@
       "name": "typenum",
       "source": "https://crates.io/crates/typenum/1.20.1",
       "texts": [
-        121,
-        122,
-        123
+        131,
+        132,
+        133
       ],
       "version": "1.20.1"
     },
@@ -1981,7 +2222,7 @@
       "texts": [
         73,
         2,
-        124
+        134
       ],
       "version": "1.0.27"
     },
@@ -1991,7 +2232,7 @@
       "name": "unicode-linebreak",
       "source": "https://crates.io/crates/unicode-linebreak/0.1.5",
       "texts": [
-        125
+        135
       ],
       "version": "0.1.5"
     },
@@ -2002,8 +2243,8 @@
       "source": "https://crates.io/crates/unicode-properties/0.1.5",
       "texts": [
         6,
-        126,
-        127
+        136,
+        137
       ],
       "version": "0.1.5"
     },
@@ -2014,7 +2255,7 @@
       "source": "https://crates.io/crates/unicode-segmentation/1.14.0",
       "texts": [
         6,
-        126
+        136
       ],
       "version": "1.14.0"
     },
@@ -2025,7 +2266,7 @@
       "source": "https://crates.io/crates/unicode-width/0.2.3",
       "texts": [
         6,
-        126
+        136
       ],
       "version": "0.2.3"
     },
@@ -2046,7 +2287,7 @@
       "name": "urlencoding",
       "source": "https://crates.io/crates/urlencoding/2.1.3",
       "texts": [
-        128
+        138
       ],
       "version": "2.1.3"
     },
@@ -2079,7 +2320,7 @@
       "source": "https://crates.io/crates/version_check/0.9.5",
       "texts": [
         6,
-        129
+        139
       ],
       "version": "0.9.5"
     },
@@ -2123,8 +2364,8 @@
       "name": "windows",
       "source": "https://crates.io/crates/windows/0.62.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.62.2"
     },
@@ -2134,8 +2375,8 @@
       "name": "windows-collections",
       "source": "https://crates.io/crates/windows-collections/0.3.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.3.2"
     },
@@ -2145,8 +2386,8 @@
       "name": "windows-core",
       "source": "https://crates.io/crates/windows-core/0.62.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.62.2"
     },
@@ -2156,8 +2397,8 @@
       "name": "windows-future",
       "source": "https://crates.io/crates/windows-future/0.3.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.3.2"
     },
@@ -2167,8 +2408,8 @@
       "name": "windows-implement",
       "source": "https://crates.io/crates/windows-implement/0.60.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.60.2"
     },
@@ -2178,8 +2419,8 @@
       "name": "windows-interface",
       "source": "https://crates.io/crates/windows-interface/0.59.3",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.59.3"
     },
@@ -2189,8 +2430,8 @@
       "name": "windows-link",
       "source": "https://crates.io/crates/windows-link/0.101.0",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.101.0"
     },
@@ -2200,8 +2441,8 @@
       "name": "windows-link",
       "source": "https://crates.io/crates/windows-link/0.2.1",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.2.1"
     },
@@ -2211,8 +2452,8 @@
       "name": "windows-numerics",
       "source": "https://crates.io/crates/windows-numerics/0.3.1",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.3.1"
     },
@@ -2222,8 +2463,8 @@
       "name": "windows-result",
       "source": "https://crates.io/crates/windows-result/0.4.1",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.4.1"
     },
@@ -2233,8 +2474,8 @@
       "name": "windows-strings",
       "source": "https://crates.io/crates/windows-strings/0.5.1",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.5.1"
     },
@@ -2244,8 +2485,8 @@
       "name": "windows-sys",
       "source": "https://crates.io/crates/windows-sys/0.101.0",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.101.0"
     },
@@ -2255,8 +2496,8 @@
       "name": "windows-sys",
       "source": "https://crates.io/crates/windows-sys/0.61.2",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.61.2"
     },
@@ -2266,8 +2507,8 @@
       "name": "windows-threading",
       "source": "https://crates.io/crates/windows-threading/0.2.1",
       "texts": [
-        130,
-        131
+        140,
+        141
       ],
       "version": "0.2.1"
     },
@@ -2277,7 +2518,7 @@
       "name": "winnow",
       "source": "https://crates.io/crates/winnow/0.7.15",
       "texts": [
-        132
+        142
       ],
       "version": "0.7.15"
     },
@@ -2317,7 +2558,7 @@
       "name": "xxhash-rust",
       "source": "https://crates.io/crates/xxhash-rust/0.8.21",
       "texts": [
-        133
+        143
       ],
       "version": "0.8.21"
     },
@@ -2397,7 +2638,7 @@
       "name": "zlib-rs",
       "source": "https://crates.io/crates/zlib-rs/0.6.9",
       "texts": [
-        134
+        144
       ],
       "version": "0.6.9"
     },
@@ -2417,7 +2658,7 @@
       "name": "zstd",
       "source": "https://crates.io/crates/zstd/0.14.5",
       "texts": [
-        135
+        145
       ],
       "version": "0.14.5"
     },
@@ -2427,7 +2668,7 @@
       "name": "zstd-safe",
       "source": "https://crates.io/crates/zstd-safe/8.4.0",
       "texts": [
-        135
+        145
       ],
       "version": "8.4.0"
     },
@@ -2437,9 +2678,9 @@
       "name": "zstd-sys",
       "source": "https://crates.io/crates/zstd-sys/2.2.0+zstd.1.6.0",
       "texts": [
-        135,
-        136,
-        137
+        145,
+        146,
+        147
       ],
       "version": "2.2.0+zstd.1.6.0"
     },
@@ -2449,7 +2690,7 @@
       "name": "textmate-grammars-themes",
       "source": "https://github.com/shikijs/textmate-grammars-themes",
       "texts": [
-        141
+        151
       ],
       "version": "giallo 0.6.0 built-in"
     },
@@ -2459,7 +2700,7 @@
       "name": "Comonad syntax themes",
       "source": "https://comonad.app",
       "texts": [
-        138
+        148
       ],
       "version": "1.0.0"
     },
@@ -2469,7 +2710,7 @@
       "name": "VS Code Dark+ and Light+ themes",
       "source": "https://github.com/microsoft/vscode",
       "texts": [
-        140
+        150
       ],
       "version": "2026-12-10"
     },
@@ -2479,7 +2720,7 @@
       "name": "Zed One theme (test fixture)",
       "source": "https://github.com/zed-industries/zed",
       "texts": [
-        145
+        155
       ],
       "version": "spike fixture"
     }
@@ -2942,6 +3183,10 @@
       "title": "MIT License"
     },
     {
+      "text": "Copyright (c) 2016 Steven Fackler\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
       "text": "Copyright 2016 Nika Layzell\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
       "title": "MIT License"
     },
@@ -2959,6 +3204,42 @@
     },
     {
       "text": "Copyright 2019 Artúr Barnabás Kovács\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and\nassociated documentation files (the \"Software\"), to deal in the Software without restriction,\nincluding without limitation the rights to use, copy, modify, merge, publish, distribute,\nsublicense, and/or sell copies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or\nsubstantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT\nNOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND\nNONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,\nDAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT\nOF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2018 Max Brunsfeld\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2017 Max Brunsfeld\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2014 Max Brunsfeld\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2014-2023 Max Brunsfeld, Damien Guard, Amaan Qureshi, and contributors.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2017 Josh Vera, GitHub\nCopyright (c) 2019 Max Brunsfeld, Amaan Qureshi, Christian Frøystad, Caleb White\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2016 Max Brunsfeld\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "The MIT License (MIT)\n\nCopyright (c) 2017 Maxim Sokolov\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "MIT License\n\nCopyright (c) 2021 alex-pinkus\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "title": "MIT License"
+    },
+    {
+      "text": "Copyright (c) 2024 tree-sitter-grammars contributors\nCopyright (c) 2019-2021 Ika\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
       "title": "MIT License"
     },
     {

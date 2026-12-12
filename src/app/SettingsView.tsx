@@ -19,6 +19,8 @@ import {
   appearance,
   autoClose,
   autoIndent,
+  stickyHeader,
+  setStickyHeader,
   baseKeymap,
   fileIconTheme,
   fontSettings,
@@ -505,6 +507,15 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
           label="Auto-indent"
           value={autoIndent()}
           onChange={(on) => setAutoIndent(on)}
+        />
+      );
+    case "stickyHeader":
+      return (
+        <SwitchField
+          testID="settings-sticky-header"
+          label="Sticky header"
+          value={stickyHeader()}
+          onChange={(on) => setStickyHeader(on)}
         />
       );
     case "autoClose":

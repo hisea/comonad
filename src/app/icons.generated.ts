@@ -32,7 +32,20 @@ import icon28 from "./icons/replace-all.svg?url";
 import icon29 from "./icons/save.svg?url";
 import icon30 from "./icons/search.svg?url";
 import icon31 from "./icons/text-selection.svg?url";
-import icon32 from "./icons/x.svg?url";
+import icon32 from "./icons/box.svg?url";
+import icon33 from "./icons/square-function.svg?url";
+import icon34 from "./icons/braces.svg?url";
+import icon35 from "./icons/list.svg?url";
+import icon36 from "./icons/component.svg?url";
+import icon37 from "./icons/type.svg?url";
+import icon38 from "./icons/variable.svg?url";
+import icon39 from "./icons/hash.svg?url";
+import icon40 from "./icons/package.svg?url";
+import icon41 from "./icons/heading.svg?url";
+import icon42 from "./icons/code-xml.svg?url";
+import icon43 from "./icons/tag.svg?url";
+import icon44 from "./icons/workflow.svg?url";
+import icon45 from "./icons/x.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -68,7 +81,20 @@ export const iconUrls: Record<IconName, string> = {
   "save": icon29,
   "search": icon30,
   "text-selection": icon31,
-  "x": icon32,
+  "box": icon32,
+  "square-function": icon33,
+  "braces": icon34,
+  "list": icon35,
+  "component": icon36,
+  "type": icon37,
+  "variable": icon38,
+  "hash": icon39,
+  "package": icon40,
+  "heading": icon41,
+  "code-xml": icon42,
+  "tag": icon43,
+  "workflow": icon44,
+  "x": icon45,
 };
 
 export const lucideVersion = "1.90.0";
