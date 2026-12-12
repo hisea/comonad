@@ -486,7 +486,7 @@ test("replace: find in selection keeps the selection Find opened with, not the h
     await removeCopy(dir);
   }
 });
-test("replace: opening the replace row keeps the scope Find captured, not the hit it moved to", async () => {
+test("replace: refocusing Find or opening the replace row keeps the scope Find captured", async () => {
   const dir = await copyFixture("find-replace-replace-row-scope");
   try {
     const lines = [
@@ -514,10 +514,13 @@ test("replace: opening the replace row keeps the scope Find captured, not the hi
     await app.keyboard.press("escape");
     await app.waitFor("id:find-bar", { state: "gone" });
 
-    // The caret is on a line without a match. Cmd+F moves it to line 7;
-    // opening the replace row must not make that moved match the scope.
+    // The caret is on a line without a match. Cmd+F moves it to line 7; a
+    // second Cmd+F only refocuses the field. Neither makes that moved match
+    // the scope, and opening the replace row keeps the caret line's scope.
     await app.keyboard.press("home");
     for (let i = 0; i < 5; i++) await app.keyboard.press("down");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-input");
     await app.keyboard.press("mod+alt+f");

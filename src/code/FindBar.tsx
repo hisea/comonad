@@ -133,12 +133,16 @@ export function findSession(): FindSession {
     setQuery,
     show() {
       untracked(() => {
-        const multi = captureSelection();
-        const q = query();
-        const selected = multi ? null : selectionQuery(target()?.selectedText());
-        if (selected) setQuery({ ...q, text: q.regex ? escapeRegex(selected) : selected });
-        else if (!q.text && lastQuery) setQuery(lastQuery);
-        open.set(true);
+        // Capture the selection only as the bar opens: a later Cmd+F
+        // refocuses its field, while Find may have moved the caret to a match.
+        if (!open()) {
+          const multi = captureSelection();
+          const q = query();
+          const selected = multi ? null : selectionQuery(target()?.selectedText());
+          if (selected) setQuery({ ...q, text: q.regex ? escapeRegex(selected) : selected });
+          else if (!q.text && lastQuery) setQuery(lastQuery);
+          open.set(true);
+        }
         focusN.update((n) => n + 1);
       });
     },
