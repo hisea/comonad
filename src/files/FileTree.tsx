@@ -7,7 +7,7 @@ import path from "path";
 import type { ChangeKind } from "../diff/changes";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import { FileIcon } from "./FileIcon";
-import { treeHasFocus } from "./treeFocus";
+import { setTreeHasFocus, treeHasFocus } from "./treeFocus";
 import { settingsOpen } from "../app/settings";
 import { editorHasFocus } from "../editor/target";
 import { STATE_CLASS } from "./fileState";
@@ -286,7 +286,7 @@ export function FileTree(props: {
   const cancelEditing = () => {
     editing.set(null);
     tree?.focus();
-    treeHasFocus.set(true);
+    setTreeHasFocus(scope(), true);
   };
 
   const targetOf = (editing: Editing): string =>
@@ -416,8 +416,9 @@ export function FileTree(props: {
   };
 
   /** Whether the explorer keys are the tree's now: it has the focus and no other view has taken it. */
+  const scope = () => props.scope ?? "main";
   const treeKeysActive = (): boolean => {
-    const tree = treeHasFocus();
+    const tree = treeHasFocus(scope());
     const settings = settingsOpen();
     const editor = editorHasFocus(props.scope ?? "main");
     const busy = editing() !== null;
@@ -445,7 +446,7 @@ export function FileTree(props: {
   // Another view taking the keyboard focus ends the tree's explorer keys,
   // even before its own focus events reach the wrapper.
   effect(() => {
-    if (editorHasFocus(props.scope ?? "main") || settingsOpen()) treeHasFocus.set(false);
+    if (editorHasFocus(props.scope ?? "main") || settingsOpen()) setTreeHasFocus(scope(), false);
   });
 
   // The keys of VS Code's explorer. A focused editor or input keeps its own
@@ -615,7 +616,7 @@ export function FileTree(props: {
           if (id.endsWith(CUT) || id.startsWith(NEW) || props.watch === false) return;
           // A press makes the tree the place the explorer keys act on.
           tree?.focus();
-          treeHasFocus.set(true);
+          setTreeHasFocus(scope(), true);
           rowPressedAt = Date.now();
           drag = { item: { ...item, id }, start: e.pagePosition };
           dragging.set(false);
@@ -636,7 +637,7 @@ export function FileTree(props: {
         }}
         onContextMenu={(e) => {
           tree?.focus();
-          treeHasFocus.set(true);
+          setTreeHasFocus(scope(), true);
           rowContextAt = Date.now();
           openMenu({ ...item, id }, e.pagePosition);
         }}
@@ -792,8 +793,8 @@ export function FileTree(props: {
   return (
     <View
       class="flex-1"
-      onFocusIn={() => treeHasFocus.set(true)}
-      onFocusOut={() => treeHasFocus.set(false)}
+      onFocusIn={() => setTreeHasFocus(scope(), true)}
+      onFocusOut={() => setTreeHasFocus(scope(), false)}
       onContextMenu={(e) => {
         if (Date.now() - rowContextAt < 100) return;
         openMenu(null, e.pagePosition);
@@ -818,11 +819,11 @@ export function FileTree(props: {
       }}
       onMouseUp={(e) => {
         tree?.focus();
-        treeHasFocus.set(true);
+        setTreeHasFocus(scope(), true);
         void drop(e);
       }}
       onTouchMove={(e) => {
-        treeHasFocus.set(true);
+        setTreeHasFocus(scope(), true);
         const touch = e.touches[0] ?? e;
         if (!drag) return;
         if (!dragging()) {
@@ -872,7 +873,6 @@ export function FileTree(props: {
         onAction={(e) => {
           // Return on a file renames it on macOS. (A double press reports it
           // too, right after the press that selected the row.)
-          if (!treeKeysActive()) return;
           const id = e.id;
           if (platform.os !== "macos" || Date.now() - rowPressedAt < 300) return;
           if (!id || folders.has(id) || id.endsWith(CUT) || id.startsWith(NEW) || id.startsWith(RENAME)) return;
@@ -880,7 +880,7 @@ export function FileTree(props: {
           beginRename(id);
         }}
         onSelectedChange={(e) => {
-          treeHasFocus.set(true);
+          setTreeHasFocus(scope(), true);
           selected.set(e.selected);
           if (folders.has(e.selected) || e.selected.endsWith(CUT) || e.selected.startsWith(NEW) || e.selected.startsWith(RENAME)) return;
           const opened = props.onOpen(e.selected);

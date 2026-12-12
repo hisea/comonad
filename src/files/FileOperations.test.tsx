@@ -501,6 +501,7 @@ test("the explorer keys do nothing when another view has the focus", async () =>
     await app.keyboard.press("escape");
     await app.waitFor("id:settings-view", { state: "gone" });
     await app.press("id:tree-row:notes.txt");
+    await app.wait(50);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
   } finally {
@@ -510,3 +511,49 @@ test("the explorer keys do nothing when another view has the focus", async () =>
   }
 });
 
+
+test("one window's tree focus does not make another window's stale selection act", async () => {
+  const first = await copyFixture("tree-windows-first");
+  const second = await copyFixture("tree-windows-second");
+  const data = await dataDir("tree-windows-data");
+  await fs.writeFile(`${first}/first-note.txt`, "First window.\n");
+  await fs.writeFile(`${second}/second-note.txt`, "Second window.\n");
+  const app = await start(first, data);
+  try {
+    const link = (file: string) => `comonad://open?target=${encodeURIComponent(file)}`;
+    await app.openWithUrl(link(`${second}/README.md`));
+    await app.waitUntil(() => app.windowIds().length === 2);
+    await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
+    await app.press("id:tree-row:second-note.txt");
+    await app.waitFor("id:code-editor");
+
+    // The second window's editor has the focus, so its tree is inactive.
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+    await app.type("id:code-editor", "x");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Edit");
+
+    // The first window's tree takes the focus.
+    await app.reopen();
+    await app.waitUntil(() => app.window("main").state()?.focused === true);
+    await app.press("id:tree-row:first-note.txt");
+    await app.waitFor("id:code-editor");
+
+    // Back in the second window, on a non-editor view: its stale tree selection stays quiet.
+    await app.openWithUrl(link(`${second}/README.md`));
+    await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
+    await app.waitFor("text:A fixture folder for the tests.");
+    await app.keyboard.press("enter");
+    await app.wait(200);
+    expect(app.shows("id:tree-name-input")).toBe(false);
+    await app.keyboard.press("shift+f10");
+    await app.wait(200);
+    expect(app.menu()).toBe(null);
+  } finally {
+    app.dispose();
+    await removeCopy(first);
+    await removeCopy(second);
+    await removeCopy(data);
+  }
+});

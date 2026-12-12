@@ -967,7 +967,7 @@ function FileView(props: {
           category: "Edit",
           key: "mod+z",
           keyOptions: { when: "always", overFocused: true },
-          when: () => s.editable() && !find.open() && !treeHasFocus(),
+          when: () => s.editable() && !find.open() && !treeHasFocus(props.scope),
           run: () => {
             s.undo();
           },
