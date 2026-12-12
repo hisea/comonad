@@ -4,6 +4,7 @@
 // notices check in `nsh test` fails when a new dependency has no entry.
 
 import { keymap, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "./scrollbars";
 import { Button } from "nsh/base";
 import data from "./licenses.json";
 
@@ -65,7 +66,7 @@ export function Licenses() {
         <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           giallo 0.6.0 is used unmodified under EUPL-1.2. Source: https://github.com/kermanx/giallo
         </Text>
-        <Scroll class="max-h-[560px]">
+        <Scroll scrollbar={themedScrollbar()} class="max-h-[560px]">
           <View class="gap-3">
             <Each of={(["crate", "grammar", "theme", "asset"] as const)}>
               {(kind) => (

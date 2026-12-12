@@ -13,6 +13,7 @@ import { anchor, anchorAll } from "./anchor";
 import type { FolderAnnotations } from "./folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./draw";
 import { scopeKey, scopeLabel } from "./scope";
+import { themedScrollbar } from "../app/scrollbars";
 import { reserveKeys } from "../keybindings/reserved";
 import {
   type Annotation,
@@ -113,6 +114,7 @@ export function AnnotationForm(props: {
         testID="annotation-input"
         accessibilityLabel={props.title}
         class={`h-16 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground ${props.code ? "font-mono" : ""}`}
+        scrollbar={themedScrollbar()}
         multiline
         autoFocus
         autoCapitalize="none"
@@ -430,7 +432,7 @@ export function StaleBar(props: { stale: readonly Annotation[]; onDelete: (id: s
           ? "1 annotation no longer matches the file"
           : `${count()} annotations no longer match the file`}
       </Text>
-      <Scroll class="px-3 pb-1.5">
+      <Scroll scrollbar={themedScrollbar()} class="px-3 pb-1.5">
         <Each of={props.stale}>
           {(a, i) => (
             <View testID={`stale:${i()}`} class="flex-row items-center gap-2 py-0.5">
@@ -708,7 +710,7 @@ export function AnnotationsPanel(props: {
           </View>
         }
       >
-        <Scroll class="flex-1">
+        <Scroll scrollbar={themedScrollbar()} class="flex-1">
           <Each of={groups()}>
             {(g) => (
               <View class="pb-1">

@@ -65,6 +65,7 @@ import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from
 import { openLicenses } from "./LicensesView";
 import { KeybindingsSettings } from "../keybindings/KeybindingsView";
 import { resetZoom, zoomIn, zoomLabel, zoomLevel, zoomOut } from "./zoom";
+import { themedScrollbar } from "./scrollbars";
 
 /** The part open last; remembered across launches. */
 const part = signal<SettingsPart>("general");
@@ -785,7 +786,7 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
             )}
           </Each>
         </View>
-        <Scroll class="flex-1">
+        <Scroll scrollbar={themedScrollbar()} class="flex-1">
           <View class="gap-3 p-4">
             <Each of={groups()}>
               {(group) => (

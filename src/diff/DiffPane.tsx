@@ -13,7 +13,7 @@ import {
   TextView as RichText,
 } from "nsh/base";
 import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions } from "../annotations/Annotate";
-import { suppressCustomVerticalScrollbar } from "../app/scrollbars";
+import { suppressCustomVerticalScrollbar, themedScrollbar } from "../app/scrollbars";
 import { anchor, anchorAll } from "../annotations/anchor";
 import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
@@ -96,7 +96,7 @@ function MarkdownChanges(props: { texts: Texts }) {
     };
   });
   return (
-    <Scroll testID="diff-markdown" class="flex-1 bg-background">
+    <Scroll testID="diff-markdown" scrollbar={themedScrollbar()} class="flex-1 bg-background">
       <View class="gap-3 p-6" selectable>
         <Each of={blocks()}>
           {(b) => (
