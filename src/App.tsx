@@ -930,7 +930,10 @@ function FolderView(props: {
   // Back from a folder switch: the file it left there is shown again.
   const pendingVisit = props.trail.takePending(props.path);
   if (pendingVisit?.file) {
-    setTimeout(() => showFile(pendingVisit.file!, { line: pendingVisit.line }), 0);
+    setTimeout(() => {
+      // A file opened in the meantime is the newer choice.
+      if (openFile() === null) showFile(pendingVisit.file!, { line: pendingVisit.line });
+    }, 0);
   }
 
   const disposeBranch = () => {
@@ -1071,7 +1074,8 @@ function FolderView(props: {
       } catch {
         isFile = false;
       }
-      if (!isFile) return;
+      // A file opened here while the disk answered is the newer choice.
+      if (!isFile || !props.trail.awaitingFile(worktree.path)) return;
       props.trail.update(worktree.path, target, line);
       props.onRequest({ folder: worktree.path, file: target, line, column: 0 });
     });

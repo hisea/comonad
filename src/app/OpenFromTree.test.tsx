@@ -8,36 +8,66 @@ import fs from "fs/promises";
 import path from "path";
 import { removeCopy, WORK } from "../testing/testing";
 
-const SHOTS = "docs/screenshots/hotfix";
-const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname).replace(/\/$/, "");
 
 type App = Awaited<ReturnType<typeof open>>;
 
-async function fixture(): Promise<{ base: string; folder: string; data: string }> {
-  const base = path.join(WORK, `open-tree-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  const folder = path.join(base, "repo");
-  const data = path.join(base, "data");
-  await fs.mkdir(data, { recursive: true });
-  await fs.mkdir(folder, { recursive: true });
-  await fs.writeFile(path.join(folder, ".gitignore"), "node_modules\ntarget\n");
-  await fs.writeFile(path.join(folder, "README.md"), "# Fixture readme\n");
-  for (let d = 0; d < 30; d++) {
-    const dir = path.join(folder, `dir${d}`);
-    await fs.mkdir(dir);
-    await Promise.all(
-      Array.from({ length: 100 }, (_, i) => fs.writeFile(path.join(dir, `file${i}.ts`), `export const v${i} = ${d};\n`)),
-    );
-  }
-  // A repository with no commit yet, written by hand: a test file on the host
-  // cannot run git.
-  for (const d of ["objects", "refs/heads"]) await fs.mkdir(path.join(folder, ".git", d), { recursive: true });
-  await fs.writeFile(path.join(folder, ".git/HEAD"), "ref: refs/heads/main\n");
-  await fs.writeFile(path.join(folder, ".git/config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
-  return { base, folder, data };
+/** The lines of `text` written to `file`, its folders made. */
+async function put(file: string, text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, text);
 }
 
-test("on screen: a press in the tree shows the file", async () => {
-  const { base, folder, data } = await fixture();
+/**
+ * A repository with a linked worktree, both with no commit yet, written by
+ * hand: a test file on the host cannot run git or the native module. Paths are
+ * resolved ones, as git reports them.
+ */
+async function fixture(): Promise<{ base: string; folder: string; linked: string; data: string }> {
+  const name = `open-tree-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const base = path.join(WORK, name);
+  await fs.mkdir(base, { recursive: true });
+  // macOS keeps /tmp in /private, and git reports the resolved path.
+  const real = `/private${base}`;
+  const folder = path.join(real, "repo");
+  const linked = path.join(real, "linked");
+  const data = path.join(real, "data");
+  await fs.mkdir(data, { recursive: true });
+  for (const d of ["objects", "refs/heads"]) await fs.mkdir(path.join(folder, ".git", d), { recursive: true });
+  await put(path.join(folder, ".git/HEAD"), "ref: refs/heads/main\n");
+  await put(path.join(folder, ".git/config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
+  const admin = path.join(folder, ".git/worktrees/linked");
+  await put(path.join(admin, "HEAD"), "ref: refs/heads/other\n");
+  await put(path.join(admin, "commondir"), "../..\n");
+  await put(path.join(admin, "gitdir"), `${linked}/.git\n`);
+  await put(path.join(linked, ".git"), `gitdir: ${admin}\n`);
+  for (const [root, where] of [[folder, "main"], [linked, "linked"]] as const) {
+    await put(path.join(root, ".gitignore"), `ignored-in-${where}\n`);
+    await put(path.join(root, "a.txt"), `alpha in ${where}\n`);
+    await put(path.join(root, "b.txt"), `bravo in ${where}\n`);
+    for (let d = 0; d < 30; d++) {
+      const dir = path.join(root, `dir${d}`);
+      await fs.mkdir(dir);
+      await Promise.all(
+        Array.from({ length: 100 }, (_, i) => fs.writeFile(path.join(dir, `file${i}.ts`), `export const v${i} = ${d};\n`)),
+      );
+    }
+  }
+  return { base, folder, linked, data };
+}
+
+/** Waits until the editor shows the line `text`. */
+async function shows(app: App, text: string): Promise<void> {
+  await app.waitUntil(() => app.texts().includes(text), { timeout: 10_000 });
+}
+
+async function switchTo(app: App, folder: string): Promise<void> {
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor(`id:location-worktree:${folder}`, { timeout: 30_000 });
+  await app.press(`id:location-worktree:${folder}`);
+}
+
+test("on screen: a press in the tree shows the file, across a launch and worktree switches", async () => {
+  const { base, folder, linked, data } = await fixture();
   let app: App;
   try {
     app = await open("../App.tsx", {
@@ -53,20 +83,40 @@ test("on screen: a press in the tree shows the file", async () => {
     throw e;
   }
   try {
-    await app.waitFor("id:tree-row:.gitignore", { timeout: 10000 });
-    await app.wait(1500);
+    // Right after launch, as soon as the row is there.
+    await app.waitFor("id:tree-row:a.txt", { timeout: 30_000 });
+    await app.press("id:tree-row:a.txt");
+    await shows(app, "alpha in main");
     await app.press("id:tree-row:.gitignore");
-    await app.wait(1500);
-    try {
-      await app.screenshot(`${ROOT}/${SHOTS}/open.png`);
-    } catch {
-      // A headless run has no pixels.
-    }
-    console.log(JSON.stringify(app.texts().slice(0, 80)));
-    await app.waitUntil(() => app.texts().some((t) => t.includes("node_modules")), { timeout: 5000 });
-    expect(app.shows("id:tree-row:.gitignore")).toBe(true);
+    await shows(app, "ignored-in-main");
+    await app.press("id:tree-row:a.txt");
+    await shows(app, "alpha in main");
+
+    // After a switch, a press is newer than the restored file.
+    await switchTo(app, linked);
+    await app.waitFor("id:tree-row:b.txt", { timeout: 30_000 });
+    await app.press("id:tree-row:b.txt");
+    await shows(app, "bravo in linked");
+    await app.wait(1000);
+    expect(app.texts()).toContain("bravo in linked");
+
+    // And after switching back.
+    await switchTo(app, folder);
+    await shows(app, "bravo in main");
+    await app.press("id:tree-row:a.txt");
+    await shows(app, "alpha in main");
+
+    // Back, and Quick Open.
+    await app.keyboard.press("mod+[");
+    await shows(app, "bravo in main");
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:quick-input", { timeout: 10_000 });
+    await app.type("id:quick-input", ".gitignore");
+    await app.waitFor("id:quick:.gitignore", { timeout: 10_000 });
+    await app.keyboard.press("enter");
+    await shows(app, "ignored-in-main");
   } finally {
     app.dispose();
     await removeCopy(base);
   }
-}, 120_000);
+}, 180_000);
