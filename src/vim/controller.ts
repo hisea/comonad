@@ -1,0 +1,302 @@
+// One editor under vim: the engine's host over an nsh `Editor`. Keys are taken
+// one at a time; before each, the engine catches up with what the reader did
+// in the editor (typed text, a click), and after it, a group of undo steps is
+// closed once the editor has reported its changes.
+
+import { computed, signal, untracked } from "nsh";
+import type { EditorRef } from "nsh/base";
+import type { FindQuery } from "../code/find";
+import { indentUnit } from "../markdown/editing";
+import type { LineChange, Pos } from "./buffer";
+import { commentTokens } from "./comments";
+import { Vim } from "./engine";
+import type { Selection, VimHost, VimOptions, VimStatus } from "./host";
+import type { TextRange } from "./objects";
+import { recall, registers, remember, setVimFocus, vimApp, vimOptions } from "./store";
+
+/** The file behind an editor that can be changed. */
+export interface VimFile {
+  value(): string;
+  unsaved(): boolean;
+  save(): Promise<boolean>;
+  discard(): void;
+  undo(): boolean;
+  redo(): boolean;
+  beginGroup(): void;
+  endGroup(): void;
+}
+
+/** The view an editor is in. */
+export interface VimSurface {
+  scope: string;
+  file: string;
+  editor(): EditorRef | undefined;
+  /** The editor's text, as it last told it. */
+  text(): string;
+  editable(): boolean;
+  /** Puts `value` into the editor. */
+  show(value: string): void;
+  history: VimFile | null;
+  /** The lines in view. */
+  visibleLines(): { top: number; bottom: number };
+  lineHeight(): number;
+  highlight(query: FindQuery | null): void;
+  findQuery(): FindQuery | null;
+  definition(at: Pos): void;
+  /** Vim is about to move far in this view. */
+  jumped?(): void;
+  textObject(kind: "function" | "class" | "argument", around: boolean, at: Pos): Promise<TextRange | null>;
+}
+
+const TAB_SIZE = 4;
+
+export class VimController implements VimHost {
+  readonly vim: Vim;
+  /** What the status line shows (reactive). */
+  readonly shown = signal<VimStatus | null>(null);
+  /** Insert mode: the editor takes the typing (reactive). */
+  readonly inserting = computed(() => this.shown()?.mode === "insert");
+  private chain: Promise<unknown> = Promise.resolve();
+  private stale = false;
+  private echoes = 0;
+  private ending = false;
+  private unit: string | null = null;
+  private disposed = false;
+
+  constructor(readonly surface: VimSurface) {
+    this.vim = new Vim(this, registers, surface.text(), { ...untracked(vimOptions) });
+    recall(this.vim, surface.file);
+    this.shown.set({
+      mode: "normal",
+      pending: "",
+      line: null,
+      message: "",
+      error: false,
+      cursors: [{ line: 0, column: 0 }],
+      options: this.vim.options,
+    });
+  }
+
+  /** Takes a key, after the ones before it. */
+  key(key: string): Promise<void> {
+    return this.enqueue(async () => {
+      await this.follow();
+      await this.vim.key(key);
+      await this.closeGroup();
+      remember(this.vim, this.surface.file);
+    });
+  }
+
+  /** The editor reported new text. */
+  changed(): void {
+    if (this.echoes > 0) this.echoes--;
+    else this.stale = true;
+  }
+
+  /** Whether the text the editor reports next is vim's own edit coming back. */
+  get echoing(): boolean {
+    return this.echoes > 0;
+  }
+
+  /** The selections moved; vim looks once the events at hand are in. */
+  selectionChanged(): void {
+    void this.enqueue(() => this.follow());
+  }
+
+  focus(on: boolean): void {
+    setVimFocus(this.surface.scope, this, on);
+    if (on) this.selectionChanged();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.focus(false);
+    remember(this.vim, this.surface.file);
+    this.surface.highlight(null);
+    this.surface.history?.endGroup();
+    this.vim.dispose();
+  }
+
+  private enqueue(run: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(() => (this.disposed ? undefined : run()));
+    this.chain = next.catch((e) => console.warn("vim", e));
+    return this.chain as Promise<void>;
+  }
+
+  /** Takes in what changed in the editor since vim last looked. */
+  private async follow(): Promise<void> {
+    const editor = this.surface.editor();
+    if (!editor) return;
+    const selections = await editor.selections();
+    // Every report of vim's own edits is in by now.
+    this.echoes = 0;
+    if (this.stale) {
+      this.stale = false;
+      this.vim.sync(this.surface.text());
+    }
+    this.vim.options = { ...untracked(vimOptions) };
+    this.vim.adopt(selections);
+  }
+
+  private async closeGroup(): Promise<void> {
+    if (!this.ending) return;
+    this.ending = false;
+    // The history hears of the last edit before the group closes.
+    await this.surface.editor()?.selections();
+    this.surface.history?.endGroup();
+  }
+
+  // ---- The engine's host.
+
+  editable(): boolean {
+    return this.surface.history !== null && this.surface.editable();
+  }
+
+  indentUnit(): string {
+    this.unit ??= indentUnit(this.surface.text());
+    return this.unit;
+  }
+
+  tabSize(): number {
+    return TAB_SIZE;
+  }
+
+  comments() {
+    return commentTokens(this.surface.file);
+  }
+
+  edit(change: LineChange): void {
+    this.echoes++;
+    this.surface.editor()?.edit([{ range: { start: change.start, end: change.end }, text: change.text }]);
+  }
+
+  select(selections: Selection[]): void {
+    this.surface.editor()?.setSelections(selections);
+  }
+
+  status(status: VimStatus): void {
+    this.shown.set(status);
+    const now = untracked(vimOptions);
+    const next = status.options;
+    if ((Object.keys(next) as (keyof VimOptions)[]).some((name) => next[name] !== now[name])) vimOptions.set(next);
+  }
+
+  beginGroup(): void {
+    this.ending = false;
+    this.surface.history?.beginGroup();
+  }
+
+  endGroup(): void {
+    this.ending = true;
+  }
+
+  undo(): string | null {
+    return this.step((history) => history.undo());
+  }
+
+  redo(): string | null {
+    return this.step((history) => history.redo());
+  }
+
+  private step(move: (history: VimFile) => boolean): string | null {
+    const history = this.surface.history;
+    if (!history || !move(history)) return null;
+    const value = history.value();
+    this.surface.show(value);
+    this.stale = false;
+    return value;
+  }
+
+  visibleLines(): { top: number; bottom: number } {
+    return this.surface.visibleLines();
+  }
+
+  scroll(to: "top" | "center" | "bottom", line: number): void {
+    const { top, bottom } = this.surface.visibleLines();
+    const rows = Math.max(2, bottom - top);
+    const first = to === "top" ? line : to === "center" ? line - Math.floor(rows / 2) : line - rows + 1;
+    // After the caret is placed, which scrolls on its own.
+    setTimeout(() => {
+      const editor = this.surface.editor();
+      if (!editor) return;
+      void editor
+        .scrollOffset()
+        .then((offset) => editor.setScrollOffset({ x: offset.x, y: Math.max(0, first * this.surface.lineHeight()) }))
+        .catch(() => {});
+    }, 0);
+  }
+
+  fold(command: "fold" | "unfold" | "toggle" | "foldAll" | "unfoldAll", line: number): void {
+    const editor = this.surface.editor();
+    if (!editor) return;
+    if (command === "fold") editor.fold(line);
+    else if (command === "unfold") editor.unfold(line);
+    else if (command === "foldAll") editor.foldLevel(1);
+    else if (command === "unfoldAll") editor.setFolds([]);
+    else {
+      void editor.folds().then((folds) => {
+        if (folds.some((f) => f.startLine === line)) editor.unfold(line);
+        else editor.fold(line);
+      });
+    }
+  }
+
+  async save(): Promise<boolean> {
+    // A read-only view has nothing to save.
+    return this.surface.history ? this.surface.history.save() : true;
+  }
+
+  quit(discard: boolean): string | null {
+    const history = this.surface.history;
+    if (history?.unsaved()) {
+      if (!discard) return "No write since last change (add ! to override)";
+      history.discard();
+    }
+    vimApp(this.surface.scope)?.close();
+    return null;
+  }
+
+  openFile(path: string): Promise<string | null> {
+    const app = vimApp(this.surface.scope);
+    return app ? app.openFile(path, this.surface.file) : Promise.resolve("No file can be opened here");
+  }
+
+  reload(): void {
+    const history = this.surface.history;
+    if (!history) return;
+    history.discard();
+    const value = history.value();
+    this.surface.show(value);
+    this.vim.sync(value);
+  }
+
+  history(delta: 1 | -1): void {
+    vimApp(this.surface.scope)?.history(delta);
+  }
+
+  jumped(from: number, to: number): void {
+    this.surface.jumped?.();
+    vimApp(this.surface.scope)?.jumped(this.surface.file, from, to);
+  }
+
+  definition(at: Pos): void {
+    this.surface.definition(at);
+  }
+
+  textObject(kind: "function" | "class" | "argument", around: boolean, at: Pos): Promise<TextRange | null> {
+    return this.surface.textObject(kind, around, at);
+  }
+
+  highlight(query: FindQuery | null): void {
+    this.surface.highlight(query);
+  }
+
+  findQuery(): FindQuery | null {
+    return this.surface.findQuery();
+  }
+
+  escape(): void {
+    vimApp(this.surface.scope)?.escape();
+  }
+}

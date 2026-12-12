@@ -303,6 +303,8 @@ function branchSession(files: BranchFiles, file: string): FileSession {
     open,
     buffer: () => null,
     value: () => editorText(open.text() ?? ""),
+    beginGroup: () => {},
+    endGroup: () => {},
     text: () => open.text() ?? "",
     unsaved: () => false,
     state: () => "inStep",
