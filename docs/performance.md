@@ -259,23 +259,34 @@ each scroll go to `--out`.
   velocity and never coasts. nsh coasts with its own physics and ignores the
   system's momentum events.
 - A frame gap is the time between `CADisplayLink` callbacks on the main thread;
-  a gap over 1.5 refreshes is late. "Turn" is one main run loop turn, and "main
+  a gap over one refresh interval (plus 0.1 ms of timestamp jitter) is late. "Turn" is one main run loop turn, and "main
   CPU" is the main thread's CPU time over the whole scroll, which a busy machine
   stretches far less than wall-clock times.
-- `control.m`, a plain empty scroll view, is the known-smooth case. If it is
-  late, the machine is the limit.
+- `control.m`, a plain empty scroll view, is the known-smooth case. `--check`
+  always measures it first and holds it to the same frame budget.
+- A run is refused as inconclusive (exit status 2) when the screen is locked,
+  the window is not key and visible before and after a scroll, or the control
+  did not scroll or misses its budget. Leave the machine alone while it runs.
+- A view fails when one more flick after the measured ones does not change the
+  picture under the pointer, or when the clicks and keys that lead to it did not
+  change the picture there. The window needs Screen Recording permission for
+  these pictures. The click positions are fixed points: if the toolbar changes,
+  these checks fail until `run.ts` follows.
 - Budgets are in `budgets.json`, with their headroom. Run `--check` on a quiet
   machine: with other builds running (load average 16 and up) the same build
   measured anywhere from 0% to 78% late.
 
 ### What these numbers do and do not cover
 
-Measured 2026-12-12 on a Mac mini M4, a 120 Hz display at 2x, load average about
-3, one run per view. **The screen was locked.** The probe tells the app it is in
-front (key, active, visible), and the app draws and commits as usual, but
-nothing was composited on glass: a frame lost in the window server or the GPU
-does not show here. Run it again on an unlocked screen before relying on it for
-that. 1x was not measured: there is no 1x display on this machine.
+**There is no valid foreground measurement yet, so 120 Hz is not verified.** The
+numbers below were measured 2026-12-12 on a Mac mini M4, a 120 Hz display at 2x,
+load average about 3, one run per view, **with the screen locked** and by an
+earlier probe that told the app it was in front. Nothing was composited on
+glass: a frame lost in the window server or the GPU does not show. They also
+counted a frame as late only over 1.5 refreshes, not one. They are good for
+comparing before and after the fixes, and nothing more. The current script
+refuses to run like that; run `--check` on an unlocked screen to replace them.
+1x was not measured: there is no 1x display on this machine.
 
 Scrolled: 26,000-line TypeScript and Rust files (giallo and folding on), the
 TypeScript file with 50 annotations and their blocks, a 5,000-line Markdown note
@@ -286,7 +297,7 @@ files.
 
 ### Results
 
-Frame gaps in ms. "Before" is the build without the two diff fixes below.
+Frame gaps in ms, locked screen, late over 1.5 refreshes. "Before" is the build without the two diff fixes below.
 
 | View | Theme | Before p50 / p95 / max / late | After p50 / p95 / max / late | Main CPU ms, before → after | Change |
 | --- | --- | --- | --- | --- | --- |

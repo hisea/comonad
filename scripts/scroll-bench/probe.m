@@ -355,8 +355,8 @@ static void measure(NSDictionary *step) {
 
   foreground = foreground && isForeground();
 
-  // Late is over one refresh interval; the tolerance is for the timestamps'
-  // own rounding, which is under a microsecond.
+  // Late is over one refresh interval; the 0.1 ms tolerance is for the display
+  // link's timestamps, which jitter by some tens of microseconds.
   const double tolerance = 0.0001;
   static double gaps[MAX_SAMPLES];
   int late = 0, missed = 0, slow = 0;
