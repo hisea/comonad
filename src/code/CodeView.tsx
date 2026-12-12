@@ -836,8 +836,18 @@ function TextView(props: {
     history: props.vimFile,
     visibleLines: () => ({ top: untracked(visibleTop), bottom: untracked(visibleBottom) }),
     lineHeight: () => untracked(editorLine),
-    highlight: (query) => vimSearch.set(query),
+    highlight: (query) => {
+      vimSearch.set(query);
+      // The bar opens with what vim searched for. An open bar keeps its own.
+      if (query) untracked(() => props.find.open() || props.find.setQuery(query));
+    },
     findQuery: () => untracked(() => props.find.active()),
+    dismiss: () =>
+      untracked(() => {
+        if (!props.find.open()) return false;
+        props.find.close();
+        return true;
+      }),
     definition: (at) => props.onDefinition?.(at),
     jumped: () => (ignoreScrollUntil = Date.now() + 150),
     textObject: async (kind, around, at) => {

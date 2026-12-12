@@ -331,3 +331,83 @@ test("in the real editor: block insert, more cursors with gl, replace mode and C
     await done();
   }
 });
+
+test("n takes the find bar's query, and Ctrl+[ leaves insert mode", async () => {
+  const { app, done } = await start({ "a.txt": TEXT });
+  try {
+    await show(app, "a.txt");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "line");
+    await app.wait(100);
+    // Back in the text with the bar still open: n looks for its query.
+    await app.type("id:code-editor", "");
+    await app.wait(100);
+    await keys(app, "<Esc>gg0nx");
+    await app.waitUntil(() => editor(app).includes("\nsecond ine"));
+    await app.keyboard.press("escape");
+    await keys(app, "u/third<CR>");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.waitUntil(() => app.value("id:find-input") === "third");
+    await app.keyboard.press("escape");
+    await app.type("id:code-editor", "");
+    await app.wait(100);
+    await keys(app, "<Esc>");
+    await keys(app, "i");
+    await app.waitUntil(() => mode(app) === "INSERT");
+    await app.keyboard.press("ctrl+[");
+    await app.waitUntil(() => mode(app) === "NORMAL");
+  } finally {
+    await done();
+  }
+});
+
+test("a diff takes motions and yank and refuses edits", async () => {
+  const folder = await temp("vim-diff", { "a.txt": "alpha\nbeta changed\ngamma\n" });
+  const data = await temp("vim-data", { "settings.json": '{"keymap":"vim","vimClipboard":true}\n' });
+  const base = "alpha\nbeta\ngamma\n";
+  const answers: Record<string, string> = {
+    "rev-parse --show-prefix": "\n",
+    "status --porcelain=v2 -z --untracked-files=all -- .": `1 .M N... 100644 100644 100644 ${"7".repeat(40)} ${"7".repeat(40)} a.txt\x00`,
+    "rev-parse --verify --quiet HEAD:./a.txt": "aaa1\n",
+    "cat-file -s aaa1": `${base.length}\n`,
+    "cat-file blob aaa1": base,
+  };
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1400,
+    height: 800,
+    modules: {
+      "comonad-native": {
+        "Folders.pick": () => null,
+        "Launch.args": () => [folder],
+        "Launch.cwd": () => "/",
+        "Launch.storeDirForTests": () => `${data}/annotations`,
+      },
+      process: {
+        run: (_: string, args: string[]) => {
+          const stdout = answers[args.slice(3).join(" ")];
+          return { code: stdout === undefined ? 1 : 0, stdout: stdout ?? "", stderr: "" };
+        },
+      },
+    },
+  });
+  try {
+    await app.waitFor("id:file-tree");
+    await app.press("id:toggle-changes");
+    await app.press("id:change:a.txt");
+    await app.waitFor("id:diff-editor-new");
+    await app.type("id:diff-editor-new", "");
+    await app.waitFor("id:vim-status");
+    await app.wait(100);
+    await keys(app, "ggjyy");
+    await app.waitUntil(() => app.clipboard() === "beta changed\n");
+    await keys(app, "dd");
+    await app.waitUntil(() => app.shows("id:vim-message"));
+    expect(app.accessibility("id:vim-message")?.name).toBe("This view is read-only");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});

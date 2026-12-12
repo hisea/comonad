@@ -306,7 +306,8 @@ to change the text, and save with `:w` or `cmd+S`: nothing else writes the disk.
   za zR zM`.
 - **Insert mode** is the editor's own typing, with its auto-indent, auto-closing and completion.
   `Escape`, `ctrl+[` or `ctrl+c` leave it, and `ctrl+w`, `ctrl+u`, `ctrl+r` and `ctrl+o` are
-  Vim's; app shortcuts keep working. Where `mod` is Control, `ctrl+c`, `ctrl+w` and `ctrl+o` stay
+  Vim's; app shortcuts keep working. In normal mode, `Escape` with nothing to cancel closes the
+  find bar. Where `mod` is Control, `ctrl+c`, `ctrl+w` and `ctrl+o` stay
   copy, close and open while typing; in normal mode Vim's control keys take the place of the app's.
 
 Macros (`q`, `@`) and every replace across files are left out: `:s` changes the current file only.
@@ -326,7 +327,7 @@ Remap keys in `keybindings.json` with a `when` that names `vim.mode` (`normal`, 
 With relative numbers, a wrapped line shows one number. The keys of a focused editor are bindings,
 so a key that nsh's `keymap` cannot name (a character outside the US layout) is not a Vim key.
 
-A normal-mode keystroke costs under 2 ms on a 26,000-line file; search, substitute, `:sort` and
+Vim's own work for a normal-mode keystroke is under 2 ms on a 26,000-line file; search, substitute, `:sort` and
 `:g` over such a file run in Rust (`src/vim/timing.test.ts`).
 
 ## Third-party licenses

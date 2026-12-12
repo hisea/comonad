@@ -47,6 +47,8 @@ export interface VimSurface {
   definition(at: Pos): void;
   /** `false` where a jump is no place of the app's history (a diff). */
   tracksJumps?: boolean;
+  /** Closes what the view has open over the text (the find bar); whether there was one. */
+  dismiss?(): boolean;
   /** Vim is about to move far in this view. */
   jumped?(): void;
   textObject(kind: "function" | "class" | "argument", around: boolean, at: Pos): Promise<TextRange | null>;
@@ -374,6 +376,7 @@ export class VimController implements VimHost {
   }
 
   escape(): void {
+    if (this.surface.dismiss?.()) return;
     vimApp(this.surface.scope)?.escape();
   }
 }
