@@ -5,7 +5,7 @@
 
 import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
-import { Replace, Search, type FileStamp } from "comonad-native";
+import { Replace, Search } from "comonad-native";
 import { IconButton } from "../app/IconButton";
 import { absoluteIn, relativeTo } from "../annotations/paths";
 import type { Git } from "../diff/git";
@@ -15,6 +15,7 @@ import type { FileIndex } from "./fileIndex";
 import {
   filesWithMatches,
   folderSearchSource,
+  parseGlobs,
   SEARCH_DEBOUNCE_MS,
   SEARCH_HIT_LIMIT,
   SEARCH_MAX_FILE_BYTES,
@@ -35,6 +36,12 @@ export interface SearchSelection {
 interface Group {
   file: string;
   hits: SearchHit[];
+}
+
+/** A file's size and mtime (as `fs.stat`'s `mtimeMs`) from the search's read; negative when it could not read the file. */
+interface FileStamp {
+  size: number;
+  mtimeMs: number;
 }
 
 /** A search result's key: the file, line and column of its match. */
@@ -186,6 +193,8 @@ export function SearchPanel(props: {
   const replaceMessage = signal<string | null>(null);
   const undoAvailable = signal(false);
   const captureReady = signal(true);
+  /** The complete replace list could not be read: nothing may be replaced. */
+  const captureFailed = signal(false);
   let capturePromise: Promise<void> | null = null;
   let undoId: string | null = null;
   let sessionUndo: { session: FileSession; original: string; after: string }[] = [];
@@ -228,14 +237,14 @@ export function SearchPanel(props: {
   });
 
   /**
-   * Reads the files a replace all would touch and the stamps they had when
-   * the search finished, so a later write can tell that one changed since.
-   * Runs for every exact search, before the panel can replace anything; a
-   * plain fuzzy search needs none of it.
+   * Reads, in native code, every file a replace all could touch, so each file
+   * gets the size and mtime it had when the search read its matches from it: a
+   * later write can then tell that it changed since. Runs before the panel can
+   * replace anything; a plain fuzzy search and a read-only view need none of it.
    */
   const captureFiles = (mine: number, asked: SearchRequest): Promise<void> => {
     const task = (async () => {
-      if (asked.fuzzy) {
+      if (!canReplace() || asked.fuzzy) {
         batch(() => {
           candidates.set([]);
           stamps.set(new Map());
@@ -249,19 +258,33 @@ export function SearchPanel(props: {
       });
       if (disposed || mine !== generation) return;
       if (found.error) {
+        // Without the complete file list nothing can be replaced safely.
+        captureFailed.set(true);
         captureReady.set(true);
         return;
       }
-      const got = await Search.fileStamps(props.root, found.files);
+      const read = await Search.fileReads(
+        props.root,
+        found.files,
+        asked.query,
+        { matchCase: asked.matchCase, wholeWord: asked.wholeWord, regex: asked.regex },
+        SEARCH_MAX_FILE_BYTES,
+      );
       if (disposed || mine !== generation) return;
+      // A file the search found no text in is not a target; a file it could
+      // not read keeps a negative stamp and is skipped and reported.
+      const targets = read.filter((file) => file.matches > 0 || file.size < 0);
       batch(() => {
-        candidates.set(found.files);
-        stamps.set(new Map(got.map((stamp) => [stamp.file, stamp])));
+        candidates.set(targets.map((file) => file.file));
+        stamps.set(new Map(targets.map((file) => [file.file, { size: file.size, mtimeMs: file.mtimeMs }])));
         captureReady.set(true);
       });
     })().catch((e) => {
       console.warn("search replace capture", e);
-      if (!disposed && mine === generation) captureReady.set(true);
+      if (!disposed && mine === generation) {
+        captureFailed.set(true);
+        captureReady.set(true);
+      }
     });
     capturePromise = task;
     void task.finally(() => {
@@ -310,6 +333,7 @@ export function SearchPanel(props: {
       candidates.set([]);
       stamps.set(new Map());
       captureReady.set(false);
+      captureFailed.set(false);
     });
     if (query().trim().length === 0) {
       done.set(true);
@@ -506,10 +530,17 @@ export function SearchPanel(props: {
     }
     if (!captureReady()) {
       if (capturePromise) await capturePromise;
+      if (query() !== searchText || fuzzy()) return;
       if (!captureReady()) {
         replaceMessage.set("Wait for the search to finish.");
         return;
       }
+    }
+    // A list that could not be read is not replaced from the results on
+    // screen: they can be capped, and their stamps would be missing.
+    if (captureFailed()) {
+      replaceMessage.set("Search results changed, search again.");
+      return;
     }
     if (query() !== searchText || fuzzy()) return;
     const options = replaceOptions();
@@ -519,23 +550,38 @@ export function SearchPanel(props: {
     undoId = null;
     sessionUndo = [];
 
-    // The files the search's globs and size limit kept, and its hits as a
-    // fallback: an open file outside them is not replaced.
-    const files = candidates().length > 0 ? [...candidates()] : [...new Set(hits().map((hit) => hit.file))];
-    const scoped = new Set(files);
+    // The files the search's globs and size limit kept. A file open in the
+    // app is replaced through its session instead.
+    const files = [...candidates()];
+
+    // Every open session the search's scope covers: under the folder, kept by
+    // the globs and not dismissed. Its text, unsaved edits included, is what
+    // is replaced, whether or not the disk version has a match.
+    const patterns = parseGlobs(globs());
+    const openSessions = (props.replaceSessions?.all() ?? [])
+      .map((session) => ({ session, relative: relativeTo(props.root, session.file) }))
+      .filter((entry): entry is { session: FileSession; relative: string } => entry.relative !== null);
+    const openFiles = new Set(openSessions.map((entry) => entry.relative));
+    const replaceable = openSessions.filter(
+      (entry) => entry.session.canEdit() && !dismissedFiles().has(entry.relative),
+    );
+    const inScope = new Set(
+      replaceable.length > 0
+        ? await Search.filterPaths(replaceable.map((entry) => entry.relative), patterns.include, patterns.exclude)
+        : [],
+    );
+    if (query() !== searchText || fuzzy()) return;
 
     // Open sessions first: their text, unsaved edits included, is what is replaced.
     const sessionChanges: { session: FileSession; original: string; after: string; file: string; count: number }[] = [];
-    const openFiles = new Set<string>();
-    for (const session of props.replaceSessions?.all() ?? []) {
-      const relative = relativeTo(props.root, session.file);
-      if (relative === null) continue;
-      openFiles.add(relative);
-      if (!session.canEdit() || !scoped.has(relative) || dismissedFiles().has(relative)) continue;
+    for (const entry of replaceable) {
+      if (!inScope.has(entry.relative)) continue;
       try {
-        const original = session.value();
-        const result = await Replace.text(original, searchText, text, options, dismissedFor(relative), null);
-        if (result.count > 0) sessionChanges.push({ session, original, after: result.text, file: relative, count: result.count });
+        const original = entry.session.value();
+        const result = await Replace.text(original, searchText, text, options, dismissedFor(entry.relative), null);
+        if (result.count > 0) {
+          sessionChanges.push({ session: entry.session, original, after: result.text, file: entry.relative, count: result.count });
+        }
       } catch {
         // An invalid regex is already shown by the find's count; nothing is replaced.
       }

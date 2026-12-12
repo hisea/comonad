@@ -117,8 +117,10 @@ test("replace all over 20,000 matches in 2,000 files finishes in under 3,000 ms"
       await fs.writeFile(`${dir}/${name}`, lines.join("\n") + "\n");
       files.push(name);
     }
-    const stamps = await Search.fileStamps(dir, files);
-    const targets = stamps.map((stamp) => ({ ...stamp, dismissed: [] }));
+    const read = await Search.fileReads(dir, files, "needle", PLAIN, 1_000_000);
+    expect(read.length).toBe(2_000);
+    expect(read.every((file) => file.matches === 10)).toBe(true);
+    const targets = read.map((file) => ({ file: file.file, size: file.size, mtimeMs: file.mtimeMs, dismissed: [] }));
     const started = performance.now();
     const result = await Replace.commit("timing", dir, targets, "needle", "thread", PLAIN, 1_000_000);
     const elapsed = performance.now() - started;

@@ -37,13 +37,20 @@ pub struct SearchHit {
     pub score: f64,
 }
 
-/// A file's size and mtime, as a search read it: what a replacement checks
-/// before it writes the file.
+/// A file a search read, for the replacement that may follow: the size and
+/// mtime of the open file handle it read, and how many matches it found. A
+/// replacement checks that stamp before it writes, so the file it checks is
+/// the very file whose text the search read.
 #[derive(Clone, Debug, JsObject)]
-pub struct FileStamp {
+pub struct FileRead {
     pub file: String,
+    /// The size and mtime (as `fs.stat`'s `mtimeMs`) of the file it read.
+    /// Negative when it could not be read as text (missing, binary, over the
+    /// size limit): a replacement leaves such a file alone.
     pub size: f64,
     pub mtime_ms: f64,
+    /// How many matches the file has.
+    pub matches: u32,
 }
 
 /// A fuzzy line's score and the places its query matched, in UTF-16 units.
@@ -183,42 +190,23 @@ impl Search {
         })
     }
 
-    /// The size and mtime of `paths` under `root`, for a replacement to check
-    /// that a file did not change since the search read it. A path that is
-    /// not a readable file gets a negative size.
-    pub fn file_stamps(root: String, paths: Vec<String>) -> Later<Vec<FileStamp>> {
+    /// Reads `files` under `root` here, rather than by `git grep`, and counts
+    /// each one's matches of `query`: the size and mtime come from the open
+    /// file handle the text is read through, so a replacement can tell that the
+    /// file did not change since the search read it. A file that cannot be read
+    /// as text (missing, binary, over `max_bytes`) has a negative stamp and no
+    /// matches.
+    pub fn file_reads(
+        root: String,
+        files: Vec<String>,
+        query: String,
+        options: SearchOptions,
+        max_bytes: f64,
+    ) -> Later<Vec<FileRead>> {
         Later::new(async move {
-            let stamps = blocking(move || {
-                paths
-                    .into_iter()
-                    .map(|file| {
-                        let meta = std::fs::metadata(std::path::Path::new(&root).join(&file));
-                        match meta {
-                            Ok(meta) if meta.is_file() => {
-                                let mtime_ms = meta
-                                    .modified()
-                                    .ok()
-                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                    .map(|d| d.as_secs_f64() * 1000.0)
-                                    .unwrap_or_default();
-                                FileStamp {
-                                    file,
-                                    size: meta.len() as f64,
-                                    mtime_ms,
-                                }
-                            }
-                            _ => FileStamp {
-                                file,
-                                size: -1.0,
-                                mtime_ms: -1.0,
-                            },
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-            Ok::<_, String>(stamps)
+            blocking(move || file_reads_in(&root, &files, &query, &options, max_bytes))
+                .await
+                .map_err(|e| e.to_string())?
         })
     }
 
@@ -419,6 +407,66 @@ fn text_exact(text: &str, query: &str, options: &SearchOptions, limit: usize) ->
         }
     }
     Ok(hits)
+}
+
+/// `meta`'s mtime in milliseconds since the epoch, as `fs.stat`'s `mtimeMs`.
+fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or_default()
+}
+
+/// Reads `files` under `root` and counts each one's matches of `query`, with
+/// the stamp of the handle it read them through.
+fn file_reads_in(
+    root: &str,
+    files: &[String],
+    query: &str,
+    options: &SearchOptions,
+    max_bytes: f64,
+) -> Result<Vec<FileRead>, String> {
+    let regex = exact_regex(query, options)?;
+    Ok(files
+        .iter()
+        .map(|file| file_read(root, file, &regex, max_bytes))
+        .collect())
+}
+
+/// One file, read through one open handle whose stamp and text give its
+/// matches; a file that cannot be read as text has a negative stamp.
+fn file_read(root: &str, file: &str, regex: &Regex, max_bytes: f64) -> FileRead {
+    let mut found = FileRead {
+        file: file.to_owned(),
+        size: -1.0,
+        mtime_ms: -1.0,
+        matches: 0,
+    };
+    let path = std::path::Path::new(root).join(file);
+    let Ok(mut handle) = std::fs::File::open(&path) else {
+        return found;
+    };
+    // The stamp comes from the handle the text is read through, before the
+    // read: what a replacement checks is the file this search read.
+    let Ok(meta) = handle.metadata() else {
+        return found;
+    };
+    if !meta.is_file() || (max_bytes >= 0.0 && meta.len() as f64 > max_bytes) {
+        return found;
+    }
+    let mut text = String::new();
+    if std::io::Read::read_to_string(&mut handle, &mut text).is_err() || text.contains('\0') {
+        return found;
+    }
+    found.size = meta.len() as f64;
+    found.mtime_ms = mtime_ms(&meta);
+    for line in text.split('\n') {
+        found.matches = found
+            .matches
+            .saturating_add(find_all_from(regex, line, None).len() as u32);
+    }
+    found
 }
 
 fn grep_fuzzy(output: &str, query: &str, match_case: bool, limit: usize) -> Result<Vec<SearchHit>, String> {

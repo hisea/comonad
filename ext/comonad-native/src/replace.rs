@@ -64,10 +64,11 @@ pub struct ReplacedText {
 #[derive(Clone, Debug, JsObject)]
 pub struct ReplaceTarget {
     pub file: String,
-    /// The size the search found, or a negative number to accept any.
+    /// The size the search read the file with, or a negative number when it
+    /// could not read it then: such a file is skipped, never written.
     pub size: f64,
-    /// The mtime (as `fs.stat`'s `mtimeMs`) the search found, or a negative
-    /// number to accept any.
+    /// The mtime (as `fs.stat`'s `mtimeMs`) the search read the file with, or
+    /// a negative number when it could not read it then.
     pub mtime_ms: f64,
     pub dismissed: Vec<MatchAt>,
 }
@@ -524,10 +525,57 @@ fn stamp(meta: &std::fs::Metadata) -> (f64, f64) {
 
 fn unchanged(meta: &std::fs::Metadata, size: f64, mtime_ms: f64) -> bool {
     if size < 0.0 || mtime_ms < 0.0 {
-        return true;
+        // The search could not read the file, so there is no stamp to check
+        // against: it is skipped and reported, never written.
+        return false;
     }
     let (now_size, now_mtime) = stamp(meta);
     now_size == size && (now_mtime - mtime_ms).abs() < 1.0
+}
+
+/// Why a target has no stamp to check, if it has none.
+fn unstamped(target: &ReplaceTarget) -> Option<&'static str> {
+    (target.size < 0.0 || target.mtime_ms < 0.0)
+        .then_some("could not be read when the search ran")
+}
+
+/// A file's identity on disk: the file a rename replaces is still the file
+/// whose text was checked only while all of these are the same.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Fingerprint {
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    size: u64,
+    /// The mtime in nanoseconds: finer than `fs.stat`'s `mtimeMs`.
+    mtime_ns: u128,
+}
+
+fn fingerprint(meta: &std::fs::Metadata) -> Fingerprint {
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Fingerprint {
+            device: meta.dev(),
+            inode: meta.ino(),
+            size: meta.len(),
+            mtime_ns,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        Fingerprint {
+            size: meta.len(),
+            mtime_ns,
+        }
+    }
 }
 
 /// `path`'s text without a BOM, and whether it had one.
@@ -571,6 +619,13 @@ fn plan_files(
     let mut count_files = 0;
     let mut skipped = Vec::new();
     for target in files {
+        if let Some(reason) = unstamped(target) {
+            skipped.push(ReplaceSkip {
+                file: target.file.clone(),
+                reason: reason.to_owned(),
+            });
+            continue;
+        }
         let path = std::path::Path::new(root).join(&target.file);
         let meta = match std::fs::metadata(&path) {
             Ok(meta) if meta.is_file() => meta,
@@ -701,7 +756,7 @@ fn commit_files(
 /// Writes `text` over `path` when the file still has `expected`'s size and
 /// mtime, as a temporary file renamed over it. Unlike a manual save it does
 /// not wait for the disk: a replace all writes many files, and the check
-/// before the rename keeps a changed file.
+/// right before the rename keeps a file another program changed.
 fn write_replacement(path: &str, text: &str, expected: Expected) -> Result<Option<(f64, f64)>, String> {
     use std::io::Write;
     let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
@@ -712,6 +767,9 @@ fn write_replacement(path: &str, text: &str, expected: Expected) -> Result<Optio
     if !expected.matches(&meta) {
         return Ok(None);
     }
+    // What the file is at this point: the rename may replace this and nothing
+    // else.
+    let before = fingerprint(&meta);
     let dir = target
         .parent()
         .ok_or_else(|| format!("{path} has no directory"))?;
@@ -737,12 +795,12 @@ fn write_replacement(path: &str, text: &str, expected: Expected) -> Result<Optio
         let _ = std::fs::remove_file(&temp);
         return Err(e.to_string());
     }
-    // The file may have changed while the new text was written: check again
-    // just before the rename, so another program's edit is never replaced.
-    let after = match std::fs::metadata(&target) {
-        Ok(meta) => expected.matches(&meta),
-        Err(_) => false,
-    };
+    // The file may have changed while the new text was written: stat it again
+    // right before the rename, and compare device, inode, size and nanosecond
+    // mtime with what was checked above. This is as close to the rename as a
+    // plain rename allows; the instant between this stat and the rename is an
+    // accepted window, as it is for a manual save (docs/decisions.md).
+    let after = std::fs::metadata(&target).is_ok_and(|now| fingerprint(&now) == before);
     if !after {
         let _ = std::fs::remove_file(&temp);
         return Ok(None);
@@ -771,6 +829,12 @@ fn commit_one(
 ) -> OneCommit {
     let path = std::path::Path::new(root).join(&target.file);
     let path_text = path.to_string_lossy().into_owned();
+    if let Some(reason) = unstamped(target) {
+        return OneCommit::Skipped(ReplaceSkip {
+            file: target.file.clone(),
+            reason: reason.to_owned(),
+        });
+    }
     let meta = match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => meta,
         Ok(_) => {
