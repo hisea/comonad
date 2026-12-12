@@ -54,7 +54,11 @@ export function familyExists(family: string): boolean {
   if (name.length === 0) return true;
   const list = installed();
   if (!list) return true;
-  return GENERIC.test(name) || list.families.some((known) => known.toLowerCase() === name.toLowerCase());
+  return (
+    GENERIC.test(name) ||
+    name.toLowerCase() === NEWSREADER_FAMILY.toLowerCase() ||
+    list.families.some((known) => known.toLowerCase() === name.toLowerCase())
+  );
 }
 
 /** Whether `family` is one the system has. Unknown while the scan runs: then it is trusted. */
@@ -194,7 +198,10 @@ export function missingCodeFont(): string | null {
 /** The family a reading setting asks for that the system does not have, or `null`. */
 export function missingReadingFont(): string | null {
   const family = fontSettings().reading.family.trim();
-  return family.length > 0 && family.toLowerCase() !== "system" && !fontExists(family) ? family : null;
+  if (family.length === 0 || family.toLowerCase() === "system" || family.toLowerCase() === NEWSREADER_FAMILY.toLowerCase()) {
+    return null;
+  }
+  return !fontExists(family) ? family : null;
 }
 
 export { DEFAULT_FONTS, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS };

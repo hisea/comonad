@@ -3,7 +3,7 @@
 // Theme ships its colors in its files. A missing or broken SVG falls back to
 // the set's default icon.
 
-import { colorScheme, Image, View } from "nsh";
+import { colorScheme, Image, signal, View } from "nsh";
 import { DEFAULT_FONTS } from "../app/fontModel";
 import { activeThemeId, fileIconTheme, fontSettings } from "../app/settings";
 import { themeById } from "../app/theme";
@@ -37,10 +37,15 @@ export function FileIcon(props: {
     (theme() as unknown as Record<string, string>)[iconColorToken(comonad().category)] ?? theme().foreground;
   // 16 points at the default interface size, and with it and the zoom after.
   const size = () => 16 * (fontSettings().uiSize / DEFAULT_FONTS.uiSize) * zoomLevel();
+  const failed = signal(false);
   const src = () => {
-    if (fileIconTheme() === "comonad") return comonadIconUrls[comonad().id] ?? comonadIconUrls.file;
-    const icon = material();
-    return materialIconUrls[icon] ?? materialIconUrls[materialIconData.file] ?? "";
+    if (fileIconTheme() === "comonad") {
+      const fallback = props.folder ? "folder" : "file";
+      return comonadIconUrls[failed() ? fallback : comonad().id] ?? comonadIconUrls.file;
+    }
+    const fallback = props.folder ? materialIconData.folder : materialIconData.file;
+    const icon = failed() ? fallback : material();
+    return materialIconUrls[icon] ?? materialIconUrls[fallback] ?? "";
   };
   if (fileIconTheme() === "none") {
     return <View testID={props.testID} class="flex-none" style={{ width: size(), height: size() }} />;
@@ -55,6 +60,7 @@ export function FileIcon(props: {
         ...(fileIconTheme() === "comonad" ? { tintColor: color() } : {}),
       }}
       src={src()}
+      onError={() => failed.set(true)}
     />
   );
 }

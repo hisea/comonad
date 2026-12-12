@@ -262,24 +262,26 @@ function ThemeField(props: { for: "light" | "dark" }) {
           </Button>
         )}
       </Each>
-      <View class="flex-row gap-1.5">
-        <Button
-          testID={`settings-theme-install-${props.for}`}
-          accessibilityLabel="Install theme from file"
-          onPress={() => void installThemeFromFile()}
-          class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
-        </Button>
-        <Button
-          testID={`settings-theme-folder-${props.for}`}
-          accessibilityLabel="Open themes folder"
-          onPress={() => void openThemesFolder()}
-          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
-        </Button>
-      </View>
+      <If when={props.for === "light"}>
+        <View class="flex-row gap-1.5">
+          <Button
+            testID={`settings-theme-install-${props.for}`}
+            accessibilityLabel="Install theme from file"
+            onPress={() => void installThemeFromFile()}
+            class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
+          </Button>
+          <Button
+            testID={`settings-theme-folder-${props.for}`}
+            accessibilityLabel="Open themes folder"
+            onPress={() => void openThemesFolder()}
+            class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
+          </Button>
+        </View>
+      </If>
       <If when={themeNotice()}>
         {(text) => (
           <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
