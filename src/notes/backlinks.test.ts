@@ -128,19 +128,21 @@ test("a file added, changed, renamed or removed updates the link index", async (
   try {
     const extra = path.join(dir, "Changed.md");
     await fs.writeFile(extra, "# Changed\n\n[[Note]]\n");
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) => change.entries.some((entry) => entry.rel === "Changed.md"));
     let links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "Changed.md")).toBe(true);
 
     const renamed = path.join(dir, "Renamed.md");
     await fs.rename(extra, renamed);
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) =>
+      change.entries.some((entry) => entry.rel === "Renamed.md") || change.removed.includes("Changed.md"),
+    );
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "Renamed.md")).toBe(true);
     expect(links.some((l) => l.rel === "Changed.md")).toBe(false);
 
     await fs.writeFile(renamed, "# Renamed\n\nNo link any more.\n");
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) => change.entries.some((entry) => entry.rel === "Renamed.md"));
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "Renamed.md")).toBe(false);
 
@@ -191,17 +193,20 @@ test("a note added in a new folder, changed and renamed updates the index withou
     const later = path.join(dir, "later", "deep");
     await fs.mkdir(later, { recursive: true });
     await fs.writeFile(path.join(later, "New.md"), "# New\n\n[[Target]]\n");
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) => change.entries.some((entry) => entry.rel === "later/deep/New.md"));
     let links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "later/deep/New.md")).toBe(true);
 
     await fs.writeFile(path.join(dir, "Source.md"), "# Source\n\nNo link now.\n");
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) => change.entries.some((entry) => entry.rel === "Source.md"));
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "Source.md")).toBe(false);
 
     await fs.rename(path.join(later, "New.md"), path.join(later, "Renamed.md"));
-    await Vault.refresh(index.id);
+    await refreshWithin(index.id, (change) =>
+      change.entries.some((entry) => entry.rel === "later/deep/Renamed.md") ||
+      change.removed.includes("later/deep/New.md"),
+    );
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "later/deep/Renamed.md")).toBe(true);
     expect(links.some((l) => l.rel === "later/deep/New.md")).toBe(false);
