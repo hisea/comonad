@@ -25,10 +25,13 @@ export function Icon(props: {
   tone?: IconTone;
   /** Points; by default 16 at the default interface size, scaling with it and the zoom. */
   size?: number;
+  /** A color of its own, over the theme tone (a marker's, not a control's). */
+  color?: string;
   testID?: string;
   class?: string;
 }) {
   const color = computed(() => {
+    if (props.color) return props.color;
     const theme = themeById(activeThemeId());
     const colors = colorScheme() === "dark" ? theme.dark : theme.light;
     switch (props.tone ?? "muted") {
