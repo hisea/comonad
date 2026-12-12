@@ -26,7 +26,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
-- **Edit when needed**: manual save only, with clear and timely status when the file on disk differs from what you see.
+- **Edit**: the editor's full command set with VS Code's keys — multiple carets, line moves, comments, folding, sort and transform, selection and subword moves — plus Go to Line (`ctrl+G`), auto-indent, auto-closing brackets, and keybindings the user can change in `keybindings.json`. Manual save only, with clear and timely status when the file on disk differs from what you see.
 
 ## Principles
 
@@ -42,10 +42,11 @@ The decisions behind these principles are recorded in [docs/decisions.md](docs/d
 
 Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` holds folder
 opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
-reading, disk sync and editing, `src/code/` the code view and find, `src/markdown/` rendered
-Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/` changes and diffs,
-`src/annotations/` the annotation model, store, export and MCP connect UI, and `src/search/`
-Quick Open, the fuzzy matcher and search.
+reading, disk sync and editing, `src/code/` the code view and find, `src/editor/` the editor's
+commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part,
+`src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
+changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
+`src/search/` Quick Open, the fuzzy matcher and search.
 Shared test helpers are in `src/testing/`; tests sit next to the code they test. `fixtures/`,
 `docs/`, `vendor/` and `ext/comonad-native/` stay where they are. `src/open/` resolves files the
 system, a `comonad://` link or the command line asks for and the windows that show them.
@@ -93,18 +94,49 @@ live. Five color themes ship: Comonad (the default), GitHub, Solarized, One and 
 palette's "Color theme" command previews them as the selection moves (Escape puts the previous
 one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists both.
 
-Settings is a page of its own (cmd+,), as in VS Code and Zed: General, Appearance, Fonts, Code
-and About down the left, the chosen part's rows on the right. Each setting is one row with its
-name, a word about it, its default when it differs, a control, and "Reset to default". A search
-field matches rows across every part, "Modified" shows only the rows that differ from their
-defaults, and "Open settings.json" shows the file in the code view. Escape or Close puts the
-folder, its tree and its open file back as they were.
+Settings is a page of its own (cmd+,), as in VS Code and Zed: General, Appearance, Fonts, Code,
+Keyboard Shortcuts and About down the left, the chosen part's rows on the right. Each setting is
+one row with its name, a word about it, its default when it differs, a control, and "Reset to
+default". A search field matches rows across every part, "Modified" shows only the rows that
+differ from their defaults, and "Open settings.json" shows the file in the code view. Escape or
+Close puts the folder, its tree and its open file back as they were.
 
 Settings live in one `settings.json` in the app's data directory: `theme`, `appearance`,
-`highlighter` and `fonts` (the code, reading and interface fonts). Each change is written at
-once. An unreadable or invalid file falls back to the defaults with a quiet notice and is left
-untouched until the user changes a setting; editing the file by hand reloads the page, and a
-file that no longer parses shows the notice until a setting is changed.
+`highlighter`, `fonts` (the code, reading and interface fonts), `autoIndent`, `autoClose` and
+`keymap` (the base keymap, `vscode` or `vim`). Each change is written at once. An unreadable or
+invalid file falls back to the defaults with a quiet notice and is left untouched until the user
+changes a setting; editing the file by hand reloads the page, and a file that no longer parses
+shows the notice until a setting is changed.
+
+## Editing and shortcuts
+
+The code view's editor is nsh's Editor, and its whole command set that applies to text is an app
+command: the palette's "Edit" and "Selection" categories, the Edit menu where the platform has
+one, and Settings' Keyboard Shortcuts part all share one registry. The defaults are VS Code's keys
+per platform: multiple carets (`cmd+alt+up` / `ctrl+alt+up` and down), Add Selection to Next Find
+Match (`cmd+D` / `ctrl+D`), Select All Occurrences (`cmd+shift+L` / `ctrl+shift+L`), line moves and
+copies (`alt+up`/`down`, `shift+alt+up`/`down`), line and block comments (`cmd+/` or `ctrl+/`, and
+`shift+alt+A`), indent and outdent (`cmd+[` / `]` or `ctrl+[` / `]`), expand and shrink selection,
+folding, sort, transform and trim, subword and paragraph moves, and find next and previous.
+Comment tokens come from the language the highlighter detected, so a Rust file comments with
+`//` and a shell file with `#`. Auto-indent and auto-closing brackets and quotes are on; Settings'
+Code part has a switch for each. Editing commands are disabled in read-only views; caret and
+selection commands still work there.
+
+Go to Line is `ctrl+G` on every platform: type a line, or `line:column` (both 1-based), in the
+palette's place. Go to Matching Bracket is in the palette and on `cmd+shift+\` / `ctrl+shift+\`.
+
+`keybindings.json` sits beside `settings.json` in the app's data directory. It is VS Code's format:
+an array of `{ "key", "command", "when"? }`; the last entry for a command wins, and an entry whose
+command is `-command` removes a default key. Each entry's `when` is kept, for context expressions a
+later version may evaluate. The file reloads when edited, and invalid JSON falls back to the
+default keys with a quiet notice until the next change. Settings' Keyboard Shortcuts part lists
+every command with its key, searches titles, ids and keys, records a new key by pressing it, shows
+conflicts, resets a row to its default, filters the changed rows, and opens the file.
+
+`keymap` is `vscode` (the default) or `vim`. Vim mode is a later task: until it lands, choosing Vim
+keeps the code view on VS Code's keys and says so in Settings. App commands keep their keys in
+either mode.
 
 Fonts are chosen in Settings' Fonts part and from the palette ("Code font size", "Reading font",
 "Interface font size", ...). Each font row opens a searchable list of the system's families,

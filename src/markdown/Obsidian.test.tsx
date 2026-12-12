@@ -33,6 +33,9 @@ async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
   await app.waitFor("id:markdown-view");
   await app.waitFor("text:Vault Home");
   await app.waitUntil(() => app.shows("id:md-properties"));
+  // The rendered list draws its later blocks as their rows are measured: wait
+  // for the last block the tests read before handing the app to them.
+  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")), { timeout: 10_000 });
   return app;
 }
 
