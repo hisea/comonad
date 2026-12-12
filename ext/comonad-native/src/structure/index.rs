@@ -1000,6 +1000,7 @@ mod tests {
     /// query answers under 50 ms.
     #[test]
     fn twenty_thousand_files_index_and_answer_in_budget() {
+        let _alone = crate::structure::TIMING.lock().unwrap_or_else(|e| e.into_inner());
         let folder = Folder::new("scale", &[]);
         for d in 0..200 {
             let dir = folder.0.join(format!("m{d}"));

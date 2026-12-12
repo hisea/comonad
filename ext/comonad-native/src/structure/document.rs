@@ -505,6 +505,7 @@ mod timing {
     /// the edit.
     #[test]
     fn a_large_file_parses_and_follows_keystrokes_in_budget() {
+        let _alone = crate::structure::TIMING.lock().unwrap_or_else(|e| e.into_inner());
         for path in ["x.rs", "x.ts"] {
             let mut text = large(path);
             assert_eq!(text.lines().count(), 26_000);

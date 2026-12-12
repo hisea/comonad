@@ -70,7 +70,7 @@ path = "src/bin/licenses.rs"
 # Tests time real parsing: the dependencies (the grammars among them) are
 # optimized even in a test build.
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 3
 
 [profile.test]
-opt-level = 2
+opt-level = 3

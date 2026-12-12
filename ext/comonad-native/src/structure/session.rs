@@ -10,6 +10,8 @@ use std::{
 
 use nsh_core::prelude::*;
 
+use crate::quick_open::rank_texts;
+
 use super::{
     document::{Document, Symbol},
     lang,
@@ -42,6 +44,75 @@ pub struct OutlineSymbol {
     pub end_line: u32,
     /// How many definitions enclose it.
     pub depth: u32,
+}
+
+/// A definition a filter or a search matched, by its place in the outline.
+#[derive(Clone, Debug, JsObject)]
+pub struct SymbolMatch {
+    pub index: u32,
+    /// The matched characters of its name, in UTF-16 units.
+    pub positions: Vec<u32>,
+}
+
+/// The kinds in the order Go to Symbol groups them.
+const GROUPS: &[&str] = &[
+    "module", "class", "struct", "enum", "interface", "trait", "impl", "type", "function", "method", "macro",
+    "constant", "variable", "field", "heading", "selector", "element", "key",
+];
+
+/// The definitions that match `query`, together by kind: without a query the
+/// kinds come in a set order and their members as in the file; with one, the
+/// kind holding the best match first, and its members best first.
+fn find(symbols: &[Symbol], query: &str, limit: usize) -> Vec<SymbolMatch> {
+    let mut matches: Vec<SymbolMatch> = if query.is_empty() {
+        let mut all: Vec<SymbolMatch> = (0..symbols.len() as u32)
+            .map(|index| SymbolMatch { index, positions: Vec::new() })
+            .collect();
+        all.sort_by_key(|m| GROUPS.iter().position(|&k| k == symbols[m.index as usize].kind));
+        all.truncate(limit);
+        return all;
+    } else {
+        let names: Vec<String> = symbols.iter().map(|s| s.name.clone()).collect();
+        rank_texts(&names, query, limit)
+            .into_iter()
+            .map(|r| SymbolMatch {
+                index: r.index as u32,
+                positions: r.positions,
+            })
+            .collect()
+    };
+    let mut order: Vec<&str> = Vec::new();
+    for m in &matches {
+        let kind = symbols[m.index as usize].kind;
+        if !order.contains(&kind) {
+            order.push(kind);
+        }
+    }
+    matches.sort_by_key(|m| order.iter().position(|&k| k == symbols[m.index as usize].kind));
+    matches
+}
+
+/// The definitions whose names match `query` and those that hold them, in the
+/// outline's order: the tree a filtered outline shows.
+fn filtered(symbols: &[Symbol], query: &str) -> Vec<u32> {
+    let mut shown = vec![false; symbols.len()];
+    let matched: std::collections::HashSet<usize> = find(symbols, query, symbols.len())
+        .into_iter()
+        .map(|m| m.index as usize)
+        .collect();
+    // Walking backwards, a definition is wanted by the matches under it.
+    let mut wanted = u32::MAX;
+    for i in (0..symbols.len()).rev() {
+        let depth = symbols[i].depth;
+        if matched.contains(&i) || depth < wanted && wanted != u32::MAX {
+            shown[i] = true;
+            wanted = depth;
+        }
+        if depth == 0 {
+            wanted = u32::MAX;
+        }
+    }
+    (0..symbols.len() as u32).filter(|&i| shown[i as usize]).collect()
 }
 
 /// Lines that fold under `start_line`.
@@ -244,6 +315,26 @@ impl Structure {
         })
     }
 
+    /// The definitions whose names match `query`, grouped by kind (Go to
+    /// Symbol in File). The indexes are into `outline`'s list.
+    pub fn find_symbols(session: String, query: String, limit: u32) -> Later<Vec<SymbolMatch>> {
+        Later::new(async move {
+            blocking(move || with(&session, |doc| find(&doc.symbols(), &query, limit as usize)).unwrap_or_default())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    /// The indexes into `outline`'s list that an outline filtered by `query`
+    /// shows: the matches and what holds them.
+    pub fn filter_outline(session: String, query: String) -> Later<Vec<u32>> {
+        Later::new(async move {
+            blocking(move || with(&session, |doc| filtered(&doc.symbols(), &query)).unwrap_or_default())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
     /// Where the file folds, by syntax.
     pub fn folds(session: String) -> Later<Vec<FoldLines>> {
         Later::new(async move {
@@ -287,5 +378,25 @@ impl Structure {
     /// Forgets a session and its tree.
     pub fn finish(session: String) {
         lock(sessions()).remove(&session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structure::document::tests::parse;
+
+    #[test]
+    fn symbols_are_found_grouped_by_kind_and_filtered_as_a_tree() {
+        let doc = parse(
+            "x.rs",
+            "fn alpha() {}\nstruct Beta;\nimpl Beta {\n    fn alpha_two(&self) {}\n    fn other(&self) {}\n}\nfn gamma() {}\n",
+        );
+        let symbols = doc.symbols();
+        let names = |found: &[SymbolMatch]| found.iter().map(|m| symbols[m.index as usize].name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&find(&symbols, "", 10)), ["Beta", "Beta", "alpha", "gamma", "alpha_two", "other"]);
+        assert_eq!(names(&find(&symbols, "alpha", 10)), ["alpha", "alpha_two"]);
+        let tree: Vec<_> = filtered(&symbols, "alpha_t").iter().map(|&i| symbols[i as usize].name.clone()).collect();
+        assert_eq!(tree, ["Beta", "alpha_two"]);
     }
 }
