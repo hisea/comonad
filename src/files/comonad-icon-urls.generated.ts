@@ -53,28 +53,29 @@ import icon50 from "./comonad-icons/pdf.svg?url";
 import icon51 from "./comonad-icons/doc.svg?url";
 import icon52 from "./comonad-icons/license.svg?url";
 import icon53 from "./comonad-icons/readme.svg?url";
-import icon54 from "./comonad-icons/image.svg?url";
-import icon55 from "./comonad-icons/svg.svg?url";
-import icon56 from "./comonad-icons/audio.svg?url";
-import icon57 from "./comonad-icons/video.svg?url";
-import icon58 from "./comonad-icons/font.svg?url";
-import icon59 from "./comonad-icons/test.svg?url";
-import icon60 from "./comonad-icons/spec.svg?url";
-import icon61 from "./comonad-icons/file.svg?url";
-import icon62 from "./comonad-icons/folder.svg?url";
-import icon63 from "./comonad-icons/folder-open.svg?url";
-import icon64 from "./comonad-icons/folder-src.svg?url";
-import icon65 from "./comonad-icons/folder-src-open.svg?url";
-import icon66 from "./comonad-icons/folder-docs.svg?url";
-import icon67 from "./comonad-icons/folder-docs-open.svg?url";
-import icon68 from "./comonad-icons/folder-test.svg?url";
-import icon69 from "./comonad-icons/folder-test-open.svg?url";
-import icon70 from "./comonad-icons/folder-git.svg?url";
-import icon71 from "./comonad-icons/folder-git-open.svg?url";
-import icon72 from "./comonad-icons/folder-node.svg?url";
-import icon73 from "./comonad-icons/folder-node-open.svg?url";
-import icon74 from "./comonad-icons/folder-assets.svg?url";
-import icon75 from "./comonad-icons/folder-assets-open.svg?url";
+import icon54 from "./comonad-icons/docs.svg?url";
+import icon55 from "./comonad-icons/image.svg?url";
+import icon56 from "./comonad-icons/svg.svg?url";
+import icon57 from "./comonad-icons/audio.svg?url";
+import icon58 from "./comonad-icons/video.svg?url";
+import icon59 from "./comonad-icons/font.svg?url";
+import icon60 from "./comonad-icons/test.svg?url";
+import icon61 from "./comonad-icons/spec.svg?url";
+import icon62 from "./comonad-icons/file.svg?url";
+import icon63 from "./comonad-icons/folder.svg?url";
+import icon64 from "./comonad-icons/folder-open.svg?url";
+import icon65 from "./comonad-icons/folder-src.svg?url";
+import icon66 from "./comonad-icons/folder-src-open.svg?url";
+import icon67 from "./comonad-icons/folder-docs.svg?url";
+import icon68 from "./comonad-icons/folder-docs-open.svg?url";
+import icon69 from "./comonad-icons/folder-test.svg?url";
+import icon70 from "./comonad-icons/folder-test-open.svg?url";
+import icon71 from "./comonad-icons/folder-git.svg?url";
+import icon72 from "./comonad-icons/folder-git-open.svg?url";
+import icon73 from "./comonad-icons/folder-node.svg?url";
+import icon74 from "./comonad-icons/folder-node-open.svg?url";
+import icon75 from "./comonad-icons/folder-assets.svg?url";
+import icon76 from "./comonad-icons/folder-assets-open.svg?url";
 
 /** The URL of every Comonad file and folder icon, by id. */
 export const comonadIconUrls: Readonly<Record<string, string>> = {
@@ -132,26 +133,27 @@ export const comonadIconUrls: Readonly<Record<string, string>> = {
 	"doc": icon51,
 	"license": icon52,
 	"readme": icon53,
-	"image": icon54,
-	"svg": icon55,
-	"audio": icon56,
-	"video": icon57,
-	"font": icon58,
-	"test": icon59,
-	"spec": icon60,
-	"file": icon61,
-	"folder": icon62,
-	"folder-open": icon63,
-	"folder-src": icon64,
-	"folder-src-open": icon65,
-	"folder-docs": icon66,
-	"folder-docs-open": icon67,
-	"folder-test": icon68,
-	"folder-test-open": icon69,
-	"folder-git": icon70,
-	"folder-git-open": icon71,
-	"folder-node": icon72,
-	"folder-node-open": icon73,
-	"folder-assets": icon74,
-	"folder-assets-open": icon75,
+	"docs": icon54,
+	"image": icon55,
+	"svg": icon56,
+	"audio": icon57,
+	"video": icon58,
+	"font": icon59,
+	"test": icon60,
+	"spec": icon61,
+	"file": icon62,
+	"folder": icon63,
+	"folder-open": icon64,
+	"folder-src": icon65,
+	"folder-src-open": icon66,
+	"folder-docs": icon67,
+	"folder-docs-open": icon68,
+	"folder-test": icon69,
+	"folder-test-open": icon70,
+	"folder-git": icon71,
+	"folder-git-open": icon72,
+	"folder-node": icon73,
+	"folder-node-open": icon74,
+	"folder-assets": icon75,
+	"folder-assets-open": icon76,
 };

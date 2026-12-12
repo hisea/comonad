@@ -39,16 +39,16 @@ function fileIcon(def: ComonadIconDefinition): string {
   if (def.mark.length === 0) {
     return HEAD + OPEN + page + '  <path d="M5.5 8.5H10.5"/>\n  <path d="M5.5 11H9.5"/>\n' + CLOSE;
   }
-  return HEAD + OPEN + page + mark(def, 12.5, 4.4) + CLOSE;
+  return HEAD + OPEN + page + mark(def, 12.7, 5.0) + CLOSE;
 }
 
 /** A folder: its closed body, or the front flap of the open one. */
 function folderIcon(def: ComonadIconDefinition): string {
   const open = def.id.endsWith("-open");
   const body = open
-    ? '  <path d="M1.5 5.5C1.5 4.95 1.95 4.5 2.5 4.5H6.5L8 6H13.5C14.05 6 14.5 6.45 14.5 7V8"/>\n  <path d="M2.5 13.5C2.5 13.5 3.1 8 3.3 7H14.7C14.9 8 14.5 13.5 14.5 13.5Z"/>\n'
-    : '  <path d="M1.5 4.5C1.5 3.95 1.95 3.5 2.5 3.5H6.5L8 5H13.5C14.05 5 14.5 5.45 14.5 6V12.5C14.5 13.05 14.05 13.5 13.5 13.5H2.5C1.95 13.5 1.5 13.05 1.5 12.5Z"/>\n';
-  return HEAD + OPEN + body + mark(def, 11.2, 3.8) + CLOSE;
+    ? '  <path d="M1.5 5.5C1.5 5 2 4.5 2.5 4.5H6.5L8 6H13.5C14 6 14.5 6.5 14.5 7V8"/>\n  <path d="M2.5 13.5C2.5 13.5 3 8 3.5 7H14.5C15 8 14.5 13.5 14.5 13.5Z"/>\n'
+    : '  <path d="M1.5 4.5C1.5 4 2 3.5 2.5 3.5H6.5L8 5H13.5C14 5 14.5 5.5 14.5 6V12.5C14.5 13 14 13.5 13.5 13.5H2.5C2 13.5 1.5 13 1.5 12.5Z"/>\n';
+  return HEAD + OPEN + body + mark(def, 11.4, 4.2) + CLOSE;
 }
 
 const all: ComonadIconDefinition[] = [...COMONAD_FILE_ICONS, ...COMONAD_FOLDER_ICONS];

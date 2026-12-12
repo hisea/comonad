@@ -1,0 +1,4 @@
+Comonad's bundled syntax themes (comonad-paper-light.json, comonad-paper-dark.json,
+comonad-instrument-light.json, comonad-instrument-dark.json,
+comonad-night-light.json and comonad-night-dark.json) are part of Comonad.
+Their license follows the app's; the app's license is not decided yet.

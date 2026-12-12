@@ -1,5 +1,5 @@
-import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
-import { AlertDialog, Button, Tooltip } from "nsh/base";
+import { batch, Clipboard, cleanup, colorScheme, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
+import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
@@ -40,7 +40,7 @@ import {
 } from "./app/settings";
 import { loadInstalledFonts } from "./app/fonts";
 import "./app/readingFonts";
-import { themeFor } from "./app/theme";
+import { themeById, themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
@@ -158,6 +158,7 @@ function registerOpenWindow(window: OpenWindow): () => void {
 
 /** Opens a window for `target`'s folder, or shows it in the main window when none is open. */
 const openHost: OpenHost = {
+  params: host.params,
   windows: () => openWindows(),
   create(target) {
     if (openFolder() === target.folder) {
@@ -1722,7 +1723,7 @@ function FolderView(props: {
 
   return (
     <View
-      class="flex-1 bg-background"
+      class="flex-1 bg-window"
       onKeyUp={(e) => {
         // A key release is heard: on a desktop, wait for ctrl itself to come up.
         releasesSeen = true;
@@ -1739,8 +1740,8 @@ function FolderView(props: {
       <If when={!layout.focusMode() || toolbarRevealed()}>
         <View
           testID="toolbar"
-          class={`h-9 flex-row items-center gap-1 border-b border-border px-2 ${
-            layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 bg-background shadow-sm" : ""
+          class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
+            layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
           }`}
           onMouseLeave={() => layout.focusMode() && toolbarRevealed.set(false)}
         >
@@ -1862,7 +1863,7 @@ function FolderView(props: {
       </If>
       <View class={`flex-1 flex-row ${layout.focusMode() ? "justify-center" : ""}`}>
         <If when={!layout.focusMode() && layout.treeOpen()}>
-          <View testID="tree-pane" class="flex-row border-r border-border" style={{ width: layout.treeWidth() }}>
+          <View testID="tree-pane" class="flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
               <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
                 {() => (
@@ -1911,7 +1912,11 @@ function FolderView(props: {
           </View>
         </If>
         <View class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
-          <View class={layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1"}>
+          <View
+            class={`${layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1 bg-background"} ${
+              activeThemeId() === "night" ? "shadow-lg" : ""
+            }`}
+          >
         <If
           when={diffPath()}
           else={
@@ -2085,7 +2090,7 @@ function FolderView(props: {
 function App() {
   cleanup(bindCommands(APP_COMMANDS, null));
   return (
-    <View testID="app-root" class="flex-1 bg-background text-(length:--text-base)">
+    <View testID="app-root" class="flex-1 bg-window text-(length:--text-base)">
       <AppKeys scope="main" />
       <If when={openFolder()} else={<EmptyState />}>
         {(path) => (
@@ -2178,6 +2183,24 @@ void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
 effect(() => setTheme(themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontSettings().uiSize)));
+
+// One thin, themed scroll bar look for every scroll view: the track clear, a
+// small rounded thumb in the theme's border color, fading in and out only
+// when motion is welcome.
+effect(() => {
+  const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
+  const look = {
+    class: "w-2 py-0.5 pr-0.5",
+    thumbClass: "w-1 rounded-full",
+    thumbStyle: { backgroundColor: colors["muted-foreground"], opacity: 0.55 },
+  };
+  Scrollbar.setTheme({
+    mode: "hover",
+    motion: { enter: 140, exit: 140, idle: 900 },
+    vertical: look,
+    horizontal: { ...look, class: "h-2 px-0.5 pb-0.5" },
+  });
+});
 
 // The Edit menu is the commands' Edit and Selection categories, and the View
 // menu is zoom; both follow the keys, including the user's changes.

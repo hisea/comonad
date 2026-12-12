@@ -187,8 +187,8 @@ test("each kind of control writes settings.json at once", async () => {
     await part(app, "appearance");
     await app.press("id:settings-appearance:dark");
     await untilSaved(app, data, (values) => values.appearance === "dark");
-    await app.press("id:settings-theme:github");
-    await untilSaved(app, data, (values) => values.theme === "github");
+    await app.press("id:settings-theme-light:github");
+    await untilSaved(app, data, (values) => values.themeLight === "github");
 
     await part(app, "fonts");
     await chooseFont(app, "settings-code-font", "Menlo", "Menlo");
@@ -357,10 +357,11 @@ test("search filters rows across parts, and Modified keeps only changed rows", a
     await app.waitFor("id:settings-row:fonts.code.family");
     await app.waitFor("id:settings-row:fonts.reading.family");
     expect(app.shows("id:settings-row:appearance")).toBe(false);
-    expect(app.shows("id:settings-row:theme")).toBe(false);
+    expect(app.shows("id:settings-row:themeLight")).toBe(false);
 
     await searchFor(app, "theme");
-    await app.waitFor("id:settings-row:theme");
+    await app.waitFor("id:settings-row:themeLight");
+    await app.waitFor("id:settings-row:themeDark");
     expect(app.shows("id:settings-row:fonts.code.family")).toBe(false);
 
     await searchFor(app, "zzzz");
@@ -370,7 +371,7 @@ test("search filters rows across parts, and Modified keeps only changed rows", a
     await app.press("id:settings-modified-filter");
     await app.waitFor("id:settings-row:appearance");
     expect(app.shows("id:settings-row:appearance")).toBe(true);
-    expect(app.shows("id:settings-row:theme")).toBe(false);
+    expect(app.shows("id:settings-row:themeLight")).toBe(false);
     expect(app.shows("id:settings-modified:appearance")).toBe(true);
   } finally {
     app.dispose();
@@ -479,11 +480,11 @@ test("Open settings.json starts a missing file and Save creates it", async () =>
     await app.waitFor("id:settings-view", { state: "gone" });
     await app.waitFor("id:code-editor");
     // The defaults are the new file's unsaved text, and nothing is written yet.
-    await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes('"theme": "comonad"'));
+    await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes('"themeLight": "paper"'));
     await expect(fs.readFile(`${data}/settings.json`, "utf8")).rejects.toThrow();
 
     await app.keyboard.press("mod+s");
-    await untilSaved(app, data, (values) => values.theme === "comonad");
+    await untilSaved(app, data, (values) => values.themeLight === "paper" && values.themeDark === "night");
   } finally {
     app.dispose();
     await removeCopy(folder);

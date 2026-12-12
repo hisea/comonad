@@ -79,7 +79,7 @@ function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void 
       accessibilityState={{ selected: props.selected }}
       focusable={false}
       onPress={props.onPress}
-      class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+      class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left transition-colors duration-150 ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
         props.selected ? "bg-accent" : ""
       }`}
     >
@@ -392,7 +392,7 @@ export function QuickOpen(props: {
                   accessibilityLabel={theme().name}
                   accessibilityState={{ selected: i() === at() }}
                   onPress={() => chooseTheme(i())}
-                  class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
+                  class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left transition-colors duration-150 ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
                     i() === at() ? "bg-accent" : ""
                   }`}
                 >

@@ -331,9 +331,10 @@ export function watchSettingsFile(): void {
 
 /** The file's content, with the app's keys over what an earlier version wrote. */
 function fileContent(next: AppSettings): string {
+  const { theme: _legacyTheme, ...rest } = raw;
   return JSON.stringify(
     {
-      ...raw,
+      ...rest,
       version: 1,
       themeLight: next.themeLight,
       themeDark: next.themeDark,

@@ -21,6 +21,7 @@ import {
   type EditorRef,
 } from "nsh/base";
 import { activeThemeId } from "../app/settings";
+import { codeSelectionStyles } from "../app/fonts";
 import { themeById } from "../app/theme";
 import {
   type HighlightInfo,
@@ -448,11 +449,12 @@ function DiffTextEditor(props: {
         readOnly
         lineNumbers
         gutterDecorationsWidth={props.gutterWidth}
-        classes={props.hiddenNumbers ? { lineNumber: "opacity-0" } : undefined}
+        classes={props.hiddenNumbers ? { lineNumber: "opacity-0 tabular-nums" } : { lineNumber: "tabular-nums" }}
         fontFamily={props.fontFamily}
         fontSize={props.fontSize}
         lineHeight={props.lineHeight}
         styles={{
+          ...codeSelectionStyles(),
           content: {
             fontFeatureSettings: props.fontFeatures,
             ...(highlight.textColor() ? { color: highlight.textColor()! } : {}),

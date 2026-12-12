@@ -2,8 +2,8 @@
 // family falls back to the platform's default, with a note in Settings, and
 // every size follows the app-wide zoom on top of its setting.
 
-import { signal } from "nsh";
-import type { TextViewStyles } from "nsh/base";
+import { colorScheme, signal } from "nsh";
+import type { EditorStyles, TextViewStyles } from "nsh/base";
 import { Fonts } from "comonad-native";
 import {
   codeFeatures,
@@ -20,6 +20,7 @@ import {
 } from "./fontModel";
 import { fontSettings, activeThemeId } from "./settings";
 import { themeById } from "./theme";
+import { NEWSREADER_FAMILY } from "./readingFonts";
 import { zoomLevel } from "./zoom";
 
 /** What the system says it has; `null` until the scan is done. */
@@ -78,7 +79,9 @@ export function readingFontFamily(): string | null {
   const family = fontSettings().reading.family.trim();
   if (family.length === 0 || family.toLowerCase() === "system") {
     // A theme may name the reading face it is designed around; Paper's serif.
-    return themeById(activeThemeId()).readingFont ?? null;
+    const preferred = themeById(activeThemeId()).readingFont;
+    if (preferred === undefined) return null;
+    return preferred === "Newsreader" ? NEWSREADER_FAMILY : preferred;
   }
   return fontExists(family) ? family : null;
 }
@@ -123,6 +126,16 @@ export function codeInputStyle(): { fontFamily?: string; fontSize: number; lineH
 export function codeEditorStyles(): { content: { fontFeatureSettings: string }; line: { fontFeatureSettings: string } } {
   const features = codeFontFeatures();
   return { content: { fontFeatureSettings: features }, line: { fontFeatureSettings: features } };
+}
+
+/** The editor's selection, caret and line-number colors, from the theme tokens. */
+export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber"> {
+  const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
+  return {
+    selection: { backgroundColor: colors.selection },
+    caret: { backgroundColor: colors.caret },
+    lineNumber: { color: colors["muted-foreground"] },
+  };
 }
 
 /** Rendered Markdown's typography: the reading face, its heading scale, and the code font for its code. */

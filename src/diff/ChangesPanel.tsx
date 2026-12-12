@@ -32,7 +32,7 @@ function ChoiceButton(props: { testID: string; label: string; detail?: string; c
     <Button
       testID={props.testID}
       onPress={props.onPress}
-      class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
+      class={`mx-1 h-7 flex-row items-center gap-1.5 rounded-sm px-2 py-0 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
     >
       <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
       <If when={props.detail}>
@@ -121,7 +121,7 @@ function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: str
       accessibilityLabel={`${mark().label}: ${props.change.path}`}
       accessibilityState={{ selected: props.current }}
       onPress={() => props.onOpen(props.change.path)}
-      class={`mx-1 flex-row items-center gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent ${props.current ? "bg-accent" : ""}`}
+      class={`mx-1 h-7 flex-row items-center gap-1.5 rounded-sm px-2 py-0 hover:bg-accent ${props.current ? "bg-accent" : ""}`}
     >
       <FileIcon testID={`change-icon:${props.change.path}`} name={fileName(props.change.path)} />
       <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium aria-selected:text-accent-foreground ${mark().class}`}>{mark().letter}</Text>

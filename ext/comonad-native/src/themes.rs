@@ -713,6 +713,14 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_comonad_themes_register() {
+        let registry = registry().read().unwrap();
+        for (name, _) in COMONAD_THEMES {
+            assert!(registry.contains_theme(name), "{name}");
+        }
+    }
+
+    #[test]
     fn an_invalid_theme_says_why() {
         let dir = temp("invalid");
         std::fs::write(dir.join("bad.json"), "{ nope").unwrap();

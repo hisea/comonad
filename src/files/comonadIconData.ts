@@ -80,6 +80,7 @@ export const COMONAD_FILE_ICONS: readonly ComonadIconDefinition[] = [
   { id: "doc", category: "docs", mark: "Do" },
   { id: "license", category: "docs", mark: "Li" },
   { id: "readme", category: "docs", mark: "Re" },
+  { id: "docs", category: "docs", mark: "Dc" },
   { id: "image", category: "media", mark: "Im" },
   { id: "svg", category: "media", mark: "Sg" },
   { id: "audio", category: "media", mark: "Au" },
@@ -245,6 +246,11 @@ const folderNames: Record<string, string> = {
 };
 
 const testPattern = /\.(test|spec)\.[^./]+$/i;
+
+/** The extensions and exact names the icon table covers, for the coverage test. */
+export const COMONAD_EXTENSIONS: readonly string[] = Object.keys(byExtension);
+export const COMONAD_FILE_NAMES: readonly string[] = Object.keys(byName);
+export const COMONAD_FILE_TYPES: readonly string[] = [...COMONAD_EXTENSIONS, ...COMONAD_FILE_NAMES];
 
 function iconById(id: string): ComonadIconDefinition {
   return COMONAD_ICONS.find((icon) => icon.id === id) ?? COMONAD_ICONS.find((icon) => icon.id === "file")!;
