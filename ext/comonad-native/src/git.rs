@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -179,14 +180,27 @@ impl GitRepo {
     /// Forgets the worktree list and refs read for the repository `folder` is
     /// in, so the next `overview` reads git again: a checkout just changed
     /// them. Any worktree of the repository names the same entry.
+    ///
+    /// This runs on the engine thread, so it starts no git: it drops every
+    /// entry that lists `folder` as one of its worktrees (by path, resolved
+    /// with the file system alone). When none does, every entry goes, which
+    /// costs the next overview one read and can never show stale branches.
     pub fn forget(folder: String) {
-        let key = common_dir(&folder);
+        let clean = folder.trim_end_matches('/');
+        let canonical = std::fs::canonicalize(&folder).ok();
+        let matches = |worktree: &GitWorktree| {
+            same_path(&worktree.path, clean)
+                || canonical.as_ref().is_some_and(|canonical| {
+                    std::fs::canonicalize(&worktree.path)
+                        .map(|path| &path == canonical)
+                        .unwrap_or(false)
+                })
+        };
         let mut all = refs().lock().unwrap_or_else(|e| e.into_inner());
-        match key {
-            Some(key) => {
-                all.remove(&key);
-            }
-            None => all.clear(),
+        let before = all.len();
+        all.retain(|_, (_, cached)| !cached.worktrees.iter().any(matches));
+        if all.len() == before {
+            all.clear();
         }
     }
 
@@ -444,7 +458,17 @@ impl GitRepo {
     }
 }
 
+/// How many git commands this process ran, for the tests: closing the refs
+/// cache must start none of them.
+static GIT_RUNS: AtomicU64 = AtomicU64::new(0);
+
+/// The git commands run so far (see `GIT_RUNS`).
+fn git_runs() -> u64 {
+    GIT_RUNS.load(Ordering::Relaxed)
+}
+
 fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
+    GIT_RUNS.fetch_add(1, Ordering::Relaxed);
     Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")
@@ -483,8 +507,10 @@ pub(crate) const REFS_FRESH: f64 = 2000.0;
 #[derive(Clone)]
 struct Refs {
     worktrees: Vec<GitWorktree>,
-    branches: Vec<GitBranch>,
-    remotes: Vec<GitBranch>,
+    /// `None` when git could not be read, so the next overview asks again; an
+    /// empty list is a repository without branches, and is kept as it is.
+    branches: Option<Vec<GitBranch>>,
+    remotes: Option<Vec<GitBranch>>,
 }
 
 fn refs() -> &'static Mutex<HashMap<String, (Instant, Refs)>> {
@@ -546,7 +572,10 @@ fn cached_refs(folder: &str, root: &str, fresh: bool) -> Refs {
 /// answers, and what was read before when it answers nothing.
 fn read_refs(root: &str) -> Refs {
     let worktrees = worktrees(root).map(|(list, _)| list).unwrap_or_default();
-    let (branches, remotes) = branches(root, None).unwrap_or_default();
+    let (branches, remotes) = match branches(root, None) {
+        Ok((branches, remotes)) => (Some(branches), Some(remotes)),
+        Err(_) => (None, None),
+    };
     Refs {
         worktrees,
         branches,
@@ -587,10 +616,10 @@ pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String>
     let shared = cached_refs(folder, &root, fresh);
     let mut worktrees = shared.worktrees;
     mark_current(&mut worktrees, &root);
-    let (mut branches, remotes) = if shared.branches.is_empty() && shared.remotes.is_empty() {
-        branches(&root, branch.as_deref())?
-    } else {
-        (shared.branches, shared.remotes)
+    // One `for-each-ref` per overview: the cached lists serve, empty or not.
+    let (mut branches, remotes) = match (shared.branches, shared.remotes) {
+        (Some(branches), Some(remotes)) => (branches, remotes),
+        _ => branches(&root, branch.as_deref())?,
     };
     // Which branch is checked out here changes without the refs changing.
     mark_branch(&mut branches, branch.as_deref());
@@ -1414,6 +1443,58 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
 mod tests {
     use super::{GitTreeEntry, add_parents, absolute, status_count};
     use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn forgetting_a_repository_runs_no_git() {
+        let path = std::env::temp_dir().join(format!("comonad-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(format!("{}-agent", path.display()));
+        let root = super::fixture(&path.to_string_lossy()).unwrap();
+        // An overview fills the refs cache.
+        super::overview(&root, true).unwrap();
+        super::GIT_RUNS.store(0, std::sync::atomic::Ordering::Relaxed);
+        super::GitRepo::forget(root.clone());
+        assert_eq!(
+            super::git_runs(),
+            0,
+            "forget ran git while the engine thread waited"
+        );
+        // The entry is gone: the next overview reads git again.
+        super::GIT_RUNS.store(0, std::sync::atomic::Ordering::Relaxed);
+        super::overview(&root, false).unwrap();
+        assert!(super::git_runs() > 0);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(format!("{root}-agent"));
+    }
+
+    #[test]
+    fn a_repository_without_branches_is_read_once_and_kept() {
+        let path = std::env::temp_dir().join(format!("comonad-unborn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&path)
+            .args(["init", "-q", "-b", "main"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let root = path.to_string_lossy().into_owned();
+        let first = super::read_refs(&root);
+        // An empty list is git's answer, not a failure: it is cached as it is.
+        assert_eq!(first.branches.as_ref().map(Vec::len), Some(0));
+        assert_eq!(first.remotes.as_ref().map(Vec::len), Some(0));
+        // The next overview asks git for no refs again.
+        super::overview(&root, false).unwrap();
+        super::GIT_RUNS.store(0, std::sync::atomic::Ordering::Relaxed);
+        super::overview(&root, false).unwrap();
+        assert!(
+            super::git_runs() <= 5,
+            "an overview with cached refs ran {} git commands",
+            super::git_runs()
+        );
+        let _ = std::fs::remove_dir_all(&path);
+    }
 
     #[test]
     fn worktrees_of_one_repository_share_one_refs_key() {
