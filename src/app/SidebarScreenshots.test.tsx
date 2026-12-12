@@ -17,13 +17,14 @@ import { WORK, removeCopy } from "../testing/testing";
 
 const SHOTS = "docs/screenshots/sidebar";
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname).replace(/\/$/, "");
+const FOLDER = path.join(ROOT, "fixtures/sample");
 
 type App = Awaited<ReturnType<typeof open>>;
 
-/** The worktree's annotation scope, read from its `.git` file and refs (no native module in a test file on the host). */
+/** The folder's annotation scope, read from the worktree's `.git` file and refs (no native module in a test file on the host). */
 async function worktreeScope(folder: string): Promise<Scope> {
-  const pointer = (await fs.readFile(path.join(folder, ".git"), "utf8")).trim().replace(/^gitdir:\s*/, "");
-  const gitDir = path.resolve(folder, pointer);
+  const pointer = (await fs.readFile(path.join(ROOT, ".git"), "utf8")).trim().replace(/^gitdir:\s*/, "");
+  const gitDir = path.resolve(ROOT, pointer);
   const common = await fs
     .readFile(path.join(gitDir, "commondir"), "utf8")
     .then((text) => path.resolve(gitDir, text.trim()))
@@ -37,7 +38,7 @@ async function worktreeScope(folder: string): Promise<Scope> {
     kind: "repo",
     repo: common,
     folder,
-    root: folder,
+    root: ROOT,
     branch: ref.replace(/^refs\/heads\//, ""),
     detached: false,
     commit,
@@ -53,15 +54,15 @@ async function prepare(name: string, scheme: "light" | "dark"): Promise<string> 
     path.join(data, "settings.json"),
     JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: scheme, fileIcons: "comonad" }, null, 2) + "\n",
   );
-  const text = await fs.readFile(path.join(ROOT, "README.md"), "utf8");
+  const text = await fs.readFile(path.join(FOLDER, "README.md"), "utf8");
   const note = createAnnotation({
     id: "sidebar-shot-note",
     path: "README.md",
     text,
-    range: { start: { line: 1, column: 0 }, end: { line: 1, column: 7 } },
+    range: { start: { line: 0, column: 0 }, end: { line: 0, column: 7 } },
     content: { kind: "comment", text: "A note that the agent should read." },
   });
-  await saveAnnotations(`${data}/annotations`, await worktreeScope(ROOT), [note]);
+  await saveAnnotations(`${data}/annotations`, await worktreeScope(FOLDER), [note]);
   return data;
 }
 
@@ -84,7 +85,7 @@ for (const scheme of ["light", "dark"] as const) {
           width: 1200,
           height: 820,
           colorScheme: scheme,
-          host: { params: { folder: ROOT, storeDir: `${data}/annotations` } },
+          host: { params: { folder: FOLDER, storeDir: `${data}/annotations` } },
         });
       } catch (e) {
         if ((e as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") {
