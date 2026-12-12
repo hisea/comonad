@@ -8,7 +8,9 @@ contributors and coding agents: follow them, and propose a change here before wo
 - **Replace stays in one file.** Find and replace works in the open file only, including
   Replace All within it, through the editor so it is unsaved until saved and undoable. Folder
   search finds and opens matches; there is no Replace All across files. This narrows "Editing is a
-  full second use" (2026-12-11) to keep replace simple.
+  full second use" (2026-12-11) to keep replace simple. The vim mode follows it: `:s` and `:%s`
+  act on the current file only, with no `:cdo`, `:bufdo` or other multi-file substitute, and it has
+  no macros (`q`, `@`).
 
 ## 2026-12-11
 
