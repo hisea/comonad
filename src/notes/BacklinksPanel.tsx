@@ -38,7 +38,7 @@ function LinkRow(props: { link: VaultBacklink; onOpen: (file: string, line: numb
       <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {`${props.link.line + 1}`}
       </Text>
-      <Excerpt text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
+      <Excerpt testID={`backlink-text:${props.link.rel}:${props.link.line}`} text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
     </Button>
   );
 }
@@ -54,7 +54,7 @@ function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line:
       <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {`${props.mention.line + 1}`}
       </Text>
-      <Excerpt text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
+      <Excerpt testID={`mention-text:${props.mention.rel}:${props.mention.line}`} text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
     </Button>
   );
 }
