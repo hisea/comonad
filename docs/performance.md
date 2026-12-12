@@ -41,6 +41,7 @@ regression.
 | Giallo parse | 32,001 lines of Rust | 354 in the headless build (debug) | 147.7 release | text first; colors off the UI thread |
 | Giallo visible slice | 80 lines, 1,000 scroll windows | — | 0.1 total (release) | under 1,000 for 200 windows in `nsh test` |
 | File diff | 26,000 lines, 52 changes | nsh's `DiffView` | 163.5 native release, 239 to open headless | under 5,000 to open |
+| Diff gutter scroll | 5,000 lines, 200 hunks, about 3,600 handler calls | one range measure per scroll event | prefix-sum table; one translating container | under 2 per handler call |
 | Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
 | File icon lookup | 10,000 names | — | 15.5 | under 100 |
 | Files tree with icons | 10,000 entries in one folder | — | first rows around 0.5 s; 1,000 pt scroll around 1.3 s | under 1,500 first, under 2,000 scrolled |
@@ -63,6 +64,21 @@ and the app's own `Editor`-based view draws them. A 26,000-line file with 52 sca
 took 163.5 ms in the release bench and opened in 239 ms in `nsh test`, with no diff loop over
 lines in QuickJS. The word marks are left out past 5,000 paired changed lines, so a whole
 rewritten file stays row tints.
+
+The diff gutter keeps its rows in one prefix-sum table (`src/diff/diffLayout.ts`), built when the
+diff, layout or font changes. A scroll moves one container's top and later the virtualized
+window of made numbers; it never measures a row or repositions a visible number. The number
+window itself is rebuilt in a microtask after the event, so making newly visible numbers never
+rides the handler. The 5,000-line, 200-hunk timing test scrolls the real `DiffText` through the
+harness and reads the actual `onScroll` work: its harness wraps the editor's and wrapper's real
+measurement methods (`rangeBounds`, `caretBounds`, `scrollOffset`, `measure`), then takes one
+untimed warm-up pass and one timed pass. Every timed handler call must stay under 2 ms (budget)
+and every measurement count must stay zero. The timed pass's worst call was 0.02–0.06 ms
+headless and 0.07–0.14 ms on the real macOS host. The real macOS host's `--fps` run of that test
+reported one-second readings of 20–25 fps (median 22) with its window foreground, and 13–17 fps
+(median 15) with the window in the background, where macOS throttles it; the handler itself
+stayed under 0.14 ms and the same run passed. The screenshot run and its images are in
+`docs/screenshots/diff/`.
 
 ## UI times
 

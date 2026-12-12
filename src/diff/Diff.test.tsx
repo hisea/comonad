@@ -2,6 +2,8 @@ import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { copyFixture, removeCopy } from "../testing/testing";
+import { lineFate } from "./diffAnnotations";
+import { diffTexts } from "./nativeDiff";
 
 // The headless engine cannot start processes (nsh 0.9.0): git's answers are
 // stood in for, as in Changes.test.tsx, and the files are a copy of the
@@ -83,6 +85,58 @@ async function openChanged(name: string, more: { status?: string; answers?: Reco
 type App = Awaited<ReturnType<typeof open>>;
 
 const position = (app: App) => app.texts().find((t) => /^(Change \d+ of \d+|\d+ changes?|No changes)$/.test(t));
+
+/** Each number the gutter should draw, with the code row it numbers. */
+async function numberChecks(oldText: string, newText: string, layout: "unified" | "split") {
+  const r = await diffTexts(oldText, newText);
+  const oldLines = oldText.split("\n");
+  const newLines = newText.split("\n");
+  const out: { id: string; code: string | null }[] = [];
+  if (layout === "unified") {
+    for (let i = 0; i < r.newLines; i++) {
+      const code = newLines[i] ? `text:${newLines[i]}` : null;
+      out.push({ id: `id:diff-number:new:${i}`, code });
+      if (lineFate(r.hunks, "new", i).kind === "kept") out.push({ id: `id:diff-number:old:${i}`, code });
+    }
+    for (const h of r.hunks) {
+      for (let i = 0; i < h.oldLines; i++) {
+        const line = h.oldStart + i;
+        out.push({ id: `id:diff-number:removed:old:${line}`, code: `id:diff-removed-code:${line}` });
+      }
+    }
+  } else {
+    for (let i = 0; i < r.oldLines; i++) {
+      out.push({ id: `id:diff-number:old:${i}`, code: oldLines[i] ? `id:diff-editor-old >> text:${oldLines[i]}` : null });
+    }
+    for (let i = 0; i < r.newLines; i++) {
+      out.push({ id: `id:diff-number:new:${i}`, code: newLines[i] ? `id:diff-editor-new >> text:${newLines[i]}` : null });
+    }
+  }
+  return out;
+}
+
+/** Every drawn number sits on its row's top and no two numbers cover each other. */
+function expectGutterPlaced(app: App, checks: Awaited<ReturnType<typeof numberChecks>>): number {
+  const drawn: { id: string; x: number; y: number; width: number; height: number }[] = [];
+  for (const check of checks) {
+    if (!app.shows(check.id)) continue;
+    const number = app.layout(check.id)!;
+    if (check.code) {
+      const code = app.layout(check.code);
+      if (code) expect(Math.abs(number.y - code.y)).toBeLessThanOrEqual(1);
+    }
+    drawn.push({ id: check.id, x: number.x, y: number.y, width: number.width, height: number.height });
+  }
+  for (let i = 0; i < drawn.length; i++) {
+    for (let j = i + 1; j < drawn.length; j++) {
+      const a = drawn[i];
+      const b = drawn[j];
+      const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      if (overlap) throw new Error(`numbers overlap: ${a.id} and ${b.id}`);
+    }
+  }
+  return drawn.length;
+}
 
 test("a file pressed in the Changes panel shows its diff, unified by default and side by side on demand", async () => {
   const { app } = await openChanged("diff-show");
@@ -536,6 +590,42 @@ test("a collapsed region is a separator row with its count and range, expanded u
   await app.waitFor("id:diff-separator:1", { state: "gone" });
   await removeCopy(dir);
 });
+
+const GUTTER_BASE = Array.from({ length: 240 }, (_, i) => `base line ${i}`);
+const GUTTER_NEXT = [...GUTTER_BASE];
+GUTTER_NEXT[0] = "edited at the top";
+GUTTER_NEXT.splice(10, 3, ...Array.from({ length: 12 }, (_, i) => `replacement line ${i}`));
+GUTTER_NEXT[80] = "one line changed";
+GUTTER_NEXT.splice(150, 0, "inserted blank line", "", "after the blank line");
+
+const gutterOld = GUTTER_BASE.join("\n");
+const gutterNew = GUTTER_NEXT.join("\n");
+
+test("every drawn number sits on its row and none covers another, at the top and scrolled, unified and split", async () => {
+  const { app, dir } = await openChanged("diff-gutter", {
+    status: modified("gutter.txt"),
+    answers: blob("gutter.txt", "gut1", gutterOld),
+  });
+  await fs.writeFile(path.join(dir, "gutter.txt"), gutterNew);
+  await app.press("id:change:gutter.txt");
+  await app.waitFor("id:diff-number:new:0");
+
+  const unified = await numberChecks(gutterOld, gutterNew, "unified");
+  expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
+  await app.scroll("id:diff-editor-new", 2400);
+  await app.wait(300);
+  expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
+
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  await app.wait(300);
+  const split = await numberChecks(gutterOld, gutterNew, "split");
+  expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
+  await app.scroll("id:diff-editor-old", 2400);
+  await app.wait(300);
+  expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
+  await removeCopy(dir);
+}, 30_000);
 
 test("a 26,000-line diff with scattered changes opens within today's budget", async () => {
   const base = Array.from({ length: 26_000 }, (_, i) => `fn line_${i}() { let value = ${i}; }`);
