@@ -77,14 +77,6 @@ export function completionContext(text: string, offset: number, caret: { line: n
   return null;
 }
 
-/** The item's range: the query the acceptance replaces, from its start to the caret. */
-function rangeOf(context: CompletionContext): EditorCompletionItem["range"] {
-  return {
-    start: { line: context.line, column: context.column },
-    end: { line: context.line, column: context.column + context.query.length },
-  };
-}
-
 /** What follows the caret is already the closer: the item need not add it. */
 function closes(text: string, offset: number, closer: string): boolean {
   return text.slice(offset, offset + closer.length) === closer;
@@ -102,7 +94,6 @@ export async function completionItems(
 ): Promise<EditorCompletionItem[]> {
   const context = completionContext(text, request.offset, request.position);
   if (!context || !host.vault) return [];
-  const range = rangeOf(context);
   const query = context.query;
   const at = request.offset;
 
@@ -113,7 +104,7 @@ export async function completionItems(
       kind: "constant",
       detail: s.detail ?? undefined,
       insertText: s.insertText,
-      range,
+      filterText: s.filterText,
     }));
   }
   if (context.kind === "path") {
@@ -123,7 +114,7 @@ export async function completionItems(
       kind: "file",
       detail: s.detail ?? undefined,
       insertText: s.insertText,
-      range,
+      filterText: s.filterText,
     }));
   }
   if (context.kind === "note" || context.kind === "attachment") {
@@ -131,10 +122,10 @@ export async function completionItems(
     const close = closes(text, at, "]]") ? "" : "]]";
     return found.map((s) => ({
       label: s.label,
-      kind: context.kind === "note" ? ("file" as const) : ("file" as const),
+      kind: "file" as const,
       detail: s.detail ?? undefined,
       insertText: `${s.insertText}${close}`,
-      range,
+      filterText: s.filterText,
     }));
   }
   // A heading or a block of a note: the current one, or the note the link names.
@@ -155,6 +146,5 @@ export async function completionItems(
       label: anchor.label,
       kind: context.kind === "heading" ? ("keyword" as const) : ("reference" as const),
       insertText: `${anchor.label}${close}`,
-      range,
     }));
 }

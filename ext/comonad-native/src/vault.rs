@@ -40,6 +40,8 @@ pub struct VaultSuggestion {
     pub label: String,
     /// What accepting it inserts.
     pub insert_text: String,
+    /// What the query is matched against (its name, aliases and path).
+    pub filter_text: String,
     /// More about it (its path, an alias, how many notes have a tag).
     pub detail: Option<String>,
     /// `note`, `attachment`, `tag`, `heading`, `block` or `path`.
@@ -731,7 +733,65 @@ fn note_meta(text: &str) -> NoteMeta {
             }
         }
     }
+    for tag in front_matter_tags(text) {
+        if !meta.tags.contains(&tag) {
+            meta.tags.push(tag);
+        }
+    }
     meta
+}
+
+/// The tags a note's front matter names (`tags: [a, b]`, a `tags:` list, or
+/// `tag: a`), without the `#`.
+fn front_matter_tags(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return out;
+    }
+    let mut list = false;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" || trimmed == "..." {
+            break;
+        }
+        if list {
+            if let Some(item) = trimmed.strip_prefix('-') {
+                if let Some(tag) = clean_tag(item) {
+                    out.push(tag);
+                }
+                continue;
+            }
+            list = false;
+        }
+        let Some((key, rest)) = trimmed.split_once(':') else {
+            continue;
+        };
+        if key.trim() != "tags" && key.trim() != "tag" {
+            continue;
+        }
+        let rest = rest.trim();
+        if rest.starts_with('[') {
+            for part in rest.trim_start_matches('[').trim_end_matches(']').split(',') {
+                if let Some(tag) = clean_tag(part) {
+                    out.push(tag);
+                }
+            }
+        } else if rest.is_empty() {
+            list = true;
+        } else if let Some(tag) = clean_tag(rest) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+fn clean_tag(raw: &str) -> Option<String> {
+    let tag = raw.trim().trim_matches(|c| c == '"' || c == '\'').trim_start_matches('#').trim();
+    if tag.is_empty() || tag.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(tag.to_owned())
 }
 
 /// The `^id` a line ends with, without the caret.
@@ -1578,6 +1638,7 @@ fn suggest(
                 out.push(VaultSuggestion {
                     label: format!("#{tag}"),
                     insert_text: tag.clone(),
+                    filter_text: tag.clone(),
                     detail: Some(format!("{} notes", count)),
                     kind: "tag".to_owned(),
                     score: f64::from(score),
@@ -1626,6 +1687,11 @@ fn suggest(
                 };
                 VaultSuggestion {
                     label: if kind == "path" { entry.rel.clone() } else { entry.base.clone() },
+                    filter_text: if entry.note {
+                        format!("{} {} {}", entry.base, entry.aliases.join(" "), entry.rel)
+                    } else {
+                        format!("{} {}", entry.name, entry.rel)
+                    },
                     insert_text,
                     detail: Some(entry.rel.clone()),
                     kind: if entry.note {

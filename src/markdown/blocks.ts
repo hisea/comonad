@@ -36,7 +36,7 @@ export interface MdBlock {
 
 /** The lines of `text`, with "\r\n" and "\r" line ends read as "\n". */
 export function sourceLines(text: string): string[] {
-  return text.split(/\r\n|\r|\n/);
+  return text.includes("\r") ? text.split(/\r\n|\r|\n/) : text.split("\n");
 }
 
 /** The width of the leading white space of `line`, tabs to the next multiple of 4. */
@@ -491,17 +491,28 @@ export function followBlock(before: readonly MdBlock[], after: readonly MdBlock[
 export interface SplitState {
   text: string;
   blocks: MdBlock[];
+  /** The text's lines, kept so the next split need not split them again. */
+  lines?: readonly string[];
+  /** The blocks' keys, to tell a new block from one already in the file. */
+  keys?: Set<string>;
 }
 
 /** `blocks` with each key made unique in the list, as `splitMarkdown` gives them. */
 function uniqueKeys(blocks: readonly MdBlock[]): MdBlock[] {
   const seen = new Map<string, number>();
-  return blocks.map((block) => {
-    const h = `${block.kind[0]}${hash(block.source)}`;
-    const n = seen.get(h) ?? 0;
-    seen.set(h, n + 1);
-    return n === 0 ? { ...block, key: h } : { ...block, key: `${h}.${n}` };
-  });
+  const out: MdBlock[] = new Array(blocks.length);
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    // A key is the kind and a hash, then a count for a repeated block: the
+    // count is recomputed here, without hashing the source again.
+    const dot = block.key.indexOf(".");
+    const base = dot < 0 ? block.key : block.key.slice(0, dot);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const key = n === 0 ? base : `${base}.${n}`;
+    out[i] = block.key === key ? block : { ...block, key };
+  }
+  return out;
 }
 
 /**
@@ -512,8 +523,8 @@ function uniqueKeys(blocks: readonly MdBlock[]): MdBlock[] {
  */
 export function splitMarkdownIncremental(previous: SplitState | null, text: string): SplitState {
   if (!previous) return { text, blocks: splitMarkdown(text) };
-  if (previous.text === text) return { text, blocks: previous.blocks };
-  const old = sourceLines(previous.text);
+  if (previous.text === text) return { text, blocks: previous.blocks, lines: previous.lines };
+  const old = previous.lines ?? sourceLines(previous.text);
   const next = sourceLines(text);
   const min = Math.min(old.length, next.length);
   let prefix = 0;
@@ -522,7 +533,7 @@ export function splitMarkdownIncremental(previous: SplitState | null, text: stri
   while (suffix < min - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
   // A whole file rewritten, or too short a list to find a safe window: a full split.
   if (previous.blocks.length === 0 || (prefix === 0 && suffix === 0)) {
-    return { text, blocks: splitMarkdown(text) };
+    return { text, blocks: splitMarkdown(text), lines: next };
   }
   const blocks = previous.blocks;
   const firstChanged = Math.min(prefix, old.length - 1);
@@ -538,10 +549,13 @@ export function splitMarkdownIncremental(previous: SplitState | null, text: stri
   const startLine = blocks[first].startLine;
   const oldEndLine = blocks[last].endLine;
   const delta = next.length - old.length;
-  const endLine = Math.min(next.length - 1, oldEndLine + delta);
+  // The window covers the block the edit is in, and the lines it added after
+  // its last block (Return at the end of a file, a paragraph on a new line).
+  const editedEnd = lastChanged + delta + 2;
+  const endLine = Math.min(next.length - 1, Math.max(oldEndLine + delta, editedEnd));
   // A window that is most of the file is cheaper split whole.
   if (endLine - startLine + 1 > next.length * 0.8) {
-    return { text, blocks: splitMarkdown(text) };
+    return { text, blocks: splitMarkdown(text), lines: next };
   }
   const windowText = next.slice(startLine, endLine + 1).join("\n");
   const windowBlocks = splitMarkdown(windowText).map((block) => ({
@@ -557,7 +571,7 @@ export function splitMarkdownIncremental(previous: SplitState | null, text: stri
     const last = sentinel[sentinel.length - 1];
     const closes = last !== undefined && last.source.trim() === "\u0000sentinel";
     if (!closes) {
-      return { text, blocks: splitMarkdown(text) };
+      return { text, blocks: splitMarkdown(text), lines: next };
     }
   }
   const before = blocks.slice(0, first);
@@ -566,7 +580,17 @@ export function splitMarkdownIncremental(previous: SplitState | null, text: stri
     startLine: block.startLine + delta,
     endLine: block.endLine + delta,
   }));
-  return { text, blocks: uniqueKeys([...before, ...windowBlocks, ...after]) };
+  const keys = previous.keys;
+  const collide = keys ? windowBlocks.some((block) => keys.has(block.key)) : false;
+  const repeated = windowBlocks.some((block) => block.key.includes("."));
+  if (collide || repeated) {
+    const merged = uniqueKeys([...before, ...windowBlocks, ...after]);
+    return { text, blocks: merged, lines: next, keys: new Set(merged.map((block) => block.key)) };
+  }
+  const merged = [...before, ...windowBlocks, ...after];
+  const keySet = keys ? new Set(keys) : new Set(merged.map((block) => block.key));
+  for (const block of windowBlocks) keySet.add(block.key);
+  return { text, blocks: merged, lines: next, keys: keySet };
 }
 
 /** The index of the block holding source line `line`, or of the nearest one after it (the last block past the end); -1 without blocks. */

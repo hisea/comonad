@@ -71,15 +71,50 @@ export function blockDocuments(file: string, root: string | null, vault: VaultSt
 
   return {
     update(next) {
+      const started = performance.now();
+      const was = blocks;
       blocks = next;
       anchors = null;
-      const defs: string[] = [];
-      for (const b of next) if (b.kind === "paragraph") defs.push(...referenceDefinitions(b.source.split("\n")));
-      definitions = defs.join("\n");
-      const wanted = new Set(next.map((b) => (b.kind === "frontMatter" ? b.source : input(b))));
-      const kept = new Map<string, { version: number; doc: TextViewDocument }>();
-      for (const [source, doc] of cache) if (wanted.has(source)) kept.set(source, doc);
-      cache = kept;
+      if (next === was) return;
+      // The splitter keeps the blocks a keystroke did not touch: the changed
+      // ones are the first and last that differ, by position from both ends.
+      let first = 0;
+      while (first < was.length && first < next.length && was[first] === next[first]) first++;
+      let endWas = was.length;
+      let endNext = next.length;
+      while (endWas > first && endNext > first && was[endWas - 1] === next[endNext - 1]) {
+        endWas--;
+        endNext--;
+      }
+      // Only a paragraph can define a reference. A new one adds its
+      // definitions; a removed one may take its definitions away, and the
+      // file's definitions are then read again (rare: a keystroke in one).
+      let removed = false;
+      for (let i = first; i < endWas; i++) {
+        const b = was[i];
+        if (b.kind === "paragraph" && referenceDefinitions(b.source.split("\n")).length > 0) removed = true;
+      }
+      if (removed || definitions === "") {
+        const defs: string[] = [];
+        for (const b of next) if (b.kind === "paragraph") defs.push(...referenceDefinitions(b.source.split("\n")));
+        definitions = defs.join("\n");
+      } else {
+        const added: string[] = [];
+        for (let i = first; i < endNext; i++) {
+          const b = next[i];
+          if (b.kind === "paragraph") added.push(...referenceDefinitions(b.source.split("\n")));
+        }
+        if (added.length > 0) definitions = `${definitions}\n${added.join("\n")}`;
+      }
+      if (next.length > 5000) console.log("docs update ms", (performance.now() - started).toFixed(1));
+      // The documents of blocks no longer in the file are dropped now and then,
+      // not on every keystroke: keeping a few old ones is what makes typing cheap.
+      if (cache.size > next.length * 2 + 32) {
+        const wanted = new Set(next.map((b) => (b.kind === "frontMatter" ? b.source : input(b))));
+        const kept = new Map<string, { version: number; doc: TextViewDocument }>();
+        for (const [source, doc] of cache) if (wanted.has(source)) kept.set(source, doc);
+        cache = kept;
+      }
     },
     document,
     headingIndex(anchor) {

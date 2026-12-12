@@ -44,7 +44,7 @@ import {
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
-import { continueList, indentListLine, indentUnit, linkMarkdown, looksLikeUrl, makeTask, setTaskChecked, tableAt, tableTab, toggleTask, wrapSelection } from "../markdown/editing";
+import { continueAfterNewline, indentListLine, indentUnit, linkMarkdown, looksLikeUrl, makeTask, setTaskChecked, tableAt, tableTab, toggleTask, wrapSelection } from "../markdown/editing";
 import { MarkdownSplitter } from "../markdown/split";
 import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
@@ -383,35 +383,23 @@ function TextView(props: {
     const at = { line, column: text.length };
     editor?.setSelections([{ anchor: at, head: at }]);
   };
-  const continueOnReturn = async () => {
-    const ed = editor;
-    if (!ed) return;
-    const selections = await ed.selections();
-    const s = selections[selections.length - 1];
-    const caret = s && selections.length === 1 && s.anchor.line === s.head.line && s.anchor.column === s.head.column ? s.head : null;
-    if (!caret) {
-      ed.run("newline");
+  // The editor's own edits, then the Markdown continuation Return needs: it
+  // runs after the edit, so a completion list still accepts Return.
+  const handleEdit = (next: string) => {
+    if (!props.markdown || !props.editable) {
+      props.onEdit(next);
       return;
     }
-    const line = lineOf(caret.line);
-    // Inside a line, or in code: Return splits it as the editor does.
-    if (caret.column !== line.length || blockKindAt(caret.line) === "code") {
-      ed.run("newline");
+    const adjusted = continueAfterNewline(props.value, next, blockKindAt);
+    if (!adjusted) {
+      props.onEdit(next);
       return;
     }
-    const item = continueList(line, indentUnit(props.value));
-    if (!item) {
-      ed.run("newline");
-      return;
-    }
-    if (item.ended) {
-      replaceLine(caret.line, item.text);
-      return;
-    }
-    const at = caret;
-    ed.edit([{ range: { start: at, end: at }, text: `\n${item.text}` }]);
-    const next = { line: at.line + 1, column: item.text.length };
-    ed.setSelections([{ anchor: next, head: next }]);
+    props.onEdit(adjusted.text);
+    setTimeout(() => {
+      const at = adjusted.caret;
+      editor?.setSelections([{ anchor: at, head: at }]);
+    }, 0);
   };
   const indentOnTab = async (back: boolean) => {
     const ed = editor;
@@ -505,16 +493,8 @@ function TextView(props: {
     cleanup(
       bindCommands(
         [
-          {
-            id: "markdown.list.continue",
-            title: "Continue List Item",
-            category: "Markdown",
-            key: "enter",
-            keyOptions: { when: "always", overFocused: true },
-            scope: "editor",
-            when: markdownEditing,
-            run: () => void continueOnReturn(),
-          },
+          // Enter is not bound: the editor's completion list accepts with it,
+          // and the list continuation follows the edit in `handleEdit`.
           {
             id: "markdown.list.indent",
             title: "Indent List Item",
@@ -783,7 +763,7 @@ function TextView(props: {
             },
           }}
           readOnly={!props.editable}
-          onChange={(e) => props.onEdit(e.value)}
+          onChange={(e) => handleEdit(e.value)}
           onFocus={() => {
             if (props.active) setEditorFocus(props.scope, true);
           }}
@@ -1210,19 +1190,26 @@ function FileView(props: {
   const syncAsk = signal<{ line: number; n: number } | null>(null);
   let syncFrom: "source" | "preview" | null = null;
   let syncUntil = 0;
+  let lastSourceLine = -1;
+  let lastPreviewLine = -1;
   const sourceMoved = (line: number) => {
+    const moved = line !== lastSourceLine;
+    lastSourceLine = line;
     s.setTopLine(line);
     props.onTopLine?.(file, line);
-    if (!split()) return;
+    // An edit changes the content's height without scrolling: it is no sync.
+    if (!split() || !moved) return;
     if (syncFrom === "preview" && Date.now() < syncUntil) return;
     syncFrom = "source";
     syncUntil = Date.now() + 250;
     syncAsk.update((ask) => ({ line, n: (ask?.n ?? 0) + 1 }));
   };
   const previewMoved = (line: number) => {
+    const moved = line !== lastPreviewLine;
+    lastPreviewLine = line;
     s.setTopLine(line);
     props.onTopLine?.(file, line);
-    if (!split()) return;
+    if (!split() || !moved) return;
     if (syncFrom === "source" && Date.now() < syncUntil) return;
     syncFrom = "preview";
     syncUntil = Date.now() + 250;
@@ -1252,8 +1239,8 @@ function FileView(props: {
 
   const toggle = () => {
     if (!s.canEdit()) return;
-    // Editing is in the source.
-    if (!s.editable()) {
+    // Editing is in the source; a split keeps its preview beside it.
+    if (!s.editable() && s.mode() === "rendered") {
       void setMode("source");
       askForNotifications();
     }

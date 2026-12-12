@@ -12,8 +12,10 @@ export class MarkdownSplitter {
 
   /** The blocks of `text` as it is now. */
   blocks(text: string): MdBlock[] {
+    const started = performance.now();
     const next = stripObsidian(text);
     this.state = splitMarkdownIncremental(this.state, next);
+    if (text.length > 100_000) console.log("splitter ms", (performance.now() - started).toFixed(1));
     return this.state.blocks;
   }
 }

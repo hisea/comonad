@@ -75,6 +75,52 @@ export function continueList(line: string, unit: string): { text: string; ended:
   return { text: `${item.indent}${continuedMarker(item)}${item.spaces || " "}${box}`, ended: false };
 }
 
+/** What Return, typed in the editor, should become: the text, and where the caret goes. */
+export interface ReturnEdit {
+  text: string;
+  caret: { line: number; column: number };
+}
+
+/**
+ * The text after Return (the editor's own newline, with any auto-indent) in a
+ * Markdown list, and where the caret belongs: the next item, a new task's box,
+ * or the end of an empty item. Null when the edit is not a Return in a list.
+ * The caller hands the result to the file as an unsaved edit.
+ */
+export function continueAfterNewline(
+  previous: string,
+  next: string,
+  kindAt: (line: number) => string | null,
+): ReturnEdit | null {
+  if (next.length <= previous.length) return null;
+  let prefix = 0;
+  while (prefix < previous.length && previous[prefix] === next[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < previous.length - prefix &&
+    previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  const inserted = next.slice(prefix, next.length - suffix);
+  // A Return: one newline, and at most the indentation the editor adds after it.
+  if (!/^\n[ \t]*$/.test(inserted)) return null;
+  const line = previous.slice(0, prefix).split("\n").length - 1;
+  if (kindAt(line) === "code") return null;
+  const lines = previous.split("\n");
+  const text = lines[line] ?? "";
+  const item = continueList(text, indentUnit(previous));
+  if (!item) return null;
+  const nextLines = next.split("\n");
+  if (item.ended) {
+    nextLines[line] = item.text;
+  } else {
+    // The new line starts with the indent the editor added: the item takes it.
+    nextLines[line + 1] = `${item.text}${nextLines[line + 1].replace(/^[ \t]*/, "")}`;
+  }
+  return { text: nextLines.join("\n"), caret: { line: line + 1, column: item.ended ? 0 : item.text.length } };
+}
+
 /**
  * `line` indented one level on `dir` (`1`: Tab, `-1`: Shift+Tab), for a list
  * item or any line inside one. Null when the line is not in a list and
