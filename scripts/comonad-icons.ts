@@ -26,11 +26,16 @@ const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">\n';
 const CLOSE = "</svg>\n";
 
+/** XML text content: a mark such as `<>` must not close the element. */
+function escapeXml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function mark(def: ComonadIconDefinition, y: number, size: number): string {
   const text = def.mark.trim();
   if (text.length === 0) return "";
   const weight = text.length > 1 ? 600 : 600;
-  return `  <text x="8" y="${y}" fill="#000000" stroke="none" font-family="Menlo, SF Mono, monospace" font-size="${size}" font-weight="${weight}" text-anchor="middle" letter-spacing="-0.15">${text}</text>\n`;
+  return `  <text x="8" y="${y}" fill="#000000" stroke="none" font-family="Menlo, SF Mono, monospace" font-size="${size}" font-weight="${weight}" text-anchor="middle" letter-spacing="-0.15">${escapeXml(text)}</text>\n`;
 }
 
 /** A file page with a folded top-right corner. */

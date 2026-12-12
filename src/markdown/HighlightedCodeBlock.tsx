@@ -8,6 +8,7 @@
 // unmounts or its text or theme changes.
 
 import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
@@ -307,6 +308,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
       <If when={windowed()}>
         <Scroll
           testID="markdown-code-scroll"
+          scrollbar={themedScrollbar()}
           class="flex-col"
           style={{ maxHeight: MAX_FENCE_HEIGHT }}
           scrollEventThrottle={16}

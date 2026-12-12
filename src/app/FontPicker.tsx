@@ -8,6 +8,7 @@ import { computed, effect, keymap, List, Overlay, signal, Text, type ViewRef, Vi
 import { Button, Input } from "nsh/base";
 import { fuzzyMatch } from "../search/fuzzy";
 import { fontFamilies, fontFamilyList, quoteFontFamily, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS } from "./fontModel";
+import { themedScrollbar } from "./scrollbars";
 import { familyExists, installedFonts, missingCodeFont, missingReadingFont } from "./fonts";
 
 /** One family the picker offers. */
@@ -186,6 +187,7 @@ function FontPicker(props: {
         </If>
         <List
           testID="settings-font-picker:list"
+          scrollbar={themedScrollbar()}
           class="h-[360px] rounded-sm border border-border"
           each={shown()}
           keyExtractor={(choice) => choice.family}

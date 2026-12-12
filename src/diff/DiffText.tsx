@@ -950,7 +950,7 @@ export function DiffText(props: {
 
   const splitTable = (side: DiffSide): DiffRowTable => {
     const r = result();
-    if (!r) return { rows: [], height: 0 };
+    if (!r) return { rows: [], height: 0, nextText: [], lastText: -1 };
     const lines = side === "old" ? r.oldLines : r.newLines;
     const blocks = (side === "old" ? oldBlocks() : newBlocks()).map(plainBlock);
     return buildRowTable({
@@ -970,7 +970,7 @@ export function DiffText(props: {
 
   const unifiedTable = computed<DiffRowTable>(() => {
     const r = result();
-    if (!r) return { rows: [], height: 0 };
+    if (!r) return { rows: [], height: 0, nextText: [], lastText: -1 };
     const blocks: RowBlock[] = [];
     for (const a of props.annotations) {
       if (a.side === "new") blocks.push({ line: a.line, placement: "below", height: props.annotationHeight(a) });
@@ -995,7 +995,7 @@ export function DiffText(props: {
   });
 
   const oldTable = computed<DiffRowTable>(() =>
-    props.layout === "split" ? splitTable("old") : { rows: [], height: 0 },
+    props.layout === "split" ? splitTable("old") : { rows: [], height: 0, nextText: [], lastText: -1 },
   );
   const newTable = computed<DiffRowTable>(() =>
     props.layout === "split" ? splitTable("new") : unifiedTable(),
@@ -1042,6 +1042,10 @@ export function DiffText(props: {
     props.fontSize;
     props.lineHeight;
     props.fontFamily;
+    // An annotation's block moves the first text line, and the numbers with it:
+    // read the block tables so adding, editing or removing one measures again.
+    newBlocks();
+    oldBlocks();
     const work = ++originWork;
     const timer = setTimeout(() => {
       if (work !== originWork) return;

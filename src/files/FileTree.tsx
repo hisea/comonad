@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, keymap, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
@@ -897,7 +897,7 @@ export function FileTree(props: {
         accessibilityLabel="Files"
         class="flex-1"
         listClass="py-1"
-        itemClass="group mx-1 rounded-sm transition-colors duration-150 ease-out selected:bg-accent hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        itemClass={`group mx-1 rounded-sm ${reduceMotion() ? "" : "transition-colors duration-150 ease-out"} selected:bg-accent hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
         items={items()}
         expanded={expanded()}
         selected={selected()}

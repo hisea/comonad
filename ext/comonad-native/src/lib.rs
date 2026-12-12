@@ -22,6 +22,7 @@ pub mod images;
 pub mod mcp;
 pub mod picker;
 pub mod quick_open;
+pub mod replace;
 pub mod scope;
 pub mod search;
 pub mod themes;
@@ -46,6 +47,7 @@ fn native(registry: &mut Registry) {
         .module::<highlight::Highlight>()
         .module::<themes::Themes>()
         .module::<search::Search>()
+        .module::<replace::Replace>()
         .module::<quick_open::QuickOpen>()
         .module::<changed_lines::ChangedLines>()
         .module::<diff::Diffs>()

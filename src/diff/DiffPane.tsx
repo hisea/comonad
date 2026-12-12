@@ -13,7 +13,7 @@ import {
   TextView as RichText,
 } from "nsh/base";
 import { ACTION_KEYS, AnnotationCard, AnnotationForm, SelectionActions } from "../annotations/Annotate";
-import { suppressCustomVerticalScrollbar } from "../app/scrollbars";
+import { suppressCustomVerticalScrollbar, themedScrollbar } from "../app/scrollbars";
 import { anchor, anchorAll } from "../annotations/anchor";
 import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
@@ -96,7 +96,7 @@ function MarkdownChanges(props: { texts: Texts }) {
     };
   });
   return (
-    <Scroll testID="diff-markdown" class="flex-1 bg-background">
+    <Scroll testID="diff-markdown" scrollbar={themedScrollbar()} class="flex-1 bg-background">
       <View class="gap-3 p-6" selectable>
         <Each of={blocks()}>
           {(b) => (
@@ -160,7 +160,10 @@ export function DiffPane(props: {
   if (isImage(props.change.path)) {
     return <ImageDiff folder={props.folder} git={props.git} change={props.change} base={props.base} newRev={props.newRev ?? undefined} newLabel={props.newLabel ?? undefined} />;
   }
-  effect(() => suppressCustomVerticalScrollbar());
+  // The platform's vertical bar is needed only while the pointer is on the diff:
+  // its hover bar would move the editor's offset. Other views keep the themed one.
+  const hovering = signal(false);
+  effect(() => (hovering() ? suppressCustomVerticalScrollbar() : undefined));
   const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
   const bind = (list: Parameters<typeof bindCommands>[0]) => bindCommands(list, props.scope ?? "main");
   const layout = signal<"unified" | "split">("unified");
@@ -640,6 +643,7 @@ export function DiffPane(props: {
     next: () => stepFound(1),
     previous: () => stepFound(-1),
     selectedText: selectedFindText,
+    current: () => null,
     focus: () => diff?.node.focus(),
   });
   // Rendered, the Markdown is not searched: find shows the diff.
@@ -657,7 +661,13 @@ export function DiffPane(props: {
   const mark = () => KIND_MARK[props.change.kind];
 
   return (
-    <View testID="diff-pane" class="flex-1 bg-background">
+    <View
+      testID="diff-pane"
+      class="flex-1 bg-background"
+      onMouseEnter={() => hovering.set(true)}
+      onMouseMove={() => hovering.set(true)}
+      onMouseLeave={() => hovering.set(false)}
+    >
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
         <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${mark().class}`}>{mark().letter}</Text>
         <View class="flex-1 flex-row items-center gap-2" selectable>

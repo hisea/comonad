@@ -4,6 +4,7 @@
 // deleting it switches back, as in VS Code.
 
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
 import { commands, type CommandMatch, matchingCommands } from "../app/commands";
@@ -431,7 +432,7 @@ export function QuickOpen(props: {
         </If>
         <If when={commandMode()}>
           <If when={shownCommands().length > 0}>
-            <Scroll class="max-h-80">
+            <Scroll scrollbar={themedScrollbar()} class="max-h-80">
               <View testID="command-results" class="py-1">
                 <Each of={shownCommands()}>
                   {(entry, i) => (
@@ -452,7 +453,7 @@ export function QuickOpen(props: {
         </If>
         <If when={!themeMode() && !commandMode() && !lineMode()}>
           <If when={recentFiles().length > 0}>
-            <Scroll class="max-h-80">
+            <Scroll scrollbar={themedScrollbar()} class="max-h-80">
               <View testID="quick-results" class="py-1">
                 <Each of={recentFiles()}>
                   {(entry, i) => (

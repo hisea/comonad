@@ -13,22 +13,26 @@ import icon9 from "./icons/clipboard-copy.svg?url";
 import icon10 from "./icons/code.svg?url";
 import icon11 from "./icons/columns-2.svg?url";
 import icon12 from "./icons/copy.svg?url";
-import icon13 from "./icons/external-link.svg?url";
-import icon14 from "./icons/eye.svg?url";
-import icon15 from "./icons/file-diff.svg?url";
-import icon16 from "./icons/git-branch.svg?url";
-import icon17 from "./icons/git-compare.svg?url";
-import icon18 from "./icons/link-2.svg?url";
-import icon19 from "./icons/list-tree.svg?url";
-import icon20 from "./icons/maximize-2.svg?url";
-import icon21 from "./icons/message-square.svg?url";
-import icon22 from "./icons/panel-left.svg?url";
-import icon23 from "./icons/pencil.svg?url";
-import icon24 from "./icons/plug.svg?url";
-import icon25 from "./icons/refresh-cw.svg?url";
-import icon26 from "./icons/save.svg?url";
-import icon27 from "./icons/search.svg?url";
-import icon28 from "./icons/x.svg?url";
+import icon13 from "./icons/case-sensitive.svg?url";
+import icon14 from "./icons/external-link.svg?url";
+import icon15 from "./icons/eye.svg?url";
+import icon16 from "./icons/file-diff.svg?url";
+import icon17 from "./icons/git-branch.svg?url";
+import icon18 from "./icons/git-compare.svg?url";
+import icon19 from "./icons/link-2.svg?url";
+import icon20 from "./icons/list-tree.svg?url";
+import icon21 from "./icons/maximize-2.svg?url";
+import icon22 from "./icons/message-square.svg?url";
+import icon23 from "./icons/panel-left.svg?url";
+import icon24 from "./icons/pencil.svg?url";
+import icon25 from "./icons/plug.svg?url";
+import icon26 from "./icons/refresh-cw.svg?url";
+import icon27 from "./icons/replace.svg?url";
+import icon28 from "./icons/replace-all.svg?url";
+import icon29 from "./icons/save.svg?url";
+import icon30 from "./icons/search.svg?url";
+import icon31 from "./icons/text-selection.svg?url";
+import icon32 from "./icons/x.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -45,22 +49,26 @@ export const iconUrls: Record<IconName, string> = {
   "code": icon10,
   "columns-2": icon11,
   "copy": icon12,
-  "external-link": icon13,
-  "eye": icon14,
-  "file-diff": icon15,
-  "git-branch": icon16,
-  "git-compare": icon17,
-  "link-2": icon18,
-  "list-tree": icon19,
-  "maximize-2": icon20,
-  "message-square": icon21,
-  "panel-left": icon22,
-  "pencil": icon23,
-  "plug": icon24,
-  "refresh-cw": icon25,
-  "save": icon26,
-  "search": icon27,
-  "x": icon28,
+  "case-sensitive": icon13,
+  "external-link": icon14,
+  "eye": icon15,
+  "file-diff": icon16,
+  "git-branch": icon17,
+  "git-compare": icon18,
+  "link-2": icon19,
+  "list-tree": icon20,
+  "maximize-2": icon21,
+  "message-square": icon22,
+  "panel-left": icon23,
+  "pencil": icon24,
+  "plug": icon25,
+  "refresh-cw": icon26,
+  "replace": icon27,
+  "replace-all": icon28,
+  "save": icon29,
+  "search": icon30,
+  "text-selection": icon31,
+  "x": icon32,
 };
 
 export const lucideVersion = "1.90.0";

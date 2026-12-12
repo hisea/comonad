@@ -28,6 +28,7 @@ import {
   View,
   type ViewRef,
 } from "nsh";
+import { themedScrollbar } from "../app/scrollbars";
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewDocument } from "nsh/base";
 import fs from "fs/promises";
 import { ACTION_KEYS, annotationForms, fileAnnotations, SelectionActions, StaleBar } from "../annotations/Annotate";
@@ -495,6 +496,7 @@ export function MarkdownView(props: {
       next: () => step(1),
       previous: () => step(-1),
       selectedText: () => untracked(selection)?.text ?? null,
+      current: () => null,
       focus: () => selectable?.focus(),
     });
   });
@@ -643,6 +645,7 @@ export function MarkdownView(props: {
         <List
           testID="markdown-list"
           ref={(r) => (list = r)}
+          scrollbar={themedScrollbar()}
           each={blocks()}
           keyExtractor={(b) => b.key}
           // Only when needed: scrolling to item 0 would hide the header's room above it.
