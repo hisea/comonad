@@ -154,10 +154,12 @@ test("a 26,000-line note's preview follows a keystroke within 150 ms", async () 
     await app.keyboard.press("mod+down");
     await app.wait(300);
     // A loaded test machine can double a wall-clock measurement: the fastest
-    // of three keystrokes is the one that shows the preview's own cost.
+    // keystroke is the one that shows the preview's own cost. The machine is
+    // shared with other work, whose spikes last seconds, so the samples run
+    // longer than a handful.
     const times: number[] = [];
     let typed = "";
-    for (const mark of ["1", "2", "3", "4", "5"]) {
+    for (const mark of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "a", "b"]) {
       typed += mark;
       const started = performance.now();
       await app.type("id:code-editor", mark);
