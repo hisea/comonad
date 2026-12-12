@@ -3,7 +3,9 @@
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { Icon, iconSize } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
+import { SidebarTitle } from "../app/SidebarTitle";
 import { type Base, baseLabel, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
 import { FileIcon } from "../files/FileIcon";
 import type { FolderChanges } from "./folderChanges";
@@ -34,9 +36,9 @@ function ChoiceButton(props: { testID: string; label: string; detail?: string; c
       onPress={props.onPress}
       class={`mx-1 h-7 flex-row items-center gap-1.5 rounded-sm px-2 py-0 hover:bg-accent ${props.chosen ? "bg-accent" : ""}`}
     >
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{props.label}</Text>
       <If when={props.detail}>
-        {(d) => <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{d()}</Text>}
+        {(d) => <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{d()}</Text>}
       </If>
     </Button>
   );
@@ -125,8 +127,8 @@ function ChangeRow(props: { change: Change; current: boolean; onOpen: (path: str
     >
       <FileIcon testID={`change-icon:${props.change.path}`} name={fileName(props.change.path)} />
       <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] font-medium aria-selected:text-accent-foreground ${mark().class}`}>{mark().letter}</Text>
-      <Text class={`line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
-      <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+      <Text class={`min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground ${gone() ? "line-through" : ""}`}>{fileName(props.change.path)}</Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
         {props.change.from !== undefined ? `← ${props.change.from}` : dirName(props.change.path)}
       </Text>
     </Button>
@@ -143,6 +145,8 @@ export function ChangesPanel(props: {
   git: Git;
   current?: string | null;
   onOpen: (path: string) => void;
+  /** Closes the sidebar, from the title row's button. */
+  onClose: () => void;
 }) {
   const choosing = signal(false);
   const result = computed(() => props.changes.result());
@@ -156,14 +160,13 @@ export function ChangesPanel(props: {
   };
   return (
     <View testID="changes-panel" class="flex-1">
-      <View testID="changes-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-        <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Changes</Text>
-        <If when={result()?.state === "ok"}>
-          <Text testID="changes-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {list().length === 1 ? "1 file" : `${list().length} files`}
-          </Text>
-        </If>
-      </View>
+      <SidebarTitle
+        testID="changes-header"
+        title="Changes"
+        badge={result()?.state === "ok" ? (list().length === 1 ? "1 file" : `${list().length} files`) : null}
+        badgeTestID="changes-count"
+        onClose={props.onClose}
+      />
       <If when={result()?.state !== "not-repo"}>
         <Button
           testID="base-toggle"
@@ -171,11 +174,11 @@ export function ChangesPanel(props: {
           onPress={() => choosing.update((v) => !v)}
           class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
         >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Against</Text>
-          <Text testID="base-label" class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+          <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Against</Text>
+          <Text testID="base-label" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }} class="min-w-0 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
             {baseLabel(props.changes.base())}
           </Text>
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{choosing() ? "▴" : "▾"}</Text>
+          <Icon name="chevron-down" size={iconSize() * 0.75} class={`flex-none ${choosing() ? "rotate-180" : ""}`} />
         </Button>
         <If when={choosing()}>
           <BaseChooser git={props.git} base={props.changes.base()} onChoose={choose} />

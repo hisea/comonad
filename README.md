@@ -14,7 +14,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 
 ## What it does
 
-- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Backlinks or Annotations, one at a time, chosen by its icon strip or the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
+- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Backlinks or Annotations, one at a time, chosen by the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and the folder's name, with the full path, worktree and commit in its tooltip; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
 - **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode.
@@ -69,10 +69,11 @@ system, a `comonad://` link or the command line asks for and the windows that sh
 The window's shared chrome lives in `src/app/`: `icons/` (the Lucide SVGs that are bundled) with
 `Icon.tsx` and `icons.generated.ts`, `IconButton.tsx` (icon, tooltip with the key, accessibility
 label, count badge, pressed state) and `sidebar.ts` (the one registry of sidebar views, their
-icons, keys and commands). `SidebarFrame.tsx` draws the icon strip, `ResizeHandle.tsx` the
-draggable edges, and `layout.ts` the per-window widths, tree and sidebar state and focus mode and
-the per-folder sidebar view. Later work — find and replace, the Outline view, the Markdown split,
-the vim status — uses these rather than new toolbars or columns.
+icons, keys and commands). `SidebarFrame.tsx` draws the sidebar's frame, `SidebarTitle.tsx` the
+title row every view shares, `ResizeHandle.tsx` the draggable edges, and `layout.ts` the
+per-window widths, tree and sidebar state and focus mode and the per-folder sidebar view. Later
+work — find and replace, the Outline view, the Markdown split, the vim status — uses these rather
+than new toolbars or columns.
 
 ## Opening files from the system and the terminal
 

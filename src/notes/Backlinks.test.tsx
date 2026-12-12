@@ -94,6 +94,32 @@ test("a note with thousands of backlinks renders only the rows in view", async (
   }
 });
 
+test("a backlink excerpt with a long unbroken token stays inside a narrow sidebar", async () => {
+  const dir = await copyFixture("backlinks-long-token", OBSIDIAN_FIXTURE);
+  await fs.writeFile(path.join(dir, "LongToken.md"), `[[Note With Spaces]] ${"x".repeat(400)}\n`);
+  const app = await openVault(dir);
+  try {
+    await app.press("text:Note With Spaces.md");
+    await app.waitFor("text:A note whose name has spaces.");
+    await app.press("id:toggle-backlinks");
+    await app.waitFor("id:backlinks-panel");
+    await app.waitFor("id:backlink:LongToken.md:0:0");
+    const start = app.layout("id:sidebar-pane")!;
+    await app.drag("id:sidebar-resize", { x: start.width - 220 });
+    await app.waitUntil(() => Math.abs(app.layout("id:sidebar-pane")!.width - 220) < 2);
+    const pane = app.layout("id:sidebar-pane")!;
+    const row = app.layout("id:backlink:LongToken.md:0:0")!;
+    const text = app.layout("id:backlink-text:LongToken.md:0:0")!;
+    expect(row.x).toBeGreaterThanOrEqual(pane.x);
+    expect(row.x + row.width).toBeLessThanOrEqual(pane.x + pane.width + 0.5);
+    expect(text.x + text.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    expect(row.clipped).toBe(false);
+  } finally {
+    app.dispose();
+    await removeCopy(dir);
+  }
+});
+
 test("the panel follows a note added and renamed on disk within a second", async () => {
   const dir = await copyFixture("backlinks-panel-updates", OBSIDIAN_FIXTURE);
   const app = await openVault(dir);

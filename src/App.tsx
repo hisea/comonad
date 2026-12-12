@@ -2095,16 +2095,14 @@ function FolderView(props: {
               max={SIDEBAR_MAX}
               onWidth={(width) => layout.sidebarWidth.set(width)}
             />
-            <Sidebar
-              view={sidebarView()!}
-              onView={(next) => (next === null ? closeSidebar() : toggleSidebarView(next))}
-            >
+            <Sidebar>
               <If when={sidebarView() === "changes"}>
                 <ChangesPanel
                   changes={browsing() ? branchChanges : changes}
                   git={git}
                   current={diffPath()}
                   onOpen={(p) => void showDiff(p)}
+                  onClose={closeSidebar}
                 />
               </If>
               <If when={sidebarView() === "search"}>
@@ -2126,6 +2124,7 @@ function FolderView(props: {
                   file={openFile()}
                   state={backlinks}
                   onOpen={(file, line) => showFile(file, { line })}
+                  onClose={closeSidebar}
                 />
               </If>
               <If when={sidebarView() === "annotations"}>
@@ -2138,6 +2137,7 @@ function FolderView(props: {
                   onShowConnect={(open) => showConnect.set(open)}
                   onSelect={(a) => void select(a)}
                   onCopy={() => void copy()}
+                  onClose={closeSidebar}
                 />
               </If>
             </Sidebar>
