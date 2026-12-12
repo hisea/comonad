@@ -36,6 +36,25 @@ test("commands register, report the ones that apply, run and unregister", () => 
   expect(registry.run("b")).toBe(false);
 });
 
+test("a window-scoped command runs the registration of the window that asks", () => {
+  const registry = new CommandRegistry();
+  const ran: string[] = [];
+  registry.register([
+    { ...command("focus", "Toggle Focus Mode", () => ran.push("main")), windowId: "main" },
+    { ...command("focus", "Toggle Focus Mode", () => ran.push("folder-1")), windowId: "folder-1" },
+    command("global", "Global", () => ran.push("global")),
+  ]);
+
+  // The palette in a window lists its own registration, not the other window's.
+  expect(registry.visible("folder-1").map((c) => c.id)).toEqual(["focus", "global"]);
+  expect(registry.visible("main").map((c) => c.id)).toEqual(["focus", "global"]);
+  // Choosing it there runs that window's command, even though main's registered first.
+  expect(registry.run("focus", "folder-1")).toBe(true);
+  expect(ran).toEqual(["folder-1"]);
+  expect(registry.run("focus", "main")).toBe(true);
+  expect(ran).toEqual(["folder-1", "main"]);
+});
+
 test("an empty query puts recently run commands first, then the rest by title", () => {
   const list = [command("c", "Charlie"), command("a", "Alpha"), command("b", "Bravo")];
   expect(matchingCommands("", list).map((c) => c.title)).toEqual(["Alpha", "Bravo", "Charlie"]);

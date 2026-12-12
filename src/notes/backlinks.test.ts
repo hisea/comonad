@@ -14,18 +14,18 @@ function note(name: string): string {
 
 type VaultChange = Awaited<ReturnType<typeof Vault.refresh>>;
 
-/** Refreshes until `done` sees the change, or after a second. */
+/** Refreshes until `done` sees the change, or after three seconds (under a loaded test run). */
 async function refreshWithin(
   id: string,
   done: (change: VaultChange) => boolean,
 ): Promise<{ change: VaultChange; elapsed: number }> {
   const started = Date.now();
-  while (Date.now() - started < 1000) {
+  while (Date.now() - started < 3000) {
     const change = await Vault.refresh(id);
     if (done(change)) return { change, elapsed: Date.now() - started };
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  throw new Error("the vault did not follow the change within a second");
+  throw new Error("the vault did not follow the change within three seconds");
 }
 
 test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {

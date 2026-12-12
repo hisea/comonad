@@ -77,7 +77,8 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   const app = await openWith(git);
   // The tree is marked with the panel closed.
   await app.waitFor("id:changed:README.md");
-  expect(app.texts()).toContain("Changes · 4");
+  expect(app.shows("id:toggle-changes-badge")).toBe(true);
+  expect(app.texts()).toContain("4");
   expect(app.accessibility("id:changed:README.md")?.label).toBe("Modified");
   expect(app.accessibility("id:changed:Zeta.toml")?.label).toBe("Renamed");
   expect(app.count("id:changed:image.png")).toBe(0);
@@ -142,7 +143,8 @@ test("follows the disk: the list changes within a second or two, and git runs at
   await app.waitFor("id:change:docs/notes.txt", { timeout: 2500 });
   await app.waitFor("id:change:README.md", { state: "gone" });
   expect(app.texts()).toContain("1 file");
-  expect(app.texts()).toContain("Changes · 1");
+  expect(app.shows("id:toggle-changes-badge")).toBe(true);
+  expect(app.texts()).toContain("1");
 
   git.answers[STATUS] = { stdout: "" };
   await app.waitFor("id:no-changes", { timeout: 2500 });

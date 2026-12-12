@@ -25,7 +25,7 @@ import {
   type ViewRef,
   type WheelEvent,
 } from "nsh";
-import { Button } from "nsh/base";
+import { IconButton } from "../app/IconButton";
 import path from "path";
 import type { ImageZoom } from "../files/session";
 import {
@@ -297,14 +297,7 @@ export function ImageView(props: {
               <Text class="text-center text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                 Opening it may take memory and a moment.
               </Text>
-              <Button
-                testID="image-open-anyway"
-                accessibilityLabel="Open anyway"
-                onPress={() => confirmed.set(true)}
-                class="rounded-sm bg-primary px-3 py-1 active:bg-primary/90"
-              >
-                <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Open anyway</Text>
-              </Button>
+              <IconButton testID="image-open-anyway" name="eye" label="Open anyway" onPress={() => confirmed.set(true)} />
             </View>
           </View>
         </If>

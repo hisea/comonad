@@ -23,11 +23,11 @@ test("shows the empty state with no folder open", async () => {
   expect(app.texts()).toContain("Open Folder");
 });
 
-test("opens the folder chosen in the dialog and shows its path", async () => {
+test("opens the folder chosen in the dialog and shows its name", async () => {
   const app = await open("./App.tsx", { platform: "macos", modules: native(FIXTURE) });
   await app.press("Open Folder");
   await app.waitFor("id:folder-path");
-  expect(app.texts()).toContain(FIXTURE);
+  expect(app.texts()).toContain(path.basename(FIXTURE));
   expect(app.texts()).not.toContain("No folder open");
 });
 
@@ -42,7 +42,7 @@ test("stays empty when the dialog is cancelled", async () => {
 test("opens the folder given on the command line", async () => {
   const app = await open("./App.tsx", { platform: "macos", modules: native(null, [FIXTURE]) });
   await app.waitFor("id:folder-path");
-  expect(app.texts()).toContain(FIXTURE);
+  expect(app.texts()).toContain(path.basename(FIXTURE));
 });
 
 test("opens a file given on the command line in its folder", async () => {
@@ -52,7 +52,7 @@ test("opens a file given on the command line in its folder", async () => {
   });
   await app.waitFor("id:folder-path");
   // The file is in this repository: the window shows the repository root.
-  expect(app.texts()).toContain(path.resolve(FIXTURE, "../.."));
+  expect(app.texts()).toContain(path.basename(path.resolve(FIXTURE, "../..")));
   await app.waitFor("text:A fixture folder for the tests.");
 });
 
@@ -152,7 +152,7 @@ test("a file link opens its folder and shows the file at its line", async () => 
   await app.waitFor("text:No folder open");
   await app.openWithUrl(openLink(`${FIXTURE}/src/main.rs:2:3`));
   await app.waitFor("id:code-editor");
-  expect(app.texts()).toContain(path.resolve(FIXTURE, "../.."));
+  expect(app.texts()).toContain(path.basename(path.resolve(FIXTURE, "../..")));
   await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("fn greet"));
   // The file is selected in the tree, with the folders above it open.
   expect(app.accessibility("role:treeitem[main.rs]")?.selected).toBe(true);
