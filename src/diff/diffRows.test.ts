@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { DiffHunk } from "nsh/base";
-import { foldRanges, gapLines } from "./diffRows";
+import { collapsedRegions, foldRanges, gapLines } from "./diffRows";
 
 // Two changes: new lines 10-11 replace old line 10, and new line 50 replaces
 // old lines 49-50. The text has 100 lines, so the gaps are 0-9, 12-49 and
@@ -9,7 +9,7 @@ const hunks: DiffHunk[] = [
   { index: 0, oldStart: 10, oldLines: 1, newStart: 10, newLines: 2, file: 0 },
   { index: 1, oldStart: 49, oldLines: 2, newStart: 50, newLines: 1, file: 0 },
 ];
-const none = new Set<number>();
+const none = new Map<number, { up: number; down: number }>();
 
 test("gaps are the unchanged lines between changes, before the first and after the last", () => {
   expect(gapLines(hunks, "new", 0, 100)).toEqual([0, 10]);
@@ -20,29 +20,66 @@ test("gaps are the unchanged lines between changes, before the first and after t
   expect(gapLines([], "new", 0, 100)).toEqual([0, 100]);
 });
 
-test("folds keep three unchanged lines around each change and leave the last line whole", () => {
-  expect(foldRanges(hunks, "new", 100, none)).toEqual([
-    // Before the first change: line 0 stays visible, 1-6 hide.
-    { startLine: 0, endLine: 6 },
+test("collapsed regions keep three unchanged lines around each change, with their numbers on both sides", () => {
+  expect(collapsedRegions(hunks, "new", 100, none)).toEqual([
+    // Before the first change: lines 0-6 hide, 7-9 stay as its context.
+    { gap: 0, side: "new", start: 0, end: 6, count: 7, first: false, last: true, oldStart: 0, oldEnd: 6, newStart: 0, newEnd: 6 },
     // Between the changes: 15-46 hide, the three on either side stay.
-    { startLine: 14, endLine: 46 },
+    { gap: 1, side: "new", start: 15, end: 46, count: 32, first: true, last: true, oldStart: 14, oldEnd: 45, newStart: 15, newEnd: 46 },
     // After the last: the text's last line is not folded, so 54-98 hide.
-    { startLine: 53, endLine: 98 },
+    { gap: 2, side: "new", start: 54, end: 98, count: 45, first: true, last: false, oldStart: 54, oldEnd: 98, newStart: 54, newEnd: 98 },
+  ]);
+  expect(collapsedRegions(hunks, "old", 100, none).map((r) => [r.start, r.end, r.newStart, r.newEnd])).toEqual([
+    [0, 6, 0, 6],
+    [14, 45, 15, 46],
+    [54, 98, 54, 98],
   ]);
 });
 
-test("an expanded gap shows whole", () => {
-  expect(foldRanges(hunks, "new", 100, new Set([1]))).toEqual([
+test("folds hide the lines after each region's first, which carries the separator", () => {
+  expect(foldRanges(hunks, "new", 100, none)).toEqual([
     { startLine: 0, endLine: 6 },
-    { startLine: 53, endLine: 98 },
+    { startLine: 15, endLine: 46 },
+    { startLine: 54, endLine: 98 },
   ]);
 });
 
-test("a short text folds only the lines past the kept context, and no changes fold nothing", () => {
+test("a gap expanded wholly has no separator or fold; lines expanded from above or below shrink it", () => {
+  const all = new Map([[1, { up: Infinity, down: Infinity }]]);
+  expect(foldRanges(hunks, "new", 100, all)).toEqual([
+    { startLine: 0, endLine: 6 },
+    { startLine: 54, endLine: 98 },
+  ]);
+
+  const down = new Map([[1, { up: 0, down: 10 }]]);
+  expect(collapsedRegions(hunks, "new", 100, down)).toContainEqual(
+    { gap: 1, side: "new", start: 25, end: 46, count: 22, first: true, last: true, oldStart: 24, oldEnd: 45, newStart: 25, newEnd: 46 },
+  );
+
+  const up = new Map([[1, { up: 5, down: 0 }]]);
+  expect(collapsedRegions(hunks, "new", 100, up)).toContainEqual(
+    { gap: 1, side: "new", start: 15, end: 41, count: 27, first: true, last: true, oldStart: 14, oldEnd: 40, newStart: 15, newEnd: 41 },
+  );
+
+  const both = new Map([[1, { up: 5, down: 10 }]]);
+  expect(collapsedRegions(hunks, "new", 100, both)).toContainEqual(
+    { gap: 1, side: "new", start: 25, end: 41, count: 17, first: true, last: true, oldStart: 24, oldEnd: 40, newStart: 25, newEnd: 41 },
+  );
+
+  // More than it hides shows all of it.
+  const tooMany = new Map([[1, { up: 20, down: 20 }]]);
+  expect(collapsedRegions(hunks, "new", 100, tooMany).map((r) => r.gap)).toEqual([0, 2]);
+});
+
+test("a short text hides only what is past the kept context, and no changes hide nothing", () => {
   const close: DiffHunk[] = [{ index: 0, oldStart: 2, oldLines: 1, newStart: 2, newLines: 1, file: 0 }];
-  // Lines 5 and 6 are two past the three kept after the change and the final line.
-  expect(foldRanges(close, "new", 8, none)).toEqual([{ startLine: 5, endLine: 6 }]);
-  expect(foldRanges([], "new", 100, none)).toEqual([]);
+  // Line 6 is hidden; lines 3-5 are the change's context and line 7 is the final line.
+  expect(collapsedRegions(close, "new", 8, none)).toEqual([
+    { gap: 1, side: "new", start: 6, end: 6, count: 1, first: true, last: false, oldStart: 6, oldEnd: 6, newStart: 6, newEnd: 6 },
+  ]);
+  // A one-line region has no fold; its separator still covers the line.
+  expect(foldRanges(close, "new", 8, none)).toEqual([]);
+  expect(collapsedRegions([], "new", 100, none)).toEqual([]);
 });
 
 test("a pure deletion anchors its place without folding its line", () => {
@@ -50,11 +87,11 @@ test("a pure deletion anchors its place without folding its line", () => {
     { index: 0, oldStart: 10, oldLines: 2, newStart: 10, newLines: 0, file: 0 },
     { index: 1, oldStart: 50, oldLines: 1, newStart: 48, newLines: 1, file: 0 },
   ];
-  // The gap between them starts at the deletion's place in the new text; the
-  // fold starts after the kept context, not on the deleted lines' place.
+  // The gap after the deletion starts at its place in the new text; the
+  // region starts after the kept context, not on the deleted lines' place.
   expect(foldRanges(deletion, "new", 100, none)).toEqual([
     { startLine: 0, endLine: 6 },
-    { startLine: 12, endLine: 44 },
-    { startLine: 51, endLine: 98 },
+    { startLine: 13, endLine: 44 },
+    { startLine: 52, endLine: 98 },
   ]);
 });
