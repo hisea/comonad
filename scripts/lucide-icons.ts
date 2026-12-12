@@ -18,6 +18,7 @@ export const ICON_NAMES = [
   "arrow-up",
   "book-open",
   "check",
+  "chevron-down",
   "chevron-left",
   "chevron-right",
   "circle-dot",

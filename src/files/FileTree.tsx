@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, keymap, platform, signal, Text, untracked, View } from "nsh";
 import { Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
@@ -10,7 +10,8 @@ import { FileIcon } from "./FileIcon";
 import { setTreeHasFocus, treeHasFocus } from "./treeFocus";
 import { settingsOpen } from "../app/settings";
 import { editorHasFocus } from "../editor/target";
-import { STATE_CLASS } from "./fileState";
+import { Icon, iconSize } from "../app/Icon";
+import { STATE_CLASS, STATE_DOT_CLASS } from "./fileState";
 import {
   copyName,
   isAtOrUnder,
@@ -642,67 +643,75 @@ export function FileTree(props: {
           openMenu({ ...item, id }, e.pagePosition);
         }}
       >
-        <Text class="w-3 text-(length:--text-xs) leading-[1.3333] text-muted-foreground group-aria-expanded:rotate-90">
-          {item.folder ? "›" : ""}
-        </Text>
+        <View class="w-3 items-center justify-center">
+          <If when={item.folder}>
+            <Icon name="chevron-right" size={iconSize() * 0.75} class="group-aria-expanded:rotate-90" />
+          </If>
+        </View>
         <If when={!id.endsWith(CUT)}>
           <FileIcon
             testID={`icon:${item.label}`}
             name={isNew ? (current?.value || item.label) : item.label}
             folder={item.folder}
-            open={() => item.folder && expanded().includes(item.id)}
+            open={() => item.folder && expanded().includes(id)}
           />
         </If>
-        <If when={isNew || renaming} else={<Text testID={`name:${item.label}`} class={nameClass({ ...item, id })}>{item.label}</Text>}>
-          {() => (current ? nameInput(current) : <View />)}
-        </If>
-        <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
-          {(kind) => (
-            <Text
-              testID={`changed:${item.label}`}
-              accessibilityLabel={KIND_MARK[kind()].label}
-              class={`text-(length:--text-xs) leading-[1.3333] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
-            >
-              {KIND_MARK[kind()].letter}
+        <If
+          when={isNew || renaming}
+          else={
+            <Text testID={`name:${item.label}`} class={nameClass({ ...item, id })} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+              {item.label}
             </Text>
-          )}
+          }
+        >
+          {() => (current ? nameInput(current) : <View class="flex-1" />)}
         </If>
-        <If when={!isNew && !renaming && !item.folder && (props.annotated?.has(id) ?? false)}>
-          <Text
-            testID={`annotated:${item.label}`}
-            accessibilityLabel="Has annotations"
-            class="text-(length:--text-xs) leading-[1.3333] text-sky-600 dark:text-sky-400"
-          >
-            ✎
-          </Text>
-        </If>
-        <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>
-          <Text
-            testID={`unsaved:${item.label}`}
-            accessibilityLabel="Unsaved changes"
-            class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.unsaved}`}
-          >
-            ●
-          </Text>
-        </If>
-        <If when={!isNew && !renaming && !item.folder && (props.conflict?.has(id) ?? false)}>
-          <Text
-            testID={`conflict:${item.label}`}
-            accessibilityLabel="Conflict with the disk"
-            class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.conflict}`}
-          >
-            !
-          </Text>
-        </If>
-        <If when={!isNew && !renaming && !item.folder && recent().has(id)}>
-          <Text
-            testID={`recent:${item.label}`}
-            accessibilityLabel="Changed in the last minute"
-            class="text-(length:--text-xs) leading-[1.3333] text-amber-600 dark:text-amber-400"
-          >
-            ●
-          </Text>
-        </If>
+        <View class="flex-none flex-row items-center justify-end gap-1">
+          <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
+            {(kind) => (
+              <Text
+                testID={`changed:${item.label}`}
+                accessibilityLabel={KIND_MARK[kind()].label}
+                class={`text-(length:--text-xs) leading-[1.6667] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
+              >
+                {KIND_MARK[kind()].letter}
+              </Text>
+            )}
+          </If>
+          <If when={!isNew && !renaming && !item.folder && (props.annotated?.has(id) ?? false)}>
+            <Icon
+              testID={`annotated:${item.label}`}
+              name="pencil"
+              size={iconSize() * 0.75}
+              color={colorScheme() === "dark" ? "#38bdf8" : "#0284c7"}
+            />
+          </If>
+          <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>
+            <View
+              testID={`unsaved:${item.label}`}
+              accessibilityLabel="Unsaved changes"
+              class={`flex-none rounded-full ${STATE_DOT_CLASS.unsaved}`}
+              style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+            />
+          </If>
+          <If when={!isNew && !renaming && !item.folder && (props.conflict?.has(id) ?? false)}>
+            <Text
+              testID={`conflict:${item.label}`}
+              accessibilityLabel="Conflict with the disk"
+              class={`text-(length:--text-xs) leading-[1.6667] font-bold ${STATE_CLASS.conflict}`}
+            >
+              !
+            </Text>
+          </If>
+          <If when={!isNew && !renaming && !item.folder && recent().has(id)}>
+            <View
+              testID={`recent:${item.label}`}
+              accessibilityLabel="Changed in the last minute"
+              class="flex-none rounded-full bg-amber-600 dark:bg-amber-400"
+              style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+            />
+          </If>
+        </View>
         <DropHighlight id={id} />
       </View>
     );

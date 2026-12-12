@@ -33,10 +33,13 @@ async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
   await app.waitFor("id:markdown-view");
   await app.waitFor("text:Vault Home");
   await app.waitUntil(() => app.shows("id:md-properties"));
-  // The rendered list draws its later blocks as their rows are measured: wait
-  // for the last block the tests read before handing the app to them.
-  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")), { timeout: 10_000 });
   return app;
+}
+
+/** Scrolls Home to its end, so the list mounts every row the tests read there. */
+async function toEnd(app: App): Promise<void> {
+  await app.scroll("id:markdown-list", 10_000);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")), { timeout: 10_000 });
 }
 
 function top(app: App, selector: string): number {
@@ -103,6 +106,7 @@ async function copied(app: App): Promise<string> {
 
 test("a note shows its properties, callouts, highlights, tags, tasks, footnotes and math", async () => {
   const app = await openHome();
+  await toEnd(app);
   const texts = app.texts();
   // Properties: a table at the top, tags as chips, a checkbox and a date.
   expect(texts).toContain("PROPERTIES");
@@ -161,6 +165,8 @@ test("a wikilink opens its note; a missing one is dimmed and says so", async () 
 
 test("a tag opens Search in Files with the tag", async () => {
   const app = await openHome();
+  await app.scroll("id:markdown-list", 10_000);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")), { timeout: 10_000 });
   await app.press("text:#nested/tags");
   await app.waitFor("id:search-files-panel");
   expect(app.value("id:search-files-input")).toBe("#nested/tags");
