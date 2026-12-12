@@ -52,8 +52,9 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
     // Still nothing, and no second read was started for the same worktree.
     expect(Picker.dirty(id).length).toBe(0);
 
-    // The counts come when they are done.
-    await new Promise((resolve) => setTimeout(resolve, DIRTY_MS + 300));
+    // The counts come when they are done: two worktrees at a time, so four
+    // counts take two reads.
+    await new Promise((resolve) => setTimeout(resolve, DIRTY_MS * 2 + 400));
     const updates = Picker.dirty(id);
     console.log(`dirty counts that arrived: ${updates.length}`);
     expect(updates.length).toBeGreaterThan(0);

@@ -803,12 +803,62 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
     Ok((list, 0))
 }
 
-/// The uncommitted files in a worktree, for the picker's dirty tag.
-pub(crate) fn worktree_dirty(path: &str) -> u32 {
-    match run(path, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]) {
-        Ok(out) if out.status.success() => status_count(&out.stdout),
-        _ => 0,
+/// The uncommitted files in a worktree, for the picker's dirty tag. It counts
+/// while `cancel` is false; set it and the `git status` is killed and the count
+/// is 0, so a closed picker leaves no process of its own behind.
+pub(crate) fn worktree_dirty_or_cancel(path: &str, cancel: &std::sync::atomic::AtomicBool) -> u32 {
+    use std::io::Read;
+    use std::sync::atomic::Ordering;
+
+    if cancel.load(Ordering::Relaxed) {
+        return 0;
     }
+    GIT_RUNS.fetch_add(1, Ordering::Relaxed);
+    let child = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(path)
+        .args(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(_) => return 0,
+    };
+    let mut stdout = child.stdout.take();
+    // The output is read while the process runs, so a full pipe never blocks
+    // it, and so the count is there when it exits.
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(out) = stdout.as_mut() {
+            let _ = out.read_to_end(&mut bytes);
+        }
+        bytes
+    });
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return 0;
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return 0;
+            }
+        }
+    }
+    let out = reader.join().unwrap_or_default();
+    status_count(&out)
 }
 
 fn status_count(out: &[u8]) -> u32 {

@@ -4,7 +4,8 @@
 //! repository with thousands of refs never loops in QuickJS: `begin` reads the
 //! repository once, and `query` returns only the rows the popover draws.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -22,6 +23,8 @@ const BRANCH_SHOWN: usize = 50;
 const WORKTREE_SHOWN: usize = 20;
 /// The agent worktrees an expanded agent group shows.
 const AGENT_SHOWN: usize = 10;
+/// How many `git status` calls one picker runs at once.
+const DIRTY_WORKERS: usize = 2;
 
 /// One row of the picker, with everything its line draws.
 #[derive(Clone, Debug, JsObject)]
@@ -137,13 +140,21 @@ impl Picker {
         std::mem::take(&mut session.pending)
     }
 
-    /// Forgets the rows kept for `id`. Takes only the map: closing the picker
-    /// never waits for a query running on a blocking thread.
+    /// Forgets the rows kept for `id`, and ends the `git status` calls still
+    /// reading its worktrees' counts: the queue is dropped, the running
+    /// statuses are killed, and their workers go as they see it closed. The
+    /// lock is taken only for those few words, never for a `git status`.
     pub fn finish(id: String) {
-        sessions()
+        let session = sessions()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+        if let Some(session) = session {
+            let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+            session.closed = true;
+            session.queue.clear();
+            session.cancel.store(true, Ordering::Relaxed);
+        }
     }
 
     /// For the tests: keeps a synthetic repository of `normal` ordinary
@@ -185,8 +196,15 @@ impl Picker {
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
             dirty_reads: HashSet::new(),
+            queue: VecDeque::new(),
+            workers: 0,
+            statuses: 0,
+            closed: false,
+            cancel: Arc::new(AtomicBool::new(false)),
             pending: Vec::new(),
             slow_dirty: Some(slow_ms),
+            max_statuses: 0,
+            statuses_run: 0,
         };
         let listing = PickerListing {
             state: "ok".to_owned(),
@@ -251,8 +269,15 @@ impl Picker {
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
             dirty_reads: HashSet::new(),
+            queue: VecDeque::new(),
+            workers: 0,
+            statuses: 0,
+            closed: false,
+            cancel: Arc::new(AtomicBool::new(false)),
             pending: Vec::new(),
             slow_dirty: None,
+            max_statuses: 0,
+            statuses_run: 0,
         };
         let listing = PickerListing {
             state: "ok".to_owned(),
@@ -311,13 +336,26 @@ struct Session {
     /// The dirty counts read so far, so a keystroke never repeats `git status`
     /// for a worktree it already asked about.
     dirty: HashMap<String, u32>,
-    /// The worktrees whose count is being read right now: a second query asks
-    /// for no second `git status` of them.
+    /// The worktrees whose count is queued or being read right now: a second
+    /// query asks for no second `git status` of them.
     dirty_reads: HashSet<String>,
+    /// What the rows on screen want, in the order they asked. Each query
+    /// replaces it, so what was drawn before and is gone now never starts.
+    queue: VecDeque<String>,
+    /// The workers alive for this session, and the ones inside `git status`.
+    workers: usize,
+    statuses: usize,
+    /// The picker was closed: the queue goes and the running statuses die.
+    closed: bool,
+    cancel: Arc<AtomicBool>,
     /// The counts read since `dirty` was last called.
     pending: Vec<DirtyUpdate>,
     /// The tests' repository: how long a count read takes, on no disk.
     slow_dirty: Option<u32>,
+    /// For the tests: the most statuses that ever ran at once, and how many
+    /// ran in all.
+    max_statuses: usize,
+    statuses_run: u64,
 }
 
 /// A worktree's dirty count that a query found it did not have: it is read in
@@ -378,8 +416,15 @@ fn begin(
     let mut session = Session {
         dirty: HashMap::new(),
         dirty_reads: HashSet::new(),
+        queue: VecDeque::new(),
+        workers: 0,
+        statuses: 0,
+        closed: false,
+        cancel: Arc::new(AtomicBool::new(false)),
         pending: Vec::new(),
         slow_dirty: None,
+        max_statuses: 0,
+        statuses_run: 0,
         overview,
         recent_worktrees,
         recent_branches,
@@ -404,16 +449,16 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
         return Vec::new();
     };
     // The rows are built and returned at once, with the counts already read;
-    // the counts still missing are read in the background and wait in the
-    // session's `pending` for `dirty`. Nothing here waits for a `git status`.
-    let (mut rows, todo) = {
+    // the counts still missing are queued, and the pool reads two at a time in
+    // the background. Nothing here waits for a `git status`.
+    let (mut rows, start) = {
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
         let rows = session.rows(query, agent_open, limit, false);
-        let todo = session.dirty_to_read(&rows);
-        (rows, todo)
+        session.plan_dirty(&rows);
+        (rows, session.workers_to_start())
     };
-    for path in todo {
-        spawn_dirty_read(Arc::clone(&session), path);
+    for _ in 0..start {
+        spawn_dirty_worker(Arc::clone(&session));
     }
     {
         let session = session.lock().unwrap_or_else(|e| e.into_inner());
@@ -422,27 +467,60 @@ fn rows_for(id: &str, query: &str, agent_open: bool, limit: usize) -> Vec<Picker
     rows
 }
 
-/// Reads `path`'s dirty count on a thread of its own, then hands it to the
-/// session: the rows drawn now stay as they are, and `dirty` gives the count
-/// to the popover when it is in. The session is kept alive by this thread, so
-/// a picker closed meanwhile costs nothing.
-fn spawn_dirty_read(session: Arc<Mutex<Session>>, path: String) {
-    std::thread::spawn(move || {
-        let slow = session
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .slow_dirty;
+/// One of the picker's at most `DIRTY_WORKERS` readers: it takes the next
+/// path the rows on screen want, reads its count, and hands it to the session
+/// for `dirty`. It leaves when the queue is empty or the picker is closed, and
+/// a closed picker's `cancel` kills the `git status` it is in.
+fn spawn_dirty_worker(session: Arc<Mutex<Session>>) {
+    {
+        let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closed {
+            return;
+        }
+        state.workers += 1;
+    }
+    std::thread::spawn(move || loop {
+        let next = {
+            let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
+            if state.closed {
+                state.workers -= 1;
+                return;
+            }
+            match state.queue.pop_front() {
+                Some(path) => {
+                    state.statuses += 1;
+                    state.max_statuses = state.max_statuses.max(state.statuses);
+                    Some((path, Arc::clone(&state.cancel), state.slow_dirty))
+                }
+                None => {
+                    state.workers -= 1;
+                    return;
+                }
+            }
+        };
+        let Some((path, cancel, slow)) = next else {
+            return;
+        };
         let dirty = match slow {
             // The tests' repository: a read that takes its time, off a disk.
             Some(ms) => {
-                std::thread::sleep(std::time::Duration::from_millis(u64::from(ms)));
+                let mut waited = 0u32;
+                while waited < ms && !cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    waited += 5;
+                }
                 1
             }
-            None => git::worktree_dirty(&path),
+            None => git::worktree_dirty_or_cancel(&path, &cancel),
         };
-        let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
-        session.apply_dirty(&path, dirty);
-        session.pending.push(DirtyUpdate { path, dirty });
+        let mut state = session.lock().unwrap_or_else(|e| e.into_inner());
+        state.statuses -= 1;
+        state.statuses_run += 1;
+        state.dirty_reads.remove(&path);
+        if !cancel.load(Ordering::Relaxed) {
+            state.apply_dirty(&path, dirty);
+            state.pending.push(DirtyUpdate { path, dirty });
+        }
     });
 }
 
@@ -526,17 +604,17 @@ impl Session {
         rows
     }
 
-    /// The worktree rows drawn whose dirty count is unknown and can be read:
-    /// each is marked in flight here, so a query overlapping this one starts
-    /// no second `git status` of it.
-    fn dirty_to_read(&mut self, rows: &[PickerRow]) -> Vec<String> {
-        let mut todo: Vec<String> = Vec::new();
+    /// Queues what the rows on screen want and do not have: what was queued
+    /// for rows no longer on screen is dropped before it starts, and what is
+    /// already queued or running is asked for once.
+    fn plan_dirty(&mut self, rows: &[PickerRow]) {
+        if self.closed {
+            return;
+        }
+        let mut wanted: Vec<String> = Vec::new();
         for row in rows.iter().filter(|row| row.kind == "worktree") {
             let path = &row.key;
-            if self.dirty.contains_key(path)
-                || self.dirty_reads.contains(path)
-                || todo.contains(path)
-            {
+            if self.dirty.contains_key(path) || wanted.contains(path) {
                 continue;
             }
             let eligible = self
@@ -549,10 +627,26 @@ impl Session {
                 self.dirty.insert(path.clone(), 0);
                 continue;
             }
-            self.dirty_reads.insert(path.clone());
-            todo.push(path.clone());
+            wanted.push(path.clone());
         }
-        todo
+        // The queue is the rows on screen: what scrolled away or was filtered
+        // out of this query goes before it costs a `git status`.
+        self.queue.retain(|path| wanted.contains(path));
+        for path in wanted {
+            if self.dirty_reads.insert(path.clone()) {
+                self.queue.push_back(path);
+            }
+        }
+    }
+
+    /// How many readers to start: the pool has at most `DIRTY_WORKERS`.
+    fn workers_to_start(&self) -> usize {
+        if self.closed {
+            return 0;
+        }
+        DIRTY_WORKERS
+            .saturating_sub(self.workers)
+            .min(self.queue.len())
     }
 
     /// Keeps the count read for `path`, so no keystroke repeats `git status`
@@ -846,25 +940,33 @@ mod tests {
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
             dirty_reads: HashSet::new(),
+            queue: VecDeque::new(),
+            workers: 0,
+            statuses: 0,
+            closed: false,
+            cancel: Arc::new(AtomicBool::new(false)),
             pending: Vec::new(),
             slow_dirty: None,
+            max_statuses: 0,
+            statuses_run: 0,
         }
     }
 
-    /// Two queries whose dirty-count reads overlap must start one read per
-    /// worktree: a keystroke while the first query's counts are being read
-    /// must not start a second `git status` of the same worktree.
+    /// Two queries whose dirty-count reads overlap must queue one read per
+    /// worktree: a keystroke while the first query's counts are queued must
+    /// not add a second `git status` of the same worktree.
     #[test]
     fn overlapping_queries_share_one_dirty_read() {
         let mut session = test_session();
         let rows = session.rows("", true, 50, false);
-        let first = session.dirty_to_read(&rows);
-        assert_eq!(first.len(), 2);
-        // The paths are marked in flight: a query overlapping the first asks
-        // for none of them again.
-        assert!(session.dirty_to_read(&rows).is_empty());
+        session.plan_dirty(&rows);
+        assert_eq!(session.queue.len(), 2);
+        session.plan_dirty(&rows);
+        assert_eq!(session.queue.len(), 2);
         // What a read answers is kept, and the rows show it.
-        for path in &first {
+        let queued: Vec<String> = session.queue.drain(..).collect();
+        for path in &queued {
+            session.dirty_reads.remove(path);
             session.apply_dirty(path, 2);
         }
         let mut rows = session.rows("", true, 50, false);
@@ -873,56 +975,152 @@ mod tests {
             .iter()
             .filter(|row| row.kind == "worktree")
             .all(|row| row.dirty == 2));
-        assert!(session.dirty_to_read(&rows).is_empty());
+        session.plan_dirty(&rows);
+        assert!(session.queue.is_empty());
     }
 
-    /// A query holds its picker's own lock while it reads the worktrees'
-    /// dirty counts. Closing the picker — which the app does on the click that
-    /// switches — must not wait for that query: the window would freeze behind
-    /// the `git status` calls.
-    #[test]
-    fn closing_the_picker_never_waits_for_a_query() {
-        let id = format!("close-{}", std::process::id());
+    /// A picker with `count` worktrees whose counts take `slow_ms` each.
+    fn slow_picker(id: &str, count: u32, slow_ms: u32) {
+        let mut worktrees: Vec<GitWorktree> = Vec::new();
+        for index in 0..count {
+            let mut worktree = fixture_worktree(format!("/repo/wt-{index}"), index == 0);
+            worktree.missing = false;
+            worktrees.push(worktree);
+        }
+        let overview = GitOverview {
+            state: "ok".to_owned(),
+            message: String::new(),
+            root: "/repo/wt-0".to_owned(),
+            head: String::new(),
+            short: String::new(),
+            branch: Some("main".to_owned()),
+            detached: false,
+            worktrees,
+            branches: vec![fixture_branch()],
+            remotes: Vec::new(),
+        };
         let session = Session {
-            overview: GitOverview {
-                state: "ok".to_owned(),
-                message: String::new(),
-                root: "/repo".to_owned(),
-                head: String::new(),
-                short: String::new(),
-                branch: Some("main".to_owned()),
-                detached: false,
-                worktrees: vec![fixture_worktree("/repo/main".to_owned(), true)],
-                branches: vec![fixture_branch()],
-                remotes: Vec::new(),
-            },
+            overview,
             recent_worktrees: Vec::new(),
             recent_branches: Vec::new(),
             recent_remotes: Vec::new(),
             dirty: HashMap::new(),
             dirty_reads: HashSet::new(),
+            queue: VecDeque::new(),
+            workers: 0,
+            statuses: 0,
+            closed: false,
+            cancel: Arc::new(AtomicBool::new(false)),
             pending: Vec::new(),
-            slow_dirty: None,
+            slow_dirty: Some(slow_ms),
+            max_statuses: 0,
+            statuses_run: 0,
         };
-        let session = Arc::new(Mutex::new(session));
         sessions()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(id.clone(), Arc::clone(&session));
-        let query = session.lock().unwrap_or_else(|e| e.into_inner());
+            .insert(id.to_owned(), Arc::new(Mutex::new(session)));
+    }
+
+    /// A query after another over a large repository never runs more than the
+    /// pool's two `git status` calls, and what the second query no longer
+    /// draws is dropped from the queue before it starts.
+    #[test]
+    fn dirty_reads_run_two_at_a_time_and_follow_the_rows() {
+        let id = format!("pool-{}", std::process::id());
+        slow_picker(&id, 200, 20);
+        let watcher = session(&id).unwrap();
+        for round in 0..20 {
+            // Two result sets that draw different worktrees, as typing does.
+            let query = if round % 2 == 0 { "wt-1" } else { "" };
+            let rows = rows_for(&id, query, true, 50);
+            assert!(!rows.is_empty());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // Wait for the queue to drain and the workers to go.
+        for _ in 0..2000 {
+            let idle = {
+                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+                state.queue.is_empty() && state.statuses == 0 && state.workers == 0
+            };
+            if idle {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(state.statuses_run > 0, "no count was read");
+            assert!(
+                state.max_statuses <= DIRTY_WORKERS,
+                "{} statuses ran at once",
+                state.max_statuses
+            );
+            assert_eq!(state.statuses, 0);
+        }
+        Picker::finish(id);
+    }
+
+    /// Closing the picker ends its readers: the queue goes, the statuses are
+    /// cancelled, and no worker is left of the session.
+    #[test]
+    fn closing_the_picker_ends_its_dirty_reads() {
+        let id = format!("pool-close-{}", std::process::id());
+        slow_picker(&id, 40, 300);
+        let watcher = session(&id).unwrap();
+        rows_for(&id, "", true, 50);
+        {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(!state.queue.is_empty() || state.statuses > 0);
+        }
+        Picker::finish(id.clone());
+        assert!(session(&id).is_none());
+        for _ in 0..2000 {
+            let done = {
+                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+                state.closed && state.statuses == 0 && state.workers == 0
+            };
+            if done {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(state.closed);
+        assert!(state.queue.is_empty());
+        assert_eq!(state.statuses, 0, "a status was left running");
+        assert_eq!(state.workers, 0, "a worker was left");
+    }
+
+    /// A worker inside a `git status` holds no lock of the picker, so closing
+    /// the picker — the click that switches — takes only its few words and
+    /// returns while the statuses are still running, then cancels them. The
+    /// window never freezes behind them.
+    #[test]
+    fn closing_the_picker_never_waits_for_a_status() {
+        let id = format!("close-{}", std::process::id());
+        slow_picker(&id, 40, 300);
+        let watcher = session(&id).unwrap();
+        rows_for(&id, "", true, 50);
+        // The workers start just after the query returns.
+        for _ in 0..200 {
+            if watcher.lock().unwrap_or_else(|e| e.into_inner()).statuses > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(state.statuses > 0, "no status was running");
+        }
         let start = Instant::now();
         Picker::finish(id.clone());
         let waited = start.elapsed();
-        drop(query);
         assert!(
-            waited < Duration::from_millis(50),
-            "finish waited {waited:?} for a query"
+            waited < Duration::from_millis(100),
+            "finish waited {waited:?} for a status"
         );
-        assert!(sessions()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&id)
-            .is_none());
+        assert!(session(&id).is_none());
     }
 }
 
