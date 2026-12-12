@@ -275,13 +275,14 @@ static NSData *pixelsAt(double x, double y) {
   return pixels;
 }
 
-// More than 1% of the pixels differ: a blinking caret is far below that.
+// More than a quarter percent of the pixels differ: a blinking caret is well
+// below that, a few rows of text that moved well above.
 static BOOL differ(NSData *a, NSData *b) {
   if (!a || !b) return NO;
   const uint32_t *p = a.bytes, *q = b.bytes;
   int changed = 0;
   for (int i = 0; i < SIDE * SIDE; i++) changed += p[i] != q[i];
-  return changed > SIDE * SIDE / 100;
+  return changed > SIDE * SIDE / 400;
 }
 
 #pragma mark - The foreground

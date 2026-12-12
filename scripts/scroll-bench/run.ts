@@ -59,14 +59,14 @@ interface View {
 
 const key = (chars: string, code: number, ...mods: string[]): Step => ({ op: "key", key: chars, code, mods });
 const idle: Step = { op: "idle", quiet: 700 };
-const changesPanel: Step[] = [{ op: "click", x: 1262, y: 22 }, idle];
+const changesPanel: Step[] = [{ op: "click", x: 1240, y: 22 }, idle];
 const openDiff = [...changesPanel, { op: "click", x: 1180, y: 118 }, idle];
 
 const VIEWS: View[] = [
-  { name: "ts", fixture: "ts", open: (f) => f.ts, reach: [], at: { x: 800, y: 450 } },
-  { name: "rust", fixture: "rs", open: (f) => f.rs, reach: [], at: { x: 800, y: 450 } },
-  { name: "annotated", fixture: "annotated", open: (f) => f.annotated, reach: [], at: { x: 800, y: 450 } },
-  { name: "markdown", fixture: "markdown", open: (f) => f.markdown, reach: [], at: { x: 800, y: 450 } },
+  { name: "ts", fixture: "ts", open: (f) => f.ts, reach: [], at: { x: 500, y: 450 } },
+  { name: "rust", fixture: "rs", open: (f) => f.rs, reach: [], at: { x: 500, y: 450 } },
+  { name: "annotated", fixture: "annotated", open: (f) => f.annotated, reach: [], at: { x: 500, y: 450 } },
+  { name: "markdown", fixture: "markdown", open: (f) => f.markdown, reach: [], at: { x: 500, y: 450 } },
   {
     name: "markdown-split",
     fixture: "markdown",
@@ -74,14 +74,14 @@ const VIEWS: View[] = [
     reach: [key("k", 40, "cmd"), key("v", 9), idle],
     at: { x: 560, y: 450 },
   },
-  { name: "diff-unified", fixture: "diff", open: (f) => f.diff, reach: openDiff, at: { x: 700, y: 450 } },
+  { name: "diff-unified", fixture: "diff", open: (f) => f.diff, reach: openDiff, at: { x: 500, y: 450 } },
   {
     name: "diff-side-by-side",
     fixture: "diff",
     open: (f) => f.diff,
     // Two changes of view: to the diff, then from unified to side by side.
     reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1056, y: 92 }, idle],
-    at: { x: 800, y: 450 },
+    at: { x: 500, y: 450 },
   },
   { name: "tree", fixture: "tree", open: (f) => f.tree, reach: [], at: { x: 120, y: 450 } },
   {
