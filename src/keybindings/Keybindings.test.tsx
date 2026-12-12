@@ -179,12 +179,12 @@ test("the base keymap setting offers vim, which says it is coming and keeps VS C
     await app.keyboard.press("escape");
     await app.waitFor("id:settings-view", { state: "gone" });
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
     expect(saved.keymap).toBe("vim");
     // The code view still takes VS Code's keys until the vim task lands.
     await app.keyboard.press("mod+shift+e");
-    await app.waitFor("text:Edit");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "false");
   } finally {
     await removeCopy(folder);
     await removeCopy(data);
@@ -205,7 +205,7 @@ test("a key from keybindings.json runs an editor command while the code view has
     await app.press("text:main.rs");
     await app.waitFor("id:code-editor");
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     const before = (app.value("id:code-editor") ?? "").split("\n").length;
     await app.keyboard.press("ctrl+alt+d");
     await app.waitUntil(() => (app.value("id:code-editor") ?? "").split("\n").length === before + 1);
@@ -252,7 +252,7 @@ test("a removed editor shortcut consumes the Editor's own key, and a rebound one
     await app.press("text:main.rs");
     await app.waitFor("id:code-editor");
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     const before = app.value("id:code-editor") ?? "";
     // The default key is gone, although nsh's Editor binds it itself.
     await app.keyboard.press("mod+/");
@@ -281,7 +281,7 @@ test("an editor shortcut does not reach the file while a field has the focus", a
     await app.press("text:main.rs");
     await app.waitFor("id:code-editor");
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     const before = app.value("id:code-editor") ?? "";
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-bar");

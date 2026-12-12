@@ -3,6 +3,7 @@
 // the commands it registers belong to that window alone.
 
 import { cleanup, effect, View } from "nsh";
+import { focusedWindow } from "nsh/desktop";
 import { bindCommands } from "../app/commands";
 import { editorCommands } from "../editor/editorCommands";
 import { bindAppKeys, bindingsSignature } from "./bind";
@@ -13,7 +14,10 @@ export function AppKeys(props: { scope: string }) {
   let unbind: (() => void) | null = null;
   let signature: string | null = null;
   effect(() => {
-    const next = bindingsSignature(props.scope);
+    // A window's bindings are live in that window; binding again when it
+    // takes the keyboard focus keeps them so after another window had it.
+    const focused = focusedWindow()?.id === props.scope;
+    const next = bindingsSignature(props.scope, focused);
     // Nothing the bindings depend on changed: leave the bindings (and any
     // newer ones a focused bar made) as they are.
     if (unbind !== null && next === signature) return;

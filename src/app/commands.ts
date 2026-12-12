@@ -78,6 +78,12 @@ interface CommandEntry {
 export class CommandRegistry {
   private readonly entries = signal<readonly CommandEntry[]>([]);
   private readonly recent = signal<readonly string[]>([]);
+  private readonly generationSignal = signal(0);
+
+  /** A number that changes whenever commands register or unregister. */
+  generation(): number {
+    return this.generationSignal();
+  }
 
   /** Every registration, in the order it was registered. */
   all(): readonly AppCommand[] {
@@ -119,8 +125,12 @@ export class CommandRegistry {
     if (commands.length === 0) return () => {};
     const added = commands.map((command) => ({ command, scope: scope !== undefined ? scope : (command.windowId ?? null) }));
     this.entries.update((current) => [...current, ...added]);
+    this.generationSignal.update((n) => n + 1);
     const set = new Set(added);
-    return () => this.entries.update((current) => current.filter((entry) => !set.has(entry)));
+    return () => {
+      this.entries.update((current) => current.filter((entry) => !set.has(entry)));
+      this.generationSignal.update((n) => n + 1);
+    };
   }
 
   /** Runs `id` in `scope` when it applies now; says whether it did. */

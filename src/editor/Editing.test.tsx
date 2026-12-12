@@ -39,7 +39,7 @@ async function openEditable(app: App, file: string): Promise<void> {
   await app.press(`text:${file}`);
   await app.waitFor("id:code-editor");
   await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
 }
 
 function editor(app: App): string {
@@ -109,7 +109,7 @@ test("editor commands are in the palette, editing ones only when the text is edi
     await app.waitFor("id:command-palette", { state: "gone" });
 
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     await app.keyboard.press("mod+shift+p");
     await app.waitFor("id:command-palette");
     await app.type("id:quick-input", "Delete Line");
@@ -171,8 +171,11 @@ test("auto-closing brackets and auto-indent follow their settings", async () => 
   await fs.writeFile(`${folder}/auto.txt`, "    indented\n");
   const app = await start(folder, data);
   try {
-    await app.press("text:auto.txt");
-    await openEditable(app, "auto.txt");
+    await app.press("id:file-tree >> text:auto.txt");
+    // The file is already open: toggle from the editor instead of pressing
+    // its name again, which the merged file header also shows.
+    await app.press("id:toggle-edit");
+    await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     await app.keyboard.press("mod+down");
     await app.type("id:code-editor", "(");
     await app.waitUntil(() => editor(app).endsWith("()"));

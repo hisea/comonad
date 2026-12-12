@@ -15,7 +15,7 @@ import {
   windowLayout,
   writeSidebarView,
 } from "./app/layout";
-import { Application, isAvailable, Menu, Window } from "nsh/desktop";
+import { Application, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
@@ -1395,7 +1395,7 @@ function FolderView(props: {
       if (!untracked(paletteChord)) return;
       paletteChord.set(false);
       // A changed or removed palette shortcut takes this fallback with it.
-      if (!hasEntry(keybindings(), "palette.commands")) return;
+      if (hasEntry(keybindings(), "palette.commands")) return;
       openPalette("commands", props.windowId);
     }, 500);
   };
@@ -1877,7 +1877,10 @@ effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSi
 // menu is zoom; both follow the keys, including the user's changes.
 if (isAvailable) {
   effect(() => {
-    const list = commands.unique("main");
+    // The menu follows the window with the keyboard focus: its items run in
+    // that window's scope, and their enabled state is that window's.
+    const scope = focusedWindow()?.id ?? "main";
+    const list = commands.unique(scope);
     const entries = keybindings();
     // The item's enabled state is read here, so the menu follows an editor
     // becoming editable or read-only and a selection changing.
@@ -1885,7 +1888,7 @@ if (isAvailable) {
       const key = effectiveKey(command, entries);
       // An editor command's key is the code view's, not a native menu
       // accelerator: while a field has the focus the menu must not take it.
-      const shortcut = command.scope !== "editor" || editorHasFocus("main") ? (key ?? undefined) : undefined;
+      const shortcut = command.scope !== "editor" || editorHasFocus(scope) ? (key ?? undefined) : undefined;
       return {
         label: command.title,
         shortcut,
@@ -1893,7 +1896,7 @@ if (isAvailable) {
         when: "auto" as const,
         disabled: !(command.when?.() ?? true),
         // Through the registry, so a command picked here is remembered as recently run too.
-        onSelect: () => void commands.run(command.id, "main"),
+        onSelect: () => void commands.run(command.id, scope),
       };
     };
     const items = {
@@ -1902,7 +1905,7 @@ if (isAvailable) {
       view: ZOOM_COMMANDS.map((command) => ({
         label: command.title,
         shortcut: effectiveKey(command, entries) ?? undefined,
-        onSelect: () => void commands.run(command.id, "main"),
+        onSelect: () => void commands.run(command.id, scope),
       })),
     };
     Menu.setApplicationMenu([

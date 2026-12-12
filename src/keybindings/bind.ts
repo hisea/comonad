@@ -93,12 +93,12 @@ export function suppressedEditorKeys(
  * Unchanged, the existing bindings stay, so a find bar's own keys are not
  * shadowed by a rebind it caused.
  */
-export function bindingsSignature(scope: string): string {
+export function bindingsSignature(scope: string, focused = false): string {
   const active = editorKeysActive(scope);
   const map = codeViewKeymap();
   const entries = keybindings();
   const list = commands.unique(scope);
-  const parts: string[] = [scope, active ? "1" : "0", map, ...[...reservedKeys()].sort()];
+  const parts: string[] = [scope, `${commands.generation()}`, focused ? "1" : "0", active ? "1" : "0", map, ...[...reservedKeys()].sort()];
   for (const command of list) {
     parts.push(`${command.id}\u0000${effectiveKey(command, entries) ?? ""}\u0000${command.when?.() ?? true ? "1" : "0"}`);
   }
