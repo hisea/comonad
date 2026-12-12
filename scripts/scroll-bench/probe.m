@@ -229,18 +229,77 @@ static void postClick(double x, double y) {
 }
 
 // The window as the window server composites it, so it shows what nsh moves
-// with layer animations too (the views' own drawing would not). It works on a
-// locked screen. CGWindowListCreateImage is no longer in the SDK's headers.
-static void shot(NSString *path) {
+// with layer animations too (the views' own drawing would not).
+// CGWindowListCreateImage is no longer in the SDK's headers. The caller owns
+// the image.
+static CGImageRef capture(void) {
+  __block CGImageRef image = NULL;
   onMain(^{
     CGImageRef (*create)(CGRect, uint32_t, uint32_t, uint32_t) = dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
     // Including only this window, without its shadow, at the nominal resolution.
-    CGImageRef image = create ? create(CGRectNull, 1 << 3, (uint32_t)mainWindow().windowNumber, 1 | 16) : NULL;
-    if (!image) return;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
-    CGImageRelease(image);
-    [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+    if (create) image = create(CGRectNull, 1 << 3, (uint32_t)mainWindow().windowNumber, 1 | 16);
   });
+  return image;
+}
+
+static void shot(NSString *path) {
+  CGImageRef image = capture();
+  if (!image) return;
+  NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+  CGImageRelease(image);
+  [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+
+// The pixels of the square around a point of the content: what is under the
+// pointer, to tell whether it moved or became another view.
+#define SIDE 200
+
+static NSData *pixelsAt(double x, double y) {
+  __block CGPoint at;
+  onMain(^{
+    at = framePoint(mainWindow(), x, y);
+  });
+  CGImageRef image = capture();
+  if (!image) return nil;
+  CGImageRef part = CGImageCreateWithImageInRect(image, CGRectMake(at.x - SIDE / 2, at.y - SIDE / 2, SIDE, SIDE));
+  CGImageRelease(image);
+  if (!part) return nil;
+  NSMutableData *pixels = [NSMutableData dataWithLength:SIDE * SIDE * 4];
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, SIDE, SIDE, 8, SIDE * 4, space,
+                                               (uint32_t)kCGImageAlphaPremultipliedLast);
+  CGContextDrawImage(context, CGRectMake(0, 0, SIDE, SIDE), part);
+  CGContextRelease(context);
+  CGColorSpaceRelease(space);
+  CGImageRelease(part);
+  return pixels;
+}
+
+// More than 1% of the pixels differ: a blinking caret is far below that.
+static BOOL differ(NSData *a, NSData *b) {
+  if (!a || !b) return NO;
+  const uint32_t *p = a.bytes, *q = b.bytes;
+  int changed = 0;
+  for (int i = 0; i < SIDE * SIDE; i++) changed += p[i] != q[i];
+  return changed > SIDE * SIDE / 100;
+}
+
+#pragma mark - The foreground
+
+static BOOL screenLocked(void) {
+  NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+  return [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
+// Whether the window is really in front and on glass, as macOS itself says.
+// Nothing here may claim it: a covered or locked screen presents no frames.
+static BOOL isForeground(void) {
+  __block BOOL front = NO;
+  onMain(^{
+    NSWindow *w = mainWindow();
+    front = NSApp.isActive && w.isKeyWindow && (w.occlusionState & NSWindowOcclusionStateVisible) != 0;
+  });
+  return front && !screenLocked();
 }
 
 #pragma mark - The measured scroll
@@ -266,6 +325,7 @@ static void measure(NSDictionary *step) {
     [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
   });
   sleepMs(200);
+  BOOL foreground = isForeground();
   onMain(^{
     tickCount = turnCount = displayCount = gestureEvents = momentumEvents = 0;
     travelled = 0;
@@ -292,11 +352,16 @@ static void measure(NSDictionary *step) {
     [link invalidate];
   });
 
+  foreground = foreground && isForeground();
+
+  // Late is over one refresh interval; the tolerance is for the timestamps'
+  // own rounding, which is under a microsecond.
+  const double tolerance = 0.0001;
   static double gaps[MAX_SAMPLES];
   int late = 0, missed = 0, slow = 0;
   for (int i = 1; i < tickCount; i++) {
     gaps[i - 1] = ticks[i] - ticks[i - 1];
-    if (gaps[i - 1] > refresh * 1.5) late++, missed += (int)llround(gaps[i - 1] / refresh) - 1;
+    if (gaps[i - 1] > refresh + tolerance) late++, missed += MAX(1, (int)llround(gaps[i - 1] / refresh) - 1);
   }
   int gapCount = MAX(0, tickCount - 1);
   double total = 0;
@@ -305,7 +370,17 @@ static void measure(NSDictionary *step) {
     if (turnLength[i] > refresh) slow++;
   }
   double seconds = tickCount > 1 ? ticks[tickCount - 1] - ticks[0] : 0;
+  // One more flick, outside the measured window: what is under the pointer
+  // must move with it. The measured flicks end where they began, so a picture
+  // from before and one from after them would not tell.
+  NSData *before = pixelsAt(x, y);
+  flick(wn, at, -peak);
+  sleepMs(500);
+  BOOL contentMoved = differ(before, pixelsAt(x, y));
+
   [result[@"scrolls"] addObject:@{
+    @"contentMoved" : @(contentMoved),
+    @"foreground" : @(foreground),
     @"refreshMs" : @(refresh * 1000),
     @"seconds" : @(seconds),
     @"gap" : summary(gaps, gapCount),
@@ -322,30 +397,6 @@ static void measure(NSDictionary *step) {
     @"moved" : @(moved),
     @"movedFrames" : @(movedFrames),
   }];
-}
-
-#pragma mark - The foreground
-
-// On a locked screen no window is visible or key, and the app would behave as
-// one in the background: it takes no shortcuts. The probe tells it it is in
-// front, which is where the measurement belongs.
-static NSUInteger visibleState(id self, SEL cmd) { return NSWindowOcclusionStateVisible; }
-static BOOL yes(id self, SEL cmd) { return YES; }
-static NSWindow *frontWindow(id self, SEL cmd) { return mainWindow(); }
-
-static void becomeForeground(void) {
-  NSWindow *w = mainWindow();
-  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(isKeyWindow)), (IMP)yes);
-  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(isMainWindow)), (IMP)yes);
-  method_setImplementation(class_getInstanceMethod(object_getClass(w), @selector(occlusionState)), (IMP)visibleState);
-  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(isActive)), (IMP)yes);
-  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(keyWindow)), (IMP)frontWindow);
-  method_setImplementation(class_getInstanceMethod(object_getClass(NSApp), @selector(mainWindow)), (IMP)frontWindow);
-  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-  [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
-  [center postNotificationName:NSWindowDidBecomeMainNotification object:w];
-  [center postNotificationName:NSWindowDidBecomeKeyNotification object:w];
-  [center postNotificationName:NSWindowDidChangeOcclusionStateNotification object:w];
 }
 
 #pragma mark - The plan
@@ -369,17 +420,23 @@ static void run(void) {
     [w makeKeyAndOrderFront:nil];
     result[@"scale"] = @(w.backingScaleFactor);
     result[@"refreshHz"] = @(w.screen.maximumFramesPerSecond);
-    result[@"visible"] = @((w.occlusionState & NSWindowOcclusionStateVisible) != 0);
-    result[@"key"] = @(w.isKeyWindow);
-    if (!w.isKeyWindow) becomeForeground();
   });
-  for (NSDictionary *step in plan[@"steps"]) {
+  // Activation takes a moment. Without it there is nothing to measure.
+  BOOL foreground = NO;
+  for (int i = 0; i < 500 && !(foreground = isForeground()); i++) sleepMs(10);
+  result[@"foreground"] = @(foreground);
+  NSData *remembered = nil;
+  for (NSDictionary *step in foreground ? plan[@"steps"] : @[]) {
     NSString *op = step[@"op"];
     if ([op isEqual:@"idle"]) waitIdle([step[@"quiet"] doubleValue] ?: 500, [step[@"limit"] doubleValue] ?: 30000);
     else if ([op isEqual:@"sleep"]) sleepMs([step[@"ms"] doubleValue]);
     else if ([op isEqual:@"key"]) postKey(step), sleepMs(80);
     else if ([op isEqual:@"click"]) postClick([step[@"x"] doubleValue], [step[@"y"] doubleValue]), sleepMs(150);
     else if ([op isEqual:@"shot"]) shot(step[@"path"]);
+    else if ([op isEqual:@"remember"]) remembered = pixelsAt([step[@"x"] doubleValue], [step[@"y"] doubleValue]);
+    // Whether the steps since `remember` changed what is at that point.
+    else if ([op isEqual:@"changed"])
+      [result[@"transitions"] addObject:@(differ(remembered, pixelsAt([step[@"x"] doubleValue], [step[@"y"] doubleValue])))];
     else if ([op isEqual:@"scroll"]) measure(step);
     // For `sample` and Instruments: the scroll that follows is what to profile.
     else if ([op isEqual:@"mark"])
@@ -399,7 +456,7 @@ __attribute__((constructor)) static void start(void) {
   // git and other children run without the probe.
   unsetenv("DYLD_INSERT_LIBRARIES");
   unsetenv("SB_PLAN");
-  result = [@{@"scrolls" : [NSMutableArray array]} mutableCopy];
+  result = [@{@"scrolls" : [NSMutableArray array], @"transitions" : [NSMutableArray array]} mutableCopy];
   CFRunLoopObserverRef observer = CFRunLoopObserverCreate(
       NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, LONG_MAX, observe, NULL);
   CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);

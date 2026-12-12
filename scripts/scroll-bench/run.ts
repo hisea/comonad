@@ -31,6 +31,17 @@ const option = (name: string, fallback: string) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 
+/** The run says nothing about the app: the screen, the window or the machine was in the way. */
+function inconclusive(reason: string): never {
+  console.error(`scroll-bench: inconclusive, ${reason}`);
+  process.exit(2);
+}
+
+// Frames of a locked screen are never presented, so there is nothing to measure.
+if (/<key>IOConsoleLocked<\/key>\s*<true\/>/.test(execFileSync("ioreg", ["-n", "Root", "-d1", "-a"], { encoding: "utf8" }))) {
+  inconclusive("the screen is locked: unlock it and run again");
+}
+
 type Step = Record<string, unknown>;
 
 interface View {
@@ -68,7 +79,8 @@ const VIEWS: View[] = [
     name: "diff-side-by-side",
     fixture: "diff",
     open: (f) => f.diff,
-    reach: [...openDiff, { op: "click", x: 1056, y: 92 }, idle],
+    // Two changes of view: to the diff, then from unified to side by side.
+    reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1056, y: 92 }, idle],
     at: { x: 800, y: 450 },
   },
   { name: "tree", fixture: "tree", open: (f) => f.tree, reach: [], at: { x: 120, y: 450 } },
@@ -126,13 +138,21 @@ interface Scroll {
   cpuMs: number;
   gestureEvents: number;
   momentumEvents: number;
+  /** The window was key, visible and unlocked before and after, as macOS reports it. */
+  foreground: boolean;
+  /** Frames in which the NSScrollView under the pointer moved; the app has none, only the control. */
+  movedFrames: number;
+  /** One more flick after the measured ones changed the picture under the pointer. */
+  contentMoved: boolean;
 }
 
 interface Result {
   scale: number;
   refreshHz: number;
-  visible: boolean;
+  foreground: boolean;
   scrolls: Scroll[];
+  /** For each change of view on the way, whether the picture under the pointer changed. */
+  transitions: boolean[];
 }
 
 async function launch(view: View | null, theme: string, run: number): Promise<Result> {
@@ -147,9 +167,11 @@ async function launch(view: View | null, theme: string, run: number): Promise<Re
   const tag = `${name}-${theme}-${run}`;
   const pidFile = path.join(dir, "pid");
   const at = view?.at ?? { x: 700, y: 450 };
+  // A view that is reached by input must look different from what was there.
+  const reach = view?.reach.length ? [{ op: "remember" }, ...view.reach, { op: "changed" }] : [];
   const steps: Step[] = [
     idle,
-    ...(view?.reach ?? []),
+    ...reach.map((step) => (step.op === "remember" || step.op === "changed" ? { ...step, ...at } : step)),
     // Highlighting arrives from a thread of its own, after the text.
     { op: "sleep", ms: 1500 },
     idle,
@@ -213,26 +235,40 @@ interface Budget {
   /** The 95th percentile frame gap, in ms. */
   gapP95: number;
   /** Main-thread CPU time over the whole scroll, in ms. */
-  cpuMs: number;
-  /** The share of frames more than half a refresh late, in percent. */
+  cpuMs?: number;
+  /** The share of frame gaps over one refresh interval, in percent. */
   latePct: number;
   /** The 95th percentile and the longest main-thread turn while scrolling, in ms. */
-  turnP95: number;
-  turnMax: number;
+  turnP95?: number;
+  turnMax?: number;
 }
 
 const rows: Row[] = [];
 const failures: string[] = [];
 let note = "";
-const targets: (View | null)[] = [...(names.includes("control") ? [null] : []), ...views];
+// --check always measures the control, and first: if an empty scroll view
+// misses the frame budget, the machine or the harness is the limit, not the app.
+const targets: (View | null)[] = [...(names.includes("control") || flag("check") ? [null] : []), ...views];
 for (const view of targets) {
   for (const theme of view ? themes : [themes[0]]) {
     const results: Result[] = [];
-    for (let run = 0; run < runs; run++) results.push(await launch(view, theme, run));
+    for (let run = 0; run < runs; run++) {
+      const result = await launch(view, theme, run);
+      if (!result.foreground || !result.scrolls[0]?.foreground) {
+        inconclusive(`${view?.name ?? "control"} ${theme}: the window was not in the foreground; leave the screen alone while it runs`);
+      }
+      // A scroll of the wrong place or view would pass any budget.
+      const where = `${view?.name ?? "control"} ${theme}`;
+      const moved = view ? result.scrolls[0].contentMoved : result.scrolls[0].movedFrames >= 20;
+      if (!view && !moved) inconclusive("the control did not scroll");
+      if (!moved) failures.push(`${where}: nothing under the pointer moved`);
+      if (result.transitions.includes(false)) failures.push(`${where}: the steps to the view did not change the picture`);
+      results.push(result);
+    }
     const r = median(results);
     const s = r.scrolls[0];
     const name = view?.name ?? "control";
-    note = `${r.refreshHz} Hz, ${r.scale}x, window ${r.visible ? "visible" : "NOT visible (locked screen or covered)"}`;
+    note = `${r.refreshHz} Hz, ${r.scale}x, window in the foreground`;
     const row = {
       view: name,
       theme,
@@ -255,14 +291,16 @@ for (const view of targets) {
     if (s.gestureEvents + s.momentumEvents < 400) failures.push(`${name} ${theme}: only ${s.gestureEvents + s.momentumEvents} events arrived`);
     if (view && s.layerDisplays < 20) failures.push(`${name} ${theme}: the view barely drew (${s.layerDisplays} layers), it did not scroll`);
     const budget = budgets.views[name];
+    if (flag("check") && !budget) failures.push(`${name}: no budget in budgets.json`);
     if (flag("check") && budget) {
       const over = [
         s.gap.p95 > budget.gapP95 && `gap p95 ${s.gap.p95.toFixed(1)} > ${budget.gapP95} ms`,
-        s.cpuMs > budget.cpuMs && `main CPU ${s.cpuMs.toFixed(0)} > ${budget.cpuMs} ms`,
+        s.cpuMs > (budget.cpuMs ?? Infinity) && `main CPU ${s.cpuMs.toFixed(0)} > ${budget.cpuMs} ms`,
         s.latePct > budget.latePct && `late ${s.latePct.toFixed(2)}% > ${budget.latePct}%`,
-        s.turn.p95 > budget.turnP95 && `turn p95 ${s.turn.p95.toFixed(2)} > ${budget.turnP95} ms`,
-        s.turn.max > budget.turnMax && `turn max ${s.turn.max.toFixed(1)} > ${budget.turnMax} ms`,
+        s.turn.p95 > (budget.turnP95 ?? Infinity) && `turn p95 ${s.turn.p95.toFixed(2)} > ${budget.turnP95} ms`,
+        s.turn.max > (budget.turnMax ?? Infinity) && `turn max ${s.turn.max.toFixed(1)} > ${budget.turnMax} ms`,
       ].filter(Boolean);
+      if (over.length && !view) inconclusive(`the control missed its budget: ${over.join(", ")}`);
       if (over.length) failures.push(`${name} ${theme}: ${over.join(", ")}`);
     }
   }

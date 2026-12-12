@@ -1,6 +1,7 @@
 {
-  "headroom": "gapP95 and latePct are the 120 Hz line itself (p95 frame gap at most 8.6 ms, at most 1% late). turnP95 is twice the worst measured in either theme (at least 4 ms), turnMax 35 ms (worst measured 16 ms), cpuMs 1.6 times the worst measured main-thread CPU. Measured 2026-12-12 on a Mac mini M4, 120 Hz, 2x.",
+  "headroom": "gapP95 and latePct are the 120 Hz line itself (p95 frame gap at most 8.6 ms, at most 1% of frame gaps over one refresh interval); the control, an empty scroll view, is held to the same two, and a run whose control misses them is inconclusive. turnP95 is twice the worst measured in either theme (at least 4 ms), turnMax 35 ms (worst measured 16 ms), cpuMs 1.6 times the worst measured main-thread CPU. The CPU and turn figures were measured 2026-12-12 on a Mac mini M4, 120 Hz, 2x, with the screen locked.",
   "views": {
+    "control": {"gapP95": 8.6, "latePct": 1.0},
     "ts": {"gapP95": 8.6, "latePct": 1.0, "turnP95": 4, "turnMax": 35, "cpuMs": 650},
     "rust": {"gapP95": 8.6, "latePct": 1.0, "turnP95": 4, "turnMax": 35, "cpuMs": 700},
     "annotated": {"gapP95": 8.6, "latePct": 1.0, "turnP95": 4, "turnMax": 35, "cpuMs": 700},
