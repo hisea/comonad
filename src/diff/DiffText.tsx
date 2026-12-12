@@ -541,11 +541,23 @@ function DiffGutter(props: {
   fontSize: number;
   fontFeatures: string;
 }) {
+  // The numbers' window follows in buckets, after the scroll handler has
+  // moved the container: a scroll event usually changes one top, not a number.
+  const bucket = Math.max(props.lineHeight * 4, 80);
+  const windowStart = signal(0);
+  const wantedWindow = computed(() => {
+    const top = Math.max(0, props.scroll() - props.lineHeight * 2);
+    return Math.floor(top / bucket) * bucket;
+  });
+  effect(() => {
+    const next = wantedWindow();
+    if (next !== windowStart()) windowStart.set(next);
+  });
   const cells = computed<GutterNumber[]>(() => {
     const g = props.geometry();
     const table = props.rows();
-    const top = props.scroll();
-    const visible = visibleRows(table, top, top + props.viewport(), props.lineHeight * 2);
+    const top = windowStart();
+    const visible = visibleRows(table, top, top + props.viewport() + bucket + props.lineHeight * 2);
     const out: GutterNumber[] = [];
     for (const row of visible) {
       if (row.kind === "separator") continue;
@@ -576,14 +588,17 @@ function DiffGutter(props: {
   });
   return (
     <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
-      <View class="absolute inset-0">
+      <View
+        class="absolute left-0 right-0"
+        style={{ top: props.origin() - props.scroll(), height: props.rows().height }}
+      >
         <Each of={cells()}>
           {(n) => (
             <View
               class="absolute"
               style={{
                 left: n().left,
-                top: props.origin() + n().top - props.scroll(),
+                top: n().top,
                 width: n().width,
                 height: props.lineHeight,
               }}
@@ -627,22 +642,35 @@ function DiffSeparators(props: {
   lineHeight: number;
   onExpand: (gap: number, direction: "up" | "down" | "all") => void;
 }) {
+  const bucket = Math.max(props.lineHeight * 4, 80);
+  const windowStart = signal(0);
+  const wantedWindow = computed(() => {
+    const top = Math.max(0, props.scroll() - props.lineHeight * 2);
+    return Math.floor(top / bucket) * bucket;
+  });
+  effect(() => {
+    const next = wantedWindow();
+    if (next !== windowStart()) windowStart.set(next);
+  });
   const shown = computed(() => {
     const table = props.rows();
-    const top = props.scroll();
-    return visibleRows(table, top, top + props.viewport(), props.lineHeight * 2).filter(
+    const top = windowStart();
+    return visibleRows(table, top, top + props.viewport() + bucket + props.lineHeight * 2).filter(
       (row): row is DiffRow & { region: CollapsedRegion } => row.kind === "separator" && row.region !== undefined,
     );
   });
   return (
     <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
-      <View class="absolute inset-0">
+      <View
+        class="absolute left-0 right-0"
+        style={{ top: props.origin() - props.scroll(), height: props.rows().height }}
+      >
         <Each of={shown()}>
           {(s) => (
             <View
               testID={`diff-separator:${s().region.gap}`}
               class="absolute left-0 right-0 flex-row items-center gap-2 border-y border-border bg-muted px-3"
-              style={{ top: props.origin() + s().top - props.scroll(), height: props.lineHeight }}
+              style={{ top: s().top, height: props.lineHeight }}
             >
               <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{separatorText(s().region)}</Text>
               <View class="flex-1" />
@@ -703,8 +731,12 @@ export function DiffText(props: {
     size: { width: number; height: number };
   }) => void;
   onRef?: (ref: DiffTextRef) => void;
+  /** The scroll path's timing, for its test: synchronous handler work and measures. */
+  onScrollWork?: (work: { calls: number; maxMs: number; measures: number }) => void;
 }) {
   const result = signal<NativeDiff | null>(null);
+  const scrollWork = { calls: 0, maxMs: 0, measures: 0 };
+  const reportScrollWork = () => props.onScrollWork?.({ ...scrollWork });
   const expanded = signal<ExpandedGaps>(new Map());
   const selected = signal<DiffLineRange | null>(null);
   const hovered = signal<{ side: DiffSide; line: number; y: number } | null>(null);
@@ -956,6 +988,8 @@ export function DiffText(props: {
     work: number,
     tries = 0,
   ) => {
+    scrollWork.measures++;
+    reportScrollWork();
     const w = wrapper;
     if (!at || !w || table.rows.length === 0) return;
     const row = table.rows.find((r) => r.kind !== "removed" && r.line === 0);
@@ -1150,6 +1184,7 @@ export function DiffText(props: {
   // Every scroll event's synchronous work: move the gutter's signals and the
   // other side, never measure. Only the visible rows are made, from the table.
   const scrolled = (side: "unified" | DiffSide, e: Parameters<NonNullable<typeof props.onScroll>>[0]) => {
+    const started = performance.now();
     viewport.set(e.size.height);
     if (side === "unified") scrollUnified.set(e.offset.y);
     else if (side === "old") scrollOld.set(e.offset.y);
@@ -1159,6 +1194,10 @@ export function DiffText(props: {
     noteTop(at);
     props.onScroll?.(e);
     if (side !== "unified") syncScroll(side, e.offset.y);
+    const elapsed = performance.now() - started;
+    scrollWork.calls++;
+    if (elapsed > scrollWork.maxMs) scrollWork.maxMs = elapsed;
+    reportScrollWork();
   };
 
   return (

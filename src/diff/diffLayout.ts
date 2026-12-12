@@ -151,13 +151,8 @@ export function buildRowTable(input: RowTableInput): DiffRowTable {
   return { rows, height: top };
 }
 
-/**
- * The rows that touch `[top, bottom)`, with `margin` points of room beside
- * them: a binary search and the visible slice, never the whole table.
- */
-export function visibleRows(table: DiffRowTable, top: number, bottom: number, margin = 0): DiffRow[] {
-  const at = Math.max(0, top - margin);
-  const end = Math.max(at, bottom + margin);
+/** The first row whose bottom is past `at`, by binary search. */
+function firstRowAt(table: DiffRowTable, at: number): number {
   let low = 0;
   let high = table.rows.length;
   while (low < high) {
@@ -165,8 +160,18 @@ export function visibleRows(table: DiffRowTable, top: number, bottom: number, ma
     if (table.rows[mid].top + table.rows[mid].height <= at) low = mid + 1;
     else high = mid;
   }
+  return low;
+}
+
+/**
+ * The rows that touch `[top, bottom)`, with `margin` points of room beside
+ * them: a binary search and the visible slice, never the whole table.
+ */
+export function visibleRows(table: DiffRowTable, top: number, bottom: number, margin = 0): DiffRow[] {
+  const at = Math.max(0, top - margin);
+  const end = Math.max(at, bottom + margin);
   const out: DiffRow[] = [];
-  for (let i = low; i < table.rows.length && table.rows[i].top < end; i++) out.push(table.rows[i]);
+  for (let i = firstRowAt(table, at); i < table.rows.length && table.rows[i].top < end; i++) out.push(table.rows[i]);
   return out;
 }
 
@@ -219,12 +224,12 @@ export function plainBlock(block: EditorBlock): RowBlock {
 
 /** The first text line at or below `top` in a row table (a removed row steps to its new line). */
 export function topLineAt(table: DiffRowTable, top: number, fallback = 0): number {
-  const rows = visibleRows(table, top, top + 1);
-  for (const row of rows) if (row.kind !== "removed") return row.line;
+  for (let i = firstRowAt(table, top); i < table.rows.length; i++) {
+    if (table.rows[i].kind !== "removed") return table.rows[i].line;
+  }
   if (top >= table.height) {
     for (let i = table.rows.length - 1; i >= 0; i--) {
-      const row = table.rows[i];
-      if (row.kind !== "removed") return row.line;
+      if (table.rows[i].kind !== "removed") return table.rows[i].line;
     }
   }
   return table.rows[0]?.line ?? fallback;
