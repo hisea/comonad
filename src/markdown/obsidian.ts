@@ -240,8 +240,9 @@ const BLOCK_ID_ANYWHERE = /(?:^|[ \t]+)\^[A-Za-z0-9_-]+[ \t]*$/m;
  * is returned as it is, so a very large fence costs nothing here.
  */
 export function stripObsidian(text: string): string {
-  const normalized = text.replace(/\r\n|\r/g, "\n");
-  if (!normalized.includes("%%") && !BLOCK_ID_ANYWHERE.test(normalized)) return normalized;
+  // Most notes have no CR and no Obsidian-only syntax: the text is its own.
+  const normalized = text.includes("\r") ? text.replace(/\r\n|\r/g, "\n") : text;
+  if (!normalized.includes("%%") && (!normalized.includes("^") || !BLOCK_ID_ANYWHERE.test(normalized))) return normalized;
   let fence: { char: string; length: number } | null = null;
   let comment = false;
   const out: string[] = [];
