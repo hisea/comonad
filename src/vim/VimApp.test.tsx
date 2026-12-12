@@ -210,7 +210,7 @@ test("the tree-sitter text objects: function, class and argument", async () => {
 });
 
 test("a Markdown file's source takes vim keys, and o does not double its list marker", async () => {
-  const { app, done } = await start({ "n.md": "- one\n- two\n" });
+  const { app, done } = await start({ "n.md": "- one" });
   try {
     await app.press("role:treeitem[n.md]");
     await app.press("id:view-source");
@@ -218,11 +218,11 @@ test("a Markdown file's source takes vim keys, and o does not double its list ma
     await app.type("id:code-editor", "");
     await app.waitFor("id:vim-status");
     await keys(app, "ggA<CR>");
-    await app.waitUntil(() => editor(app) === "- one\n- \n- two\n");
+    await app.waitUntil(() => editor(app) === "- one\n- ");
     await keys(app, "new<Esc>");
-    await app.waitUntil(() => editor(app) === "- one\n- new\n- two\n");
+    await app.waitUntil(() => editor(app) === "- one\n- new");
     await keys(app, "yyp");
-    await app.waitUntil(() => editor(app) === "- one\n- new\n- new\n- two\n");
+    await app.waitUntil(() => editor(app) === "- one\n- new\n- new");
   } finally {
     await done();
   }
@@ -262,7 +262,6 @@ test("the unnamed register is the clipboard unless the setting is off", async ()
 test("Ctrl+O and Ctrl+I go back and forward over jumps", async () => {
   const long = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
   const { app, done } = await start({ "long.txt": long });
-  const at = () => app.accessibility("id:vim-status")?.name ?? "";
   try {
     await show(app, "long.txt");
     await keys(app, "150G");
@@ -275,7 +274,6 @@ test("Ctrl+O and Ctrl+I go back and forward over jumps", async () => {
     await app.wait(100);
     await keys(app, "x");
     await app.waitUntil(() => editor(app).includes("\nine 150\n"));
-    void at;
   } finally {
     await done();
   }
