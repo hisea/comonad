@@ -2,7 +2,7 @@
 // and the View menu. A command says what it does, the keys that run it and
 // when it applies; the palette only shows those that apply now.
 
-import { keymap, type KeyBindingOptions, platform, signal } from "nsh";
+import { type KeyBindingOptions, platform, signal } from "nsh";
 import { fuzzyMatch } from "../search/fuzzy";
 import { resetZoom, zoomIn, zoomOut } from "./zoom";
 
@@ -44,6 +44,8 @@ export interface AppCommand {
   windowId?: string;
   /** More words the palette's fuzzy query matches too. */
   keywords?: readonly string[];
+  /** Kept out of the palette (a legacy alias still bound and listed in Settings). */
+  hidden?: boolean;
   /** Whether the command applies now. Commands that do not are hidden, and their key does nothing. */
   when?: () => boolean;
   /** Whether running it puts it first among the recently run commands (default true). */
@@ -51,6 +53,8 @@ export interface AppCommand {
   run: () => void | Promise<void>;
   /** How the key is bound (the app needs "always" in the editor, and overFocused for some keys). */
   keyOptions?: KeyBindingOptions;
+  /** `"editor"`: bound only while the code view has the keyboard focus, so its keys never take over a field. */
+  scope?: "editor";
 }
 
 /** A command that matched a query, and where it matched its title. */
@@ -59,23 +63,56 @@ export interface CommandMatch extends AppCommand {
   positions: number[];
 }
 
+/** The window a command belongs to; `null` for the commands every window has. */
+export type CommandScope = string | null;
+
+/** The scope of a command registered outside a window, and of the default window. */
+export const MAIN_SCOPE = "main";
+
+interface CommandEntry {
+  command: AppCommand;
+  scope: CommandScope;
+}
+
 /** The commands registered by the app, and the ones run lately. */
 export class CommandRegistry {
-  private readonly entries = signal<readonly AppCommand[]>([]);
+  private readonly entries = signal<readonly CommandEntry[]>([]);
   private readonly recent = signal<readonly string[]>([]);
+  private readonly generationSignal = signal(0);
 
-  /** Every command, in the order it was registered. */
-  all(): readonly AppCommand[] {
-    return this.entries();
+  /** A number that changes whenever commands register or unregister. */
+  generation(): number {
+    return this.generationSignal();
   }
 
-  /** The commands that apply now, in the window `windowId` when given (window-scoped commands of other windows are left out). */
-  visible(windowId?: string): AppCommand[] {
-    return this.entries().filter(
-      (command) =>
-        (windowId === undefined || command.windowId === undefined || command.windowId === windowId) &&
-        (command.when?.() ?? true),
-    );
+  /** Every registration, in the order it was registered. */
+  all(): readonly AppCommand[] {
+    return this.entries().map((entry) => entry.command);
+  }
+
+  /**
+   * The commands `scope` has, each id once: the last registration of an id
+   * wins, so a view that mounts over another replaces its commands. Commands
+   * registered without a window belong to every window.
+   */
+  unique(scope: CommandScope = MAIN_SCOPE): AppCommand[] {
+    const byId = new Map<string, AppCommand>();
+    for (const entry of this.entries()) {
+      if (entry.scope === null || entry.scope === scope) byId.set(entry.command.id, entry.command);
+    }
+    return [...byId.values()];
+  }
+
+  /** Every command once by id, across the windows: what the Keyboard Shortcuts part lists. */
+  every(): AppCommand[] {
+    const byId = new Map<string, AppCommand>();
+    for (const entry of this.entries()) byId.set(entry.command.id, entry.command);
+    return [...byId.values()];
+  }
+
+  /** The commands that apply now in `scope`. */
+  visible(scope: CommandScope = MAIN_SCOPE): AppCommand[] {
+    return this.unique(scope).filter((command) => !command.hidden && (command.when?.() ?? true));
   }
 
   /** The ids of the commands run lately, most recent first. */
@@ -83,21 +120,30 @@ export class CommandRegistry {
     return this.recent();
   }
 
-  /** Adds commands, and returns a function that removes them again. */
-  register(commands: readonly AppCommand[]): () => void {
+  /** Adds commands to `scope` (or to each command's own window), and returns a function that removes them again. */
+  register(commands: readonly AppCommand[], scope?: CommandScope): () => void {
     if (commands.length === 0) return () => {};
-    this.entries.update((current) => [...current, ...commands]);
-    const added = new Set(commands);
-    return () => this.entries.update((current) => current.filter((command) => !added.has(command)));
+    const added = commands.map((command) => ({ command, scope: scope !== undefined ? scope : (command.windowId ?? null) }));
+    this.entries.update((current) => [...current, ...added]);
+    this.generationSignal.update((n) => n + 1);
+    const set = new Set(added);
+    return () => {
+      this.entries.update((current) => current.filter((entry) => !set.has(entry)));
+      this.generationSignal.update((n) => n + 1);
+    };
   }
 
-  /** Runs `id` when it applies now, in `windowId`'s registration when it has one; says whether it did. */
-  run(id: string, windowId?: string): boolean {
-    const candidates = this.entries().filter((entry) => entry.id === id);
-    const command =
-      (windowId === undefined ? undefined : candidates.find((entry) => entry.windowId === windowId)) ?? candidates[0];
-    if (!command || !(command.when?.() ?? true)) return false;
-    if (command.remember !== false) this.remember(id);
+  /** Runs `id` in `scope` when it applies now; says whether it did. */
+  run(id: string, scope: CommandScope = MAIN_SCOPE): boolean {
+    const command = this.unique(scope).find((entry) => entry.id === id);
+    if (!command) return false;
+    return this.runCommand(command);
+  }
+
+  /** Runs `command` when it applies now; says whether it did. */
+  runCommand(command: AppCommand): boolean {
+    if (!(command.when?.() ?? true)) return false;
+    if (command.remember !== false) this.remember(command.id);
     void command.run();
     return true;
   }
@@ -112,18 +158,13 @@ export class CommandRegistry {
 export const commands = new CommandRegistry();
 
 /**
- * Registers `list` and binds its keys. The key runs the command only while it
- * applies. The returned function removes both.
+ * Registers `list` in `scope`. Their keys are bound by the keybindings layer
+ * in `App`, which applies the user's keybindings.json over the defaults and
+ * only binds the editor's keys while a code view has the keyboard focus. The
+ * returned function removes the commands.
  */
-export function bindCommands(list: readonly AppCommand[]): () => void {
-  const unregister = commands.register(list);
-  const unbinds = list.flatMap((command) =>
-    command.key ? [keymap.bind(command.key, () => void commands.run(command.id), command.keyOptions)] : [],
-  );
-  return () => {
-    for (const unbind of unbinds) unbind();
-    unregister();
-  };
+export function bindCommands(list: readonly AppCommand[], scope: CommandScope = MAIN_SCOPE): () => void {
+  return commands.register(list, scope);
 }
 
 function better(a: CommandMatch, b: CommandMatch): boolean {

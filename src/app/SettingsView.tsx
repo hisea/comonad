@@ -17,9 +17,15 @@ import { held, type ReadingWidth } from "./fontModel";
 import {
   activeThemeId,
   appearance,
+  autoClose,
+  autoIndent,
+  baseKeymap,
   fontSettings,
   highlighter,
   setAppearance,
+  setAutoClose,
+  setAutoIndent,
+  setBaseKeymap,
   setCodeFont,
   setHighlighter,
   setConfirmDelete,
@@ -31,11 +37,13 @@ import {
   settingsNotice,
   settingsOpen,
   type Appearance,
+  type BaseKeymap,
   type Highlighter,
 } from "./settings";
 import {
   APPEARANCE_OPTIONS,
   HIGHLIGHTER_OPTIONS,
+  KEYMAP_OPTIONS,
   NUMBER_LIMITS,
   RECENT_FILES_VALUE,
   READING_WIDTH_OPTIONS,
@@ -48,6 +56,7 @@ import {
 import { themes } from "./theme";
 import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from "./themeStore";
 import { openLicenses } from "./LicensesView";
+import { KeybindingsSettings } from "../keybindings/KeybindingsView";
 import { resetZoom, zoomIn, zoomLabel, zoomLevel, zoomOut } from "./zoom";
 
 /** The part open last; remembered across launches. */
@@ -319,7 +328,7 @@ function ZoomField() {
 }
 
 /** A row that writes its setting at once, with its default and reset. */
-function Row(props: { row: SettingRow }) {
+function Row(props: { row: SettingRow; onOpenFile: (file: string) => void }) {
   const row = props.row;
   const changed = () => row.changed?.() ?? false;
   return (
@@ -348,7 +357,7 @@ function Row(props: { row: SettingRow }) {
           </Text>
         </If>
       </View>
-      <View class="items-end gap-1.5">{control(row)}</View>
+      <View class="items-end gap-1.5">{control(row, props.onOpenFile)}</View>
       <If when={changed() && row.reset !== undefined}>
         <Button
           testID={`settings-reset:${row.key}`}
@@ -441,7 +450,7 @@ const NUMBER_TEST_IDS: Record<string, string> = {
 };
 
 /** The control of one row, by what the row holds. */
-function control(row: SettingRow): JSX.Element {
+function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Element {
   switch (row.key) {
     case "appearance":
       return (
@@ -465,6 +474,36 @@ function control(row: SettingRow): JSX.Element {
           onChange={(value) => setHighlighter(value as Highlighter)}
         />
       );
+    case "autoIndent":
+      return (
+        <SwitchField
+          testID="settings-auto-indent"
+          label="Auto-indent"
+          value={autoIndent()}
+          onChange={(on) => setAutoIndent(on)}
+        />
+      );
+    case "autoClose":
+      return (
+        <SwitchField
+          testID="settings-auto-close"
+          label="Auto-close brackets and quotes"
+          value={autoClose()}
+          onChange={(on) => setAutoClose(on)}
+        />
+      );
+    case "keymap":
+      return (
+        <ChoiceField
+          testID="settings-keymap"
+          label="Base keymap"
+          options={KEYMAP_OPTIONS}
+          value={baseKeymap()}
+          onChange={(value) => setBaseKeymap(value as BaseKeymap)}
+        />
+      );
+    case "keybindings.list":
+      return <KeybindingsSettings onOpenFile={onOpenFile} />;
     case "fonts.code.family":
       return (
         <FontField
@@ -732,7 +771,7 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
                     {partTitle(group().part)}
                   </Text>
                   <Each of={group().rows}>
-                    {(row) => <Row row={row()} />}
+                    {(row) => <Row row={row()} onOpenFile={props.onOpenFile} />}
                   </Each>
                 </View>
               )}
