@@ -152,9 +152,9 @@ export function findSession(): FindSession {
           else if (!q.text && lastQuery) setQuery(lastQuery);
           open.set(true);
           focusN.update((n) => n + 1);
-        } else {
-          captureSelection();
         }
+        // Already open: Find may have moved the caret to a match, so the
+        // scope it captured when it opened is the one kept.
         replaceOpen.set(true);
         replaceFocusN.update((n) => n + 1);
       });

@@ -486,6 +486,53 @@ test("replace: find in selection keeps the selection Find opened with, not the h
     await removeCopy(dir);
   }
 });
+test("replace: opening the replace row keeps the scope Find captured, not the hit it moved to", async () => {
+  const dir = await copyFixture("find-replace-replace-row-scope");
+  try {
+    const lines = [
+      "needle 1",
+      "needle 2",
+      "needle 3",
+      "needle 4",
+      "needle 5",
+      "plain 6",
+      "needle 7",
+      "needle 8",
+      "needle 9",
+    ];
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    // An existing query, closed.
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "needle");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+
+    // The caret is on a line without a match. Cmd+F moves it to line 7;
+    // opening the replace row must not make that moved match the scope.
+    await app.keyboard.press("home");
+    for (let i = 0; i < 5; i++) await app.keyboard.press("down");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    expect(String(app.accessibility("id:replace-in-selection")?.pressed)).toBe("true");
+    await app.type("id:replace-input", "thread");
+    await app.press("id:replace-all");
+    await app.wait(200);
+    // The scope is line 6, which has no match: nothing is replaced.
+    expect(editor(app)).toBe(lines.join("\n") + "\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
 test("replace: a regex can span lines in the open file", async () => {
   const dir = await copyFixture("find-replace-lines");
   try {
