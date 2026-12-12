@@ -18,7 +18,10 @@ use std::{
     time::Instant,
 };
 
-use ignore::WalkBuilder;
+use ignore::{
+    Match, WalkBuilder,
+    gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path},
+};
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nsh_core::prelude::*;
@@ -281,41 +284,144 @@ fn read_disk(root: &Path, files: &[(PathBuf, u64, u128)]) -> Vec<FileSymbols> {
     })
 }
 
-/// The files of commit `rev` in `folder`: (path, object id), those indexable.
-fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String> {
+/// What `git` prints for `args`, run in `folder`.
+fn git_output(folder: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
-        .args(["ls-tree", "-r", "-l", "-z", rev])
+        .args(args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("Cannot run git: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
-    let mut files = Vec::new();
-    for record in out.stdout.split(|&b| b == 0) {
-        let Some(tab) = record.iter().position(|&b| b == b'\t') else {
-            continue;
-        };
-        let header = String::from_utf8_lossy(&record[..tab]);
-        let mut fields = header.split_ascii_whitespace();
-        let (_mode, kind, id, size) = (fields.next(), fields.next(), fields.next(), fields.next());
-        let path = String::from_utf8_lossy(&record[tab + 1..]).into_owned();
-        let small = size.and_then(|s| s.parse::<u64>().ok()).is_some_and(|s| s <= MAX_FILE_BYTES);
-        if kind == Some("blob")
-            && small
-            && lang::for_path(&path).is_some()
-            && let Some(id) = id
-        {
-            files.push((path, id.to_owned()));
-        }
-        if files.len() >= MAX_FILES {
-            break;
-        }
+    Ok(out.stdout)
+}
+
+/// The rules of one ignore file, for paths under `base` ("" or "dir/").
+fn rules(base: String, bytes: &[u8]) -> Option<(String, Gitignore)> {
+    let mut builder = GitignoreBuilder::new("");
+    for line in String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').lines() {
+        // A pattern that does not compile is passed over, as the walk does.
+        let _ = builder.add_line(None, line);
     }
-    Ok(files)
+    Some((base, builder.build().ok()?))
+}
+
+/// What the walk of a folder leaves out, for a commit: its own ignore files
+/// stand in for those on disk. All paths are relative to the repository.
+struct Excluded {
+    /// The `.ignore` files, then the `.gitignore` files, each set deepest
+    /// first, then the repository's and the user's excludes: the first that
+    /// says anything about a path decides.
+    rules: Vec<(String, Gitignore)>,
+}
+
+impl Excluded {
+    fn read(folder: &Path, records: &[Record]) -> Result<Excluded, String> {
+        let mut found = Vec::new();
+        for name in [".ignore", ".gitignore"] {
+            let mut files: Vec<(&str, &str)> = records
+                .iter()
+                .filter_map(|r| {
+                    let base = r.path.strip_suffix(name)?;
+                    (r.regular && (base.is_empty() || base.ends_with('/'))).then_some((base, r.id.as_str()))
+                })
+                .collect();
+            files.sort_by_key(|(base, _)| std::cmp::Reverse(base.len()));
+            found.extend(files);
+        }
+        let ids: Vec<&str> = found.iter().map(|(_, id)| *id).collect();
+        let contents = if ids.is_empty() { Vec::new() } else { blobs(folder, &ids)? };
+        let mut all: Vec<(String, Gitignore)> = found
+            .iter()
+            .zip(contents)
+            .filter_map(|((base, _), bytes)| rules((*base).to_owned(), &bytes))
+            .collect();
+        let exclude = git_output(folder, &["rev-parse", "--git-path", "info/exclude"])?;
+        let exclude = folder.join(String::from_utf8_lossy(&exclude).trim_end_matches(['\r', '\n']));
+        for path in [Some(exclude), gitconfig_excludes_path()].into_iter().flatten() {
+            if let Ok(bytes) = std::fs::read(path) {
+                all.extend(rules(String::new(), &bytes));
+            }
+        }
+        Ok(Excluded { rules: all })
+    }
+
+    /// Whether the walk would pass over this file or folder itself.
+    fn entry(&self, path: &str, is_dir: bool) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if is_dir && name == "node_modules" {
+            return true;
+        }
+        for (base, rules) in &self.rules {
+            let Some(rest) = path.strip_prefix(base.as_str()) else {
+                continue;
+            };
+            match rules.matched(rest, is_dir) {
+                Match::Ignore(_) => return true,
+                Match::Whitelist(_) => return false,
+                Match::None => {}
+            }
+        }
+        name.starts_with('.')
+    }
+
+    /// Whether `path`, or a folder that holds it below `prefix` (the folder
+    /// opened), is left out.
+    fn file(&self, prefix: &str, path: &str) -> bool {
+        path.match_indices('/')
+            .filter(|(end, _)| *end >= prefix.len())
+            .any(|(end, _)| self.entry(&path[..end], true))
+            || self.entry(path, false)
+    }
+}
+
+/// A blob of a commit.
+struct Record {
+    /// Relative to the repository.
+    path: String,
+    id: String,
+    size: u64,
+    /// Not a symbolic link.
+    regular: bool,
+}
+
+/// The files of commit `rev` in `folder`: (path, object id), those indexable.
+fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String> {
+    // Where `folder` is in the repository: the rules above it apply too.
+    let prefix = git_output(folder, &["rev-parse", "--show-prefix"])?;
+    let prefix = String::from_utf8_lossy(&prefix).trim_end_matches(['\r', '\n']).to_owned();
+    let out = git_output(folder, &["ls-tree", "-r", "-l", "-z", "--full-tree", rev])?;
+    let records: Vec<Record> = out
+        .split(|&b| b == 0)
+        .filter_map(|record| {
+            let tab = record.iter().position(|&b| b == b'\t')?;
+            let header = String::from_utf8_lossy(&record[..tab]);
+            let mut fields = header.split_ascii_whitespace();
+            let (mode, kind, id, size) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+            (kind == "blob").then(|| Record {
+                path: String::from_utf8_lossy(&record[tab + 1..]).into_owned(),
+                id: id.to_owned(),
+                size: size.parse().unwrap_or(u64::MAX),
+                regular: mode != "120000",
+            })
+        })
+        .collect();
+    let excluded = Excluded::read(folder, &records)?;
+    Ok(records
+        .into_iter()
+        .filter(|r| {
+            r.size <= MAX_FILE_BYTES
+                && r.path.starts_with(&prefix)
+                && lang::for_path(&r.path).is_some()
+                && !excluded.file(&prefix, &r.path)
+        })
+        .map(|r| (r.path[prefix.len()..].to_owned(), r.id))
+        .take(MAX_FILES)
+        .collect())
 }
 
 /// The contents of the objects `ids` name, in order, through one `git cat-file`.
@@ -1029,6 +1135,50 @@ mod tests {
         folder.write("b.rs", "fn untracked() {}\n");
         let mut index = folder.index("HEAD");
         assert_eq!(found(&mut index, ""), ["committed a.rs:0"]);
+    }
+
+    #[test]
+    fn a_commit_leaves_out_what_the_folder_walk_does() {
+        let folder = Folder::new(
+            "commit-ignore",
+            &[
+                (".gitignore", "gen/\n*.skip.rs\n"),
+                ("a.rs", "fn kept() {}\n"),
+                ("gen/b.rs", "fn generated() {}\n"),
+                ("c.skip.rs", "fn skipped() {}\n"),
+                (".hidden/h.rs", "fn hidden() {}\n"),
+                ("node_modules/e.js", "function vendored() {}\n"),
+                ("sub/.gitignore", "d.rs\n!e.skip.rs\n"),
+                ("sub/d.rs", "fn nested() {}\n"),
+                ("sub/e.skip.rs", "fn readmitted() {}\n"),
+                ("sub/f.skip.rs", "fn skipped_below() {}\n"),
+                ("sub/g.rs", "fn below() {}\n"),
+                ("sub/node_modules/i.js", "function vendored_below() {}\n"),
+                ("sub/local.rs", "fn excluded() {}\n"),
+            ],
+        );
+        folder.git(&["init", "-q"]);
+        folder.write(".git/info/exclude", "local.rs\n");
+        // Committed in spite of the rules.
+        folder.git(&["add", "-A", "-f"]);
+        folder.git(&["commit", "-qm", "a"]);
+        let kept = ["below sub/g.rs:0", "kept a.rs:0", "readmitted sub/e.skip.rs:0"];
+        let sorted = |mut index: Index| {
+            let mut all = found(&mut index, "");
+            all.sort();
+            all
+        };
+        assert_eq!(sorted(folder.index("")), kept);
+        assert_eq!(sorted(folder.index("HEAD")), kept);
+
+        // A folder inside the repository takes the rules above it.
+        let below = |rev: &str| sorted(Index::build(&folder.0.join("sub").to_string_lossy(), rev).unwrap());
+        assert_eq!(below("HEAD"), ["below g.rs:0", "readmitted e.skip.rs:0"]);
+        assert_eq!(below(""), below("HEAD"));
+
+        // The commit's rules count, not those of the working tree.
+        folder.write(".gitignore", "a.rs\n");
+        assert_eq!(sorted(folder.index("HEAD")), kept);
     }
 
     #[test]
