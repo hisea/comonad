@@ -303,6 +303,9 @@ test("find in the diff: the new text by default, the old one on demand; a collap
   await app.waitUntil(() => findCount(app) === "1 of 1");
   await app.waitUntil(() => app.texts().includes("fn needle() {}"), { timeout: 3000 });
   expect(app.texts()).not.toContain("// changed here");
+  // The view scrolled there: its new number is drawn beside it.
+  await app.waitUntil(() => app.shows("id:diff-number:new:200"));
+  expect(app.accessibility("id:diff-number:new:200")?.label).toBe("New line 201");
 
   // Next and previous go around; an invalid regex is a quiet note.
   await app.clear("id:find-input");
@@ -436,6 +439,101 @@ test("switching the color theme recolors an open diff", async () => {
   await app.waitFor("id:theme-palette", { state: "gone" });
   await app.waitUntil(() => app.spanStyle(token).color !== before, { timeout: 3000 });
   expect(app.spanStyle(token).color).not.toBe(before);
+  await removeCopy(dir);
+});
+
+test("unified numbering shows old and new columns on context, only new on added and only old on removed", async () => {
+  const base = ["gone top", "line 1", "line 2", "line 3", "old middle", "line 5", "line 6", "line 7", "gone end"].join("\n") + "\n";
+  const next = ["line 1", "line 2", "line 3", "new middle", "line 5", "line 6", "line 7", "added end"].join("\n") + "\n";
+  const { app, dir } = await openChanged("diff-numbering", {
+    status: modified("num.txt"),
+    answers: blob("num.txt", "n1", base),
+  });
+  await fs.writeFile(path.join(dir, "num.txt"), next);
+  await app.press("id:change:num.txt");
+  await app.waitUntil(() => app.texts().includes("+2 −3"));
+  await app.waitUntil(() => app.shows("id:diff-number:new:0"));
+
+  // A context line after the removal at the top: old line 2 is new line 1.
+  expect(app.accessibility("id:diff-number:old:0")?.label).toBe("Old line 2");
+  expect(app.accessibility("id:diff-number:new:0")?.label).toBe("New line 1");
+  // An added line has no old number.
+  expect(app.accessibility("id:diff-number:new:3")?.label).toBe("New line 4");
+  expect(app.shows("id:diff-number:old:3")).toBe(false);
+  // A removed line has only its old number, at the top and at the end.
+  expect(app.accessibility("id:diff-number:removed:old:0")?.label).toBe("Old line 1");
+  expect(app.accessibility("id:diff-number:removed:old:8")?.label).toBe("Old line 9");
+  expect(app.shows("id:diff-number:new:removed:0")).toBe(false);
+
+  // The first character of removed, added and context rows starts at one x.
+  const contextX = Math.round(app.layout("text:line 1")!.x);
+  expect(Math.round(app.layout("id:diff-removed-code:0")!.x)).toBe(contextX);
+  expect(Math.round(app.layout("text:new middle")!.x)).toBe(contextX);
+
+  // Side by side keeps one number column per side, and their code columns line up too.
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  const oldContextX = Math.round(app.layout("id:diff-editor-old >> text:line 1")!.x);
+  expect(Math.round(app.layout("id:diff-editor-old >> text:gone top")!.x)).toBe(oldContextX);
+  const newContextX = Math.round(app.layout("id:diff-editor-new >> text:line 1")!.x);
+  expect(Math.round(app.layout("id:diff-editor-new >> text:new middle")!.x)).toBe(newContextX);
+  await removeCopy(dir);
+});
+
+test("a whole-file add numbers only new lines, and a whole-file delete only old ones", async () => {
+  const { app, dir } = await openChanged("diff-whole-file", {
+    status: untracked("added.txt") + deleted("gone.txt"),
+    answers: blob("gone.txt", "g1", "one\ntwo\nthree\n"),
+  });
+  await fs.writeFile(path.join(dir, "added.txt"), "alpha\nbeta\ngamma\n");
+
+  await app.press("id:change:added.txt");
+  await app.waitUntil(() => app.texts().includes("+3 −0"));
+  await app.waitUntil(() => app.shows("id:diff-number:new:0"));
+  expect(app.accessibility("id:diff-number:new:0")?.label).toBe("New line 1");
+  expect(app.accessibility("id:diff-number:new:2")?.label).toBe("New line 3");
+  expect(app.shows("id:diff-number:old:0")).toBe(false);
+  expect(app.shows("id:diff-number:removed:old:0")).toBe(false);
+
+  await app.press("id:change:gone.txt");
+  await app.waitUntil(() => app.texts().includes("+0 −3"));
+  await app.waitUntil(() => app.shows("id:diff-number:removed:old:0"));
+  expect(app.accessibility("id:diff-number:removed:old:0")?.label).toBe("Old line 1");
+  expect(app.accessibility("id:diff-number:removed:old:2")?.label).toBe("Old line 3");
+  expect(app.shows("id:diff-number:new:0")).toBe(false);
+  await removeCopy(dir);
+});
+
+test("a collapsed region is a separator row with its count and range, expanded up, down or all", async () => {
+  const base = Array.from({ length: 100 }, (_, i) => `line ${i}`);
+  const next = base.map((line, i) => (i === 5 || i === 90 ? `changed ${i}` : line));
+  const { app, dir } = await openChanged("diff-separators", {
+    status: modified("long.txt"),
+    answers: blob("long.txt", "s1", base.join("\n") + "\n"),
+  });
+  await fs.writeFile(path.join(dir, "long.txt"), next.join("\n") + "\n");
+  await app.press("id:change:long.txt");
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+  await app.waitFor("text:⋯ 78 unchanged lines (10–87)");
+
+  // Side by side draws the same full-width separator.
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
+  await app.waitFor("text:⋯ 78 unchanged lines (10–87)");
+  await app.press("id:diff-layout");
+  await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show side by side");
+
+  // Expanding down shows the lines just above the next change.
+  await app.press("id:diff-expand-down:1");
+  await app.waitFor("text:⋯ 58 unchanged lines (10–67)");
+  // Expanding up moves the separator down; the lines above it keep their numbers.
+  await app.press("id:diff-expand-up:1");
+  await app.waitFor("text:⋯ 38 unchanged lines (30–67)");
+  await app.waitUntil(() => app.shows("id:diff-number:new:9"));
+  expect(app.accessibility("id:diff-number:old:9")?.label).toBe("Old line 10");
+  // Expand all shows the whole gap.
+  await app.press("id:diff-expand-all:1");
+  await app.waitFor("id:diff-separator:1", { state: "gone" });
   await removeCopy(dir);
 });
 
