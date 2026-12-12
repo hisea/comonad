@@ -58,7 +58,8 @@ export function BranchBanner(props: {
         name="arrow-left"
         label="Back to working tree"
         shortcutLabel="Esc"
-        pressed
+        tone="accent"
+        class="bg-accent"
         onPress={props.onBack}
       />
     </View>

@@ -17,18 +17,17 @@ import icon13 from "./icons/eye.svg?url";
 import icon14 from "./icons/file-diff.svg?url";
 import icon15 from "./icons/git-branch.svg?url";
 import icon16 from "./icons/git-compare.svg?url";
-import icon17 from "./icons/image.svg?url";
-import icon18 from "./icons/link-2.svg?url";
-import icon19 from "./icons/list-tree.svg?url";
-import icon20 from "./icons/maximize-2.svg?url";
-import icon21 from "./icons/message-square.svg?url";
-import icon22 from "./icons/panel-left.svg?url";
-import icon23 from "./icons/pencil.svg?url";
-import icon24 from "./icons/plug.svg?url";
-import icon25 from "./icons/refresh-cw.svg?url";
-import icon26 from "./icons/save.svg?url";
-import icon27 from "./icons/search.svg?url";
-import icon28 from "./icons/x.svg?url";
+import icon17 from "./icons/link-2.svg?url";
+import icon18 from "./icons/list-tree.svg?url";
+import icon19 from "./icons/maximize-2.svg?url";
+import icon20 from "./icons/message-square.svg?url";
+import icon21 from "./icons/panel-left.svg?url";
+import icon22 from "./icons/pencil.svg?url";
+import icon23 from "./icons/plug.svg?url";
+import icon24 from "./icons/refresh-cw.svg?url";
+import icon25 from "./icons/save.svg?url";
+import icon26 from "./icons/search.svg?url";
+import icon27 from "./icons/x.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -49,18 +48,17 @@ export const iconUrls: Record<IconName, string> = {
   "file-diff": icon14,
   "git-branch": icon15,
   "git-compare": icon16,
-  "image": icon17,
-  "link-2": icon18,
-  "list-tree": icon19,
-  "maximize-2": icon20,
-  "message-square": icon21,
-  "panel-left": icon22,
-  "pencil": icon23,
-  "plug": icon24,
-  "refresh-cw": icon25,
-  "save": icon26,
-  "search": icon27,
-  "x": icon28,
+  "link-2": icon17,
+  "list-tree": icon18,
+  "maximize-2": icon19,
+  "message-square": icon20,
+  "panel-left": icon21,
+  "pencil": icon22,
+  "plug": icon23,
+  "refresh-cw": icon24,
+  "save": icon25,
+  "search": icon26,
+  "x": icon27,
 };
 
 export const lucideVersion = "1.90.0";

@@ -30,7 +30,6 @@ export const ICON_NAMES = [
   "file-diff",
   "git-branch",
   "git-compare",
-  "image",
   "link-2",
   "list-tree",
   "maximize-2",

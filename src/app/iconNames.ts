@@ -19,7 +19,6 @@ export type IconName =
   | "file-diff"
   | "git-branch"
   | "git-compare"
-  | "image"
   | "link-2"
   | "list-tree"
   | "maximize-2"
