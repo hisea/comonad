@@ -1964,7 +1964,7 @@ function FolderView(props: {
       </If>
       <View class={`flex-1 flex-row ${layout.focusMode() ? "justify-center" : ""}`}>
         <If when={!layout.focusMode() && layout.treeOpen()}>
-          <View testID="tree-pane" class="flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
+          <View testID="tree-pane" class="relative z-10 flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
               <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
                 {() => (
@@ -2013,7 +2013,7 @@ function FolderView(props: {
             />
           </View>
         </If>
-        <View class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
+        <View testID="center-pane" class={layout.focusMode() ? "flex-1 items-center" : "flex-1"}>
           <View
             class={`${layout.focusMode() ? "flex-1 w-full max-w-[1100px]" : "flex-1 bg-background"} ${
               activeThemeId() === "night" ? "shadow-lg" : ""
@@ -2087,18 +2087,9 @@ function FolderView(props: {
         <If when={!layout.focusMode() && sidebarView() !== null}>
           <View
             testID="sidebar-pane"
-            class="flex-row border-l border-border"
+            class="relative z-10 flex-row border-l border-border"
             style={{ width: layout.sidebarWidth() }}
           >
-            <ResizeHandle
-              testID="sidebar-resize"
-              side="sidebar"
-              start={() => layout.sidebarWidth()}
-              reset={SIDEBAR_DEFAULT}
-              min={SIDEBAR_MIN}
-              max={SIDEBAR_MAX}
-              onWidth={(width) => layout.sidebarWidth.set(width)}
-            />
             <Sidebar>
               <If when={sidebarView() === "changes"}>
                 <ChangesPanel
@@ -2145,6 +2136,15 @@ function FolderView(props: {
                 />
               </If>
             </Sidebar>
+            <ResizeHandle
+              testID="sidebar-resize"
+              side="sidebar"
+              start={() => layout.sidebarWidth()}
+              reset={SIDEBAR_DEFAULT}
+              min={SIDEBAR_MIN}
+              max={SIDEBAR_MAX}
+              onWidth={(width) => layout.sidebarWidth.set(width)}
+            />
           </View>
         </If>
       </View>

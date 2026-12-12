@@ -39,8 +39,9 @@ export function ResizeHandle(props: {
   return (
     <View
       testID={props.testID}
-      class="w-1 cursor-col-resize hover:bg-accent"
-      hitSlop={{ left: 2, right: 2 }}
+      // Over the pane's border, not beside the pane: it takes no room, and
+      // being clear, only the 1 px line shows between the pane and the text.
+      class={`absolute top-0 bottom-0 w-2 cursor-col-resize ${props.side === "tree" ? "-right-1" : "-left-1"}`}
       onPress={(e) => {
         // A press that moved was a drag, not a double press.
         if (dragged) {
