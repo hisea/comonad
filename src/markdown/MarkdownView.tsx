@@ -481,6 +481,7 @@ export function MarkdownView(props: {
       next: () => step(1),
       previous: () => step(-1),
       selectedText: () => untracked(selection)?.text ?? null,
+      current: () => null,
       focus: () => selectable?.focus(),
     });
   });

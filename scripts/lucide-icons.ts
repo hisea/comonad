@@ -39,6 +39,8 @@ export const ICON_NAMES = [
   "pencil",
   "plug",
   "refresh-cw",
+  "replace",
+  "replace-all",
   "save",
   "search",
   "x",

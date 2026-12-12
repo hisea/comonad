@@ -31,6 +31,8 @@ export function IconButton(props: {
   /** It is on: the accent background, the accent foreground, and `pressed` for screen readers. */
   pressed?: boolean;
   disabled?: boolean;
+  /** It takes the keyboard focus (default true): a control beside a field keeps the field's focus. */
+  focusable?: boolean;
   tone?: IconTone;
   size?: number;
   testID?: string;
@@ -45,6 +47,7 @@ export function IconButton(props: {
       accessibilityLabel={props.label}
       accessibilityState={props.pressed === undefined ? undefined : { pressed: props.pressed }}
       disabled={props.disabled}
+      focusable={props.focusable}
       onPress={props.onPress}
       tooltip={
         <Tooltip delay={300}>

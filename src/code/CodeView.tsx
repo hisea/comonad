@@ -1,4 +1,5 @@
 import { batch, cleanup, colorScheme, computed, effect, Notifications, signal, Text, untracked, View } from "nsh";
+import { Replace } from "comonad-native";
 import {
   AlertDialog,
   Button,
@@ -445,6 +446,7 @@ function TextView(props: {
       next: () => editor?.run("findNext"),
       previous: () => editor?.run("findPrevious"),
       selectedText: () => rangeText(props.value, untracked(selection)),
+      current: () => untracked(selection),
       focus: () => editor?.focus(),
     });
   });
@@ -944,6 +946,64 @@ function FileView(props: {
   };
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
   const find = s.find;
+  const replaceOptions = () => ({
+    matchCase: find.query().caseSensitive,
+    wholeWord: find.query().wholeWord,
+    regex: find.query().regex,
+    preserveCase: find.preserveCase(),
+  });
+  // The editor's positions of find in selection's scope; a caret scopes its whole line.
+  const replaceScope = () => {
+    const r = find.selectionScope();
+    if (!find.inSelection() || !r) return null;
+    const start = { line: Math.min(r.start.line, r.end.line), column: 0 };
+    const end = { line: Math.max(r.start.line, r.end.line), column: 0 };
+    const lines = s.value().split("\n");
+    const same = start.line === end.line;
+    return {
+      startLine: start.line,
+      startColumn: same ? Math.min(r.start.column, r.end.column) : 0,
+      endLine: end.line,
+      endColumn: same ? Math.max(r.start.column, r.end.column) : (lines[end.line] ?? "").length,
+    };
+  };
+  const replaceOne = async () => {
+    const q = find.query();
+    const at = find.target()?.current();
+    if (!q.text || !at) return;
+    try {
+      const result = await Replace.at(
+        s.value(),
+        Math.min(at.start.line, at.end.line),
+        at.start.line <= at.end.line ? at.start.column : at.end.column,
+        q.text,
+        find.replacement(),
+        replaceOptions(),
+      );
+      if (result.count === 0) return;
+      s.edit(result.text);
+      setTimeout(() => find.target()?.next(), 0);
+    } catch (e) {
+      console.warn("replace", e);
+    }
+  };
+  const replaceAll = async () => {
+    const q = find.query();
+    if (!q.text) return;
+    try {
+      const result = await Replace.text(
+        s.value(),
+        q.text,
+        find.replacement(),
+        replaceOptions(),
+        [],
+        replaceScope(),
+      );
+      if (result.count > 0) s.edit(result.text);
+    } catch (e) {
+      console.warn("replace", e);
+    }
+  };
   // The find bar belongs to the file being shown: switching closes it, the query stays.
   cleanup(() => {
     if (find.open()) find.close();
@@ -999,6 +1059,15 @@ function FileView(props: {
           keyOptions: { when: "always" },
           when: () => showsText() && !comparing(),
           run: () => find.show(),
+        },
+        {
+          id: "find.replaceInFile",
+          title: "Replace in File",
+          category: "Search",
+          key: FIND_KEYS.replace,
+          keyOptions: { when: "always" },
+          when: () => showsText() && !comparing() && s.editable(),
+          run: () => find.showReplace(),
         },
         {
           id: "markdown.toggle",
@@ -1077,7 +1146,12 @@ function FileView(props: {
                   />
                 </If>
                 <If when={find.open() && !comparing()}>
-                  <FindBar find={find} />
+                  <FindBar
+                    find={find}
+                    editable={s.editable() && !rendered(s.mode(), markdown, showsText())}
+                    onReplace={() => void replaceOne()}
+                    onReplaceAll={() => void replaceAll()}
+                  />
                 </If>
                 {/* Hidden, not unmounted, while Markdown is rendered or compared. */}
                 <View class={rendered(s.mode(), markdown, showsText()) || comparing() ? "hidden" : "flex-1"}>

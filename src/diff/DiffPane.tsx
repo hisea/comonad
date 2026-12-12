@@ -638,6 +638,7 @@ export function DiffPane(props: {
     next: () => stepFound(1),
     previous: () => stepFound(-1),
     selectedText: selectedFindText,
+    current: () => null,
     focus: () => diff?.node.focus(),
   });
   // Rendered, the Markdown is not searched: find shows the diff.

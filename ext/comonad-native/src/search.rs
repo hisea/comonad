@@ -37,6 +37,15 @@ pub struct SearchHit {
     pub score: f64,
 }
 
+/// A file's size and mtime, as a search read it: what a replacement checks
+/// before it writes the file.
+#[derive(Clone, Debug, JsObject)]
+pub struct FileStamp {
+    pub file: String,
+    pub size: f64,
+    pub mtime_ms: f64,
+}
+
 /// A fuzzy line's score and the places its query matched, in UTF-16 units.
 #[derive(Clone, Debug, JsObject)]
 pub struct FuzzyLine {
@@ -171,6 +180,45 @@ impl Search {
                     .map(|path| path.replace('\\', "/"))
                     .collect(),
             )
+        })
+    }
+
+    /// The size and mtime of `paths` under `root`, for a replacement to check
+    /// that a file did not change since the search read it. A path that is
+    /// not a readable file gets a negative size.
+    pub fn file_stamps(root: String, paths: Vec<String>) -> Later<Vec<FileStamp>> {
+        Later::new(async move {
+            let stamps = blocking(move || {
+                paths
+                    .into_iter()
+                    .map(|file| {
+                        let meta = std::fs::metadata(std::path::Path::new(&root).join(&file));
+                        match meta {
+                            Ok(meta) if meta.is_file() => {
+                                let mtime_ms = meta
+                                    .modified()
+                                    .ok()
+                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                    .map(|d| d.as_secs_f64() * 1000.0)
+                                    .unwrap_or_default();
+                                FileStamp {
+                                    file,
+                                    size: meta.len() as f64,
+                                    mtime_ms,
+                                }
+                            }
+                            _ => FileStamp {
+                                file,
+                                size: -1.0,
+                                mtime_ms: -1.0,
+                            },
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(stamps)
         })
     }
 

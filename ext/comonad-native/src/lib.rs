@@ -21,6 +21,7 @@ pub mod images;
 pub mod mcp;
 pub mod picker;
 pub mod quick_open;
+pub mod replace;
 pub mod scope;
 pub mod search;
 pub mod themes;
@@ -44,6 +45,7 @@ fn native(registry: &mut Registry) {
         .module::<highlight::Highlight>()
         .module::<themes::Themes>()
         .module::<search::Search>()
+        .module::<replace::Replace>()
         .module::<quick_open::QuickOpen>()
         .module::<changed_lines::ChangedLines>()
         .module::<diff::Diffs>()
@@ -308,9 +310,9 @@ pub struct SaveOutcome {
 
 /// The size and mtime the caller read the file with.
 #[derive(Clone, Copy)]
-struct Expected {
-    size: f64,
-    mtime_ms: f64,
+pub(crate) struct Expected {
+    pub(crate) size: f64,
+    pub(crate) mtime_ms: f64,
 }
 
 impl Expected {
@@ -337,7 +339,7 @@ enum Step {
 
 /// How a save went, when it did not fail.
 #[derive(Debug, PartialEq)]
-enum Outcome {
+pub(crate) enum Outcome {
     /// The new file is at the path, with this size and mtime.
     Written { size: f64, mtime_ms: f64 },
     /// Refused, with why: nothing was written over another program's file.
@@ -372,7 +374,7 @@ fn changed(path: &str) -> Outcome {
     Outcome::Conflict(format!("{path} changed on disk since it was read"))
 }
 
-fn save(path: &str, text: &str, expected: Expected) -> Saved {
+pub(crate) fn save(path: &str, text: &str, expected: Expected) -> Saved {
     save_with(path, text, expected, &|_| {})
 }
 

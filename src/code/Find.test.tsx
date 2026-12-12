@@ -47,6 +47,11 @@ function count(app: App): string {
   return app.texts().find((t) => /^(No matches|Invalid regex|[\d,+]+ matches|\d+ of [\d,+]+)$/.test(t)) ?? "";
 }
 
+/** The code editor's text. */
+function editor(app: App): string {
+  return app.value("id:code-editor") ?? "";
+}
+
 async function countIs(app: App, want: string | RegExp): Promise<void> {
   await app.waitUntil(() => (typeof want === "string" ? count(app) === want : want.test(count(app))), { timeout: 3000 });
 }
@@ -294,6 +299,88 @@ test("a 5,000-line file stays responsive while a query is typed, and opens as fa
   }
 });
 
+test("replace: the row opens with mod+alt+F, replaces one and all, and all is one undo step", async () => {
+  const dir = await copyFixture("find-replace");
+  try {
+    const file = `${dir}/notes.txt`;
+    await fs.writeFile(file, "alpha beta\nALPHA beta\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.type("id:find-input", "alpha");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    // The row's field has the focus: type its text without pressing it.
+    for (const c of "one") await app.keyboard.press(c);
+    await app.press("id:replace-preserve-case");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "one beta\nONE beta\n");
+    expect(await fs.readFile(file, "utf8")).toBe("alpha beta\nALPHA beta\n");
+
+    // The whole replacement is one undo step.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => editor(app) === "alpha beta\nALPHA beta\n");
+
+    // Replace one: the match the caret is on (the first).
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.keyboard.press("mod+a");
+    for (const c of "two") await app.keyboard.press(c);
+    await app.press("id:replace-one");
+    await app.waitUntil(() => editor(app) === "two beta\nALPHA beta\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("replace: regex groups, whole word and find in selection in the open file", async () => {
+  const dir = await copyFixture("find-replace-regex");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "name: ada\nname: grace\nother: ada\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:find-regex");
+    await app.type("id:find-input", "name: (\\w+)");
+    await app.type("id:replace-input", "name=$1");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) === "name=ada\nname=grace\nother: ada\n");
+
+    // Find in selection: only the selected line is replaced.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => editor(app) === "name: ada\nname: grace\nother: ada\n");
+    await app.keyboard.press("mod+down");
+    await app.keyboard.press("mod+up");
+    await app.keyboard.press("down");
+    await app.keyboard.press("shift+home");
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:find-input");
+    await app.keyboard.press("mod+alt+f");
+    await app.waitFor("id:replace-input");
+    await app.press("id:replace-in-selection");
+    await app.press("id:replace-all");
+    await app.waitUntil(() => editor(app) !== "name: ada\nname: grace\nother: ada\n");
+    expect(editor(app)).toBe("name: ada\nname=grace\nother: ada\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
 test("rendered: the 5,000-line Markdown file stays responsive while a query is typed", async () => {
   const app = await openMarkdown("big.md");
   await app.waitFor("text:A long plan");

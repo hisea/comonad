@@ -28,6 +28,8 @@ export type IconName =
   | "pencil"
   | "plug"
   | "refresh-cw"
+  | "replace"
+  | "replace-all"
   | "save"
   | "search"
   | "x";

@@ -26,9 +26,11 @@ import icon22 from "./icons/panel-left.svg?url";
 import icon23 from "./icons/pencil.svg?url";
 import icon24 from "./icons/plug.svg?url";
 import icon25 from "./icons/refresh-cw.svg?url";
-import icon26 from "./icons/save.svg?url";
-import icon27 from "./icons/search.svg?url";
-import icon28 from "./icons/x.svg?url";
+import icon26 from "./icons/replace.svg?url";
+import icon27 from "./icons/replace-all.svg?url";
+import icon28 from "./icons/save.svg?url";
+import icon29 from "./icons/search.svg?url";
+import icon30 from "./icons/x.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -58,9 +60,11 @@ export const iconUrls: Record<IconName, string> = {
   "pencil": icon23,
   "plug": icon24,
   "refresh-cw": icon25,
-  "save": icon26,
-  "search": icon27,
-  "x": icon28,
+  "replace": icon26,
+  "replace-all": icon27,
+  "save": icon28,
+  "search": icon29,
+  "x": icon30,
 };
 
 export const lucideVersion = "1.90.0";
