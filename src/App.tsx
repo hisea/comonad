@@ -1528,7 +1528,7 @@ function FolderView(props: {
       }
       return `Can't find file "${asked}"`;
     },
-    close: () => openFile.set(null),
+    close: () => (untracked(diffPath) === null ? openFile.set(null) : diffPath.set(null)),
     history: (delta) => {
       wantVimFocus();
       stepHistory(delta);

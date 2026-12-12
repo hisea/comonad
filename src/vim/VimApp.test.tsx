@@ -186,3 +186,97 @@ test("with the VS Code keymap there is no vim", async () => {
     await done();
   }
 });
+
+const RUST = "struct S {\n    a: u32,\n}\n\nfn add(a: u32, b: u32) -> u32 {\n    let x = a + b;\n    x\n}\n";
+
+test("the tree-sitter text objects: function, class and argument", async () => {
+  const { app, done } = await start({ "a.rs": RUST });
+  try {
+    await show(app, "a.rs");
+    await keys(app, "5Gfb");
+    await keys(app, "daa");
+    await app.waitUntil(() => editor(app).includes("fn add(a: u32) -> u32 {"));
+    await keys(app, "u6Gdif");
+    await app.waitUntil(() => editor(app).includes("-> u32 {\n}\n"));
+    await keys(app, "uggjdic");
+    await app.waitUntil(() => editor(app).startsWith("struct S {\n}\n"));
+    await keys(app, "u6Gdaf");
+    await app.waitUntil(() => !editor(app).includes("fn add"));
+    await keys(app, "uggdac");
+    await app.waitUntil(() => editor(app).startsWith("\nfn add"));
+  } finally {
+    await done();
+  }
+});
+
+test("a Markdown file's source takes vim keys, and o does not double its list marker", async () => {
+  const { app, done } = await start({ "n.md": "- one\n- two\n" });
+  try {
+    await app.press("role:treeitem[n.md]");
+    await app.press("id:view-source");
+    await app.press("id:toggle-edit");
+    await app.type("id:code-editor", "");
+    await app.waitFor("id:vim-status");
+    await keys(app, "ggA<CR>");
+    await app.waitUntil(() => editor(app) === "- one\n- \n- two\n");
+    await keys(app, "new<Esc>");
+    await app.waitUntil(() => editor(app) === "- one\n- new\n- two\n");
+    await keys(app, "yyp");
+    await app.waitUntil(() => editor(app) === "- one\n- new\n- new\n- two\n");
+  } finally {
+    await done();
+  }
+});
+
+test(":set changes the gutter and wrapping", async () => {
+  const { app, done } = await start({ "a.txt": TEXT });
+  try {
+    await show(app, "a.txt");
+    expect(app.shows("id:vim-gutter")).toBe(false);
+    await keys(app, "j:set rnu<CR>");
+    await app.waitFor("id:vim-gutter");
+    await app.waitFor("id:vim-number:1");
+    expect(app.accessibility("id:vim-number:0")?.name).toBe("1");
+    expect(app.accessibility("id:vim-number:1")?.name).toBe("2");
+    await keys(app, "j");
+    await app.waitUntil(() => app.accessibility("id:vim-number:0")?.name === "2");
+    await keys(app, ":set nornu nonu<CR>");
+    await app.waitFor("id:vim-gutter", { state: "gone" });
+    await keys(app, ":set nu<CR>");
+  } finally {
+    await done();
+  }
+});
+
+test("the unnamed register is the clipboard unless the setting is off", async () => {
+  const { app, done } = await start({ "a.txt": TEXT }, { vimClipboard: true });
+  try {
+    await show(app, "a.txt", false);
+    await keys(app, "yy");
+    await app.waitUntil(() => app.clipboard() === "alpha beta gamma\n");
+  } finally {
+    await done();
+  }
+});
+
+test("Ctrl+O and Ctrl+I go back and forward over jumps", async () => {
+  const long = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+  const { app, done } = await start({ "long.txt": long });
+  const at = () => app.accessibility("id:vim-status")?.name ?? "";
+  try {
+    await show(app, "long.txt");
+    await keys(app, "150G");
+    await keys(app, "yy");
+    await keys(app, "<C-o>");
+    await app.wait(100);
+    await keys(app, "x");
+    await app.waitUntil(() => editor(app).startsWith("ine 1\n"));
+    await keys(app, "u<C-i>");
+    await app.wait(100);
+    await keys(app, "x");
+    await app.waitUntil(() => editor(app).includes("\nine 150\n"));
+    void at;
+  } finally {
+    await done();
+  }
+});

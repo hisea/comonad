@@ -840,7 +840,16 @@ function TextView(props: {
     findQuery: () => untracked(() => props.find.active()),
     definition: (at) => props.onDefinition?.(at),
     jumped: () => (ignoreScrollUntil = Date.now() + 150),
-    textObject: async () => null,
+    textObject: async (kind, around, at) => {
+      if (!structured()) return null;
+      await props.structure.flush();
+      const found = await Structure.textObject(props.structure.session, kind, around, at.line, at.column);
+      if (!found) return null;
+      const range = { start: { line: found.startLine, column: found.startColumn }, end: { line: found.endLine, column: found.endColumn } };
+      if (!found.linewise) return range;
+      const last = lines()[found.endLine] ?? "";
+      return { start: { line: found.startLine, column: 0 }, end: { line: found.endLine, column: last.length }, linewise: true };
+    },
   });
   const vimOptionsNow = () => vim.status()?.options ?? null;
   const relativeNumbers = () => vimOptionsNow()?.relativenumber === true;
@@ -1787,6 +1796,7 @@ function FileView(props: {
                 <If when={comparing()}>
                   {/* The disk's version on the left, mine on the right. */}
                   <DiffText
+                    vimScope={props.scope}
                     testID="compare-view"
                     oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
                     newValue={s.value()}

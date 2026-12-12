@@ -43,6 +43,8 @@ export interface VimSurface {
   highlight(query: FindQuery | null): void;
   findQuery(): FindQuery | null;
   definition(at: Pos): void;
+  /** `false` where a jump is no place of the app's history (a diff). */
+  tracksJumps?: boolean;
   /** Vim is about to move far in this view. */
   jumped?(): void;
   textObject(kind: "function" | "class" | "argument", around: boolean, at: Pos): Promise<TextRange | null>;
@@ -276,6 +278,7 @@ export class VimController implements VimHost {
   }
 
   jumped(from: number, to: number): void {
+    if (this.surface.tracksJumps === false) return;
     this.surface.jumped?.();
     vimApp(this.surface.scope)?.jumped(this.surface.file, from, to);
   }
