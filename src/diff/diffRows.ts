@@ -98,10 +98,12 @@ export function collapsedRegions(
     if (hiddenEnd < hiddenStart) continue;
     const full = hiddenEnd - hiddenStart + 1;
     const shown = expanded.get(gap);
-    const down = shown ? Math.min(Math.max(0, Math.floor(shown.down)), full) : 0;
-    const up = shown ? Math.min(Math.max(0, Math.floor(shown.up)), full - down) : 0;
-    hiddenStart += down;
-    hiddenEnd -= up;
+    // Expanding up shows the first lines, moving the separator down; expanding
+    // down shows the last lines, after it.
+    const up = shown ? Math.min(Math.max(0, Math.floor(shown.up)), full) : 0;
+    const down = shown ? Math.min(Math.max(0, Math.floor(shown.down)), full - up) : 0;
+    hiddenStart += up;
+    hiddenEnd -= down;
     if (hiddenEnd < hiddenStart) continue;
     const oldStart = side === "old" ? hiddenStart : keptOn(hunks, "new", hiddenStart);
     const oldEnd = side === "old" ? hiddenEnd : keptOn(hunks, "new", hiddenEnd);

@@ -53,17 +53,17 @@ test("a gap expanded wholly has no separator or fold; lines expanded from above 
 
   const down = new Map([[1, { up: 0, down: 10 }]]);
   expect(collapsedRegions(hunks, "new", 100, down)).toContainEqual(
-    { gap: 1, side: "new", start: 25, end: 46, count: 22, first: true, last: true, oldStart: 24, oldEnd: 45, newStart: 25, newEnd: 46 },
+    { gap: 1, side: "new", start: 15, end: 36, count: 22, first: true, last: true, oldStart: 14, oldEnd: 35, newStart: 15, newEnd: 36 },
   );
 
   const up = new Map([[1, { up: 5, down: 0 }]]);
   expect(collapsedRegions(hunks, "new", 100, up)).toContainEqual(
-    { gap: 1, side: "new", start: 15, end: 41, count: 27, first: true, last: true, oldStart: 14, oldEnd: 40, newStart: 15, newEnd: 41 },
+    { gap: 1, side: "new", start: 20, end: 46, count: 27, first: true, last: true, oldStart: 19, oldEnd: 45, newStart: 20, newEnd: 46 },
   );
 
   const both = new Map([[1, { up: 5, down: 10 }]]);
   expect(collapsedRegions(hunks, "new", 100, both)).toContainEqual(
-    { gap: 1, side: "new", start: 25, end: 41, count: 17, first: true, last: true, oldStart: 24, oldEnd: 40, newStart: 25, newEnd: 41 },
+    { gap: 1, side: "new", start: 20, end: 36, count: 17, first: true, last: true, oldStart: 19, oldEnd: 35, newStart: 20, newEnd: 36 },
   );
 
   // More than it hides shows all of it.
