@@ -23,13 +23,30 @@ type App = Awaited<ReturnType<typeof open>>;
 
 /** The folder's annotation scope, read from the worktree's `.git` file and refs (no native module in a test file on the host). */
 async function worktreeScope(folder: string): Promise<Scope> {
-  const pointer = (await fs.readFile(path.join(ROOT, ".git"), "utf8")).trim().replace(/^gitdir:\s*/, "");
+  const dot = path.join(ROOT, ".git");
+  const isDirectory = (await fs.stat(dot)).isDirectory();
+  const pointer = isDirectory ? dot : (await fs.readFile(dot, "utf8")).trim().replace(/^gitdir:\s*/, "");
   const gitDir = path.resolve(ROOT, pointer);
   const common = await fs
     .readFile(path.join(gitDir, "commondir"), "utf8")
     .then((text) => path.resolve(gitDir, text.trim()))
     .catch(() => gitDir);
   const head = (await fs.readFile(path.join(gitDir, "HEAD"), "utf8")).trim();
+  // A verifier may check the tree out detached; the app keeps one set per commit then.
+  if (!head.startsWith("ref:")) {
+    return {
+      state: "ok",
+      message: "",
+      kind: "repo",
+      repo: common,
+      folder,
+      root: ROOT,
+      branch: null,
+      detached: true,
+      commit: head,
+      short: head.slice(0, 8),
+    };
+  }
   const ref = head.replace(/^ref:\s*/, "");
   const commit = (await fs.readFile(path.join(common, ref), "utf8")).trim();
   return {
