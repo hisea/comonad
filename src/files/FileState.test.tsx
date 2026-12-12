@@ -57,8 +57,8 @@ const editor = (app: App) => app.value("id:code-editor") ?? "";
 
 /** Makes the open file editable and types `text` at its end. */
 async function edit(app: App, text: string) {
-  if (app.shows("text:Edit")) await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  if (app.shows("id:toggle-edit")) await app.press("id:toggle-edit");
+  await app.waitFor("label:Stop editing");
   await app.keyboard.press("mod+down");
   await app.type("id:code-editor", text);
 }
@@ -74,12 +74,12 @@ async function conflict(app: App, file: string) {
 
 test("in step, then unsaved, then a conflict, marked in the status line, the tree and the folder panel", async () => {
   const { app, dir, file } = await openNotes("state-marks");
-  expect(app.texts()).toContain("In step with the disk");
+  expect(app.accessibility("id:status:inStep")?.label).toBe("In step with the disk");
   expect(app.shows("id:pending-files")).toBe(false);
 
   await edit(app, "Mine.");
   await app.waitFor("id:status:unsaved");
-  expect(app.texts()).toContain("Unsaved changes");
+  expect(app.accessibility("id:status:unsaved")?.label).toBe("Unsaved changes");
   await app.waitFor("id:unsaved:notes.txt");
   await app.waitFor("id:pending:notes.txt");
   expect(app.shows("id:conflict-bar")).toBe(false);
@@ -87,7 +87,7 @@ test("in step, then unsaved, then a conflict, marked in the status line, the tre
   await fs.writeFile(file, THEIRS);
   // Within a second of the change on disk.
   await app.waitFor("id:status:conflict", { timeout: 1000 });
-  expect(app.texts()).toContain("Conflict: changed on disk while you edited");
+  expect(app.accessibility("id:status:conflict")?.label).toBe("Conflict: changed on disk while you edited");
   await app.waitFor("id:conflict:notes.txt");
   expect(app.shows("id:unsaved:notes.txt")).toBe(false);
   expect(app.accessibility("id:pending:notes.txt")?.label).toBe("Conflict: notes.txt");
@@ -174,7 +174,7 @@ test("a file deleted while edited is a conflict; Keep mine creates it again", as
 
   await fs.unlink(file);
   await app.waitFor("id:status:conflict", { timeout: 1000 });
-  expect(app.texts()).toContain("Conflict: deleted or renamed on disk while you edited");
+  expect(app.accessibility("id:status:conflict")?.label).toBe("Conflict: deleted or renamed on disk while you edited");
   expect(app.shows("text:Discard mine")).toBe(true);
 
   await app.press("id:keep-mine");
@@ -196,7 +196,7 @@ test("a file deleted while edited: Discard mine drops the edits, and it stays de
 
   await app.press("id:take-disk");
   await app.waitFor("id:status:changed");
-  expect(app.texts()).toContain("Deleted or renamed on disk: showing the last text read");
+  expect(app.accessibility("id:status:changed")?.label).toBe("Deleted or renamed on disk: showing the last text read");
   expect(editor(app)).toBe(NOTES);
   await expect(fs.stat(file)).rejects.toThrow();
   await removeCopy(dir);
@@ -227,7 +227,7 @@ test("a file recreated on disk while Keep mine's confirmation is open is not wri
   expect(await fs.readFile(file, "utf8")).toBe(THEIRS);
   // Still in conflict, now with the new file, and the edit stays.
   await app.waitFor("id:status:conflict");
-  expect(app.texts()).toContain("Conflict: changed on disk while you edited");
+  expect(app.accessibility("id:status:conflict")?.label).toBe("Conflict: changed on disk while you edited");
   expect(editor(app)).toBe(NOTES + "Mine.");
   await removeCopy(dir);
 });
@@ -301,7 +301,7 @@ test("changed on disk without edits: reloaded, then in step again", async () => 
   const { app, dir, file } = await openNotes("state-reload");
   await fs.writeFile(file, THEIRS);
   await app.waitFor("id:status:changed", { timeout: 1000 });
-  expect(app.texts()).toContain("Changed on disk: reloaded");
+  expect(app.accessibility("id:status:changed")?.label).toBe("Changed on disk: reloaded");
   expect(editor(app)).toBe(THEIRS);
   expect(app.shows("id:conflict-bar")).toBe(false);
   await app.waitFor("id:status:inStep", { timeout: 5000 });

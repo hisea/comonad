@@ -415,7 +415,7 @@ test("closing Settings with another file unsaved leaves it unsaved", async () =>
     await app.press("text:Zeta.toml");
     await app.waitFor("id:code-editor");
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitFor("label:Stop editing");
     await app.keyboard.press("mod+down");
     await app.type("id:code-editor", "x");
     await app.waitFor("id:status:unsaved");
@@ -453,7 +453,7 @@ test("Open settings.json then edit and save reloads settings", async () => {
     expect(app.value("id:code-editor")).toContain('"appearance": "system"');
 
     await app.press("id:toggle-edit");
-    await app.waitFor("text:Editing");
+    await app.waitFor("label:Stop editing");
     await app.keyboard.press("mod+down");
     await app.type("id:code-editor", "\n{");
     await app.keyboard.press("mod+s");

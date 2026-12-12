@@ -40,6 +40,8 @@ import type { Git } from "./git";
 import { markdownBlocks } from "../markdown/mdBlocks";
 import { ImageDiff } from "../images/ImageDiff";
 import { isImage } from "../images/image";
+import { IconButton } from "../app/IconButton";
+import type { IconName } from "../app/iconNames";
 
 /** The keys that go through the changes of the diff, and through the changed files. */
 export const DIFF_KEYS = {
@@ -51,17 +53,16 @@ export const DIFF_KEYS = {
 
 type Texts = Extract<DiffContent, { kind: "texts" }>;
 
-function ToolButton(props: { testID: string; label: string; text: string; onPress: () => void; on?: boolean; disabled?: boolean }) {
+function ToolButton(props: { testID: string; label: string; icon: IconName; onPress: () => void; on?: boolean; disabled?: boolean }) {
   return (
-    <Button
+    <IconButton
       testID={props.testID}
-      accessibilityLabel={props.label}
+      name={props.icon}
+      label={props.label}
       disabled={props.disabled}
+      pressed={props.on}
       onPress={props.onPress}
-      class={`rounded-sm px-2 py-0.5 hover:bg-accent ${props.on ? "bg-accent" : ""} ${props.disabled ? "opacity-50" : ""}`}
-    >
-      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{props.text}</Text>
-    </Button>
+    />
   );
 }
 
@@ -669,22 +670,22 @@ export function DiffPane(props: {
             )}
           </If>
         </View>
-        <ToolButton testID="file-previous" label="Previous file" text="◂ File" disabled={props.file.index <= 0} onPress={() => props.onFile(-1)} />
+        <ToolButton testID="file-previous" label="Previous file" icon="chevron-left" disabled={props.file.index <= 0} onPress={() => props.onFile(-1)} />
         <Text testID="file-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {`${props.file.index + 1} / ${props.file.count}`}
         </Text>
         <ToolButton
           testID="file-next"
           label="Next file"
-          text="File ▸"
+          icon="chevron-right"
           disabled={props.file.index >= props.file.count - 1}
           onPress={() => props.onFile(1)}
         />
       </View>
       <View class="flex-row items-center gap-2 border-b border-border px-3 py-1">
         <If when={!rendered()}>
-          <ToolButton testID="change-previous" label="Previous change" text="↑" onPress={() => void step(-1)} />
-          <ToolButton testID="change-next" label="Next change" text="↓" onPress={() => void step(1)} />
+          <ToolButton testID="change-previous" label="Previous change" icon="arrow-up" onPress={() => void step(-1)} />
+          <ToolButton testID="change-next" label="Next change" icon="arrow-down" onPress={() => void step(1)} />
           <Text testID="change-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
             {changeLabel()}
           </Text>
@@ -694,7 +695,7 @@ export function DiffPane(props: {
           <ToolButton
             testID="diff-rendered"
             label={rendered() ? "Show the diff" : "Show rendered"}
-            text="Rendered"
+            icon="book-open"
             on={rendered()}
             onPress={() => {
               if (!rendered() && find.open()) find.close();
@@ -706,13 +707,13 @@ export function DiffPane(props: {
           <ToolButton
             testID="diff-layout"
             label={layout() === "unified" ? "Show side by side" : "Show unified"}
-            text="Side by side"
+            icon="columns-2"
             on={layout() === "split"}
             onPress={() => layout.update((l) => (l === "unified" ? "split" : "unified"))}
           />
         </If>
         <If when={canOpen}>
-          <ToolButton testID="diff-open" label="Open in the code view at this line" text="Open in code" onPress={() => void openAt()} />
+          <ToolButton testID="diff-open" label="Open in the code view at this line" icon="external-link" onPress={() => void openAt()} />
         </If>
       </View>
       <If when={find.open()}>

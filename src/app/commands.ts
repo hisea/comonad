@@ -38,6 +38,10 @@ export interface AppCommand {
   category: string;
   /** The keystroke that runs it, as keymap names it; none for a command with no shortcut. */
   key?: string | null;
+  /** The key as the palette and tooltips show it, when it is more than `key` (a chord such as `⌘K Z`). */
+  displayKey?: string | null;
+  /** The window a command belongs to, for a command each window registers in its own layout (focus mode). */
+  windowId?: string;
   /** More words the palette's fuzzy query matches too. */
   keywords?: readonly string[];
   /** Kept out of the palette (a legacy alias still bound and listed in Settings). */
@@ -83,7 +87,7 @@ export class CommandRegistry {
   /**
    * The commands `scope` has, each id once: the last registration of an id
    * wins, so a view that mounts over another replaces its commands. Commands
-   * registered without a scope belong to every window.
+   * registered without a window belong to every window.
    */
   unique(scope: CommandScope = MAIN_SCOPE): AppCommand[] {
     const byId = new Map<string, AppCommand>();
@@ -110,10 +114,10 @@ export class CommandRegistry {
     return this.recent();
   }
 
-  /** Adds commands to `scope`, and returns a function that removes them again. */
-  register(commands: readonly AppCommand[], scope: CommandScope = MAIN_SCOPE): () => void {
+  /** Adds commands to `scope` (or to each command's own window), and returns a function that removes them again. */
+  register(commands: readonly AppCommand[], scope?: CommandScope): () => void {
     if (commands.length === 0) return () => {};
-    const added = commands.map((command) => ({ command, scope }));
+    const added = commands.map((command) => ({ command, scope: scope !== undefined ? scope : (command.windowId ?? null) }));
     this.entries.update((current) => [...current, ...added]);
     const set = new Set(added);
     return () => this.entries.update((current) => current.filter((entry) => !set.has(entry)));

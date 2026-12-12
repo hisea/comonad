@@ -5,6 +5,7 @@
 
 import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { IconButton } from "../app/IconButton";
 import { absoluteIn } from "../annotations/paths";
 import type { Git } from "../diff/git";
 import { codeInputStyle } from "../app/fonts";
@@ -246,16 +247,9 @@ export function SearchPanel(props: {
 
   return (
     <View testID="search-files-panel" class="flex-1">
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+      <View testID="search-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Search in Files</Text>
-        <Button
-          testID="search-files-close"
-          accessibilityLabel="Close search"
-          onPress={props.onClose}
-          class="rounded-sm px-2 py-0.5 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">×</Text>
-        </Button>
+        <IconButton testID="search-files-close" name="x" label="Close search" onPress={props.onClose} />
       </View>
       <View class="border-b border-border px-3 py-1.5">
         <Input

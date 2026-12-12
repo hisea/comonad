@@ -119,7 +119,8 @@ test("annotations made in the diff go to the store: the code view, the panel and
   await app.keyboard.press("mod+alt+i");
   await write(app, "    done();");
   await app.waitFor("text:    done();");
-  await app.waitUntil(() => app.texts().includes("Annotations · 3"));
+  await app.waitUntil(() => app.shows("id:toggle-annotations-badge"));
+  expect(app.texts()).toContain("3");
 
   // The code view has them where they belong in the file: the removed code with its quote, before line 8
   // (the comment on line 8 is listed first).
@@ -199,6 +200,7 @@ test("the + beside a hovered line starts a comment on it", async () => {
   await app.waitFor("text:A borrowed name would do.");
   expect(top(app, "text:A borrowed name would do.")).toBeGreaterThan(top(app, "text:fn greet(name: &str) -> String {"));
   expect(top(app, "text:A borrowed name would do.")).toBeLessThan(top(app, 'text:    format!("Hello, {name}!")'));
-  await app.waitUntil(() => app.texts().includes("Annotations · 1"));
+  await app.waitUntil(() => app.shows("id:toggle-annotations-badge"));
+  expect(app.texts()).toContain("1");
   await removeCopy(dir);
 });

@@ -3,7 +3,7 @@
 // usable, and nothing on disk changes.
 
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { IconButton } from "../app/IconButton";
 
 /** The branch view's banner. */
 export function BranchBanner(props: {
@@ -32,40 +32,36 @@ export function BranchBanner(props: {
         <Text testID="branch-moved" class="text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300">
           {`${props.movedBy} new ${props.movedBy === 1 ? "commit" : "commits"} since you opened it.`}
         </Text>
-        <Button
+        <IconButton
           testID="branch-refresh"
-          accessibilityLabel="Refresh the branch"
+          name="refresh-cw"
+          label="Refresh the branch"
           onPress={props.onRefresh}
-          class="rounded-sm border border-slate-400/60 px-2 py-0.5 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Refresh</Text>
-        </Button>
+        />
       </If>
       <View class="flex-1" />
-      <Button
+      <IconButton
         testID="branch-compare"
-        accessibilityLabel={`Compare with ${props.base}`}
+        name="git-compare"
+        label={`Compare with ${props.base}`}
         onPress={props.onCompare}
-        class="rounded-sm px-2 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{`Compare with ${props.base}`}</Text>
-      </Button>
-      <Button
+      />
+      <IconButton
         testID="branch-checkout"
-        accessibilityLabel="Checkout"
+        name="git-branch"
+        label="Checkout"
+        tooltip="Checkout…"
         onPress={props.onCheckout}
-        class="rounded-sm px-2 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Checkout…</Text>
-      </Button>
-      <Button
+      />
+      <IconButton
         testID="branch-back"
-        accessibilityLabel="Back to working tree"
+        name="arrow-left"
+        label="Back to working tree"
+        shortcutLabel="Esc"
+        tone="accent"
+        class="bg-accent"
         onPress={props.onBack}
-        class="rounded-sm bg-slate-600 px-2 py-0.5 active:bg-slate-700 dark:bg-slate-500"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-white">Back to working tree{"  "}Esc</Text>
-      </Button>
+      />
     </View>
   );
 }

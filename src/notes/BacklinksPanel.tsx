@@ -128,7 +128,7 @@ export function BacklinksPanel(props: {
   };
   return (
     <View testID="backlinks-panel" class="flex-1">
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+      <View testID="backlinks-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Backlinks</Text>
         <If when={note() && props.state.count() > 0}>
           <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">

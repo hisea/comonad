@@ -4,6 +4,8 @@
 
 import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { Icon } from "../app/Icon";
+import { IconButton } from "../app/IconButton";
 import type { AgentConfig } from "./connect";
 import { COPY_HINT } from "./copy";
 import { anchor, anchorAll } from "./anchor";
@@ -526,14 +528,7 @@ function ConnectAgent(props: { config: AgentConfig }) {
         <Text testID="agent-config-snippet" class="font-mono text-(length:--text-xs) leading-[1.3333] text-foreground">{props.config.snippet.trimEnd()}</Text>
       </View>
       <View class="flex-row items-center gap-2">
-        <Button
-          testID="copy-agent-config"
-          accessibilityLabel="Copy the MCP configuration"
-          onPress={() => void copy()}
-          class="rounded-sm bg-primary px-2 py-1 active:bg-primary/90"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Copy</Text>
-        </Button>
+        <IconButton testID="copy-agent-config" name="copy" label="Copy the MCP configuration" onPress={() => void copy()} />
         <If when={copied()}>{(text) => <Text testID="agent-config-copied" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{text()}</Text>}</If>
       </View>
     </View>
@@ -570,7 +565,7 @@ export function AnnotationsPanel(props: {
   });
   return (
     <View testID="annotations-panel" class="flex-1">
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+      <View testID="annotations-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Annotations</Text>
         <Text testID="pending-count" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${pending()} pending`}</Text>
         <Button
@@ -654,6 +649,7 @@ export function AnnotationsPanel(props: {
           onPress={props.onCopy}
           class="flex-row items-center gap-1.5 rounded-sm bg-primary px-2 py-1 active:bg-primary/90 disabled:opacity-50"
         >
+          <Icon name="clipboard-copy" tone="on-primary" size={14} />
           <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground">Copy for agent</Text>
           <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-foreground/70">{COPY_HINT}</Text>
         </Button>
@@ -662,16 +658,15 @@ export function AnnotationsPanel(props: {
             No pending annotations to copy
           </Text>
         </If>
+        <View class="flex-1" />
+        <IconButton
+          testID="connect-agent"
+          name="plug"
+          label={props.showConnect ? "Hide how to connect an agent" : "Connect an agent"}
+          pressed={props.showConnect}
+          onPress={() => props.onShowConnect(!props.showConnect)}
+        />
       </View>
-      <Button
-        testID="connect-agent"
-        accessibilityLabel={props.showConnect ? "Hide how to connect an agent" : "Connect an agent"}
-        onPress={() => props.onShowConnect(!props.showConnect)}
-        class="flex-row items-center gap-1.5 border-b border-border px-3 py-1 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.showConnect ? "▾" : "▸"}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Connect an agent</Text>
-      </Button>
       <If when={props.showConnect}>
         <ConnectAgent config={props.agent} />
       </If>

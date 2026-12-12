@@ -207,11 +207,11 @@ test("choosing a worktree switches the window in place, and Back returns", async
   await app.press("id:location-pill");
   await app.waitFor(`id:location-worktree:${agent}`);
   await app.press(`id:location-worktree:${agent}`);
-  await app.waitUntil(() => app.texts().some((t) => t.includes(agent)));
+  await app.waitUntil(() => app.texts().includes(path.basename(agent)));
   // The same relative path exists in the other worktree: the file stays open.
   await app.waitUntil(() => app.value("id:code-editor") === "one\n");
   await app.keyboard.press("ctrl+minus");
-  await app.waitUntil(() => app.texts().some((t) => t.includes(root) && !t.includes(agent)), { timeout: 5000 });
+  await app.waitUntil(() => app.texts().includes(path.basename(root)), { timeout: 5000 });
   await cleanup(root, agent);
 });
 
@@ -277,7 +277,7 @@ test("a branch checked out in another worktree offers to switch there", async ()
   await app.waitUntil(() => redirect !== null);
   expect(redirect!.buttons).toContain("Open in new window");
   expect(redirect!.title).toContain(agent);
-  await app.waitUntil(() => app.texts().some((t) => t.includes(agent)), { timeout: 5000 });
+  await app.waitUntil(() => app.texts().includes(path.basename(agent)), { timeout: 5000 });
   await cleanup(root, agent);
 });
 

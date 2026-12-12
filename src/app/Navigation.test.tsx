@@ -52,8 +52,8 @@ async function openFile(app: App, name: string): Promise<void> {
 
 /** Makes the open file editable and types `text` at its end. */
 async function edit(app: App, text: string): Promise<void> {
-  if (app.shows("text:Edit")) await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  if (app.shows("id:toggle-edit")) await app.press("id:toggle-edit");
+  await app.waitFor("label:Stop editing");
   await app.keyboard.press("mod+down");
   await app.type("id:code-editor", text);
 }
@@ -195,7 +195,7 @@ test("a jump of more than 20 lines goes into the history, and back restores the 
   const app = await start(dir, data);
   await openFile(app, "long.txt");
   await app.press("id:toggle-edit");
-  await app.waitFor("text:Editing");
+  await app.waitFor("label:Stop editing");
   await app.keyboard.press("mod+up");
   // To the end: a jump the history keeps.
   await app.keyboard.press("mod+down");
@@ -268,12 +268,12 @@ test("several files with unsaved changes: the header counts them, quitting asks 
   const app = await start(dir, data);
   await openFile(app, "notes.txt");
   await edit(app, "One.");
-  await app.waitFor("text:1 unsaved");
+  await app.waitFor("label:1 file with unsaved changes");
 
   await app.press("text:Zeta.toml");
   await app.waitUntil(() => editor(app).includes("zeta"));
   await edit(app, "Two.");
-  await app.waitFor("text:2 unsaved");
+  await app.waitFor("label:2 files with unsaved changes");
   expect(app.dialogs()).toEqual([]);
   await app.waitFor("id:pending:notes.txt");
   await app.waitFor("id:pending:Zeta.toml");

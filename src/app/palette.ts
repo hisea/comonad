@@ -9,18 +9,21 @@ export type PaletteMode = "files" | "commands" | "themes" | "line";
 export interface PaletteRequest {
   mode: PaletteMode;
   n: number;
+  /** The window it belongs to: only that window draws it. */
+  windowId: string;
 }
 
 const request = signal<PaletteRequest | null>(null);
 
-/** What the palette is showing, or null while it is closed. */
-export function paletteRequest(): PaletteRequest | null {
-  return request();
+/** What the palette is showing in `windowId`, or null while it is closed there. */
+export function paletteRequest(windowId = "main"): PaletteRequest | null {
+  const current = request();
+  return current?.windowId === windowId ? current : null;
 }
 
-/** Opens the palette in `mode`, or resets it to `mode` when it is already open. */
-export function openPalette(mode: PaletteMode): void {
-  request.set({ mode, n: (request()?.n ?? 0) + 1 });
+/** Opens the palette in `mode` in `windowId`, or resets it to `mode` when it is already open there. */
+export function openPalette(mode: PaletteMode, windowId = "main"): void {
+  request.set({ mode, windowId, n: (request()?.n ?? 0) + 1 });
 }
 
 /** Closes the palette. */
