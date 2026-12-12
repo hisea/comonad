@@ -229,3 +229,107 @@ opens the window and waits for the file tree, with a 700 ms budget on this
 machine (about 175 ms headless). It also holds the sidebar and tree widths and
 the folder's sidebar view, and checks that focus mode hides the chrome without
 re-reading anything.
+
+## Scrolling
+
+The target is 120 Hz: a p95 frame gap of at most 8.6 ms and at most 1% of
+frames late, in every scrolled view.
+
+### How to measure
+
+```sh
+bun scripts/scroll-bench/run.ts --check            # package, measure all views in both themes, fail over budget
+bun scripts/scroll-bench/run.ts --views ts,tree --themes dark --runs 3
+bun scripts/scroll-bench/run.ts --app <Comonad.app> # measure another build, to compare
+```
+
+It needs macOS and a display (it exits with "skipped" elsewhere, so headless runs
+are not affected). It is a script rather than an `nsh test`, because a test can
+neither send trackpad events nor read the packaged app's frames. Results,
+screenshots from the window server and, with `--sample`, a `sample` profile of
+each scroll go to `--out`.
+
+- `run.ts` packages the release app, generates the fixtures at scale
+  (`fixtures.ts`) and launches the app once per view and theme with its own
+  `HOME`, so your settings and history are neither read nor written.
+- `probe.m` is injected with `DYLD_INSERT_LIBRARIES` (the package is ad-hoc
+  signed, so no Accessibility permission is involved). It posts CGEvent scroll
+  events to the app: four flicks, each a finger gesture and then momentum, at
+  120 events a second. Events need a real timestamp, or nsh sees no release
+  velocity and never coasts. nsh coasts with its own physics and ignores the
+  system's momentum events.
+- A frame gap is the time between `CADisplayLink` callbacks on the main thread;
+  a gap over 1.5 refreshes is late. "Turn" is one main run loop turn, and "main
+  CPU" is the main thread's CPU time over the whole scroll, which a busy machine
+  stretches far less than wall-clock times.
+- `control.m`, a plain empty scroll view, is the known-smooth case. If it is
+  late, the machine is the limit.
+- Budgets are in `budgets.json`, with their headroom. Run `--check` on a quiet
+  machine: with other builds running (load average 16 and up) the same build
+  measured anywhere from 0% to 78% late.
+
+### What these numbers do and do not cover
+
+Measured 2026-12-12 on a Mac mini M4, a 120 Hz display at 2x, load average about
+3, one run per view. **The screen was locked.** The probe tells the app it is in
+front (key, active, visible), and the app draws and commits as usual, but
+nothing was composited on glass: a frame lost in the window server or the GPU
+does not show here. Run it again on an unlocked screen before relying on it for
+that. 1x was not measured: there is no 1x display on this machine.
+
+Scrolled: 26,000-line TypeScript and Rust files (giallo and folding on), the
+TypeScript file with 50 annotations and their blocks, a 5,000-line Markdown note
+rendered and in the source and preview split, unified and side-by-side diffs of
+a 5,000-line file with 200 hunks, a tree of 20,000 files in one folder, Quick
+Open over 100,000 paths (it lists the top 50) and the Changes sidebar with 500
+files.
+
+### Results
+
+Frame gaps in ms. "Before" is the build without the two diff fixes below.
+
+| View | Theme | Before p50 / p95 / max / late | After p50 / p95 / max / late | Main CPU ms, before → after | Change |
+| --- | --- | --- | --- | --- | --- |
+| control | none | 8.3 / 8.3 / 16.7 / 0.18% | 8.3 / 8.3 / 8.4 / 0.00% | 277 → 266 | none |
+| ts | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 399 → 385 | none |
+| ts | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 387 → 383 | none |
+| rust | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 16.7 / 0.18% | 381 → 411 | none |
+| rust | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 425 → 414 | none |
+| annotated | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 25.0 / 0.53% | 373 → 422 | none |
+| annotated | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.18% | 380 → 408 | none |
+| markdown | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 329 → 351 | none |
+| markdown | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 324 → 353 | none |
+| markdown-split | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 16.7 / 0.18% | 456 → 451 | none |
+| markdown-split | Night dark | 8.3 / 8.3 / 25.0 / 0.53% | 8.3 / 8.3 / 16.7 / 0.70% | 476 → 418 | none |
+| diff-unified | Paper light | 8.3 / 8.3 / 16.7 / 0.88% | 8.3 / 8.3 / 8.4 / 0.00% | 926 → 665 | gutter numbers kept by key |
+| diff-unified | Night dark | 8.3 / 8.3 / 16.7 / 1.60% | 8.3 / 8.3 / 8.4 / 0.00% | 878 → 701 | gutter numbers kept by key |
+| diff-side-by-side | Paper light | 8.3 / 8.3 / 16.7 / 1.60% | 8.3 / 8.3 / 16.7 / 0.35% | 1055 → 819 | gutter keyed; panes no longer swap offsets |
+| diff-side-by-side | Night dark | 8.3 / 18.0 / 33.3 / 12.60% | 8.3 / 8.3 / 16.7 / 0.35% | 1858 → 851 | gutter keyed; panes no longer swap offsets |
+| tree | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 690 → 757 | none |
+| tree | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 744 → 782 | none |
+| quick-open | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 355 → 433 | none |
+| quick-open | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 380 → 441 | none |
+| changes | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.53% | 778 → 809 | none |
+| changes | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.17% | 801 → 860 | none |
+
+The diff numbers depend heavily on load, because the faults cost main-thread
+time. With other builds running, the unfixed side-by-side diff reached 33-86%
+late with a p95 of 17-75 ms, and the unfixed unified diff 21-23% late.
+
+### What was wrong
+
+- **Diff gutter.** Its line numbers were new objects every four lines of scroll,
+  and `Each` keeps rows by identity, so all visible numbers were made again.
+  Keyed by line, only the numbers that come into view are made: main-thread CPU
+  for a unified diff's scroll fell by a fifth to a half.
+- **Side-by-side diff.** A late report from the following pane could be taken as
+  the reader's, pulling the leading pane back, which moved the follower again:
+  the panes then swapped two offsets for good, with nobody scrolling. The pane
+  the reader scrolls now keeps the lead for 150 ms (`src/diff/scrollEcho.ts`).
+
+No frame-time fault was traced to nsh itself, so there is no upstream report.
+
+The 20-25 fps reading of the diff's `nsh test --fps` run above is not comparable:
+the test agent drove that scroll, at its own pace and not as a trackpad does (see
+`docs/nsh-spike-report.md`). The same view driven by trackpad events is in the
+table.

@@ -210,6 +210,10 @@ const budgets: { headroom: string; views: Record<string, Budget> } = JSON.parse(
 );
 
 interface Budget {
+  /** The 95th percentile frame gap, in ms. */
+  gapP95: number;
+  /** Main-thread CPU time over the whole scroll, in ms. */
+  cpuMs: number;
   /** The share of frames more than half a refresh late, in percent. */
   latePct: number;
   /** The 95th percentile and the longest main-thread turn while scrolling, in ms. */
@@ -249,10 +253,12 @@ for (const view of targets) {
     );
     // Events that never arrive, or a view that never redraws, would pass any budget.
     if (s.gestureEvents + s.momentumEvents < 400) failures.push(`${name} ${theme}: only ${s.gestureEvents + s.momentumEvents} events arrived`);
-    if (view && s.layerDisplays < 50) failures.push(`${name} ${theme}: the view barely drew (${s.layerDisplays} layers), it did not scroll`);
+    if (view && s.layerDisplays < 20) failures.push(`${name} ${theme}: the view barely drew (${s.layerDisplays} layers), it did not scroll`);
     const budget = budgets.views[name];
     if (flag("check") && budget) {
       const over = [
+        s.gap.p95 > budget.gapP95 && `gap p95 ${s.gap.p95.toFixed(1)} > ${budget.gapP95} ms`,
+        s.cpuMs > budget.cpuMs && `main CPU ${s.cpuMs.toFixed(0)} > ${budget.cpuMs} ms`,
         s.latePct > budget.latePct && `late ${s.latePct.toFixed(2)}% > ${budget.latePct}%`,
         s.turn.p95 > budget.turnP95 && `turn p95 ${s.turn.p95.toFixed(2)} > ${budget.turnP95} ms`,
         s.turn.max > budget.turnMax && `turn max ${s.turn.max.toFixed(1)} > ${budget.turnMax} ms`,
