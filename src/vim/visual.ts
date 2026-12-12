@@ -96,7 +96,8 @@ function insertAtSides(vim: Vim, append: boolean, change: Change): void {
       let text = vim.buffer.line(line);
       const width = virtualColumn(text, text.length, tab);
       if (!append) {
-        if (width < from || (width === from && from > 0)) continue;
+        // A line that does not reach into the block is left alone.
+        if (width <= from) continue;
         heads.push(pos(line, columnAt(text, from, tab)));
         continue;
       }
@@ -159,6 +160,8 @@ async function runOperator(vim: Vim, op: Operator, register: string, change: () 
   }
   vim.mode = "normal";
   await operate(vim, op, ranges, register, levels);
+  // A block is left at its top left corner.
+  if (block && ranges.length) vim.setCursors([ranges[0].start]);
   if (op === "c") vim.startInsert({ change: { ...change(), visual: shape }, opened: linewise });
   else if (op !== "y") vim.lastChange = { ...change(), visual: shape };
 }
