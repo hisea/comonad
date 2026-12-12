@@ -496,8 +496,10 @@ test("the explorer keys do nothing when another view has the focus", async () =>
     // Back in the tree, the keys work again.
     await app.keyboard.press("escape");
     await app.waitFor("id:settings-view", { state: "gone" });
+    // Another row, then back: selecting a row gives the tree the keys again.
+    await app.press("id:tree-row:Zeta.toml");
     await app.press("id:tree-row:notes.txt");
-    await app.wait(50);
+    await app.waitUntil(() => app.accessibility("role:treeitem[notes.txt]")?.selected === true);
     await app.keyboard.press("enter");
     await app.waitFor("id:tree-name-input");
   } finally {
