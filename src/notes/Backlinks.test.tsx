@@ -109,7 +109,7 @@ test("a backlink excerpt with a long unbroken token stays inside a narrow sideba
     await app.waitUntil(() => Math.abs(app.layout("id:sidebar-pane")!.width - 220) < 2);
     const pane = app.layout("id:sidebar-pane")!;
     const row = app.layout("id:backlink:LongToken.md:0:0")!;
-    const text = app.layout("id:backlink-text:LongToken.md:0")!;
+    const text = app.layout("id:backlink-text:LongToken.md:0:0")!;
     expect(row.x).toBeGreaterThanOrEqual(pane.x);
     expect(row.x + row.width).toBeLessThanOrEqual(pane.x + pane.width + 0.5);
     expect(text.x + text.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
