@@ -6,7 +6,7 @@
 // two editors, fillers keeping their rows aligned. Both layouts number their
 // real lines in a gutter the view draws, old and new in unified.
 
-import { cleanup, colorScheme, computed, effect, type JSX, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
 import {
   Button,
   type DiffAnnotation,
@@ -33,6 +33,17 @@ import {
   type HighlightSession,
 } from "../code/highlight";
 import { lineFate, unifiedReveal } from "./diffAnnotations";
+import {
+  blockAt,
+  buildRowTable,
+  type DiffRow,
+  type DiffRowTable,
+  keptOldLine,
+  plainBlock,
+  removedRows,
+  type RowBlock,
+  visibleRows,
+} from "./diffLayout";
 import { type CollapsedRegion, collapsedRegions, type ExpandedGaps } from "./diffRows";
 import { type DiffWord, diffTexts, type NativeDiff } from "./nativeDiff";
 
@@ -228,12 +239,6 @@ function otherLine(hunks: readonly DiffHunk[], side: DiffSide, line: number): nu
   return side === "new" ? h.oldStart : h.newStart;
 }
 
-/** Where a block fills rows before `start` in a text of `lines` lines. */
-function blockAt(start: number, lines: number): Pick<EditorBlock, "line" | "placement"> {
-  if (start < lines) return { line: Math.max(0, start), placement: "above" };
-  return { line: Math.max(0, lines - 1), placement: "below" };
-}
-
 /** One removed line in the unified view, with the words the change touched. */
 function RemovedLine(props: {
   line: number;
@@ -395,8 +400,7 @@ function DiffTextEditor(props: {
   folds: () => EditorFoldRange[];
   blocks: () => EditorBlock[];
   renderBlock: (block: EditorBlock) => JSX.Element;
-  hiddenNumbers?: boolean;
-  gutterWidth?: number;
+  contentPaddingLeft: number;
   onEditor: (editor: EditorRef) => void;
   onPress: (side: DiffSide, line: number) => void;
   onHover: (side: DiffSide, line: number, y: number) => void;
@@ -446,14 +450,14 @@ function DiffTextEditor(props: {
         language={props.file}
         highlighting={highlight.tooLarge()}
         readOnly
-        lineNumbers
-        gutterDecorationsWidth={props.gutterWidth}
-        classes={props.hiddenNumbers ? { lineNumber: "opacity-0" } : undefined}
+        lineNumbers={false}
+        softWrap={false}
         fontFamily={props.fontFamily}
         fontSize={props.fontSize}
         lineHeight={props.lineHeight}
         styles={{
           content: {
+            paddingLeft: props.contentPaddingLeft,
             fontFeatureSettings: props.fontFeatures,
             ...(highlight.textColor() ? { color: highlight.textColor()! } : {}),
           },
@@ -497,32 +501,181 @@ export interface DiffTextRef {
   revealLine(side: DiffSide, line: number): void;
 }
 
-/** `line` of the new text as the same line of the old text, or null when the change added or replaced it. */
-function keptOldLine(hunks: readonly DiffHunk[], line: number): number | null {
-  const fate = lineFate(hunks, "new", line);
-  return fate.kind === "kept" ? fate.line : null;
+/** How wide the drawn gutter is: one number column, or old and new in unified. */
+interface GutterGeometry {
+  edge: number;
+  column: number;
+  oldRight: number;
+  newRight: number;
+  unifiedWidth: number;
+  singleWidth: number;
 }
 
-/** A line number the view draws in the gutter. */
-interface OverlayNumber {
+/** One number the gutter draws. */
+interface GutterNumber {
   key: string;
-  side: DiffSide;
-  line: number;
+  testID: string;
+  label: string;
   number: number;
-  y: number;
-  removed: boolean;
+  left: number;
+  top: number;
+  width: number;
 }
 
-/** A collapsed region's separator row, at its first line's y. */
-interface OverlaySeparator extends CollapsedRegion {
-  key: string;
-  y: number;
+/**
+ * The drawn numbers of one side, virtualized from its row table: only the rows
+ * near the viewport are made, and the whole column moves by the scroll offset
+ * on the frame the scroll reports. Nothing here measures.
+ */
+function DiffGutter(props: {
+  rows: () => DiffRowTable;
+  scroll: () => number;
+  viewport: () => number;
+  origin: () => number;
+  geometry: () => GutterGeometry;
+  columns: "both" | "single";
+  lineHeight: number;
+  fontFamily: string | null;
+  fontSize: number;
+  fontFeatures: string;
+}) {
+  const cells = computed<GutterNumber[]>(() => {
+    const g = props.geometry();
+    const table = props.rows();
+    const top = props.scroll();
+    const visible = visibleRows(table, top, top + props.viewport(), props.lineHeight * 2);
+    const out: GutterNumber[] = [];
+    for (const row of visible) {
+      if (row.kind === "separator") continue;
+      if (row.oldNumber !== null) {
+        out.push({
+          key: `old:${row.removed ? "removed:" : ""}${row.line}`,
+          testID: `diff-number:${row.removed ? "removed:" : ""}old:${row.line}`,
+          label: `Old line ${row.oldNumber}`,
+          number: row.oldNumber,
+          left: g.edge,
+          top: row.top,
+          width: g.column,
+        });
+      }
+      if (row.newNumber !== null) {
+        out.push({
+          key: `new:${row.line}`,
+          testID: `diff-number:new:${row.line}`,
+          label: `New line ${row.newNumber}`,
+          number: row.newNumber,
+          left: props.columns === "both" ? g.edge + g.column : g.edge,
+          top: row.top,
+          width: g.column,
+        });
+      }
+    }
+    return out;
+  });
+  return (
+    <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+      <View class="absolute inset-0">
+        <Each of={cells()}>
+          {(n) => (
+            <View
+              class="absolute"
+              style={{
+                left: n().left,
+                top: props.origin() + n().top - props.scroll(),
+                width: n().width,
+                height: props.lineHeight,
+              }}
+            >
+              <Text
+                testID={n().testID}
+                accessibilityLabel={n().label}
+                class="w-full pr-2 text-right text-muted-foreground"
+                style={{
+                  fontFamily: props.fontFamily ?? undefined,
+                  fontSize: props.fontSize,
+                  lineHeight: props.lineHeight,
+                  fontFeatureSettings: props.fontFeatures,
+                }}
+              >
+                {String(n().number)}
+              </Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
 }
 
 /** A separator row's text: how many unchanged lines it hides, and their new numbers. */
 function separatorText(region: CollapsedRegion): string {
   const lines = region.count === 1 ? "line" : "lines";
   return `⋯ ${region.count} unchanged ${lines} (${region.newStart + 1}–${region.newEnd + 1})`;
+}
+
+/**
+ * The collapsed regions, virtualized from the new side's row table and drawn
+ * full width over the row that carries them.
+ */
+function DiffSeparators(props: {
+  rows: () => DiffRowTable;
+  scroll: () => number;
+  viewport: () => number;
+  origin: () => number;
+  lineHeight: number;
+  onExpand: (gap: number, direction: "up" | "down" | "all") => void;
+}) {
+  const shown = computed(() => {
+    const table = props.rows();
+    const top = props.scroll();
+    return visibleRows(table, top, top + props.viewport(), props.lineHeight * 2).filter(
+      (row): row is DiffRow & { region: CollapsedRegion } => row.kind === "separator" && row.region !== undefined,
+    );
+  });
+  return (
+    <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+      <View class="absolute inset-0">
+        <Each of={shown()}>
+          {(s) => (
+            <View
+              testID={`diff-separator:${s().region.gap}`}
+              class="absolute left-0 right-0 flex-row items-center gap-2 border-y border-border bg-muted px-3"
+              style={{ top: props.origin() + s().top - props.scroll(), height: props.lineHeight }}
+            >
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{separatorText(s().region)}</Text>
+              <View class="flex-1" />
+              <View class="flex-row items-center gap-1" style={{ pointerEvents: "auto" }}>
+                <Button
+                  testID={`diff-expand-up:${s().region.gap}`}
+                  accessibilityLabel="Expand up 20 lines"
+                  onPress={() => props.onExpand(s().region.gap, "up")}
+                  class="rounded-sm px-1.5 hover:bg-accent"
+                >
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↑ 20</Text>
+                </Button>
+                <Button
+                  testID={`diff-expand-down:${s().region.gap}`}
+                  accessibilityLabel="Expand down 20 lines"
+                  onPress={() => props.onExpand(s().region.gap, "down")}
+                  class="rounded-sm px-1.5 hover:bg-accent"
+                >
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↓ 20</Text>
+                </Button>
+                <Button
+                  testID={`diff-expand-all:${s().region.gap}`}
+                  accessibilityLabel="Expand all unchanged lines"
+                  onPress={() => props.onExpand(s().region.gap, "all")}
+                  class="rounded-sm px-1.5 hover:bg-accent"
+                >
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">All</Text>
+                </Button>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
 }
 
 /** The app's diff view. */
@@ -554,9 +707,12 @@ export function DiffText(props: {
   const selected = signal<DiffLineRange | null>(null);
   const hovered = signal<{ side: DiffSide; line: number; y: number } | null>(null);
   const wrapperTop = signal(0);
-  const numbers = signal<OverlayNumber[]>([]);
-  const separators = signal<OverlaySeparator[]>([]);
-  const gutter = signal({ left: 0, oldRight: 0, newRight: 0 });
+  const scrollUnified = signal(0);
+  const scrollOld = signal(0);
+  const scrollNew = signal(0);
+  const viewport = signal(0);
+  const origin = signal({ unified: 0, old: 0, new: 0 });
+  const editorReady = signal(0);
   let wrapper:
     | {
         measure(): Promise<{
@@ -576,11 +732,15 @@ export function DiffText(props: {
   let newEditor: EditorRef | undefined;
   const oldLines = computed(() => props.oldValue.split("\n"));
   const newLines = computed(() => props.newValue.split("\n"));
-  // The old column's room in the gutter strip, before the editor's new
-  // numbers. Its digits in the code font, with a quiet gap after them.
-  const oldStripWidth = computed(() => {
-    const digits = String(Math.max(1, result()?.oldLines ?? 1)).length;
-    return Math.max(24, Math.ceil(props.fontSize * 0.62 * Math.max(2, digits)) + 12);
+  // One number column's room: its digits in the code font, a quiet gap after
+  // them, and a small edge before them. Old and new share a width in unified.
+  const gutterGeometry = computed<GutterGeometry>(() => {
+    const digits = String(Math.max(1, result()?.oldLines ?? 1, result()?.newLines ?? 1)).length;
+    const edge = 4;
+    const column = Math.max(24, Math.ceil(props.fontSize * 0.62 * Math.max(2, digits)) + 12);
+    const oldRight = edge + column;
+    const newRight = oldRight + column;
+    return { edge, column, oldRight, newRight, unifiedWidth: newRight + 10, singleWidth: oldRight + 10 };
   });
   effect(() => {
     if (!hovered()) return;
@@ -669,11 +829,6 @@ export function DiffText(props: {
         class: added ? "bg-diff-added-strong" : "bg-diff-removed-strong",
       });
     }
-    // The old numbers' strip in unified: an invisible mark on every line
-    // keeps its width in the gutter.
-    if (props.layout === "unified" && side === "new" && lines > 0) {
-      out.push({ range: rowRange(0, lines, lines), gutter: { class: "bg-transparent opacity-0" } });
-    }
     return out;
   };
 
@@ -736,166 +891,114 @@ export function DiffText(props: {
     return out;
   });
 
-  let overlayTimer: ReturnType<typeof setTimeout> | undefined;
-  let overlayWork = 0;
-  cleanup(() => clearTimeout(overlayTimer));
-
-  const refreshGutter = async () => {
-    const at = newEditor;
-    const w = wrapper;
+  const splitTable = (side: DiffSide): DiffRowTable => {
     const r = result();
-    const work = ++overlayWork;
-    if (!at || !w || !r) {
-      numbers.set([]);
-      separators.set([]);
-      return;
+    if (!r) return { rows: [], height: 0 };
+    const lines = side === "old" ? r.oldLines : r.newLines;
+    const blocks = (side === "old" ? oldBlocks() : newBlocks()).map(plainBlock);
+    return buildRowTable({
+      side,
+      lines,
+      empty: (side === "old" ? props.oldValue : props.newValue) === "",
+      folds: foldsFor(side),
+      regions: collapsedFor(side),
+      blocks,
+      lineHeight: props.lineHeight,
+      numbers: (line) =>
+        side === "old"
+          ? { oldNumber: line + 1, newNumber: null }
+          : { oldNumber: null, newNumber: line + 1 },
+    });
+  };
+
+  const unifiedTable = computed<DiffRowTable>(() => {
+    const r = result();
+    if (!r) return { rows: [], height: 0 };
+    const blocks: RowBlock[] = [];
+    for (const a of props.annotations) {
+      if (a.side === "new") blocks.push({ line: a.line, placement: "below", height: props.annotationHeight(a) });
     }
+    for (const h of r.hunks) {
+      if (h.oldLines === 0) continue;
+      blocks.push(removedRows(h, props.annotations, props.annotationHeight, props.lineHeight, r.newLines));
+    }
+    return buildRowTable({
+      side: "new",
+      lines: r.newLines,
+      empty: props.newValue === "",
+      folds: foldsFor("new"),
+      regions: collapsedFor("new"),
+      blocks,
+      lineHeight: props.lineHeight,
+      numbers: (line) => {
+        const old = keptOldLine(r.hunks, line);
+        return { oldNumber: old === null ? null : old + 1, newNumber: line + 1 };
+      },
+    });
+  });
+
+  const oldTable = computed<DiffRowTable>(() =>
+    props.layout === "split" ? splitTable("old") : { rows: [], height: 0 },
+  );
+  const newTable = computed<DiffRowTable>(() =>
+    props.layout === "split" ? splitTable("new") : unifiedTable(),
+  );
+
+  // The content's top in the wrapper: the first line's box minus its row in
+  // the table. It is measured once per diff, layout or font, never on scroll.
+  let originWork = 0;
+  const measureOrigin = async (
+    at: EditorRef | undefined,
+    table: DiffRowTable,
+    key: "unified" | "old" | "new",
+    work: number,
+    tries = 0,
+  ) => {
+    const w = wrapper;
+    if (!at || !w || table.rows.length === 0) return;
+    const row = table.rows.find((r) => r.kind !== "removed" && r.line === 0);
+    if (!row) return;
     try {
-      const [wm, em, visible, folds, scroll] = await Promise.all([
+      const before = await at.scrollOffset();
+      const [wm, boxes] = await Promise.all([
         w.measure(),
-        at.node.measure(),
-        at.visibleRange(),
-        at.folds(),
-        at.scrollOffset(),
+        at.rangeBounds({ start: { line: 0, column: 0 }, end: { line: 0, column: 0 } }),
       ]);
-      if (work !== overlayWork || !wm || !em) return;
-      const wrapperX = wm.pagePosition.x;
-      const wrapperY = wm.pagePosition.y;
-      const height = wm.bounds.size.height;
-      // A screenful, even before the editor first reports its visible rows:
-      // only rows near it need their separators measured.
-      const viewLines = Math.ceil(Math.max(height, 600) / Math.max(1, props.lineHeight)) + 4;
-      const first = Math.max(0, Math.min(visible.start.line - 2, visible.end.line - viewLines - 2));
-      const last = Math.min(r.newLines - 1, Math.max(visible.end.line + 2, visible.start.line + viewLines + 2));
-      const textLines = newLines();
-      const endLine = textLines[last] ?? "";
-      const boxes = await at.rangeBounds({
-        start: { line: first, column: 0 },
-        end: { line: last, column: endLine.length },
-      });
-      if (work !== overlayWork) return;
-      // The line rows in view, in the wrapper's coordinates. A folded line's
-      // first row stays and has a box; the lines it hides have none.
-      const hidden = (line: number) => folds.some((f) => line > f.startLine && line <= f.endLine);
-      const yByLine = new Map<number, number>();
-      const xByLine = new Map<number, number>();
-      let box = 0;
-      for (let line = first; line <= last; line++) {
-        if (hidden(line)) continue;
-        const b = boxes[box++];
-        if (!b) break;
-        yByLine.set(line, b.pageBounds.origin.y - wrapperY);
-        xByLine.set(line, b.pageBounds.origin.x - wrapperX + scroll.x);
-      }
-      // Folds were just set or the text just changed: the editor lays its
-      // rows out a moment later, so keep what shows and look again.
-      if (yByLine.size === 0 && last >= first) {
-        overlayTimer = setTimeout(() => void refreshGutter(), 50);
+      const after = await at.scrollOffset();
+      if (work !== originWork || !wm || !boxes[0]) return;
+      // A row measured while the view moved is no anchor: look again once it rests.
+      if (Math.abs(before.y - after.y) > 0.5) {
+        if (tries < 3) setTimeout(() => void measureOrigin(at, table, key, work, tries + 1), 80);
         return;
       }
-
-      // Only the separators whose first line is in view or just beside it can
-      // be drawn: measuring every gap of a large diff would stall a scroll.
-      const regions = collapsedFor("new").filter((region) => region.start >= first && region.start <= last);
-      const regionLines = new Set(regions.map((region) => region.start));
-      const wanted = new Set<number>();
-      for (const region of regions) if (!yByLine.has(region.start)) wanted.add(region.start);
-
-      const oldAnnotations = (h: DiffHunk) =>
-        props.annotations.filter((a) => a.side === "old" && a.line >= h.oldStart && a.line < h.oldStart + h.oldLines);
-      const blockHeightOf = (h: DiffHunk, inside: readonly DiffAnnotation[]) =>
-        h.oldLines * props.lineHeight + inside.reduce((n, a) => n + props.annotationHeight(a), 0);
-
-      // Removed rows live in blocks above (or below, at the end) their new
-      // line: their numbers are laid out where those rows are.
-      if (props.layout === "unified") {
-        for (const h of r.hunks) {
-          if (h.oldLines === 0) continue;
-          const blockHeight = blockHeightOf(h, oldAnnotations(h));
-          const below = h.newStart >= r.newLines;
-          const anchor = below ? Math.max(0, r.newLines - 1) : h.newStart;
-          const blockLines = Math.ceil(blockHeight / Math.max(1, props.lineHeight));
-          if (anchor < first - blockLines || anchor > last + blockLines) continue;
-          if (!yByLine.has(anchor)) wanted.add(anchor);
-        }
-      }
-
-      for (const line of wanted) {
-        const bs = await at.rangeBounds({ start: { line, column: 0 }, end: { line, column: 0 } });
-        if (work !== overlayWork) return;
-        if (bs[0]) {
-          yByLine.set(line, bs[0].pageBounds.origin.y - wrapperY);
-          xByLine.set(line, bs[0].pageBounds.origin.x - wrapperX + scroll.x);
-        }
-      }
-
-      const cells: OverlayNumber[] = [];
-      // A deleted file's new text is empty: the one empty line is not a new line.
-      const deletedFile = props.layout === "unified" && props.newValue === "";
-      if (props.layout === "unified" && !deletedFile) {
-        for (const [line, y] of yByLine) {
-          if (line < first || line > last || regionLines.has(line)) continue;
-          if (y < -props.lineHeight || y > height + props.lineHeight) continue;
-          const old = keptOldLine(r.hunks, line);
-          if (old !== null) cells.push({ key: `old:${line}`, side: "old", line, number: old + 1, y, removed: false });
-          cells.push({ key: `new:${line}`, side: "new", line, number: line + 1, y, removed: false });
-        }
-      }
-      if (props.layout === "unified") {
-        for (const h of r.hunks) {
-          if (h.oldLines === 0) continue;
-          const inside = oldAnnotations(h);
-          const blockHeight = blockHeightOf(h, inside);
-          const below = h.newStart >= r.newLines;
-          const anchor = below ? Math.max(0, r.newLines - 1) : h.newStart;
-          const anchorY = yByLine.get(anchor);
-          if (anchorY === undefined) continue;
-          let y = below ? anchorY + props.lineHeight : anchorY - blockHeight;
-          for (let i = 0; i < h.oldLines; i++) {
-            const line = h.oldStart + i;
-            if (y > -props.lineHeight && y < height + props.lineHeight) {
-              cells.push({ key: `old:removed:${line}`, side: "old", line, number: line + 1, y, removed: true });
-            }
-            y += props.lineHeight;
-            for (const a of inside) if (a.line === line) y += props.annotationHeight(a);
-          }
-        }
-      }
-
-      const rows: OverlaySeparator[] = [];
-      for (const region of regions) {
-        const y = yByLine.get(region.start);
-        if (y === undefined || y < -props.lineHeight || y > height + props.lineHeight) continue;
-        rows.push({ ...region, key: `sep:${region.gap}:${region.start}`, y });
-      }
-
-      const editorX = em.pagePosition.x - wrapperX;
-      const textX = xByLine.values().next().value;
-      const oldLeft = editorX + 12;
-      const oldRight = oldLeft + oldStripWidth();
-      const newRight = textX === undefined ? oldRight : Math.max(oldRight, textX - props.lineHeight - 4);
-      gutter.set({ left: oldLeft, oldRight, newRight });
-      numbers.set(cells);
-      separators.set(rows);
+      const top = boxes[0].pageBounds.origin.y - wm.pagePosition.y + after.y - row.top;
+      origin.set({ ...origin(), [key]: top });
     } catch (e) {
       console.warn("diff gutter", e);
     }
   };
 
-  const scheduleGutter = () => {
-    clearTimeout(overlayTimer);
-    overlayTimer = setTimeout(() => void refreshGutter(), 0);
-  };
-
   effect(() => {
     result();
-    expanded();
-    props.annotations;
+    editorReady();
     props.layout;
     props.fontSize;
     props.lineHeight;
-    newLines();
-    scheduleGutter();
+    props.fontFamily;
+    const work = ++originWork;
+    const timer = setTimeout(() => {
+      if (work !== originWork) return;
+      const split = props.layout === "split";
+      const next = untracked(() => (split ? newTable() : unifiedTable()));
+      if (split) {
+        const old = untracked(() => oldTable());
+        void measureOrigin(oldEditor, old, "old", work);
+        void measureOrigin(newEditor, next, "new", work);
+      } else {
+        void measureOrigin(newEditor, next, "unified", work);
+      }
+    }, 30);
+    return () => clearTimeout(timer);
   });
 
   const expandGap = (gap: number, direction: "up" | "down" | "all") => {
@@ -943,16 +1046,29 @@ export function DiffText(props: {
     return <View style={{ height: block.height }}>{props.renderAnnotation(a)}</View>;
   };
 
+  // A revealed line may be inside a collapsed gap: show that gap, so the
+  // rows and the editor's own unfold agree without a measurement.
+  const expandHidden = (at: DiffSide, line: number) => {
+    const region = collapsedFor(at).find((r) => line >= r.start && line <= r.end);
+    if (!region) return;
+    const next = new Map(expanded());
+    next.set(region.gap, { up: Infinity, down: Infinity });
+    expanded.set(next);
+  };
+
   const reveal = (side: DiffSide, line: number) => {
     const r = result();
     if (!r) return;
     if (props.layout === "unified") {
       const at = unifiedReveal(r.hunks, side, line);
       selected.set(at.selected);
+      expandHidden("new", at.line);
       newEditor?.revealPosition({ line: Math.max(0, at.line), column: 0 }, true);
       return;
     }
     const other = otherLine(r.hunks, side, line);
+    expandHidden(side, line);
+    expandHidden(side === "old" ? "new" : "old", other);
     if (side === "old") {
       oldEditor?.revealPosition({ line, column: 0 }, true);
       newEditor?.revealPosition({ line: other, column: 0 }, true);
@@ -1021,17 +1137,30 @@ export function DiffText(props: {
     }
     expected = null;
     const target = from === "old" ? "new" : "old";
+    if (target === "old") scrollOld.set(offset);
+    else scrollNew.set(offset);
     const editor = target === "old" ? oldEditor : newEditor;
     if (!editor) return;
     expected = { side: target, y: offset };
     editor.setScrollOffset({ x: 0, y: offset });
   };
 
+  // Every scroll event's synchronous work: move the gutter's signals and the
+  // other side, never measure. Only the visible rows are made, from the table.
+  const scrolled = (side: "unified" | DiffSide, e: Parameters<NonNullable<typeof props.onScroll>>[0]) => {
+    viewport.set(e.size.height);
+    if (side === "unified") scrollUnified.set(e.offset.y);
+    else if (side === "old") scrollOld.set(e.offset.y);
+    else scrollNew.set(e.offset.y);
+    props.onScroll?.(e);
+    if (side !== "unified") syncScroll(side, e.offset.y);
+  };
+
   return (
     <View testID={props.testID ?? "diff-view"} ref={(at) => (wrapper = at)} class="relative flex-1">
       <If when={props.layout === "split"}>
         <View class="flex-1 flex-row">
-          <View class="flex-1 border-r border-border">
+          <View class="relative flex-1 border-r border-border">
             <DiffTextEditor
               file={props.path}
               text={props.oldValue}
@@ -1044,22 +1173,31 @@ export function DiffText(props: {
               folds={() => foldsFor("old")}
               blocks={() => oldBlocks()}
               renderBlock={renderBlock}
+              contentPaddingLeft={gutterGeometry().singleWidth}
               onEditor={(at) => {
                 oldEditor = at;
-                scheduleGutter();
+                editorReady.set(editorReady() + 1);
               }}
               onPress={selectLine}
               onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={() => {}}
-              onScroll={(e) => {
-                props.onScroll?.(e);
-                syncScroll("old", e.offset.y);
-                scheduleGutter();
-              }}
+              onScroll={(e) => scrolled("old", e)}
               testID="diff-editor-old"
             />
+            <DiffGutter
+              rows={() => oldTable()}
+              scroll={() => scrollOld()}
+              viewport={() => viewport()}
+              origin={() => origin().old}
+              geometry={() => gutterGeometry()}
+              columns="single"
+              lineHeight={props.lineHeight}
+              fontFamily={props.fontFamily}
+              fontSize={props.fontSize}
+              fontFeatures={props.fontFeatures}
+            />
           </View>
-          <View class="flex-1">
+          <View class="relative flex-1">
             <DiffTextEditor
               file={props.path}
               text={props.newValue}
@@ -1072,24 +1210,34 @@ export function DiffText(props: {
               folds={() => foldsFor("new")}
               blocks={() => newBlocks()}
               renderBlock={renderBlock}
+              contentPaddingLeft={gutterGeometry().singleWidth}
               onEditor={(at) => {
                 newEditor = at;
-                scheduleGutter();
+                editorReady.set(editorReady() + 1);
               }}
               onPress={selectLine}
               onHover={(side, line, y) => hovered.set({ side, line, y })}
               onTopLine={noteTop}
-              onScroll={(e) => {
-                props.onScroll?.(e);
-                syncScroll("new", e.offset.y);
-                scheduleGutter();
-              }}
+              onScroll={(e) => scrolled("new", e)}
               testID="diff-editor-new"
+            />
+            <DiffGutter
+              rows={() => newTable()}
+              scroll={() => scrollNew()}
+              viewport={() => viewport()}
+              origin={() => origin().new}
+              geometry={() => gutterGeometry()}
+              columns="single"
+              lineHeight={props.lineHeight}
+              fontFamily={props.fontFamily}
+              fontSize={props.fontSize}
+              fontFeatures={props.fontFeatures}
             />
           </View>
         </View>
       </If>
       <If when={props.layout === "unified"}>
+        <View class="relative flex-1">
         <DiffTextEditor
           file={props.path}
           text={props.newValue}
@@ -1102,89 +1250,39 @@ export function DiffText(props: {
           folds={() => foldsFor("new")}
           blocks={() => newBlocks()}
           renderBlock={renderBlock}
-          hiddenNumbers
-          gutterWidth={oldStripWidth()}
+          contentPaddingLeft={gutterGeometry().unifiedWidth}
           onEditor={(at) => {
             newEditor = at;
-            scheduleGutter();
+            editorReady.set(editorReady() + 1);
           }}
           onPress={selectLine}
           onHover={(side, line, y) => hovered.set({ side, line, y })}
           onTopLine={noteTop}
-          onScroll={(e) => {
-            props.onScroll?.(e);
-            scheduleGutter();
-          }}
+          onScroll={(e) => scrolled("unified", e)}
           testID="diff-editor-new"
         />
+        <DiffGutter
+          rows={() => newTable()}
+          scroll={() => scrollUnified()}
+          viewport={() => viewport()}
+          origin={() => origin().unified}
+          geometry={() => gutterGeometry()}
+          columns="both"
+          lineHeight={props.lineHeight}
+          fontFamily={props.fontFamily}
+          fontSize={props.fontSize}
+          fontFeatures={props.fontFeatures}
+        />
+        </View>
       </If>
-      <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
-        <Each of={numbers()}>
-          {(n) => (
-            <View
-              class="absolute"
-              style={{
-                left: n().side === "old" ? gutter().left : gutter().oldRight,
-                top: n().y,
-                width: n().side === "old" ? gutter().oldRight - gutter().left : gutter().newRight - gutter().oldRight,
-                height: props.lineHeight,
-              }}
-            >
-              <Text
-                testID={`diff-number:${n().removed ? "removed:" : ""}${n().side}:${n().line}`}
-                accessibilityLabel={`${n().side === "old" ? "Old" : "New"} line ${n().number}`}
-                class="w-full pr-2 text-right text-muted-foreground"
-                style={{
-                  fontFamily: props.fontFamily ?? undefined,
-                  fontSize: props.fontSize,
-                  lineHeight: props.lineHeight,
-                  fontFeatureSettings: props.fontFeatures,
-                }}
-              >
-                {String(n().number)}
-              </Text>
-            </View>
-          )}
-        </Each>
-        <Each of={separators()}>
-          {(s) => (
-            <View
-              testID={`diff-separator:${s().gap}`}
-              class="absolute left-0 right-0 flex-row items-center gap-2 border-y border-border bg-muted px-3"
-              style={{ top: s().y, height: props.lineHeight }}
-            >
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{separatorText(s())}</Text>
-              <View class="flex-1" />
-              <View class="flex-row items-center gap-1" style={{ pointerEvents: "auto" }}>
-                <Button
-                  testID={`diff-expand-up:${s().gap}`}
-                  accessibilityLabel="Expand up 20 lines"
-                  onPress={() => expandGap(s().gap, "up")}
-                  class="rounded-sm px-1.5 hover:bg-accent"
-                >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↑ 20</Text>
-                </Button>
-                <Button
-                  testID={`diff-expand-down:${s().gap}`}
-                  accessibilityLabel="Expand down 20 lines"
-                  onPress={() => expandGap(s().gap, "down")}
-                  class="rounded-sm px-1.5 hover:bg-accent"
-                >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↓ 20</Text>
-                </Button>
-                <Button
-                  testID={`diff-expand-all:${s().gap}`}
-                  accessibilityLabel="Expand all unchanged lines"
-                  onPress={() => expandGap(s().gap, "all")}
-                  class="rounded-sm px-1.5 hover:bg-accent"
-                >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">All</Text>
-                </Button>
-              </View>
-            </View>
-          )}
-        </Each>
-      </View>
+      <DiffSeparators
+        rows={() => newTable()}
+        scroll={() => (props.layout === "unified" ? scrollUnified() : scrollNew())}
+        viewport={() => viewport()}
+        origin={() => (props.layout === "unified" ? origin().unified : origin().new)}
+        lineHeight={props.lineHeight}
+        onExpand={expandGap}
+      />
       <If when={hovered()}>
         {(at) => (
           <If when={props.renderAddAnnotation !== undefined}>
