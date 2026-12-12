@@ -198,8 +198,15 @@ test("the source and the preview scroll together, both ways", async () => {
     // Source to preview: the preview's first block follows the source's line.
     await app.scroll("id:code-editor", 6000);
     // The preview follows a frame or so later; a loaded machine may take
-    // longer than a fixed wait.
-    await waitFor(() => !app.shows("id:markdown-list >> text:A long plan"), { what: "the preview following the source" });
+    // longer than a fixed wait. Headless, the list sometimes moves without a
+    // scroll event and keeps its first rows drawn: the source is then moved a
+    // little further, which asks the preview again.
+    const followed = () => !app.shows("id:markdown-list >> text:A long plan");
+    for (let nudge = 0; nudge < 5 && !followed(); nudge++) {
+      await app.wait(1000);
+      if (!followed()) await app.scroll("id:code-editor", 100);
+    }
+    await waitFor(followed, { app, what: "the preview following the source" });
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();

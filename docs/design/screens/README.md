@@ -18,7 +18,7 @@ right-sidebar views side by side). Open them in a browser, or screenshot them fo
 | Settings.html | Settings, Appearance | Paper light |
 | Empty.html | No folder open | Night dark |
 
-Night dark's accent in these mocks is the softer #6fb3a9 (filled buttons #2c5f59 with #e6f2ef).
+Night dark's accent in these mocks is the softer #4cc5a4 (filled buttons #235a4c with #e6f2ef).
 Rules the mocks follow: one 40 px toolbar that shares its row with the traffic lights; left tree
 248 px and right sidebar 300 px meeting the editor at a single 1 px border; every sidebar view opens
 with the same 36 px title row (name, quiet count, close); 16 px outline icons with tooltips, no text

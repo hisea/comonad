@@ -21,6 +21,11 @@ export interface FolderTrail {
   reset(visit: FolderVisit): void;
   /** Updates the current visit's file and line without adding a step. */
   update(folder: string, file: string | null, line: number): void;
+  /**
+   * Whether the current visit is `folder` with no file yet: nothing was chosen
+   * there, so a restore that arrives late may still apply.
+   */
+  awaitingFile(folder: string): boolean;
   /** Goes to `visit`: what was ahead is dropped, as in file history. */
   insert(visit: FolderVisit): void;
   /** Goes `delta` steps through the trail; `null` at an end. */
@@ -70,6 +75,10 @@ export function folderTrail(): FolderTrail {
       at.set(0);
     },
     update,
+    awaitingFile(folder) {
+      const current = visits()[at()];
+      return current?.folder === folder && current.file === null;
+    },
     insert,
     step(delta) {
       const list = visits();
