@@ -477,3 +477,68 @@ pub(crate) mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod timing {
+    use std::time::Instant;
+
+    use super::tests::parse;
+
+    /// 26,000 lines of functions in the language of `path`.
+    fn large(path: &str) -> String {
+        let mut out = String::new();
+        for n in 0..3250 {
+            match path {
+                "x.rs" => out.push_str(&format!(
+                    "/// Doc {n}.\npub fn compute_{n}(input: u32) -> u32 {{\n    let doubled = input * 2;\n    if doubled > {n} {{\n        doubled - 1\n    }} else {{ shared(doubled) }}\n}}\n\n"
+                )),
+                _ => out.push_str(&format!(
+                    "/** Doc {n}. */\nexport function compute_{n}(input: number): number {{\n  const doubled = input * 2;\n  if (doubled > {n}) {{\n    return doubled - 1;\n  }} else {{ return shared(doubled); }}\n}}\n\n"
+                )),
+            }
+        }
+        out
+    }
+
+    /// Budgets of the task for a 26,000-line file: parsed under 150 ms,
+    /// re-parsed after a keystroke under 5 ms, its outline within 100 ms of
+    /// the edit.
+    #[test]
+    fn a_large_file_parses_and_follows_keystrokes_in_budget() {
+        for path in ["x.rs", "x.ts"] {
+            let mut text = large(path);
+            assert_eq!(text.lines().count(), 26_000);
+            // The language's queries are compiled once, before the clock runs.
+            parse(path, "").symbols();
+
+            let started = Instant::now();
+            let mut doc = parse(path, &text);
+            let parsed = started.elapsed();
+            assert!(parsed.as_millis() < 150, "{path}: parsed in {parsed:?}");
+
+            let at = text.find("compute_1600(input").unwrap() + "compute_1600(".len();
+            let mut keys = Vec::new();
+            for (i, key) in "abcdefg".chars().enumerate() {
+                text.insert(at + i, key);
+                let next = text.clone();
+                let started = Instant::now();
+                doc.update(next).unwrap();
+                keys.push(started.elapsed());
+            }
+            // The median keystroke: a single one can meet the scheduler.
+            keys.sort();
+            let typical = keys[keys.len() / 2];
+            assert!(typical.as_millis() < 5, "{path}: re-parsed in {keys:?}");
+
+            text.insert_str(0, "\n");
+            let next = text.clone();
+            let started = Instant::now();
+            doc.update(next).unwrap();
+            let symbols = doc.symbols();
+            let outlined = started.elapsed();
+            assert_eq!(symbols.len(), 3250);
+            assert!(outlined.as_millis() < 100, "{path}: outlined in {outlined:?}");
+            println!("{path}: parse {parsed:?}, keystroke {typical:?} (slowest {:?}), outline after an edit {outlined:?}", keys[keys.len() - 1]);
+        }
+    }
+}

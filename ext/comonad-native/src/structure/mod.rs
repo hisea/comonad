@@ -4,3 +4,5 @@
 pub mod document;
 pub mod lang;
 pub mod navigate;
+pub mod index;
+pub mod session;
