@@ -1666,6 +1666,8 @@ if (isAvailable) {
         return {
           label: command.title,
           shortcut: key ?? undefined,
+          // A field keeps its own editing keys: the menu is for the editor.
+          when: "auto" as const,
           disabled: !(command.when?.() ?? true),
           // Through the registry, so a command picked here is remembered as recently run too.
           onSelect: () => void commands.run(command.id),

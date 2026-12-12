@@ -157,6 +157,7 @@ export function FindBar(props: { find: FindSession; children?: JSX.Element }) {
     ]),
   );
 
+
   // "always": the find field has the focus, and a text input keeps these keys otherwise.
   keymap.bind(
     {

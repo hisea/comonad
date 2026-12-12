@@ -70,7 +70,7 @@ const definitions: readonly Definition[] = [
   { command: "selectLine", id: "editor.selectLine", title: "Select Line", category: "Selection", editing: false, key: same("mod+l") },
   { command: "selectWord", id: "editor.selectWord", title: "Select Word", category: "Selection", editing: false, key: none },
   { command: "selectNextOccurrence", id: "editor.selectNextOccurrence", title: "Add Selection to Next Find Match", category: "Selection", editing: false, key: same("mod+d") },
-  { command: "selectAllOccurrences", id: "editor.selectAllOccurrences", title: "Select All Occurrences of Find Match", category: "Selection", editing: false, key: same("mod+shift+l") },
+  { command: "selectAllOccurrences", id: "editor.selectAllOccurrences", title: "Select All Find Matches", category: "Selection", editing: false, key: same("mod+shift+l") },
   { command: "selectPreviousOccurrence", id: "editor.selectPreviousOccurrence", title: "Add Selection to Previous Find Match", category: "Selection", editing: false, key: none },
   { command: "addCaretAbove", id: "editor.addCaretAbove", title: "Add Cursor Above", category: "Selection", editing: false, key: appleOrOther("mod+alt+up", "ctrl+alt+up") },
   { command: "addCaretBelow", id: "editor.addCaretBelow", title: "Add Cursor Below", category: "Selection", editing: false, key: appleOrOther("mod+alt+down", "ctrl+alt+down") },

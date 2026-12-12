@@ -11,15 +11,15 @@ import { licensesOpen } from "../app/LicensesView";
 import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
 import { codeViewKeymap } from "../editor/baseKeymap";
-import { editorHasFocus } from "../editor/target";
-import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
+import { editorTarget } from "../editor/target";
+import { effectiveKey, groupByKey, hasEntry, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
 import { reservedKeys } from "./reserved";
 
 /** Whether the code view's keys should be live: its editor has the focus and no overlay has taken over. */
 export function editorKeysActive(): boolean {
   return (
-    editorHasFocus() &&
+    editorTarget()?.active() === true &&
     !settingsOpen() &&
     paletteRequest() === null &&
     !licensesOpen() &&
@@ -44,7 +44,12 @@ export function bindingsFor(
   list.forEach((command, i) => order.set(command.id, i));
   const eligible = list.filter(
     (command) =>
-      (command.scope !== "editor" || (editorActive && codeKeymap === "vscode")) && applies(command),
+      (command.scope !== "editor" ||
+        // nsh's Editor already binds VS Code's keys for its commands. The app
+        // adds only the keys the user changed, so a focused field keeps its
+        // own editing keys and a default press does not run twice.
+        (editorActive && codeKeymap === "vscode" && hasEntry(entries, command.id))) &&
+      applies(command),
   );
   const groups = groupByKey(eligible, entries);
   for (const key of reserved) groups.delete(key);
