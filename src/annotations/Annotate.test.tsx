@@ -90,6 +90,10 @@ test("a comment is drawn under its range, and the file on disk does not change",
   expect(block).toBeLessThan(top(app, 'text:    format!("Hello, {name}!")'));
   // The file is marked in the tree, and counted as pending.
   await app.waitFor("id:annotated:main.rs");
+  // Its pencil sits on the name's line, as every mark on a row does.
+  const nameFrame = app.layout("id:name:main.rs")!;
+  const markFrame = app.layout("id:annotated:main.rs")!;
+  expect(Math.abs(nameFrame.y + nameFrame.height / 2 - (markFrame.y + markFrame.height / 2))).toBeLessThanOrEqual(1);
   expect(app.shows("id:toggle-annotations-badge")).toBe(true);
   expect(app.texts()).toContain("1");
 

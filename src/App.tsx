@@ -1,6 +1,6 @@
 import { batch, Clipboard, cleanup, computed, effect, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
-import { Icon } from "./app/Icon";
+import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
 import { ResizeHandle } from "./app/ResizeHandle";
@@ -8,8 +8,10 @@ import { SIDEBAR_VIEWS, type SidebarView } from "./app/sidebar";
 import {
   readSidebarView,
   releaseWindowLayout,
+  SIDEBAR_DEFAULT,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
+  TREE_DEFAULT,
   TREE_MAX,
   TREE_MIN,
   windowLayout,
@@ -79,7 +81,7 @@ import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
 import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
-import { conflictNotification, conflictNotifier, STATE_CLASS } from "./files/fileState";
+import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
 import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
 import { gitIn } from "./diff/git";
@@ -346,6 +348,23 @@ function EmptyState() {
   );
 }
 
+/** The unsaved or conflict mark, as a drawn dot (or the conflict's "!"), centered with a row's text. */
+function StatusMark(props: { conflict: boolean }) {
+  return (
+    <If
+      when={props.conflict}
+      else={
+        <View
+          class={`flex-none rounded-full ${STATE_DOT_CLASS.unsaved}`}
+          style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+        />
+      }
+    >
+      <Text class={`text-(length:--text-xs) leading-[1.3333] font-bold ${STATE_CLASS.conflict}`}>!</Text>
+    </If>
+  );
+}
+
 /** The files with unsaved changes, under the header: each opens its file. */
 function UnsavedPanel(props: { root: string; files: readonly { file: string; conflict: boolean }[]; onOpen: (file: string) => void }) {
   return (
@@ -361,9 +380,7 @@ function UnsavedPanel(props: { root: string; files: readonly { file: string; con
               onPress={() => props.onOpen(file())}
               class="flex-row items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
             >
-              <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${STATE_CLASS[entry().conflict ? "conflict" : "unsaved"]}`}>
-                {entry().conflict ? "!" : "●"}
-              </Text>
+              <StatusMark conflict={entry().conflict} />
               <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{rel()}</Text>
             </Button>
           );
@@ -400,9 +417,9 @@ function RecentSwitcher(props: {
                   i() === props.selected ? "bg-accent" : ""
                 }`}
               >
-                <Text class={`w-3 text-(length:--text-xs) leading-[1.3333] ${note()?.conflict ? STATE_CLASS.conflict : STATE_CLASS.unsaved}`}>
-                  {note() ? (note()!.conflict ? "!" : "●") : ""}
-                </Text>
+                <View class="w-3 items-center justify-center">
+                  <If when={note()}>{(u) => <StatusMark conflict={u()!.conflict} />}</If>
+                </View>
                 <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{path.basename(rel())}</Text>
                 <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                   {dir() === "." ? "" : dir()}
@@ -1484,23 +1501,36 @@ function FolderView(props: {
                 </View>
               </Tooltip>
             }
-            class={`min-w-0 flex-row items-center gap-1.5 rounded-md border px-2 py-0.5 hover:bg-accent ${
+            class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
               browsing()
                 ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
                 : "border-border"
             }`}
+            style={{ flexShrink: 1, maxWidth: 440 }}
           >
-            <Text class={`text-(length:--text-xs) leading-[1.3333] ${browsing() ? "text-slate-600 dark:text-slate-300" : "text-muted-foreground"}`}>
-              {browsing() ? "◉" : "⑂"}
-            </Text>
-            <Text testID="location-branch-name" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+            <Icon
+              testID="location-kind"
+              name={browsing() ? "circle-dot" : "git-branch"}
+              tone={browsing() ? "foreground" : "muted"}
+              size={iconSize() * 0.75}
+              class="flex-none"
+            />
+            <Text
+              testID="location-branch-name"
+              class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
+              style={{ flexShrink: 1, minWidth: 72 }}
+            >
               {locationBranch()}
             </Text>
-            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
-            <Text testID="folder-path" class="line-clamp-1 max-w-[200px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
+            <Text
+              testID="folder-path"
+              class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
+              style={{ flexShrink: 10, minWidth: 40, maxWidth: 200 }}
+            >
               <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{folderLabel()}</Text>
             </Text>
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌄</Text>
+            <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
           </Button>
           <View class="flex-1" />
           <If when={notice()}>
@@ -1599,6 +1629,7 @@ function FolderView(props: {
               testID="tree-resize"
               side="tree"
               start={() => layout.treeWidth()}
+              reset={TREE_DEFAULT}
               min={TREE_MIN}
               max={TREE_MAX}
               onWidth={(width) => layout.treeWidth.set(width)}
@@ -1681,6 +1712,7 @@ function FolderView(props: {
               testID="sidebar-resize"
               side="sidebar"
               start={() => layout.sidebarWidth()}
+              reset={SIDEBAR_DEFAULT}
               min={SIDEBAR_MIN}
               max={SIDEBAR_MAX}
               onWidth={(width) => layout.sidebarWidth.set(width)}

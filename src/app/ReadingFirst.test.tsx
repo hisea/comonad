@@ -4,6 +4,7 @@
 
 import { expect, open, test } from "nsh/test";
 import { keymap } from "nsh";
+import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { FIXTURE, MARKDOWN_FIXTURE, WORK, copyFixture, removeCopy } from "../testing/testing";
@@ -219,6 +220,15 @@ test("the tree and the sidebar resize within their bounds and keep their width",
   await app.waitUntil(() => Math.round(app.layout("id:tree-pane")!.width) === 480);
   await app.drag("id:sidebar-resize", { x: 1000 });
   await app.waitUntil(() => Math.round(app.layout("id:sidebar-pane")!.width) === 220);
+
+  // A double press puts the tree back to its default; it then keeps it.
+  await app.press("id:tree-resize");
+  await app.press("id:tree-resize");
+  await app.waitUntil(() => Math.round(app.layout("id:tree-pane")!.width) === 256);
+  await app.press("id:file-tree >> text:docs");
+  await app.press("text:notes.txt");
+  await app.waitFor("id:code-editor");
+  expect(Math.round(app.layout("id:tree-pane")!.width)).toBe(256);
 });
 
 test("the folder remembers its sidebar view, and a window keeps its widths across folders", async () => {
@@ -326,6 +336,95 @@ test("Command+K and its focus chord act on the focused window only", async () =>
   await app.keyboard.press("z");
   await app.waitUntil(() => app.count("id:tree-pane") === 1);
   expect(Math.abs(app.layout("id:tree-pane")!.width - 256) < 12).toBe(true);
+});
+
+/** A repository with a long branch checked out in a folder with a long name; its parent is the test's copy. */
+async function longLocation(): Promise<{ parent: string; root: string; branch: string }> {
+  const parent = path.join(WORK, `pill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const root = path.join(parent, "a-very-long-worktree-folder-name-that-needs-room");
+  await fs.mkdir(parent, { recursive: true });
+  await GitRepo.fixture(root);
+  const branch = "work/T-0050-editor-commands-keybindings";
+  const head = await fs.readFile(path.join(root, ".git", "refs", "heads", "main"), "utf8");
+  await fs.mkdir(path.join(root, ".git", "refs", "heads", "work"), { recursive: true });
+  await fs.writeFile(path.join(root, ".git", "refs", "heads", "work", "T-0050-editor-commands-keybindings"), head);
+  await fs.writeFile(path.join(root, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+  return { parent, root, branch };
+}
+
+/** Removes a folder and everything under it. */
+async function removeTree(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) await removeTree(p);
+    else await fs.unlink(p);
+  }
+  await fs.rmdir(dir);
+}
+
+test("the location pill keeps its children inside it and shrinks the folder before the branch", async () => {
+  const { parent, root, branch } = await longLocation();
+  const seen: { width: number; name: number; folder: number }[] = [];
+  try {
+    for (const width of [500, 600, 900, 1600]) {
+      const app = await open("../App.tsx", {
+        platform: "macos",
+        width,
+        height: 700,
+        modules: native(() => root, undefined, [root]),
+      });
+      await app.waitFor("id:location-pill");
+      // The repository's branch is read after the folder opens.
+      await app.waitUntil(() => app.texts().includes(branch), { timeout: 5000 });
+      expect(app.texts()).toContain(branch);
+      expect(app.texts()).not.toContain("⌄");
+
+      const pill = app.layout("id:location-pill")!;
+      expect(pill.width).toBeLessThanOrEqual(440.5);
+      const children = ["location-kind", "location-branch-name", "folder-path", "location-chevron"];
+      for (const id of children) {
+        const frame = app.layout(`id:${id}`)!;
+        expect([
+          id,
+          frame.x >= pill.x - 0.5 &&
+            frame.x + frame.width <= pill.x + pill.width + 0.5 &&
+            frame.y >= pill.y - 0.5 &&
+            frame.y + frame.height <= pill.y + pill.height + 0.5,
+        ]).toEqual([id, true]);
+      }
+
+      // The folder gives way first: the branch keeps its minimum, and the
+      // chevron holds the right end, centered on the pill.
+      const folder = app.layout("id:folder-path")!;
+      const name = app.layout("id:location-branch-name")!;
+      const chevron = app.layout("id:location-chevron")!;
+      seen.push({ width, name: name.width, folder: folder.width });
+      expect(folder.width).toBeLessThanOrEqual(200);
+      expect(name.width).toBeGreaterThanOrEqual(71.5);
+      expect(Math.abs(chevron.y + chevron.height / 2 - (pill.y + pill.height / 2))).toBeLessThanOrEqual(1);
+
+      // The right-side buttons stay on screen, after the pill.
+      const focus = app.layout("id:toggle-focus")!;
+      expect(focus.x).toBeGreaterThan(pill.x + pill.width);
+      expect(focus.x + focus.width).toBeLessThanOrEqual(width);
+    }
+    const at = (width: number) => seen.find((s) => s.width === width)!;
+    // 600 is narrower than the pill's content: the folder gives way first.
+    expect(at(600).folder).toBeLessThan(at(1600).folder - 1);
+    expect(Math.abs(at(600).name - at(1600).name)).toBeLessThanOrEqual(2);
+    // 900 is the reported window: still inside the pill's maximum.
+    expect(at(900).folder).toBeLessThanOrEqual(200);
+    // 500 is past the folder's minimum: now the branch truncates.
+    expect(at(500).name).toBeLessThan(at(1600).name - 1);
+  } finally {
+    await removeTree(parent);
+  }
 });
 
 test("opening the window stays within today's budget", async () => {
