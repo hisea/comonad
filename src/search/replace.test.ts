@@ -140,3 +140,53 @@ test("replace all over 20,000 matches in 2,000 files finishes in under 3,000 ms"
     await removeCopy(dir);
   }
 }, 30_000);
+
+test("a file's stamp comes from the read that found its matches, so a later change is skipped", async () => {
+  const dir = await copyFixture("replace-stamp");
+  try {
+    await fs.writeFile(`${dir}/a.txt`, "needle one\n");
+    const [read] = await Search.fileReads(dir, ["a.txt"], "needle", PLAIN, 1_000_000);
+    expect(read.matches).toBe(1);
+    const stats = await fs.stat(`${dir}/a.txt`);
+    expect(read.size).toBe(stats.size);
+    // The file changes after the search read its matches: the stamp is that
+    // read's, so the replacement refuses and the edit stays.
+    await fs.writeFile(`${dir}/a.txt`, "needle one, edited afterwards\n");
+    const result = await Replace.commit(
+      "stamp",
+      dir,
+      [{ file: "a.txt", size: read.size, mtimeMs: read.mtimeMs, dismissed: [] }],
+      "needle",
+      "thread",
+      PLAIN,
+      1_000_000,
+    );
+    expect(result.written).toBe(0);
+    expect(result.skipped.map((skip) => skip.reason)).toEqual(["changed on disk since the search"]);
+    expect(await fs.readFile(`${dir}/a.txt`, "utf8")).toBe("needle one, edited afterwards\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("a file the search could not read keeps a negative stamp, is skipped and is reported", async () => {
+  const dir = await copyFixture("replace-unread");
+  try {
+    const [read] = await Search.fileReads(dir, ["late.txt"], "needle", PLAIN, 1_000_000);
+    expect(read.size).toBeLessThan(0);
+    expect(read.mtimeMs).toBeLessThan(0);
+    expect(read.matches).toBe(0);
+    // A file that appears after the search could not read it is never written.
+    await fs.writeFile(`${dir}/late.txt`, "needle later\n");
+    const targets = [{ file: "late.txt", size: read.size, mtimeMs: read.mtimeMs, dismissed: [] }];
+    const plan = await Replace.plan(dir, targets, "needle", "thread", PLAIN, 1_000_000);
+    expect(plan.matches).toBe(0);
+    expect(plan.skipped.map((skip) => skip.reason)).toEqual(["could not be read when the search ran"]);
+    const result = await Replace.commit("unread", dir, targets, "needle", "thread", PLAIN, 1_000_000);
+    expect(result.written).toBe(0);
+    expect(result.skipped.map((skip) => skip.reason)).toEqual(["could not be read when the search ran"]);
+    expect(await fs.readFile(`${dir}/late.txt`, "utf8")).toBe("needle later\n");
+  } finally {
+    await removeCopy(dir);
+  }
+});
