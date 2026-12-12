@@ -44,6 +44,7 @@ regression.
 | Diff gutter scroll | 5,000 lines, 200 hunks, about 3,600 handler calls | one range measure per scroll event | prefix-sum table; one translating container | under 2 per handler call |
 | Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
 | File icon lookup | 10,000 names | — | 15.5 | under 100 |
+| Worktree switch | 6 worktrees, 3,000 files each | 0.45–0.54 s of `git status` per folder view and per picker open, 20–31 ms turns | click handler 1.2 ms, `overview` 25–36 ms, no task over 11 ms | handler under 16, no task over 50 |
 | Files tree with icons | 10,000 entries in one folder | — | first rows around 0.5 s; 1,000 pt scroll around 1.3 s | under 1,500 first, under 2,000 scrolled |
 
 Icons stay in TSX: the generated Material Icon Theme tables make a row's icon two or three map
@@ -79,6 +80,69 @@ reported one-second readings of 20–25 fps (median 22) with its window foregrou
 (median 15) with the window in the background, where macOS throttles it; the handler itself
 stayed under 0.14 ms and the same run passed. The screenshot run and its images are in
 `docs/screenshots/diff/`.
+
+## Worktree switching
+
+The owner reported a stutter on the location picker: clicking a worktree froze
+the window for a moment. The click closed the picker and then waited, in this
+order: a `stat` of the target, the target folder's recent files and history
+pruned with a `stat` per entry (up to 120 one after another), and a new folder
+view that read `git status` in every worktree of the repository before the
+toolbar knew where it was. Two native calls on the way out also waited on the
+locks their own work held: `Tree.finish` behind a running tree poll (which
+stats up to 2,000 files) and `Picker.finish` behind a query filling in dirty
+counts with a `git status` per worktree; `Vault.close` could wait behind a
+vault rescan. Those waits are the freeze: they run on the engine thread, and
+nothing is drawn while they last.
+
+What changed:
+
+- `switchToFolder` sets the folder as soon as the unsaved-changes answer is
+  in; the path is the one git just listed, so no `stat` stands in between.
+  `setOpenFolder` does the same once its own `stat` came back, and the recent
+  files and history load in the background, kept in memory for the next visit.
+- The folder view shows the tree, the changes and the worktree list it had the
+  last time that folder was open (an in-memory cache of eight folders), then
+  refreshes them from the disk. A revisit needs no directory read to show its
+  tree.
+- `GitRepo.overview` no longer runs `git status` in every worktree: the
+  picker fills in the counts of the rows it draws, in the background, and the
+  Changes panel reads the current worktree's changes. The worktree list and
+  the refs are reused for two seconds, so opening the picker and switching to
+  the worktree it offers read git once.
+- Tree watchers and pickers keep each session behind its own lock, so
+  `Tree.finish` and `Picker.finish` take only the map (two Rust unit tests
+  hold them to it); `Vault.close` runs off the engine thread.
+- The picker's rows are kept by key and read their row from the `Each` item, so
+  a keystroke, a cursor move or a dirty count that arrives later updates its
+  row instead of making every row again.
+
+Measured on `nsh test --target macos`, on the fixture `GitRepo.fixtureSwitch`
+builds: a main worktree, two linked worktrees and three under
+`.operad-worktrees`, 3,000 files and an Obsidian vault of 400 notes in each,
+with 50 uncommitted changes in every one of them. Before: an instrumented
+build of the same steps (probes in `switchWorktree`, `setOpenFolder`, the
+folder view and the picker). After: `src/git/Switch.test.tsx`, whose own
+`switchTiming` numbers the app logs.
+
+| | Before | After |
+|---|---|---|
+| Location picker: click to rows | 0.30–0.38 s | 0.23 s, the counts a moment later |
+| "Agent worktrees": collapse and expand | 0.30 + 0.21 s, 490–549 mount items each | 0.45 s for both, 85–130 mount items each |
+| Click a worktree: the step, to the new folder's tree | 0.48–0.52 s | 0.43 s (the settle included) |
+| The click handler itself | 2 ms, after the waits above | 1.2–1.4 ms |
+| Worktree list and refs (`overview`) | 0.45–0.54 s (`git status` × 6) | 25–36 ms cold, 17 ms reused |
+| Longest main-thread task during the switch | 20–31 ms | 2–11 ms |
+| Worst turn in the whole host run | 31 ms | 12–14 ms |
+
+The switch's budgets are tests: the app holds the click handler to 16 ms and
+every main-thread task to 50 ms when a test asks for it (`host.params`
+`switchBudgetMs`, so a person's window and a package measure nothing), and
+throws with the numbers when one is missed; `src/git/Switch.test.tsx` runs
+that against the fixture and also checks that a worktree shown before shows
+its tree at once and refreshes it after. The fixture is built once by a
+headless run (the native module runs there) and reused by the `--target macos`
+run, whose test file cannot reach the module.
 
 ## UI times
 

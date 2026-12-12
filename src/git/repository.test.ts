@@ -51,11 +51,17 @@ test("overview: worktrees, branches and remote-less repository, in the picker's 
   const o = result.overview!;
   expect(o.root).toBe(root);
   expect(o.branch).toBe("main");
-  expect(o.dirty).toBeGreaterThan(0);
   expect(o.worktrees.map((w) => w.path).sort()).toEqual([agent, root].sort());
   const agentTree = o.worktrees.find((w) => w.path === agent)!;
   expect(agentTree.branch).toBe("agent");
-  expect(agentTree.dirty).toBe(0);
+  // No worktree's dirty count is read with the overview: the picker reads the
+  // ones it draws, and the Changes panel reads the current worktree's changes.
+  const id = `overview-dirty-${Date.now()}`;
+  await Picker.begin(id, root, [], [], []);
+  const rows = await Picker.query(id, "", true, 50);
+  Picker.finish(id);
+  expect(rows.find((row) => row.kind === "worktree" && row.key === root)!.dirty).toBeGreaterThan(0);
+  expect(rows.find((row) => row.kind === "worktree" && row.key === agent)!.dirty).toBe(0);
   expect(o.branches.map((b) => b.name).sort()).toEqual(["agent", "main"]);
   expect(o.branches.find((b) => b.name === "main")!.current).toBe(true);
   expect(o.branches.find((b) => b.name === "agent")!.commit.subject).toBe("Agent changes");
