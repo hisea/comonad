@@ -41,7 +41,7 @@ regression.
 | Giallo parse | 32,001 lines of Rust | 354 in the headless build (debug) | 147.7 release | text first; colors off the UI thread |
 | Giallo visible slice | 80 lines, 1,000 scroll windows | — | 0.1 total (release) | under 1,000 for 200 windows in `nsh test` |
 | File diff | 26,000 lines, 52 changes | nsh's `DiffView` | 163.5 native release, 239 to open headless | under 5,000 to open |
-| Diff gutter scroll | 5,000 lines, 200 hunks, 321 steps | one range measure per scroll event | prefix-sum table; only visible rows | under 2 per scroll step |
+| Diff gutter scroll | 5,000 lines, 200 hunks, about 3,600 handler calls | one range measure per scroll event | prefix-sum table; one translating container | under 2 per handler call |
 | Markdown fence window | 2,001-line fence | — | only its viewport in QuickJS | fewer than 100 rows rendered |
 | File icon lookup | 10,000 names | — | 15.5 | under 100 |
 | Files tree with icons | 10,000 entries in one folder | — | first rows around 0.5 s; 1,000 pt scroll around 1.3 s | under 1,500 first, under 2,000 scrolled |
@@ -66,10 +66,13 @@ lines in QuickJS. The word marks are left out past 5,000 paired changed lines, s
 rewritten file stays row tints.
 
 The diff gutter keeps its rows in one prefix-sum table (`src/diff/diffLayout.ts`), built when the
-diff, layout or font changes. A scroll only moves the visible slice's top and draws its numbers;
-it never measures a row. The 5,000-line, 200-hunk timing test's worst scroll step is 0.006 ms
-headless (budget 2 ms), and the real macOS host stays around 41–46 fps with `--fps` while the
-test scrolls and takes the screenshots in `docs/screenshots/diff/`.
+diff, layout or font changes. A scroll moves one container's top and later the virtualized
+window of made numbers; it never measures a row or repositions a visible number. The 5,000-line,
+200-hunk timing test scrolls the real `DiffText` through the harness and reads the actual
+`onScroll` work: its best round's worst handler call was 0.6–1.9 ms across loaded runs (budget
+2 ms), with zero row measures during the scroll. The real macOS host's `--fps` run while scrolling
+and taking the screenshots in `docs/screenshots/diff/` reported about 40 fps overall, dipping
+while the test took its in-process screenshots.
 
 ## UI times
 
