@@ -24,7 +24,21 @@
       "change-untracked": "#1d7a4b",
       "change-modified": "#a65c00",
       "change-renamed": "#6d28d9",
-      "change-deleted": "#b91c1c"
+      "change-deleted": "#b91c1c",
+      "window": "#f4f4f5",
+      "chrome": "#fafafa",
+      "selection": "#b5b5b580",
+      "caret": "#343434",
+      "icon-code": "#5e5e5e",
+      "icon-markup": "#707070",
+      "icon-data": "#5e6b5e",
+      "icon-config": "#6b625e",
+      "icon-docs": "#6b6b6b",
+      "icon-media": "#6d5f70",
+      "icon-test": "#4f6b55",
+      "icon-build": "#70604a",
+      "icon-default": "#707070",
+      "icon-folder": "#8e8e8e"
     }
   }
 }

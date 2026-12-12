@@ -21,6 +21,22 @@ pub(crate) const DARK_PLUS: &str = "comonad-vscode-dark-plus";
 /// The bundled VS Code Light+ theme.
 pub(crate) const LIGHT_PLUS: &str = "comonad-vscode-light-plus";
 
+/// Comonad's own themes: the syntax of each designed UI theme, light and dark.
+const COMONAD_THEMES: [(&str, &[u8]); 6] = [
+    ("comonad-paper-light", include_bytes!("../../../vendor/themes/comonad-paper-light.json")),
+    ("comonad-paper-dark", include_bytes!("../../../vendor/themes/comonad-paper-dark.json")),
+    (
+        "comonad-instrument-light",
+        include_bytes!("../../../vendor/themes/comonad-instrument-light.json"),
+    ),
+    (
+        "comonad-instrument-dark",
+        include_bytes!("../../../vendor/themes/comonad-instrument-dark.json"),
+    ),
+    ("comonad-night-light", include_bytes!("../../../vendor/themes/comonad-night-light.json")),
+    ("comonad-night-dark", include_bytes!("../../../vendor/themes/comonad-night-dark.json")),
+];
+
 /// The one giallo registry: its built-in grammars and themes, plus the two
 /// bundled themes and every theme the user installed.
 pub(crate) fn registry() -> &'static RwLock<giallo::Registry> {
@@ -40,6 +56,11 @@ pub(crate) fn registry() -> &'static RwLock<giallo::Registry> {
         registry
             .add_theme_from_bytes(include_bytes!("../../../vendor/themes/vscode-light-plus.json"))
             .expect("the vendored VS Code Light+ theme");
+        for (name, bytes) in COMONAD_THEMES {
+            registry
+                .add_theme_from_bytes(bytes)
+                .unwrap_or_else(|e| panic!("the bundled {name} theme: {e}"));
+        }
         RwLock::new(registry)
     })
 }

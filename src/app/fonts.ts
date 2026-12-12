@@ -18,7 +18,8 @@ import {
   SUGGESTED_CODE_FONTS,
   SUGGESTED_READING_FONTS,
 } from "./fontModel";
-import { fontSettings } from "./settings";
+import { fontSettings, activeThemeId } from "./settings";
+import { themeById } from "./theme";
 import { zoomLevel } from "./zoom";
 
 /** What the system says it has; `null` until the scan is done. */
@@ -75,7 +76,11 @@ export function codeFontFamily(): string | null {
 /** The reading font family to use: `null` is the system font. */
 export function readingFontFamily(): string | null {
   const family = fontSettings().reading.family.trim();
-  return family.length > 0 && family.toLowerCase() !== "system" && fontExists(family) ? family : null;
+  if (family.length === 0 || family.toLowerCase() === "system") {
+    // A theme may name the reading face it is designed around; Paper's serif.
+    return themeById(activeThemeId()).readingFont ?? null;
+  }
+  return fontExists(family) ? family : null;
 }
 
 /** The code font size, with the zoom on top of the setting. */
@@ -162,7 +167,7 @@ export function codeFontSuggestions(): readonly string[] {
   return list && list.length > 0 ? list.slice(0, 8) : SUGGESTED_CODE_FONTS;
 }
 
-/** The reading font suggestions: the system, serif faces, and free text. */
+/** The reading font suggestions: the system, Newsreader, serif faces, and free text. */
 export function readingFontSuggestions(): readonly string[] {
   return SUGGESTED_READING_FONTS;
 }

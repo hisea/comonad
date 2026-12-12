@@ -34,9 +34,12 @@ import {
   confirmDelete,
   settingsNotice,
   settingsOpen,
+  themeDarkId,
+  themeLightId,
   toggleLightDark,
 } from "./app/settings";
 import { loadInstalledFonts } from "./app/fonts";
+import "./app/readingFonts";
 import { themeFor } from "./app/theme";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
@@ -201,8 +204,10 @@ function defaultSettingsText(): string {
   return JSON.stringify(
     {
       version: 1,
-      theme: d.theme,
+      themeLight: d.themeLight,
+      themeDark: d.themeDark,
       appearance: d.appearance,
+      fileIcons: d.fileIcons,
       highlighter: d.highlighter,
       fonts: d.fonts,
       confirmDelete: d.confirmDelete,
@@ -2172,7 +2177,7 @@ void loadZoom();
 void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
 effect(() => setColorScheme(appearance()));
-effect(() => setTheme(themeFor(zoomLevel(), activeThemeId(), fontSettings().uiSize)));
+effect(() => setTheme(themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontSettings().uiSize)));
 
 // The Edit menu is the commands' Edit and Selection categories, and the View
 // menu is zoom; both follow the keys, including the user's changes.
