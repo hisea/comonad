@@ -1187,22 +1187,29 @@ export function DiffText(props: {
   props.onRef?.(ref);
 
   // A side-by-side scroll moves the other side to the same row. The editor
-  // the move came from reports that offset too; it is recognized by the offset
-  // expected there and not taken as the reader scrolling that side.
-  let expected: { side: DiffSide; y: number } | null = null;
+  // moved that way reports the offset back, later, and more moves may be asked
+  // of it before it does: each offset asked and not yet reported is kept, so
+  // that none of those reports is taken as the reader scrolling that side. One
+  // taken so would be sent back, and the two sides would chase each other for
+  // good.
+  const asked: Record<DiffSide, number[]> = { old: [], new: [] };
+  /** Whether `side` reporting `y` only says it did what the sync asked. */
+  const isEcho = (side: DiffSide, y: number): boolean => {
+    const at = asked[side].findIndex((offset) => Math.abs(y - offset) <= 1);
+    // The reader's own scroll ends what was asked of this side before.
+    asked[side].splice(0, at < 0 ? asked[side].length : at + 1);
+    return at >= 0;
+  };
   const syncScroll = (from: DiffSide, y: number) => {
     const offset = Math.max(0, y);
-    if (expected && expected.side === from && Math.abs(offset - expected.y) <= 1) {
-      expected = null;
-      return;
-    }
-    expected = null;
     const target = from === "old" ? "new" : "old";
-    if (target === "old") scrollOld.set(offset);
-    else scrollNew.set(offset);
+    const known = target === "old" ? scrollOld : scrollNew;
     const editor = target === "old" ? oldEditor : newEditor;
-    if (!editor) return;
-    expected = { side: target, y: offset };
+    // Already there, the editor would report nothing back.
+    const there = Math.abs(untracked(known) - offset) <= 0.5;
+    known.set(offset);
+    if (!editor || there) return;
+    asked[target].push(offset);
     editor.setScrollOffset({ x: 0, y: offset });
   };
 
@@ -1211,7 +1218,12 @@ export function DiffText(props: {
   const scrolled = (side: "unified" | DiffSide, e: Parameters<NonNullable<typeof props.onScroll>>[0]) => {
     const started = performance.now();
     if (viewport() !== e.size.height) viewport.set(e.size.height);
-    if (side === "unified") {
+    // An echo's offset is one the gutter already has, or an older one the
+    // editor has since been moved from: the gutter keeps the latest.
+    const echo = side !== "unified" && isEcho(side, Math.max(0, e.offset.y));
+    if (echo) {
+      // Nothing to move.
+    } else if (side === "unified") {
       if (scrollUnified() !== e.offset.y) scrollUnified.set(e.offset.y);
     } else if (side === "old") {
       if (scrollOld() !== e.offset.y) scrollOld.set(e.offset.y);
@@ -1222,7 +1234,7 @@ export function DiffText(props: {
     const at = topLineAt(newTable(), e.offset.y, topLine());
     noteTop(at);
     props.onScroll?.(e);
-    if (side !== "unified") syncScroll(side, e.offset.y);
+    if (side !== "unified" && !echo) syncScroll(side, e.offset.y);
     const elapsed = performance.now() - started;
     scrollWork.calls++;
     scrollWork.lastMs = elapsed;
@@ -1268,6 +1280,7 @@ export function DiffText(props: {
               contentPaddingLeft={gutterGeometry().singleWidth}
               onEditor={(at) => {
                 oldEditor = at;
+                asked.old.length = 0;
                 editorReady.set(editorReady() + 1);
               }}
               onPress={selectLine}
@@ -1305,6 +1318,7 @@ export function DiffText(props: {
               contentPaddingLeft={gutterGeometry().singleWidth}
               onEditor={(at) => {
                 newEditor = at;
+                asked.new.length = 0;
                 editorReady.set(editorReady() + 1);
               }}
               onPress={selectLine}

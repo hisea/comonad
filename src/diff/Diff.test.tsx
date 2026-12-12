@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { copyFixture, removeCopy, open, test, timed, expectWithinBudget } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, timed, expectWithinBudget, waitFor } from "../testing/testing";
 import { lineFate } from "./diffAnnotations";
 import { diffTexts } from "./nativeDiff";
 
@@ -113,6 +113,27 @@ async function numberChecks(oldText: string, newText: string, layout: "unified" 
     }
   }
   return out;
+}
+
+/**
+ * Waits until what is drawn has stopped moving: every number and the row it
+ * numbers are where they were at the last look. It does not say they are placed
+ * right; `expectGutterPlaced` does.
+ */
+async function settled(app: App, checks: Awaited<ReturnType<typeof numberChecks>>): Promise<void> {
+  let before = "";
+  await waitFor(
+    async () => {
+      await app.wait(50);
+      const now = JSON.stringify(
+        checks.map((c) => (app.shows(c.id) ? [app.layout(c.id)?.y, c.code ? app.layout(c.code)?.y : null] : null)),
+      );
+      const same = now === before;
+      before = now;
+      return same;
+    },
+    { app, what: "the diff settling" },
+  );
 }
 
 /** Every drawn number sits on its row's top and no two numbers cover each other. */
@@ -614,18 +635,25 @@ test("every drawn number sits on its row and none covers another, at the top and
   await app.waitFor("id:diff-number:new:0");
 
   const unified = await numberChecks(gutterOld, gutterNew, "unified");
+  await settled(app, unified);
   expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
   await app.scroll("id:diff-editor-new", 2400);
-  await app.wait(300);
+  // The first line has left the view: the scroll happened.
+  await app.waitFor("id:diff-number:new:0", { state: "gone" });
+  await settled(app, unified);
   expect(expectGutterPlaced(app, unified)).toBeGreaterThan(0);
 
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
-  await app.wait(300);
   const split = await numberChecks(gutterOld, gutterNew, "split");
+  await app.waitFor("id:diff-number:old:0");
+  await settled(app, split);
   expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
   await app.scroll("id:diff-editor-old", 2400);
-  await app.wait(300);
+  // Both sides went there, and stayed.
+  await app.waitFor("id:diff-number:old:0", { state: "gone" });
+  await app.waitFor("id:diff-number:new:0", { state: "gone" });
+  await settled(app, split);
   expect(expectGutterPlaced(app, split)).toBeGreaterThan(0);
   await removeCopy(dir);
 });
