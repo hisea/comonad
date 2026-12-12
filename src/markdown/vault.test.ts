@@ -14,6 +14,21 @@ async function until(ready: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
+/** Refreshes until `done` holds or five seconds pass, as the app's half-second polling does. */
+async function refreshed(
+  id: string,
+  done: (change: Awaited<ReturnType<typeof Vault.refresh>>) => boolean,
+  ms = 5000,
+): Promise<Awaited<ReturnType<typeof Vault.refresh>>> {
+  const end = Date.now() + ms;
+  let change = await Vault.refresh(id);
+  while (!done(change) && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 50));
+    change = await Vault.refresh(id);
+  }
+  return change;
+}
+
 /** A vault state whose index is there. */
 async function loaded(file: string): Promise<VaultState> {
   const state = vaultFor(path.dirname(file), file);
@@ -198,10 +213,10 @@ test("the index follows files added while the folder is open", async () => {
   const index = await Vault.index(dir, "");
   try {
     await fs.writeFile(path.join(dir, "New Note.md"), "# New\n");
-    const change = await Vault.refresh(index.id);
+    const change = await refreshed(index.id, (c) => c.entries.some((e) => e.rel === "New Note.md"));
     expect(change.entries.some((e) => e.rel === "New Note.md")).toBe(true);
     await fs.unlink(path.join(dir, "New Note.md"));
-    const again = await Vault.refresh(index.id);
+    const again = await refreshed(index.id, (c) => c.removed.includes("New Note.md"));
     expect(again.removed).toContain("New Note.md");
   } finally {
     Vault.close(index.id);
