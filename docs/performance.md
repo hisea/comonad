@@ -70,9 +70,10 @@ diff, layout or font changes. A scroll moves one container's top and later the v
 window of made numbers; it never measures a row or repositions a visible number. The 5,000-line,
 200-hunk timing test scrolls the real `DiffText` through the harness and reads the actual
 `onScroll` work: its best round's worst handler call was 0.6–1.9 ms across loaded runs (budget
-2 ms), with zero row measures during the scroll. The real macOS host's `--fps` run while scrolling
-and taking the screenshots in `docs/screenshots/diff/` reported about 40 fps overall, dipping
-while the test took its in-process screenshots.
+2 ms), with zero row measures during the scroll. On the real macOS host the `--fps` run on that
+5,000-line scroll reported 47 fps overall; the monitor's one-second readings during the test
+agent's synthetic fast drags were 20–22 fps, while the handler itself stayed under 1.7 ms and the
+same run passed. The screenshot run and its images are in `docs/screenshots/diff/`.
 
 ## UI times
 
