@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quick Open and commands · Paper</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9a4a2b}a:hover{color:#7a3518}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.pal{width:540px;flex:none;background:#fbf8f2;border:1px solid #d9cdb9;border-radius:12px;box-shadow:0 24px 60px rgba(60,40,20,.22),0 2px 6px rgba(60,40,20,.08);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:10px;height:34px;padding:0 14px;font-size:13px}
+.k{font-family:'JetBrains Mono',monospace;font-size:11px;color:#6a5f51;padding:1px 5px;border:1px solid #e2d9ca;border-radius:4px;background:#f4efe6}
+.cap{font-size:12px;font-weight:500;color:#6a5f51;padding:10px 14px 4px}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#e9e1d4;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#2b2722;position:relative;overflow:hidden">
+  <div aria-hidden="true" style="position:absolute;inset:0;display:flex;flex-direction:column;opacity:.55">
+    <div style="height:40px;background:#f4efe6;border-bottom:1px solid #e2d9ca"></div>
+    <div style="flex:1;display:flex"><div style="width:248px;background:#f4efe6;border-right:1px solid #e2d9ca"></div><div style="flex:1;background:#fbf8f2;padding:60px 80px;display:flex;flex-direction:column;gap:12px"><div style="height:10px;width:60%;background:#ece4d6;border-radius:5px"></div><div style="height:10px;width:72%;background:#ece4d6;border-radius:5px"></div><div style="height:10px;width:48%;background:#ece4d6;border-radius:5px"></div><div style="height:10px;width:66%;background:#ece4d6;border-radius:5px"></div></div></div>
+  </div>
+  <div style="position:absolute;inset:0;background:rgba(43,39,34,.18)"></div>
+  <div style="position:absolute;left:0;right:0;top:76px;display:flex;justify-content:center;gap:48px">
+    <div class="pal" role="dialog" aria-label="Quick Open">
+      <label style="display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-bottom:1px solid #e2d9ca">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+        <input aria-label="Go to file" value="prank" style="flex:1;background:none;border:0;font:15px Inter,sans-serif;color:#2b2722;outline:none">
+        <span class="k">:line</span><span class="k">@symbol</span>
+      </label>
+      <div class="cap">Files</div>
+      <div class="row" style="background:#ece2d2"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg><span><b style="font-weight:600;color:#9a4a2b">p</b>ath<b style="font-weight:600;color:#9a4a2b">Rank</b>.ts</span><span style="color:#6a5f51;font-size:12px">src/search</span><span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#8a5a1f">M</span><span class="k">↵</span></div>
+      <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#56705e" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg><span><b style="font-weight:600;color:#9a4a2b">p</b>ath<b style="font-weight:600;color:#9a4a2b">Rank</b>.test.ts</span><span style="color:#6a5f51;font-size:12px">src/search</span></div>
+      <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg><span><b style="font-weight:600;color:#9a4a2b">p</b>icke<b style="font-weight:600;color:#9a4a2b">r</b>R<b style="font-weight:600;color:#9a4a2b">ank</b>.rs</span><span style="color:#6a5f51;font-size:12px">ext/comonad-native/src</span></div>
+      <div class="cap">Recent</div>
+      <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#74685a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16h6M9 19h3"/></svg>decisions.md<span style="color:#6a5f51;font-size:12px">docs</span><span style="flex:1"></span><span style="font-size:12px;color:#6a5f51">2 min ago</span></div>
+      <div class="row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>App.tsx<span style="color:#6a5f51;font-size:12px">src</span><span style="flex:1"></span><span style="font-size:12px;color:#6a5f51">8 min ago</span></div>
+      <div style="display:flex;gap:16px;padding:10px 14px;border-top:1px solid #e2d9ca;margin-top:6px;font-size:12px;color:#6a5f51;background:#f4efe6"><span><span class="k">↵</span> open</span><span><span class="k">⌘↵</span> to the side</span><span><span class="k">&gt;</span> commands</span><span style="flex:1"></span><span>124,806 files</span></div>
+    </div>
+    <div class="pal" role="dialog" aria-label="Commands">
+      <label style="display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-bottom:1px solid #e2d9ca">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:#9a4a2b">&gt;</span>
+        <input aria-label="Run a command" value="theme" style="flex:1;background:none;border:0;font:15px Inter,sans-serif;color:#2b2722;outline:none">
+      </label>
+      <div class="cap">Commands</div>
+      <div class="row" style="background:#ece2d2"><span style="flex:1">Theme: Paper</span><span style="font-size:12px;color:#6a5f51">current</span></div>
+      <div class="row"><span style="flex:1">Theme: Night</span></div>
+      <div class="row"><span style="flex:1">Theme: Instrument</span></div>
+      <div class="row"><span style="flex:1">Theme: Follow the system's light and dark</span><span class="k">on</span></div>
+      <div class="row"><span style="flex:1">File icons: Comonad / Material</span></div>
+      <div class="cap">Recently used</div>
+      <div class="row"><span style="flex:1">Toggle focus mode</span><span class="k">⌘.</span></div>
+      <div class="row"><span style="flex:1">Copy for agent</span><span class="k">⌘⇧C</span></div>
+      <div class="row"><span style="flex:1">Switch branch or worktree</span><span class="k">⌘B</span></div>
+      <div style="display:flex;gap:16px;padding:10px 14px;border-top:1px solid #e2d9ca;margin-top:6px;font-size:12px;color:#6a5f51;background:#f4efe6"><span><span class="k">↵</span> run</span><span><span class="k">⌫</span> back to files</span><span style="flex:1"></span><span>Keys follow the VS Code keymap</span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

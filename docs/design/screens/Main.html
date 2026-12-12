@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Read code · Paper</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9a4a2b}a:hover{color:#7a3518}
+button{font:inherit;border:0;background:none;cursor:pointer;color:inherit;padding:0}
+.ib{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.tr{height:26px;display:flex;align-items:center;gap:6px;font-size:13px;border-radius:5px;padding-right:8px}
+.cl{display:block;height:22px;line-height:22px;white-space:pre}
+.cl b{display:inline-block;font-weight:400;width:44px;text-align:right;padding-right:20px;color:#8a7d6c;flex:none}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#fbf8f2;font-variant-numeric:tabular-nums;font-family:Inter,system-ui,sans-serif;color:#2b2722;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;background:#f4efe6;border-bottom:1px solid #e2d9ca">
+    <div style="display:flex;gap:8px;margin-right:10px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:50%;background:#e0796b"></span><span style="width:12px;height:12px;border-radius:50%;background:#e3b45a"></span><span style="width:12px;height:12px;border-radius:50%;background:#8fba6a"></span></div>
+    <button class="ib" aria-label="Hide files" style="background:#eae2d4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+    <button aria-label="Switch branch or worktree" style="display:flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 9px;border-radius:7px;border:1px solid #e2d9ca;background:#fbf8f2;max-width:300px">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>
+      <span style="font-size:13px;font-weight:600">main</span>
+      <span style="font-size:13px;color:#6a5f51">comonad</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
+    <div style="display:flex;gap:2px;margin-left:6px">
+      <button class="ib" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button class="ib" aria-label="Forward"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b3a796" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div style="flex:1;display:flex;justify-content:center"><span style="font-size:12px;color:#6a5f51">Go to file <span style="font-family:'JetBrains Mono',monospace;font-size:11px;padding:1px 5px;border:1px solid #e2d9ca;border-radius:4px;margin-left:4px">⌘P</span></span></div>
+    <button class="ib" aria-label="Changes"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M12 10v6M9 13h6"/></svg></button>
+    <button class="ib" aria-label="Search in files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg></button>
+    <button class="ib" aria-label="Links"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button>
+    <button class="ib" aria-label="Annotations"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>
+    <span style="width:1px;height:18px;background:#e2d9ca;margin:0 4px"></span>
+    <button class="ib" aria-label="Focus mode"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <nav aria-label="Files" style="width:248px;flex:none;background:#f4efe6;border-right:1px solid #e2d9ca;padding:8px 6px;box-sizing:border-box;display:flex;flex-direction:column;gap:1px">
+      <div style="font-size:12px;font-weight:500;letter-spacing:0;color:#6a5f51;padding:4px 10px 8px">comonad</div>
+      <div class="tr" style="padding-left:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>docs</div>
+      <div class="tr" style="padding-left:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>ext</div>
+      <div class="tr" style="padding-left:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>src<span style="flex:1"></span><span style="width:6px;height:6px;border-radius:50%;background:#8a5a1f"></span></div>
+      <div class="tr" style="padding-left:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>app</div>
+      <div class="tr" style="padding-left:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>diff</div>
+      <div class="tr" style="padding-left:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>search</div>
+      <div class="tr" style="padding-left:56px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>fuzzy.ts</div>
+      <div class="tr" style="padding-left:56px;background:#e8dcc8;font-weight:500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>pathRank.ts<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#8a5a1f">M</span></div>
+      <div class="tr" style="padding-left:56px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#56705e" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>pathRank.test.ts<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#3f6b45">U</span></div>
+      <div class="tr" style="padding-left:56px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>SearchPanel.tsx</div>
+      <div class="tr" style="padding-left:24px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6a5f51" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7f6f59" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>notes</div>
+      <div class="tr" style="padding-left:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6f5b4a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>App.tsx<span style="flex:1"></span><span style="font-size:11px;font-weight:600;color:#8a5a1f">M</span></div>
+      <div class="tr" style="padding-left:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#74685a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16h6M9 19h3"/></svg>README.md</div>
+      <div class="tr" style="padding-left:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7a6250" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="margin-left:18px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>nsh.json</div>
+    </nav>
+    <main style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div style="height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 20px;border-bottom:1px solid #ece4d6">
+        <span style="font-size:12px;color:#6a5f51">src</span><span style="font-size:12px;color:#b3a796">/</span><span style="font-size:12px;color:#6a5f51">search</span><span style="font-size:12px;color:#b3a796">/</span><h1 style="margin:0;font-size:13px;font-weight:600">pathRank.ts</h1>
+        <span style="font-size:11px;font-weight:600;color:#8a5a1f;margin-left:4px">Modified</span>
+        <span style="flex:1"></span>
+        <button class="ib" aria-label="Outline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+        <button class="ib" aria-label="Show changes in this file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M5 8h4M7 6v4M15 16h4"/></svg></button>
+        <button class="ib" aria-label="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5d5146" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+      </div>
+      <div style="flex:1;overflow:hidden;padding:14px 0;font-family:'JetBrains Mono',monospace;font-size:13px;color:#2b2722;position:relative">
+        <div class="cl"><b>1</b><span style="color:#8a4a6a">import</span> { <span>fuzzyScore</span> } <span style="color:#8a4a6a">from</span> <span style="color:#3f6b45">"./fuzzy"</span>;</div>
+        <div class="cl"><b>2</b></div>
+        <div class="cl"><b>3</b><span style="color:#74685a;font-style:italic">/** Ranks paths for Quick Open: name hits first, then shorter paths. */</span></div>
+        <div class="cl"><b>4</b><span style="color:#8a4a6a">export function</span> <span style="color:#9a4a2b">rankPaths</span>(query: <span style="color:#3d5f86">string</span>, paths: <span style="color:#3d5f86">string</span>[]): <span style="color:#3d5f86">Ranked</span>[] {</div>
+        <div class="cl"><b>5</b>  <span style="color:#8a4a6a">const</span> q = query.<span style="color:#9a4a2b">toLowerCase</span>();</div>
+        <div class="cl"><b>6</b>  <span style="color:#8a4a6a">const</span> out: <span style="color:#3d5f86">Ranked</span>[] = [];</div>
+        <div class="cl" style="background:#f3ead9"><b style="color:#2b2722">7</b>  <span style="color:#8a4a6a">for</span> (<span style="color:#8a4a6a">const</span> path <span style="color:#8a4a6a">of</span> paths) {<span style="position:absolute;left:30px;width:3px;height:22px;background:#9a4a2b"></span></div>
+        <div style="margin:4px 40px 8px 64px;padding:10px 12px;background:#f4efe6;border:1px solid #e2d9ca;border-radius:8px;font-family:Inter,system-ui,sans-serif;display:flex;gap:10px;max-width:640px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a4a2b" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg>
+          <div style="display:flex;flex-direction:column;gap:3px"><div style="font-size:12px;color:#6a5f51"><span style="font-weight:600;color:#2b2722">Question</span> · line 7 · pending</div><div style="font-size:13px;line-height:1.5">This walks 100k paths on every keystroke. Could the previous query's survivors be reused when the new query only extends it?</div></div>
+        </div>
+        <div class="cl"><b>8</b>    <span style="color:#8a4a6a">const</span> name = path.<span style="color:#9a4a2b">slice</span>(path.<span style="color:#9a4a2b">lastIndexOf</span>(<span style="color:#3f6b45">"/"</span>) + <span style="color:#8a5a1f">1</span>);</div>
+        <div class="cl"><b>9</b>    <span style="color:#8a4a6a">const</span> score = <span style="color:#9a4a2b">fuzzyScore</span>(q, name) * <span style="color:#8a5a1f">2</span> + <span style="color:#9a4a2b">fuzzyScore</span>(q, path);</div>
+        <div class="cl"><b>10</b>    <span style="color:#8a4a6a">if</span> (score &gt; <span style="color:#8a5a1f">0</span>) out.<span style="color:#9a4a2b">push</span>({ path, score });</div>
+        <div class="cl"><b>11</b>  }</div>
+        <div class="cl"><b>12</b>  <span style="color:#8a4a6a">return</span> out.<span style="color:#9a4a2b">sort</span>((a, b) =&gt; b.score - a.score || a.path.length - b.path.length);</div>
+        <div class="cl"><b>13</b>}</div>
+        <div class="cl"><b>14</b></div>
+        <div class="cl"><b>15</b><span style="color:#8a4a6a">export interface</span> <span style="color:#3d5f86">Ranked</span> {</div>
+        <div class="cl"><b>16</b>  path: <span style="color:#3d5f86">string</span>;</div>
+        <div class="cl"><b>17</b>  score: <span style="color:#3d5f86">number</span>;</div>
+        <div class="cl"><b>18</b>}</div>
+        <div class="cl"><b>19</b></div>
+        <div class="cl"><b>20</b><span style="color:#74685a;font-style:italic">// The cut-off keeps the list short enough to draw in one frame.</span></div>
+        <div class="cl"><b>21</b><span style="color:#8a4a6a">export const</span> MAX_RESULTS = <span style="color:#8a5a1f">200</span>;</div>
+        <div style="position:absolute;right:6px;top:14px;width:8px;height:120px;border-radius:4px;background:#e2d9ca"></div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
