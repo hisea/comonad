@@ -2041,7 +2041,12 @@ function FolderView(props: {
                 class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground"
                 style={{ flexShrink: 10, minWidth: 40, maxWidth: 220, textOverflow: "ellipsis-middle" }}
               >
-                <Text testID={browsing() ? "location-read-only" : "folder-path-foreground"} class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>
+                <If
+                  when={browsing()}
+                  else={<Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>}
+                >
+                  <Text testID="location-read-only" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>
+                </If>
               </Text>
             </If>
             <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.875} class="flex-none" />
