@@ -35,6 +35,12 @@ async function screen(
     `${data}/settings.json`,
     JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: scheme, fileIcons: "comonad" }) + "\n",
   );
+  if (folder === null) {
+    // The folders Empty.html lists as recent, newest first.
+    const recent = ["main/comonad", "picker/comonad/.operad-worktrees/T-0067-file-open-and-gap", "vault/Research", "recent/operad"];
+    await fs.mkdir(`${data}/annotations`, { recursive: true });
+    await fs.writeFile(`${data}/annotations/recent-folders.json`, JSON.stringify(recent.map((f) => `${FIXTURES}/${f}`)));
+  }
   let app: App;
   try {
     app = await open("../App.tsx", {
@@ -42,7 +48,7 @@ async function screen(
       width: 1280,
       height: 800,
       colorScheme: scheme,
-      host: { params: { ...(folder ? { folder: `${FIXTURES}/${folder}` } : { folder: `${FIXTURES}/absent` }), storeDir: `${data}/annotations` } },
+      host: { params: { folder: folder === null ? null : `${FIXTURES}/${folder}`, storeDir: `${data}/annotations` } },
     });
     await app.screenshot();
   } catch {
@@ -108,6 +114,9 @@ test("NightCode: a worktree's code with the Changes sidebar", async () => {
     await app.press("id:base:main");
     await app.waitFor("id:change:README.md");
     await app.waitFor("id:changes-footer");
+    // Line 176, where the mock's view starts, at 22 points a row.
+    await app.scroll("id:code-editor", 175 * 22);
+    await app.waitFor("text:fn normalize(path: &str) -> String {");
     await shot("NightCode");
     await app.press("id:base-toggle");
     await shot("Panels-changes");
@@ -120,6 +129,18 @@ test("Diff: the unified diff with Changes", async () => {
     await app.press("id:toggle-changes");
     await app.press("id:change:src/search/pathRank.test.ts");
     await app.waitFor("id:diff-view");
+    await app.press('text:test("pathRank replacement 3", async () => { expect(rank(3)).toBe(3); });');
+    await app.press("id:annotate-comment");
+    await app.waitFor("id:annotation-form");
+    await app.type("id:annotation-input", "Twelve near-identical cases. A table-driven test would read better.");
+    await app.press("id:annotation-save");
+    await app.waitFor("id:annotation-form", { state: "gone" });
+    await app.waitFor("id:annotation:13");
+    // Writing it leaves the view scrolled sideways: open the diff again.
+    await app.press("id:change:src/search/pathRank.ts");
+    await app.waitFor("text:export const MAX_RESULTS = 100;");
+    await app.press("id:change:src/search/pathRank.test.ts");
+    await app.waitFor("id:annotation:13");
     await shot("Diff");
   });
 }, 180_000);
@@ -185,6 +206,7 @@ test("QuickOpen: files and commands", async () => {
     await app.waitFor("id:quick-input");
     await app.type("id:quick-input", "prank");
     await app.waitFor("id:quick:src/search/pathRank.ts");
+    await app.waitFor("id:quick:ext/comonad-native/src/pickerRank.rs");
     await shot("QuickOpen-files");
     await app.keyboard.press("escape");
     await app.keyboard.press("mod+shift+p");
@@ -214,7 +236,9 @@ test("Settings: Appearance", async () => {
 
 test("Empty: no folder open", async () => {
   await screen("empty", null, "night", async (app, shot) => {
-    await app.waitFor("id:open-folder");
+    await app.waitFor("id:recent-folder:operad");
+    expect(app.shows("id:notice")).toBe(false);
+    expect(app.texts().join("")).not.toContain("Cannot open");
     await shot("Empty");
   });
   expect(true).toBe(true);

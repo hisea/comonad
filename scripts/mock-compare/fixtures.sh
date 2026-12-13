@@ -51,6 +51,9 @@ new_repo "$main"
 mkdir -p "$main/docs" "$main/ext" "$main/src/app" "$main/src/diff" "$main/src/search" "$main/src/notes"
 echo "# Decisions" > "$main/docs/decisions.md"
 echo "x" > "$main/ext/lib.rs"
+# The third result of QuickOpen.html's "prank".
+mkdir -p "$main/ext/comonad-native/src"
+echo "pub fn picker_rank() {}" > "$main/ext/comonad-native/src/pickerRank.rs"
 for d in app diff notes; do echo "export {};" > "$main/src/$d/index.ts"; done
 path_rank | sed 's/MAX_RESULTS = 200/MAX_RESULTS = 100/' > "$main/src/search/pathRank.ts"
 echo "export function fuzzyScore(q: string, s: string) { return s.includes(q) ? 1 : 0; }" > "$main/src/search/fuzzy.ts"
@@ -210,5 +213,11 @@ while [ "$i" -lt 6 ]; do
   i=$((i + 1))
 done
 for b in feature/rank-cache notes/vault-links; do git -C "$picker" branch "$b"; done
+
+# Empty.html: the fourth recent folder.
+operad="$root/recent/operad"
+new_repo "$operad"
+echo "# operad" > "$operad/README.md"
+commit "$operad" "Start"
 
 echo "$root"
