@@ -1463,7 +1463,16 @@ function FileView(props: {
 
   const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
   const relative = relativePath(props.root, file);
-  const marks = followGutterMarks(() => props.compare, relative, () => s.value());
+  const marks = followGutterMarks(
+    () => props.compare,
+    relative,
+    () => s.value(),
+    () => {
+      const content = open.content();
+      // Each CR of a CRLF file, and the byte order mark's three bytes.
+      return s.text().length - s.value().length + (content?.kind === "text" && content.bom ? 3 : 0);
+    },
+  );
 
   // The editor stays while there are edits, even when the file on disk is no longer text.
   const isText = computed(() => open.content()?.kind === "text");

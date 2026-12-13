@@ -52,6 +52,8 @@ pub struct DiffResult {
     pub old_lines: u32,
     /// How many lines the new text has.
     pub new_lines: u32,
+    /// How many UTF-8 bytes the new text has.
+    pub new_bytes: u32,
     /// How long the diff took, in milliseconds.
     pub diff_ms: f64,
 }
@@ -85,6 +87,7 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
             words: Vec::new(),
             old_lines: old.split('\n').count() as u32,
             new_lines: new.split('\n').count() as u32,
+            new_bytes: new.len() as u32,
             diff_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
     }
@@ -131,6 +134,7 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
         words,
         old_lines: old_lines.len() as u32,
         new_lines: new_lines.len() as u32,
+        new_bytes: new.len() as u32,
         diff_ms: started.elapsed().as_secs_f64() * 1000.0,
     }
 }

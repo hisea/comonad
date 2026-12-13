@@ -198,3 +198,16 @@ test("a mark of unsaved lines opens a diff that has them", async () => {
   await app.waitUntil(() => app.value("id:code-editor") === "unsaved\none\ntwo\n");
   await removeCopy(dir);
 });
+
+test("a file over the diff's limit in bytes, though not in characters, has no marks", async () => {
+  // 1.8 million UTF-16 units: under 5 MiB as ASCII, over it as CJK text (3 bytes each).
+  const large = (char: string) => `${char.repeat(59)}\n`.repeat(30_000);
+  const git = fakeGit({ HEAD: { "notes.txt": "one\n" } });
+  const { app, dir } = await openFile(git, large("x"));
+  await app.waitFor("id:change-mark:0");
+  await fs.writeFile(path.join(dir, "notes.txt"), large("漢"));
+  await app.waitUntil(() => app.value("id:code-editor")?.startsWith("漢") === true);
+  await app.waitFor("id:change-mark:0", { state: "gone" });
+  await expectStays(() => app.count("id:change-mark:0") === 0, { app, ms: 1500 });
+  await removeCopy(dir);
+});

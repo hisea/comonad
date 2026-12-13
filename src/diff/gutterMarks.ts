@@ -87,11 +87,14 @@ export async function readBaseText(
  * The marks of the file `relative`, whose text is `text`, against `compare`'s
  * base, until the owner ends. The base is asked about once a second, and at
  * once when it changes; the text is diffed as it changes, one diff at a time.
+ * `extraBytes` is what the file holds beyond `text` in UTF-8 (CRLF endings, a
+ * byte order mark): it counts toward the diff's size limit, as in the diff view.
  */
 export function followGutterMarks(
   compare: () => Compare | null,
   relative: string,
   text: () => string,
+  extraBytes: () => number,
 ): { marks(): MarkHunk[] } {
   const baseText = signal<string | null>(null);
   const marks = signal<MarkHunk[]>([]);
@@ -150,6 +153,7 @@ export function followGutterMarks(
       again = false;
       const before = untracked(baseText);
       const now = untracked(text);
+      // A text has at least as many bytes as UTF-16 units: the longest are not handed over at all.
       if (before === null || now.length > MAX_DIFF_BYTES) {
         marks.set([]);
         continue;
@@ -158,7 +162,8 @@ export function followGutterMarks(
         const result = await Diffs.compute(before, now, 0);
         // A text edited meanwhile is diffed next: these marks are shown until then.
         if (!stopped && untracked(baseText) === before) {
-          marks.set(result.newLines > MAX_DIFF_LINES ? [] : markHunks(result.hunks));
+          const huge = result.newLines > MAX_DIFF_LINES || result.newBytes + untracked(extraBytes) > MAX_DIFF_BYTES;
+          marks.set(huge ? [] : markHunks(result.hunks));
         }
       } catch (e) {
         console.warn("change marks", e);
@@ -169,6 +174,7 @@ export function followGutterMarks(
   effect(() => {
     baseText();
     text();
+    extraBytes();
     void diff();
   });
 
