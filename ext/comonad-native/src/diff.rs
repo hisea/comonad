@@ -73,6 +73,29 @@ impl Diffs {
                 .map_err(|e| e.to_string())
         })
     }
+
+    /// The line changes alone, for the code view's change marks; `None`,
+    /// with nothing diffed, when `new_text` is over `max_bytes` of UTF-8 or
+    /// `max_lines` lines.
+    pub fn within(
+        old_text: String,
+        new_text: String,
+        max_bytes: u32,
+        max_lines: u32,
+    ) -> Later<Option<DiffResult>> {
+        Later::new(async move {
+            blocking(move || within(&old_text, &new_text, max_bytes as usize, max_lines as usize))
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+fn within(old: &str, new: &str, max_bytes: usize, max_lines: usize) -> Option<DiffResult> {
+    if new.len() > max_bytes || new.split('\n').count() > max_lines {
+        return None;
+    }
+    Some(compute(old, new, 0))
 }
 
 fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
@@ -332,6 +355,15 @@ mod tests {
         let result = compute(&text(&["old"]), &text(&["new"]), 0);
         assert_eq!(result.hunks.len(), 1);
         assert!(result.words.is_empty());
+    }
+
+    #[test]
+    fn a_text_over_a_limit_is_not_diffed() {
+        // Two characters, seven bytes, two lines.
+        let text = "漢漢\n";
+        assert!(within("a\n", text, 6, 10).is_none());
+        assert!(within("a\n", text, 7, 1).is_none());
+        assert_eq!(within("a\n", text, 7, 2).map(|r| r.hunks.len()), Some(1));
     }
 
     #[test]

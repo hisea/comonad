@@ -24,3 +24,12 @@ sidebar. The repository is built by a headless run and reused on the host:
 `themes/window-one-dark.png` and `themes/window-empty-solarized-light.png` are
 captures of the whole macOS window, taken with `screencapture` from `nsh run`:
 the test host's screenshots leave out the title bar and the traffic lights.
+
+## Change marks
+
+`gutter-marks/paper-light.png` and `gutter-marks/night-dark.png` show a
+modified file's marks in the gutter and on the overview ruler. The repository is
+built by a headless run and reused on the host:
+
+    nsh test src/code/GutterMarksScreenshots.test.tsx
+    nsh test --target macos src/code/GutterMarksScreenshots.test.tsx
