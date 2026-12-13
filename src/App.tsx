@@ -45,7 +45,7 @@ import { themeFor } from "./app/theme";
 import { TITLE_BAR } from "./app/titleBar";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
-import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
+import { type Base, baseName, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
 import { branchScope, resolveScope, scopeKey } from "./annotations/scope";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
@@ -95,6 +95,7 @@ import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
 import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir, switchToFolder } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
+import type { Compare } from "./diff/gutterMarks";
 import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
 import { folderNavigation, navigationFor } from "./app/recent";
@@ -822,8 +823,21 @@ function FolderView(props: {
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
   const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
-  // Shown while it is in the list; a file no longer changed shows a note.
-  const diffChange = computed((): Change | null => activeChangeList()[diffIndex()] ?? null);
+  // The diff was opened from a gutter mark in the file, at that change: back returns to the file.
+  const markDiff = signal<{ path: string; oldStart: number; session: FileSession } | null>(null);
+  const fromMark = computed(() => (markDiff()?.path === diffPath() ? markDiff() : null));
+  effect(() => {
+    const p = diffPath();
+    untracked(() => {
+      if (markDiff() && markDiff()!.path !== p) markDiff.set(null);
+    });
+  });
+  // Shown while it is in the list; a file no longer changed shows a note. A mark may be of unsaved edits
+  // only, which git does not list.
+  const diffChange = computed(
+    (): Change | null =>
+      activeChangeList()[diffIndex()] ?? (fromMark() ? { path: fromMark()!.path, kind: "modified" } : null),
+  );
   // A view of its own for each file, kind of change and base.
   const diffKey = computed(() => {
     const c = diffChange();
@@ -1487,7 +1501,35 @@ function FolderView(props: {
 
   /** Shows the diff of a changed file (a press in the Changes panel). */
   const showDiff = async (p: string) => {
-    diffPath.set(p);
+    batch(() => {
+      markDiff.set(null);
+      diffPath.set(p);
+    });
+  };
+  /** Shows the diff of the session's file at the change a gutter mark stands for. */
+  const openMark = (session: FileSession, oldStart: number) => {
+    const p = relativePath(branchRoot(), session.file);
+    batch(() => {
+      markDiff.set({ path: p, oldStart, session });
+      diffPath.set(p);
+    });
+  };
+  // What the code view's change marks are measured against: the Changes panel's base.
+  const compare: Compare = {
+    git,
+    get folder() {
+      return branchRoot();
+    },
+    base: () => {
+      if (browsing()) {
+        const sha = branchBaseSha();
+        return sha ? { kind: "commit", rev: sha } : null;
+      }
+      return changes.result()?.state === "not-repo" ? null : changes.base();
+    },
+    label: () => baseName(browsing() ? branchBase() : changes.base()),
+    browsing: () => browsing() !== null,
+    from: (relative) => activeChangeList().find((c) => c.path === relative)?.from,
   };
   const stepFile = (step: 1 | -1) => {
     const next = activeChangeList()[diffIndex() + step];
@@ -1506,6 +1548,14 @@ function FolderView(props: {
 
   /** Goes back or forward in the history: through files, then through folders. */
   const stepHistory = (delta: 1 | -1) => {
+    // Back from a mark's diff: the file again, at the line it was left at.
+    if (delta === -1 && untracked(fromMark)) {
+      batch(() => {
+        goTo.set(null);
+        diffPath.set(null);
+      });
+      return;
+    }
     const location = memory.step(delta);
     if (location) {
       showFile(location.file, { line: location.line, history: false });
@@ -2169,6 +2219,8 @@ function FolderView(props: {
               short={browsing()?.short ?? null}
               onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
               onDefinition={goToDefinition}
+              compare={compare}
+              onOpenMark={openMark}
               recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {
                 // Until a link's heading is known, the old top line is not a visit.
@@ -2203,6 +2255,11 @@ function FolderView(props: {
                       file={{ index: diffIndex(), count: activeChangeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}
                       onFile={stepFile}
+                      at={fromMark()?.oldStart ?? null}
+                      unsaved={() => {
+                        const session = fromMark()?.session;
+                        return session?.unsaved() ? session.value() : null;
+                      }}
                     />
                   )}
                 </Each>

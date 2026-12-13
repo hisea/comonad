@@ -41,6 +41,10 @@ export interface ThemeColors {
   "diff-removed": string;
   "diff-added-strong": string;
   "diff-removed-strong": string;
+  /** The code view's gutter and overview ruler marks of lines that differ from the comparison base. */
+  "mark-added": string;
+  "mark-modified": string;
+  "mark-removed": string;
   /** Changed files in the tree and the Changes panel: 3:1 or better on the sidebar and selected row. */
   "change-added": string;
   "change-untracked": string;
@@ -130,6 +134,9 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   "diff-removed": "#ef44441f",
   "diff-added-strong": "#22c55e3d",
   "diff-removed-strong": "#ef44443d",
+  "mark-added": "#5ba377",
+  "mark-modified": "#c2903f",
+  "mark-removed": "#cf6f69",
   "change-added": "#1d7a4b",
   "change-untracked": "#1d7a4b",
   "change-modified": "#a65c00",
@@ -191,6 +198,9 @@ export const NEUTRAL_DARK: ThemeColors = {
   "diff-removed": "#ef444426",
   "diff-added-strong": "#22c55e33",
   "diff-removed-strong": "#ef444433",
+  "mark-added": "#4f9a70",
+  "mark-modified": "#b38a45",
+  "mark-removed": "#bd6b68",
   "change-added": "#5fcf9a",
   "change-untracked": "#5fcf9a",
   "change-modified": "#f5a524",
@@ -272,6 +282,9 @@ const GITHUB_LIGHT: ThemeColors = {
   "sidebar-ring": "#0969da",
   window: "#eaeef2",
   chrome: "#f6f8fa",
+  "mark-added": "#4a9c5d",
+  "mark-modified": "#bb8a2f",
+  "mark-removed": "#cf5f63",
 };
 
 const GITHUB_DARK: ThemeColors = {
@@ -306,6 +319,9 @@ const GITHUB_DARK: ThemeColors = {
   "sidebar-ring": "#1f6feb",
   window: "#010409",
   chrome: "#161b22",
+  "mark-added": "#3f8f52",
+  "mark-modified": "#a8802f",
+  "mark-removed": "#c25b58",
 };
 
 const SOLARIZED_LIGHT: ThemeColors = {
@@ -340,6 +356,9 @@ const SOLARIZED_LIGHT: ThemeColors = {
   "sidebar-ring": "#1f6f9e",
   window: "#e4ddc9",
   chrome: "#eee8d5",
+  "mark-added": "#859900",
+  "mark-modified": "#b58900",
+  "mark-removed": "#cb4b16",
 };
 
 const SOLARIZED_DARK: ThemeColors = {
@@ -376,6 +395,9 @@ const SOLARIZED_DARK: ThemeColors = {
   "sidebar-ring": "#5aa6d0",
   window: "#00212b",
   chrome: "#073642",
+  "mark-added": "#728500",
+  "mark-modified": "#9e7800",
+  "mark-removed": "#b85a3a",
 };
 
 const ONE_LIGHT: ThemeColors = {
@@ -410,6 +432,9 @@ const ONE_LIGHT: ThemeColors = {
   "sidebar-ring": "#2f65d4",
   window: "#dbdbdc",
   chrome: "#eaeaeb",
+  "mark-added": "#5a9e59",
+  "mark-modified": "#b9891f",
+  "mark-removed": "#cc6560",
 };
 
 const ONE_DARK: ThemeColors = {
@@ -448,6 +473,9 @@ const ONE_DARK: ThemeColors = {
   "sidebar-ring": "#61afef",
   window: "#1b1d23",
   chrome: "#21252b",
+  "mark-added": "#739a5f",
+  "mark-modified": "#b59a62",
+  "mark-removed": "#b8666d",
 };
 
 const NORD_LIGHT: ThemeColors = {
@@ -482,6 +510,9 @@ const NORD_LIGHT: ThemeColors = {
   "sidebar-ring": "#35608d",
   window: "#d8dee9",
   chrome: "#e5e9f0",
+  "mark-added": "#6f9457",
+  "mark-modified": "#b08830",
+  "mark-removed": "#b4565f",
 };
 
 const NORD_DARK: ThemeColors = {
@@ -518,6 +549,9 @@ const NORD_DARK: ThemeColors = {
   "sidebar-ring": "#88c0d0",
   window: "#272c36",
   chrome: "#3b4252",
+  "mark-added": "#8aa679",
+  "mark-modified": "#c2a86c",
+  "mark-removed": "#b56870",
 };
 
 const PAPER_LIGHT: ThemeColors = {
@@ -547,6 +581,9 @@ const PAPER_LIGHT: ThemeColors = {
   "diff-removed": "#f6e4dc",
   "diff-added-strong": "#cfdfc3",
   "diff-removed-strong": "#eccfc3",
+  "mark-added": "#7a9c6c",
+  "mark-modified": "#bb8a45",
+  "mark-removed": "#bd6a56",
   "change-added": "#3f6b45",
   "change-untracked": "#3f6b45",
   "change-modified": "#8a5a1f",
@@ -608,6 +645,9 @@ const PAPER_DARK: ThemeColors = {
   "diff-removed": "#3a2520",
   "diff-added-strong": "#2c4632",
   "diff-removed-strong": "#4a2f28",
+  "mark-added": "#6d9774",
+  "mark-modified": "#ad8650",
+  "mark-removed": "#b56c5e",
   "change-added": "#8fbf98",
   "change-untracked": "#8fbf98",
   "change-modified": "#d9a45b",
@@ -669,6 +709,9 @@ const INSTRUMENT_LIGHT: ThemeColors = {
   "diff-removed": "#fef2f2",
   "diff-added-strong": "#dcfce7",
   "diff-removed-strong": "#fee2e2",
+  "mark-added": "#4aa56f",
+  "mark-modified": "#bd8a2c",
+  "mark-removed": "#d46663",
   "change-added": "#15803d",
   "change-untracked": "#15803d",
   "change-modified": "#8a5a0a",
@@ -730,6 +773,9 @@ const INSTRUMENT_DARK: ThemeColors = {
   "diff-removed": "#331a1c",
   "diff-added-strong": "#1d4029",
   "diff-removed-strong": "#482226",
+  "mark-added": "#3e9464",
+  "mark-modified": "#a98232",
+  "mark-removed": "#be5f62",
   "change-added": "#7ed99b",
   "change-untracked": "#7ed99b",
   "change-modified": "#e2aa5d",
@@ -791,6 +837,9 @@ const NIGHT_LIGHT: ThemeColors = {
   "diff-removed": "#fdeaea",
   "diff-added-strong": "#ccf0e7",
   "diff-removed-strong": "#fbd5d5",
+  "mark-added": "#3f9c8a",
+  "mark-modified": "#b5872f",
+  "mark-removed": "#cc6b66",
   "change-added": "#15803d",
   "change-untracked": "#15803d",
   "change-modified": "#8a5a0a",
@@ -852,6 +901,9 @@ const NIGHT_DARK: ThemeColors = {
   "diff-removed": "#2e1b1d",
   "diff-added-strong": "#1a3f33",
   "diff-removed-strong": "#422326",
+  "mark-added": "#3b8f7a",
+  "mark-modified": "#9c8142",
+  "mark-removed": "#ad6466",
   "change-added": "#6ee7b7",
   "change-untracked": "#6ee7b7",
   "change-modified": "#fbbf24",
