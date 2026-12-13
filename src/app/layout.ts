@@ -11,11 +11,11 @@ import { storeFileName } from "../annotations/store";
 import { isSidebarView, type SidebarView } from "./sidebar";
 
 /** The tree's width in points, and the range dragging its edge allows. */
-export const TREE_DEFAULT = 256;
+export const TREE_DEFAULT = 248;
 export const TREE_MIN = 180;
 export const TREE_MAX = 480;
 /** The right sidebar's width in points, and the range dragging its edge allows. */
-export const SIDEBAR_DEFAULT = 288;
+export const SIDEBAR_DEFAULT = 300;
 export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 560;
 

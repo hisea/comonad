@@ -1,4 +1,4 @@
-// The Backlinks panel: the notes that link to the open note, each link with
+// The Links view: the open file's outline and, for a note, the notes that link to the open note, each link with
 // its line, and the notes that mention the note's name as plain text. Reading
 // only: a press opens the note at the link or the mention. The rows are in
 // virtualized lists, so a note with tens of thousands of backlinks makes only
@@ -10,6 +10,8 @@ import { Button } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
 import { Icon, iconSize } from "../app/Icon";
 import { SidebarTitle } from "../app/SidebarTitle";
+import { Outline } from "../structure/OutlinePanel";
+import type { FileStructure } from "../structure/store";
 import type { BacklinksState } from "./backlinks";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -22,7 +24,7 @@ function Excerpt(props: { text: string; start: number; end: number; testID?: str
   return (
     <Text testID={props.testID} class="min-w-0 line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
       {before()}
-      <Text class="font-medium text-blue-600 dark:text-blue-400">{match()}</Text>
+      <Text class="rounded-sm bg-find text-foreground">{match()}</Text>
       {after()}
     </Text>
   );
@@ -63,7 +65,7 @@ function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line:
 /** The note a group is in: its name, then its folder. */
 function GroupHeader(props: { rel: string; testIDPrefix: string }) {
   const slash = props.rel.lastIndexOf("/");
-  const name = slash < 0 ? props.rel : props.rel.slice(slash + 1);
+  const name = (slash < 0 ? props.rel : props.rel.slice(slash + 1)).replace(MARKDOWN, "");
   const folder = slash < 0 ? "" : props.rel.slice(0, slash);
   return (
     <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
@@ -103,7 +105,12 @@ export function BacklinksPanel(props: {
   onOpen: (file: string, line: number) => void;
   /** Closes the sidebar, from the title row's button. */
   onClose: () => void;
+  /** The open file's definitions, or headings, above its links. */
+  structure: FileStructure | null;
+  onGo: (file: string, line: number, column: number) => void;
 }) {
+  const fileName = () => (props.file === null ? null : props.file.slice(props.file.lastIndexOf("/") + 1));
+  const outlined = () => props.structure !== null && props.structure.language() !== "";
   const note = () => props.file !== null && MARKDOWN.test(props.file);
   const backlinkRows = computed(() =>
     props.state.groups().flatMap((group) => [
@@ -135,17 +142,25 @@ export function BacklinksPanel(props: {
     <View testID="backlinks-panel" class="flex-1">
       <SidebarTitle
         testID="backlinks-header"
-        title="Backlinks"
-        badge={note() && props.state.count() > 0 ? (props.state.count() === 1 ? "1 link" : `${props.state.count()} links`) : null}
-        badgeTestID="backlinks-count"
+        title="Links"
+        badge={note() ? null : fileName()}
+        badgeTestID="links-file"
         onClose={props.onClose}
       />
+      <If when={outlined()}>
+        <View testID="links-outline" class="flex-none border-b border-border pb-1">
+          <Text class="px-3 pt-2 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">Outline</Text>
+          <Outline structure={props.structure} onGo={props.onGo} compact={{ maxHeight: 320 }} />
+        </View>
+      </If>
       <If
         when={note()}
         else={
-          <Text testID="backlinks-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-            Open a Markdown note to see its backlinks.
-          </Text>
+          <If when={!outlined()}>
+            <Text testID="backlinks-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+              Open a Markdown note to see its backlinks.
+            </Text>
+          </If>
         }
       >
         <If
@@ -156,6 +171,14 @@ export function BacklinksPanel(props: {
             </Text>
           }
         >
+          <View class="flex-row items-center px-3 pt-2">
+            <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">Linked here</Text>
+            <If when={props.state.count() > 0}>
+              <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
+                {props.state.count() === 1 ? "1 link" : `${props.state.count()} links`}
+              </Text>
+            </If>
+          </View>
           <If
             when={backlinkRows().length > 0}
             else={

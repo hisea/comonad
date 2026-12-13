@@ -31,13 +31,15 @@ import { editorText } from "../files/edit";
 import type { VimFile } from "../vim/controller";
 import { VimGutter } from "../vim/Gutter";
 import { VimStatusLine } from "../vim/StatusLine";
+import { KIND_MARK } from "../diff/ChangesPanel";
+import type { ChangeKind } from "../diff/changes";
 import { useVim } from "../vim/useVim";
 import type { FindQuery } from "./find";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
 import { isImage, isSvg } from "../images/image";
 import { type FileState, STATE_DOT_CLASS, stateText } from "../files/fileState";
-import { Icon, type IconTone } from "../app/Icon";
+import { Icon, iconSize, type IconTone } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
 import type { IconName } from "../app/iconNames";
 import { bindCommands } from "../app/commands";
@@ -1113,13 +1115,14 @@ function TextView(props: {
 /** The Markdown view control: preview, split and source, as one segmented icon control. */
 function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode) => void; split?: boolean }) {
   return (
-    <View testID="markdown-mode" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
+    <View testID="markdown-mode" class="flex-row gap-0.5 rounded-[7px] bg-muted p-0.5">
       <IconButton
         testID="view-rendered"
         name="book-open"
         label="Preview"
         shortcut={MARKDOWN_TOGGLE_KEY}
         pressed={props.current === "rendered"}
+        segment
         onPress={() => props.onMode("rendered")}
       />
       <If when={props.split !== false}>
@@ -1129,6 +1132,7 @@ function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode
           label="Split"
           shortcutLabel={`${keymap.label("mod+k")} V`}
           pressed={props.current === "split"}
+          segment
           onPress={() => props.onMode("split")}
         />
       </If>
@@ -1138,6 +1142,7 @@ function ModeSegment(props: { current: MarkdownMode; onMode: (mode: MarkdownMode
         label="Source"
         shortcut={MARKDOWN_TOGGLE_KEY}
         pressed={props.current === "source"}
+        segment
         onPress={() => props.onMode("source")}
       />
     </View>
@@ -1156,6 +1161,8 @@ interface EditState {
   onSave: () => void;
 }
 
+const HEADER_SMALL = "text-(length:--text-xs) leading-[1.3333]";
+
 /** The file's path from the folder, as breadcrumbs: a press on a segment shows it in the tree. */
 function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (file: string) => void }) {
   const shown = () => relativePath(props.root, props.file);
@@ -1164,11 +1171,16 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
     if (!props.root || !props.onReveal) return;
     props.onReveal(path.join(props.root, ...parts().slice(0, index + 1)));
   };
+  /** Folders are quiet; the file's name is the header's title. */
+  const partClass = (index: number) =>
+    index === parts().length - 1
+      ? "line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
+      : `line-clamp-1 ${HEADER_SMALL} text-muted-foreground`;
   return (
     <If
       when={props.root !== null && props.onReveal}
       else={
-        <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+        <Text testID="file-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
           {shown()}
         </Text>
       }
@@ -1177,7 +1189,7 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
         {(part, index) => (
           <>
             <If when={index() > 0}>
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">/</Text>
+              <Text class={`${HEADER_SMALL} text-muted-foreground opacity-50`}>/</Text>
             </If>
             <View
               role="link"
@@ -1185,10 +1197,7 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
               onPress={() => reveal(index())}
               class="hover:underline"
             >
-              <Text
-                testID={index() === parts().length - 1 ? "file-path" : undefined}
-                class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-              >
+              <Text testID={index() === parts().length - 1 ? "file-path" : undefined} class={partClass(index())}>
                 {part()}
               </Text>
             </View>
@@ -1199,12 +1208,18 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
   );
 }
 
-/** The file's header: its path, how it stands with the disk, editing it, and for Markdown, how it is shown. */
+/** The words after the name for a state that needs them. */
+const STATE_WORDS: Partial<Record<FileState, string>> = { unsaved: "Unsaved", changed: "Reloaded", conflict: "Conflict" };
+
+/**
+ * The file's header: its path, how it stands with the disk and with git, its
+ * outline, changes and editing, and for Markdown, how it is shown.
+ */
 function FileHeader(props: {
   file: string;
   root: string | null;
   edit: EditState;
-  /** The file's state, drawn as a dot with its words in the tooltip; null while a branch is browsed. */
+  /** The file's state, drawn as a dot and a word with more in the tooltip; null while a branch is browsed. */
   state: FileState | null;
   gone: boolean;
   /** Image files say it differently when they are gone. */
@@ -1218,61 +1233,82 @@ function FileHeader(props: {
   readOnly?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
   onReveal?: (file: string) => void;
+  /** How git says the file changed, when it did. */
+  change?: ChangeKind | null;
+  /** Shows the file's changes; absent when it has none. */
+  onShowChanges?: () => void;
+  /** Shows the file's outline; absent for a file without one. */
+  onShowOutline?: () => void;
 }) {
+  const hint = (state: FileState) => stateText(state, props.gone, props.kind ?? "text");
+  const word = (state: FileState) =>
+    state === "unsaved" ? `${STATE_WORDS.unsaved} · ${keymap.label(SAVE_KEY)}` : (STATE_WORDS[state] ?? "");
   return (
-    <View testID="file-header" class="h-9 flex-row items-center gap-2 border-b border-border px-3">
-      <View class="flex-1 flex-row items-center gap-1">
+    <View testID="file-header" class="h-9 flex-row items-center gap-1.5 border-b border-border/60 pl-5 pr-3">
+      <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
+        <If when={props.readOnly}>
+          <View testID="read-only-lock" accessibilityLabel="Read-only">
+            <Icon name="eye" size={iconSize() * 0.875} />
+          </View>
+        </If>
+        <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
         <If when={props.readOnly}>
           {(label) => (
-            <>
-              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                🔒
-              </Text>
-              <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
-              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                {label()}
-              </Text>
-            </>
+            <Text testID="file-read-only" class={`line-clamp-1 ${HEADER_SMALL} text-muted-foreground`}>
+              {label()}
+            </Text>
           )}
         </If>
-        <If when={!props.readOnly}>
-          <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
+        <If when={props.state}>
+          {(state) => (
+            <Button
+              testID={state() === "unsaved" ? "save" : undefined}
+              accessibilityLabel={state() === "unsaved" ? "Save" : hint(state())}
+              disabled={state() !== "unsaved"}
+              focusable={state() === "unsaved"}
+              onPress={props.edit.onSave}
+              tooltip={
+                <Tooltip delay={300}>
+                  <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                    <Text class={`${HEADER_SMALL} text-popover-foreground`}>{hint(state())}</Text>
+                  </View>
+                </Tooltip>
+              }
+              class="ml-1 flex-none flex-row items-center gap-1.5 rounded px-0.5 py-0"
+            >
+              <View
+                testID={`status:${state()}`}
+                accessibilityLabel={hint(state())}
+                class={`h-[7px] w-[7px] flex-none rounded-full ${state() === "inStep" ? "opacity-0" : STATE_DOT_CLASS[state()]}`}
+              />
+              <If when={word(state()) !== ""}>
+                <Text testID="state-word" class={`flex-none ${HEADER_SMALL} text-muted-foreground`}>
+                  {word(state())}
+                </Text>
+              </If>
+            </Button>
+          )}
+        </If>
+        <If when={props.change && props.state !== "unsaved" && props.state !== "conflict" ? props.change : null}>
+          {(kind) => (
+            <Text testID="file-change" class={`flex-none text-[11px] leading-[14px] font-semibold ${KIND_MARK[kind()].class}`}>
+              {KIND_MARK[kind()].label}
+            </Text>
+          )}
+        </If>
+        <If when={props.edit.notice}>
+          {(text) => (
+            <Text testID="save-notice" class={`rounded-sm bg-destructive/15 px-2 py-0.5 ${HEADER_SMALL} text-destructive`}>
+              {text()}
+            </Text>
+          )}
         </If>
       </View>
-      <If when={props.state}>
-        {(state) => (
-          <View
-            testID={`status:${state()}`}
-            accessibilityLabel={stateText(state(), props.gone, props.kind ?? "text")}
-            tooltip={
-              <Tooltip delay={300}>
-                <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">
-                    {stateText(state(), props.gone, props.kind ?? "text")}
-                  </Text>
-                </View>
-              </Tooltip>
-            }
-            class={`h-2 w-2 flex-none rounded-full ${STATE_DOT_CLASS[state()]}`}
-          />
-        )}
+      <If when={props.onShowOutline && props.mode === null}>
+        <IconButton testID="file-outline" name="list" label="Outline" onPress={() => props.onShowOutline?.()} />
       </If>
-      <If when={props.edit.notice}>
-        {(text) => (
-          <Text testID="save-notice" class="rounded-sm bg-red-500/15 px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-red-700 dark:text-red-300">
-            {text()}
-          </Text>
-        )}
-      </If>
-      <If when={props.edit.unsaved}>
-        <IconButton
-          testID="save"
-          name="save"
-          label="Save"
-          shortcut={SAVE_KEY}
-          dot
-          onPress={props.edit.onSave}
-        />
+      <If when={props.onShowChanges}>
+        <IconButton testID="file-changes" name="diff" label="Show changes in this file" onPress={() => props.onShowChanges?.()} />
       </If>
       <If when={props.mode}>{(mode) => <ModeSegment current={mode()} onMode={props.onMode} split={props.split} />}</If>
       <If when={props.edit.canEdit && !props.readOnly}>
@@ -1404,6 +1440,9 @@ function FileView(props: {
   short?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
   onReveal?: (file: string) => void;
+  change?: ChangeKind | null;
+  onShowChanges?: () => void;
+  onShowOutline?: () => void;
   /** The folder's recent files, most recent first: notes come first in a vault's completion. */
   recent?: readonly string[];
   onDefinition?: (at: Place) => void;
@@ -1764,6 +1803,9 @@ function FileView(props: {
         split={markdown}
         readOnly={props.branch ? `at ${props.short ?? ""} · editing is off` : null}
         onReveal={props.onReveal}
+        change={props.change}
+        onShowChanges={props.change ? props.onShowChanges : undefined}
+        onShowOutline={structure.language() !== "" ? props.onShowOutline : undefined}
       />
       <If when={open.content()}>
         {(content) => (
@@ -1939,6 +1981,10 @@ export function CodeView(props: {
   short?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
   onReveal?: (file: string) => void;
+  /** How git says the open file changed, and what shows those changes or its outline. */
+  change?: ChangeKind | null;
+  onShowChanges?: () => void;
+  onShowOutline?: () => void;
   /** The folder's recent files, most recent first: notes come first in completion. */
   recent?: readonly string[];
   /** A name's definition was asked for in the code (mod+click, F12). */
@@ -1972,6 +2018,9 @@ export function CodeView(props: {
                 commit={props.commit}
                 short={props.short}
                 onReveal={props.onReveal}
+                change={props.change}
+                onShowChanges={props.onShowChanges}
+                onShowOutline={props.onShowOutline}
                 recent={props.recent}
                 onDefinition={props.onDefinition}
                 compare={props.compare ?? null}

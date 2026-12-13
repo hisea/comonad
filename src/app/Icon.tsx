@@ -12,7 +12,7 @@ import { iconUrls } from "./icons.generated";
 import type { IconName } from "./iconNames";
 
 /** Which theme color an icon takes. */
-export type IconTone = "foreground" | "muted" | "accent" | "primary" | "on-primary" | "destructive";
+export type IconTone = "foreground" | "muted" | "accent" | "primary" | "on-primary" | "destructive" | "added";
 
 /** An icon's size in points at the default interface size and zoom. */
 export function iconSize(): number {
@@ -45,6 +45,8 @@ export function Icon(props: {
         return colors["primary-fill-foreground"];
       case "destructive":
         return colors.destructive;
+      case "added":
+        return colors["change-added"];
       default:
         return colors["muted-foreground"];
     }

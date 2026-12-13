@@ -16,6 +16,19 @@ pub struct Change {
     pub from: String,
 }
 
+/// The lines a changed file gained and lost. Both are -1 for a binary file.
+#[derive(Clone, Debug, JsObject)]
+pub struct LineStat {
+    pub path: String,
+    pub added: i32,
+    pub removed: i32,
+}
+
+/// Untracked files past this size are not counted.
+const COUNT_LIMIT_BYTES: u64 = 4 * 1024 * 1024;
+/// Untracked files past this many are not counted.
+const COUNT_LIMIT_FILES: usize = 2_000;
+
 /// Git's output, parsed.
 #[module]
 pub struct GitParse;
@@ -26,6 +39,23 @@ impl GitParse {
     /// HEAD, relative to `prefix` (the open folder in the repository).
     pub fn status(out: String, prefix: String) -> Later<Vec<Change>> {
         Later::new(async move { Ok::<_, String>(parse_status(&out, &prefix)) })
+    }
+
+    /// Parses `git diff --numstat -z` (with `-M`) output; a renamed file is
+    /// listed under its new path.
+    pub fn numstat(out: String, prefix: String) -> Later<Vec<LineStat>> {
+        Later::new(async move { Ok::<_, String>(parse_numstat(&out, &prefix)) })
+    }
+
+    /// Counts the lines of untracked files under `folder`, which git's numstat
+    /// leaves out: each is all added lines.
+    pub fn count_lines(folder: String, paths: Vec<String>) -> Later<Vec<LineStat>> {
+        Later::new(async move {
+            let stats = blocking(move || count_lines(&folder, paths))
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(stats)
+        })
     }
 
     /// Parses `git diff --name-status -z` (with `-M`) output.
@@ -182,6 +212,58 @@ pub(crate) fn parse_name_status(out: &str, prefix: &str) -> Vec<Change> {
     sort_changes(changes)
 }
 
+fn parse_numstat(out: &str, prefix: &str) -> Vec<LineStat> {
+    let mut parts = out.split('\0');
+    let mut stats = Vec::new();
+    while let Some(record) = parts.next() {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(path)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        // A rename writes no path here: the old and the new one follow.
+        let path = if path.is_empty() {
+            let _old = parts.next();
+            match parts.next() {
+                Some(new) => new,
+                None => break,
+            }
+        } else {
+            path
+        };
+        stats.push(LineStat {
+            path: in_folder(prefix, path),
+            added: added.parse().unwrap_or(-1),
+            removed: removed.parse().unwrap_or(-1),
+        });
+    }
+    stats
+}
+
+fn count_lines(folder: &str, paths: Vec<String>) -> Vec<LineStat> {
+    let root = std::path::Path::new(folder);
+    paths
+        .into_iter()
+        .take(COUNT_LIMIT_FILES)
+        .filter_map(|path| {
+            let file = root.join(&path);
+            let meta = std::fs::symlink_metadata(&file).ok()?;
+            if !meta.is_file() || meta.len() > COUNT_LIMIT_BYTES {
+                return None;
+            }
+            let bytes = std::fs::read(&file).ok()?;
+            let binary = bytes[..bytes.len().min(8000)].contains(&0);
+            let lines = bytes.iter().filter(|b| **b == b'\n').count()
+                + usize::from(bytes.last().is_some_and(|b| *b != b'\n'));
+            Some(LineStat {
+                path,
+                added: if binary { -1 } else { lines as i32 },
+                removed: if binary { -1 } else { 0 },
+            })
+        })
+        .collect()
+}
+
 fn parse_untracked(out: &str, prefix: &str) -> Vec<Change> {
     out.split('\0')
         .filter(|p| !p.is_empty())
@@ -241,7 +323,40 @@ fn sort_changes(mut changes: Vec<Change>) -> Vec<Change> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_ls_files, parse_status};
+    use super::{count_lines, parse_ls_files, parse_numstat, parse_status};
+    use crate::testing::{alone, expect_within_budget};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn parses_numstat_with_renames_and_binaries() {
+        let out = "3\t1\tapp/a.rs\0-\t-\tapp/p.png\x000\t0\t\0app/old.rs\0app/new.rs\0";
+        let stats = parse_numstat(out, "app/");
+        let seen: Vec<_> = stats.iter().map(|s| (s.path.as_str(), s.added, s.removed)).collect();
+        assert_eq!(seen, [("a.rs", 3, 1), ("p.png", -1, -1), ("new.rs", 0, 0)]);
+    }
+
+    #[test]
+    fn counts_the_lines_of_untracked_files() {
+        let dir = std::env::temp_dir().join(format!("comonad-count-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "one\ntwo\nthree").unwrap();
+        std::fs::write(dir.join("b.bin"), [1u8, 0, 2]).unwrap();
+        let stats = count_lines(dir.to_str().unwrap(), vec!["a.txt".into(), "b.bin".into(), "gone".into()]);
+        let seen: Vec<_> = stats.iter().map(|s| (s.path.as_str(), s.added)).collect();
+        assert_eq!(seen, [("a.txt", 3), ("b.bin", -1)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parses_a_large_numstat_in_time() {
+        let out: String = (0..100_000).map(|i| format!("12\t3\tsrc/dir{}/file{i}.rs\0", i % 100)).collect();
+        let _alone = alone();
+        let start = Instant::now();
+        assert_eq!(parse_numstat(&out, "").len(), 100_000);
+        // Budget: 100,000 changed files in 100 ms (a debug build takes longer).
+        let budget = if cfg!(debug_assertions) { 500 } else { 100 };
+        expect_within_budget("numstat of 100,000 files", start.elapsed(), Duration::from_millis(budget));
+    }
 
     #[test]
     fn parses_status_relative_to_the_folder() {

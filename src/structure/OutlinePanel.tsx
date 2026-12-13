@@ -12,6 +12,9 @@ import { SidebarTitle } from "../app/SidebarTitle";
 import { kindIcon } from "./kinds";
 import { type FileStructure, symbolAt } from "./store";
 
+/** A row's height, by which the compact outline is sized. */
+const ROW_HEIGHT = 24;
+
 interface Row {
   /** Stays the same through edits elsewhere, so a folded branch stays folded. */
   key: string;
@@ -26,6 +29,21 @@ export function OutlinePanel(props: {
   structure: FileStructure | null;
   onGo: (file: string, line: number, column: number) => void;
   onClose: () => void;
+}) {
+  return (
+    <View testID="outline-panel" class="flex-1">
+      <SidebarTitle testID="outline-header" title="Outline" onClose={props.onClose} />
+      <Outline structure={props.structure} onGo={props.onGo} />
+    </View>
+  );
+}
+
+/** The outline's filter and tree, under the Outline view's title or in the Links view. */
+export function Outline(props: {
+  structure: FileStructure | null;
+  onGo: (file: string, line: number, column: number) => void;
+  /** Without the filter, and only as tall as its rows, up to `maxHeight`. */
+  compact?: { maxHeight: number };
 }) {
   const query = signal("");
   const folded = signal<ReadonlySet<string>>(new Set());
@@ -112,9 +130,11 @@ export function OutlinePanel(props: {
   };
 
   return (
-    <View testID="outline-panel" class="flex-1">
-      <SidebarTitle testID="outline-header" title="Outline" onClose={props.onClose} />
-      <View class="px-2 py-1.5">
+    <View
+      class={props.compact ? "flex-none" : "flex-1"}
+      style={props.compact ? { height: Math.min(props.compact.maxHeight, Math.max(1, rows().length) * ROW_HEIGHT + 8) } : undefined}
+    >
+      <View class={props.compact ? "hidden" : "px-2 py-1.5"}>
         <Input
           testID="outline-filter"
           accessibilityLabel="Filter symbols"
@@ -172,6 +192,9 @@ export function OutlinePanel(props: {
                 <Icon name={kindIcon(row().symbol.kind)} size={iconSize() * 0.85} />
                 <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
                   {row().symbol.name}
+                </Text>
+                <Text class="flex-none text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
+                  {`${row().symbol.line + 1}`}
                 </Text>
               </Button>
             </View>

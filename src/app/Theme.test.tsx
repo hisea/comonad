@@ -35,10 +35,10 @@ async function start(folder: string, data: string, colorScheme: "light" | "dark"
   return app;
 }
 
-/** The resolved color of the folder path's text, which follows `foreground`. */
+/** The resolved color of the location pill's branch, which follows `foreground`. */
 function foreground(app: App): string {
   try {
-    return app.spanStyle("id:folder-path-foreground").color;
+    return app.spanStyle("id:location-branch-foreground").color;
   } catch {
     return "";
   }

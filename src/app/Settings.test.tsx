@@ -225,7 +225,7 @@ test("each kind of control writes settings.json at once", async () => {
     await app.press("id:settings-ui-size:up");
     await untilSaved(app, data, (values) => {
       const fonts = values.fonts as { uiSize?: number };
-      return fonts.uiSize === 15;
+      return fonts.uiSize === 14;
     });
 
     // A family typed by hand is written as a quoted member of the list.
@@ -525,7 +525,7 @@ test("every settings part names a bundled icon", () => {
 });
 
 // The box is a quarter wider than the icon, which follows the interface size.
-for (const [uiSize, box] of [[14, 20], [24, 34]] as const) {
+for (const [uiSize, box] of [[13, 20], [24, 37]] as const) {
   test(`the settings parts have one height at interface size ${uiSize}`, async () => {
     const folder = await copyFixture(`settings-part-rows-${uiSize}`);
     const data = await tempData(`settings-part-rows-${uiSize}-data`);

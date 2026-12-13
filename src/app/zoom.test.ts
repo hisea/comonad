@@ -38,10 +38,10 @@ test("a theme's text tokens and row heights follow the level", () => {
   expect(scaledLine(20, 1.1)).toBe(22);
   const base = themeForZoom(1).cssVars.theme!;
   const large = themeForZoom(1.5).cssVars.theme!;
-  expect(base["text-sm"]).toBe("14px");
+  expect(base["text-sm"]).toBe("13px");
   expect(base["text-h1"]).toBe("30px");
-  expect(large["text-sm"]).toBe("21px");
+  expect(large["text-sm"]).toBe("19.5px");
   expect(large["text-h1"]).toBe("45px");
   expect(large["text-code"]).toBe("20.3px");
-  expect(themeForZoom(0.8).cssVars.theme!["text-base"]).toBe("12.8px");
+  expect(themeForZoom(0.8).cssVars.theme!["text-base"]).toBe("10.4px");
 });
