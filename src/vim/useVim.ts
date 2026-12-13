@@ -30,6 +30,14 @@ export function useVim(surface: Omit<VimSurface, "editor">) {
   });
   cleanup(() => controller.set(null));
 
+  // Vim's insert and replace modes and editing are one state: off, vim is in normal mode.
+  let editing = false;
+  effect(() => {
+    const on = surface.editable();
+    if (editing && !on) void untracked(controller)?.lock();
+    editing = on;
+  });
+
   const status = computed(() => controller()?.shown() ?? null);
 
   /** The block (or, replacing, the underline) on the character under each cursor. */

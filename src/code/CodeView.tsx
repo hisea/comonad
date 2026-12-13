@@ -167,6 +167,8 @@ function TextView(props: {
   value: string;
   text: string;
   editable: boolean;
+  /** Turns editing on, as the Edit key does; why not, when it is not allowed. */
+  onUnlock: () => string | null;
   onEdit: (value: string) => void;
   decorations: EditorDecoration[];
   /** The lines that differ from the comparison base, how it is named, and a press on a mark. */
@@ -780,6 +782,7 @@ function TextView(props: {
     file: props.file,
     text: () => held,
     editable: () => props.editable,
+    unlock: () => props.onUnlock(),
     show: (value) => {
       if (value === held) return;
       held = value;
@@ -1537,6 +1540,13 @@ function FileView(props: {
     }
     s.setEditable(!s.editable());
   };
+  // Vim's commands that change the text turn editing on the same way.
+  const unlock = (): string | null => {
+    if (props.branch) return `editing is off: at ${props.short ?? ""}`;
+    if (!s.canEdit()) return "This view is read-only";
+    if (!s.editable()) toggle();
+    return null;
+  };
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
   const find = s.find;
   const replaceOptions = () => ({
@@ -1777,6 +1787,7 @@ function FileView(props: {
                       value={s.value()}
                       text={s.text()}
                       editable={s.editable()}
+                      onUnlock={unlock}
                       onEdit={(next) => s.edit(next)}
                       decorations={decorations()}
                       marks={marks.marks()}

@@ -52,8 +52,10 @@ export interface CommentTokens {
 }
 
 export interface VimHost {
-  /** The text can be changed. */
+  /** The text can be changed now. */
   editable(): boolean;
+  /** Turns editing on, as the Edit key does; why not, when this text cannot be edited. */
+  unlock(): string | null;
   /** The indentation of one level. */
   indentUnit(): string;
   tabSize(): number;
@@ -73,7 +75,8 @@ export interface VimHost {
   /** Scrolls so `line` is at the top, middle or bottom, or by `rows`. */
   scroll(to: "top" | "center" | "bottom", line: number): void;
   fold(command: "fold" | "unfold" | "toggle" | "foldAll" | "unfoldAll", line: number): void;
-  save(): Promise<boolean>;
+  /** Writes the file; why it did not. */
+  save(): Promise<string | null>;
   /** Closes the file; with `discard`, its unsaved edits go. The reason when it did not. */
   quit(discard: boolean): string | null;
   /** Opens a file by its path, from the folder or the file's own; the reason when it did not. */

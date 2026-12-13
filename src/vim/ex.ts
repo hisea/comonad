@@ -184,7 +184,8 @@ async function global(vim: Vim, range: Lines, text: string, invert: boolean): Pr
   const remove = /^d(e(l(e(t(e)?)?)?)?)?$/.test(command);
   const normal = /^norm(a(l)?)?!?\s(.*)$/s.exec(command);
   if (!remove && !normal) throw new Error("Only d and normal can follow :g");
-  if (!vim.writable()) return;
+  // The keys of `normal` ask for themselves: not all of them change the text.
+  if (remove && !vim.writable()) return;
   const found = caseOf(vim, pattern);
   const session = await vim.native();
   const matching: number[] = await Native.matchingLines(session, found.pattern, found.ignoreCase, range.from, range.to, invert);
@@ -253,10 +254,10 @@ function set(vim: Vim, args: string): void {
 }
 
 async function save(vim: Vim): Promise<boolean> {
-  const saved = await vim.host.save();
-  if (saved) vim.say("Written");
-  else vim.fail(vim.host.editable() ? "Not saved" : "This view is read-only");
-  return saved;
+  const why = await vim.host.save();
+  if (why === null) vim.say("Written");
+  else vim.fail(why);
+  return why === null;
 }
 
 function quit(vim: Vim, discard: boolean): void {

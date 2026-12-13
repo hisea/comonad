@@ -46,6 +46,7 @@ export class TestHost implements VimHost {
   }
 
   editable = () => !this.readOnly;
+  unlock = () => (this.readOnly ? "This view is read-only" : null);
   indentUnit = () => this.unit;
   tabSize = () => 4;
   comments = () => this.language;
@@ -88,10 +89,10 @@ export class TestHost implements VimHost {
   fold(command: string, line: number): void {
     this.calls.push(`fold ${command} ${line}`);
   }
-  async save(): Promise<boolean> {
-    if (this.readOnly) return false;
+  async save(): Promise<string | null> {
+    if (this.readOnly) return "This view is read-only";
     this.calls.push("save");
-    return true;
+    return null;
   }
   quit(discard: boolean): string | null {
     this.calls.push(discard ? "quit!" : "quit");

@@ -457,6 +457,7 @@ function DiffTextEditor(props: {
     },
     text: () => untracked(() => props.text).replace(/\r\n/g, "\n"),
     editable: () => false,
+    unlock: () => "This view is read-only",
     show: () => {},
     history: null,
     tracksJumps: false,

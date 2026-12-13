@@ -252,11 +252,30 @@ export class Vim {
     return this.mode === "visual" || this.mode === "vline" || this.mode === "vblock";
   }
 
-  /** Whether the text can be changed; says so when it cannot. */
+  /**
+   * Whether the text can be changed, turning editing on for the command that
+   * is about to change it; says why when it cannot.
+   */
   writable(): boolean {
     if (this.host.editable()) return true;
-    this.fail("This view is read-only");
+    const why = this.host.unlock();
+    if (why === null) return true;
+    this.fail(why);
     return false;
+  }
+
+  /** Editing was turned off: back to normal mode, the text left as it is. */
+  stop(): void {
+    if (this.insert || this.insertOnce || this.mode === "insert" || this.mode === "replace") {
+      // No count typed again, no blank line cleared: nothing changes a read-only text.
+      if (this.insert) this.insert = { ...this.insert, count: 1, opened: false };
+      this.leaveInsert();
+      this.rest();
+      this.flush();
+    } else if (this.visual() || this.operatorPending || this.commandLine !== null || this.typed.length > 0) {
+      // Leaves the command being read, or the selection.
+      void this.key("<Esc>");
+    }
   }
 
   group(): void {
@@ -682,7 +701,8 @@ export class Vim {
       this.setCursors(this.cursors.map((c) => c.head));
       return;
     }
-    if (!this.writable()) return;
+    // Editing was turned off under this insert: a key does not turn it back on.
+    if (!this.host.editable()) return;
     if (key === "<C-r>") {
       const name = charOf(await this.next());
       const register = name ? await this.registers.get(name) : null;

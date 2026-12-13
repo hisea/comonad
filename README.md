@@ -291,9 +291,10 @@ token sets and the giallo syntax theme each names.
 
 Set the base keymap to Vim in Settings' Code part. The code view, a Markdown file's source, diffs,
 the compare view and branch browsing then take Vim's keys while they have the focus, with the mode,
-the pending keys and the command line in a status line under the text. A read-only view takes
-motions, search and yank; an editing key says that the view is read-only. Turn editing on as usual
-to change the text, and save with `:w` or `cmd+S`: nothing else writes the disk.
+the pending keys and the command line in a status line under the text. A file opens read-only and
+normal mode reads it; a command that changes the text or enters Insert or Replace turns editing on
+by itself, and turning editing off returns to Normal. A diff or a branch stays read-only and says
+why. Save with `:w` or `cmd+S`: nothing else writes the disk.
 
 - **Modes**: normal, insert, replace, visual (by character, line and block, the block with a caret on
   each row), operator-pending and command line.

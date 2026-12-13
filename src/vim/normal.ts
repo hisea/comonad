@@ -458,7 +458,8 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
       vim.done();
       return vim.undo(key === "<C-r>", n);
     case ".":
-      if (!vim.writable()) return;
+      // With nothing to repeat, editing stays as it is.
+      if (!vim.lastChange || !vim.writable()) return;
       return vim.repeat(count);
     case "m": {
       const name = charOf(await vim.next());
