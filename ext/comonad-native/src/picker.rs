@@ -896,8 +896,16 @@ mod tests {
         crate::testing::expect_within_budget("rows during a slow dirty read", took, Duration::from_millis(100));
         assert!(rows.iter().any(|row| row.kind == "worktree"));
         assert!(Picker::dirty(id.clone()).is_empty());
-        std::thread::sleep(Duration::from_millis(500));
-        let updates = Picker::dirty(id.clone());
+        // The counts are taken once: look until they are there. The limit only
+        // bounds a real failure.
+        let mut updates = Picker::dirty(id.clone());
+        for _ in 0..6_000 {
+            if !updates.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            updates = Picker::dirty(id.clone());
+        }
         assert!(!updates.is_empty(), "no counts arrived");
         Picker::finish(id);
     }
