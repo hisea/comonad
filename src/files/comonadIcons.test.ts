@@ -1,6 +1,7 @@
-// Comonad's own icon set: the generated SVGs share a 16 px grid, a 1.5 px
-// stroke and the folded-corner silhouette; every file type in the table has an
-// icon, and the default is always there to fall back to.
+// Comonad's own icon set: the generated SVGs share a 16 px grid, a thin
+// stroke and the folded-corner silhouette; folders carry no letter; every file
+// type in the table has an icon, and the default is always there to fall back
+// to.
 
 import { expect } from "nsh/test";
 import fs from "fs/promises";
@@ -21,13 +22,13 @@ import { test, bestOf, expectWithinBudget } from "../testing/testing";
 
 const ICON_DIR = new URL("./comonad-icons/", import.meta.url).pathname;
 
-test("every icon is a 16 px drawing on one half-point grid with a 1.5 px stroke", async () => {
+test("every icon is a 16 px drawing on one half-point grid with a 1.07 px stroke", async () => {
   for (const icon of COMONAD_ICONS) {
     const svg = await fs.readFile(path.join(ICON_DIR, `${icon.id}.svg`), "utf8");
     const at = `${icon.id}.svg`;
     expect([at, svg.includes('viewBox="0 0 16 16"')]).toEqual([at, true]);
     expect([at, svg.includes('width="16"') && svg.includes('height="16"')]).toEqual([at, true]);
-    expect([at, svg.includes('stroke-width="1.5"')]).toEqual([at, true]);
+    expect([at, svg.includes('stroke-width="1.07"')]).toEqual([at, true]);
     // Every drawn coordinate is a half point on the 16 point grid.
     const numbers = [...svg.matchAll(/ d="([^"]*)"/g)].flatMap((m) =>
       [...m[1].matchAll(/-?\d+(?:\.\d+)?/g)].map((n) => Number(n[0])),
@@ -38,6 +39,24 @@ test("every icon is a 16 px drawing on one half-point grid with a 1.5 px stroke"
         true,
       ]);
     }
+  }
+});
+
+test("a folder is one drawing closed and one open, with no letter", async () => {
+  const drawings = new Set<string>();
+  for (const icon of COMONAD_FOLDER_ICONS) {
+    const svg = await fs.readFile(path.join(ICON_DIR, `${icon.id}.svg`), "utf8");
+    expect([icon.id, svg.includes("<text")]).toEqual([icon.id, false]);
+    drawings.add(svg);
+  }
+  expect(drawings.size).toBe(2);
+});
+
+test("source, docs and test folders take a quiet tint, the others the folder ink", () => {
+  const token = (name: string) => iconColorToken(comonadFolderIcon(name).category);
+  expect([token("src"), token("docs"), token("test")]).toEqual(["icon-code", "icon-docs", "icon-test"]);
+  for (const name of ["unknown", ".git", "node_modules", "assets"]) {
+    expect([name, token(name)]).toEqual([name, "icon-folder"]);
   }
 });
 

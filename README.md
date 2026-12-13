@@ -148,8 +148,8 @@ command previews the themes for the appearance now shown as the selection moves 
 the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists the
 themes for each.
 
-File icons are Comonad's own set by default: one 16 px grid, a folded-corner file silhouette, a
-small mark per type and a calm category palette tinted by the active theme. Settings' "File
+File icons are Comonad's own set by default: one 16 px grid, a thin line, a folded-corner file silhouette with a
+small mark per type, a tabbed folder and a calm category palette tinted by the active theme. Settings' "File
 icons" row chooses Comonad, Material Icon Theme or None, and the same icons appear in the tree,
 Changes, Quick Open and the panels' rows.
 
