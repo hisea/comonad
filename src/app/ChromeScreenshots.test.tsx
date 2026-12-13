@@ -7,7 +7,9 @@
 //
 // A test file on the host cannot reach the native module, so a headless run
 // builds the repository and the macOS run reuses it: run it headless once first.
-// Headless, a screenshot has no pixels.
+// Headless, a screenshot has no pixels: one variant runs, to keep the steps
+// working, and the others are left to the host, so that the suite's timing
+// tests do not share the machine with 16 copies of the app.
 
 import { beforeAll, expect } from "nsh/test";
 import fs from "fs/promises";
@@ -48,9 +50,13 @@ beforeAll(async () => {
   }
 }, 120_000);
 
+/** Set once a screenshot has said this run cannot draw. */
+let headless = false;
+
 for (const theme of COLOR_THEMES) {
   for (const scheme of ["light", "dark"] as const) {
     test(`on screen: the chrome of ${theme.id} in ${scheme}`, async () => {
+      if (headless) return;
       const name = `chrome-shot-${theme.id}-${scheme}`;
       const data = path.join(WORK, `${name}-data-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       await fs.mkdir(data, { recursive: true });
@@ -87,8 +93,9 @@ for (const theme of COLOR_THEMES) {
         await app.wait(900);
         try {
           await app.screenshot(`${SHOTS}/${theme.id}-${scheme}.png`);
-        } catch {
-          // A headless run has no pixels; the real host writes the file.
+        } catch (e) {
+          if (!String(e).includes("needs a real platform")) throw e;
+          headless = true;
         }
         expect(app.shows("id:file-tree")).toBe(true);
       } finally {
