@@ -60,6 +60,8 @@ pub struct PickerRow {
     pub text: String,
     /// The matched characters, in UTF-16 units.
     pub positions: Vec<u32>,
+    /// A branch's distance from its upstream, as `↑3 ↓1`.
+    pub track: String,
 }
 
 /// The repository as the picker first draws it.
@@ -70,6 +72,12 @@ pub struct PickerListing {
     pub message: String,
     pub not_repo: bool,
     pub root: String,
+    /// The primary checkout's root: worktrees inside it are named relative to it.
+    pub main_root: String,
+    /// The user's home folder, which paths are shortened by.
+    pub home: String,
+    /// When the repository last fetched, in milliseconds since 1970; 0 when it never did.
+    pub fetched: f64,
     /// The rows the empty search field shows.
     pub rows: Vec<PickerRow>,
     /// The agent worktrees start expanded; a group of more than [`AGENT_SHOWN`]
@@ -212,6 +220,9 @@ impl Picker {
             message: String::new(),
             not_repo: false,
             root: session.overview.root.clone(),
+            main_root: "/repo".to_owned(),
+            home: String::new(),
+            fetched: 0.0,
             rows: session.rows("", agent_open, 0, false),
             agent_open,
             dirty_ready: true,
@@ -286,6 +297,9 @@ impl Picker {
             message: String::new(),
             not_repo: false,
             root: session.overview.root.clone(),
+            main_root: "/repo".to_owned(),
+            home: String::new(),
+            fetched: 0.0,
             rows: session.rows("", agent_open, 0, false),
             agent_open,
             dirty_ready: true,
@@ -318,6 +332,7 @@ fn fixture_worktree(path: String, current: bool) -> GitWorktree {
 
 fn fixture_branch() -> GitBranch {
     GitBranch {
+        track: String::new(),
         name: "main".to_owned(),
         remote: false,
         current: true,
@@ -411,6 +426,11 @@ fn begin(
         message: overview.message.clone(),
         not_repo: overview.state == "not-repo",
         root: overview.root.clone(),
+        main_root: overview.main_root.clone(),
+        home: std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default(),
+        fetched: fetched_at(&overview.root),
         rows: Vec::new(),
         agent_open,
         dirty_ready,
@@ -797,6 +817,7 @@ impl Session {
                 worktree.branch.clone().unwrap_or_default()
             ),
             positions: Vec::new(),
+            track: String::new(),
         }
     }
 
@@ -826,6 +847,7 @@ impl Session {
                 branch.name, branch.commit.subject, branch.commit.author
             ),
             positions: Vec::new(),
+            track: branch.track.clone(),
         }
     }
 
@@ -852,6 +874,7 @@ impl Session {
             open: false,
             text: String::new(),
             positions: Vec::new(),
+            track: String::new(),
         }
     }
 
@@ -878,6 +901,7 @@ impl Session {
             open,
             text: String::new(),
             positions: Vec::new(),
+            track: String::new(),
         }
     }
 }
@@ -1182,6 +1206,15 @@ fn worktree_name(folder: &str) -> String {
         None if trimmed.is_empty() => folder.to_owned(),
         None => trimmed.to_owned(),
     }
+}
+
+/// The time of the last `git fetch`, from the file it writes; 0 without one.
+fn fetched_at(folder: &str) -> f64 {
+    git::common_dir(folder)
+        .and_then(|dir| std::fs::metadata(std::path::Path::new(&dir).join("FETCH_HEAD")).ok())
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0.0, |since| since.as_millis() as f64)
 }
 
 /// Whether a worktree is one an agent made under `.operad-worktrees`.

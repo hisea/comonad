@@ -2060,9 +2060,9 @@ function FolderView(props: {
                 </View>
               </Tooltip>
             }
-            class={`h-7 min-w-0 flex-row items-center gap-[7px] overflow-hidden rounded-[7px] border border-border pl-[9px] pr-2 hover:bg-accent ${
-              browsing() || choosingLocation() ? "bg-accent" : "bg-background"
-            }`}
+            class={`h-7 min-w-0 flex-row items-center gap-[7px] overflow-hidden rounded-[7px] border pl-[9px] pr-2 hover:bg-accent ${
+              choosingLocation() ? "border-primary" : "border-border"
+            } ${browsing() || choosingLocation() ? "bg-accent" : "bg-background"}`}
             style={{ flexShrink: 1, maxWidth: 440 }}
           >
             <Icon
@@ -2098,7 +2098,7 @@ function FolderView(props: {
                 </Text>
               </If>
             </If>
-            <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.875} class="flex-none" />
+            <Icon testID="location-chevron" name={choosingLocation() ? "chevron-up" : "chevron-down"} size={iconSize() * 0.875} class="flex-none" />
           </Button>
           <View class="ml-1 flex-row gap-0.5">
             <IconButton
@@ -2456,6 +2456,8 @@ function FolderView(props: {
             root={branchRoot()}
             files={activeFiles()}
             recent={recentFiles()}
+            changes={activeChangeList}
+            openedAt={(file) => memory.openedAt(file)}
             windowId={props.windowId}
             onOpen={(file, line) => {
               closePalette();

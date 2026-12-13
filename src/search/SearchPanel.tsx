@@ -1,9 +1,10 @@
 // Search in file contents: the query, its modes and globs, and the matching
-// lines grouped by file (fuzzy matches stay in rank order). A result opens
-// its file at its line with the match selected. The search reads the folder
-// and never writes it.
+// lines grouped by file, each group folding away (with fuzzy matching the
+// files come in the order of their best match). A result opens its file at its
+// line with the match selected. The search reads the folder and never writes it.
 
-import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, platform, Scroll, signal, Text, View } from "nsh";
+import { Icon, iconSize } from "../app/Icon";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { SidebarTitle } from "../app/SidebarTitle";
@@ -34,18 +35,22 @@ interface Group {
   hits: SearchHit[];
 }
 
-/** A row's text with its match highlighted. */
-function HitText(props: { hit: SearchHit; class?: string; testID?: string }) {
-  const before = () => props.hit.text.slice(0, props.hit.matchStart);
+/** A result row's font: the code font, a point smaller, as the mock sets it. */
+function rowFont() {
+  const font = codeInputStyle();
+  return { ...font, fontSize: font.fontSize - 1 };
+}
+
+/** A row's text with its match highlighted; the line's indentation is left out. */
+function HitText(props: { hit: SearchHit; current: boolean; testID: string }) {
+  const indent = () => Math.min(props.hit.text.length - props.hit.text.trimStart().length, props.hit.matchStart);
+  const before = () => props.hit.text.slice(indent(), props.hit.matchStart);
   const match = () => props.hit.text.slice(props.hit.matchStart, props.hit.matchEnd);
   const after = () => props.hit.text.slice(props.hit.matchEnd);
   return (
-    <Text class={props.class}>
+    <Text class="min-w-0 flex-1 line-clamp-1 font-mono leading-[16px] text-foreground" style={rowFont()}>
       <Text>{before()}</Text>
-      <Text
-        testID={props.testID}
-        class="rounded-sm bg-find text-foreground"
-      >
+      <Text testID={props.testID} class={`rounded-sm text-foreground ${props.current ? "bg-find-current" : "bg-find"}`}>
         {match()}
       </Text>
       <Text>{after()}</Text>
@@ -53,48 +58,72 @@ function HitText(props: { hit: SearchHit; class?: string; testID?: string }) {
   );
 }
 
-function HitRow(props: { hit: SearchHit; fuzzy: boolean; onOpen: () => void }) {
+function HitRow(props: { hit: SearchHit; current: boolean; onOpen: () => void }) {
   const hit = () => props.hit;
   return (
     <Button
       testID={`search-result:${hit().file}:${hit().line}`}
       accessibilityLabel={`${hit().file}:${hit().line + 1}`}
       onPress={props.onOpen}
-      class="w-full gap-0.5 px-3 py-1 text-left hover:bg-accent"
+      class={`w-full flex-row items-center gap-2.5 pl-[30px] pr-3 py-1 text-left hover:bg-accent ${props.current ? "bg-accent" : ""}`}
     >
-      <If when={props.fuzzy}>
-        <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
-          {`${hit().file}:${hit().line + 1}`}
-        </Text>
-      </If>
-      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={codeInputStyle()}>
-        <If when={!props.fuzzy}>
-          <Text class="text-muted-foreground">{`${hit().line + 1}  `}</Text>
-        </If>
-        <HitText hit={hit()} testID={`search-match:${hit().file}:${hit().line}`} />
+      <Text class="min-w-[22px] flex-none text-right font-mono leading-[16px] tabular-nums text-muted-foreground" style={rowFont()}>
+        {`${hit().line + 1}`}
+      </Text>
+      <HitText hit={hit()} current={props.current} testID={`search-match:${hit().file}:${hit().line}`} />
+    </Button>
+  );
+}
+
+/** A file's heading: its name, its folder, how many matches it has; a press folds them away. */
+function FileHeading(props: { group: Group; folded: boolean; first: boolean; onPress: () => void }) {
+  const slash = () => props.group.file.lastIndexOf("/");
+  return (
+    <Button
+      testID={`search-file:${props.group.file}`}
+      accessibilityLabel={props.group.file}
+      accessibilityState={{ expanded: !props.folded }}
+      onPress={props.onPress}
+      class={`w-full flex-row items-center gap-1.5 px-3 pb-1.5 text-left hover:bg-accent ${props.first ? "pt-1.5" : "pt-2.5"}`}
+    >
+      <Icon name={props.folded ? "chevron-right" : "chevron-down"} tone="muted" size={iconSize() * 0.75} class="flex-none" />
+      <Text
+        class={`flex-none max-w-[60%] line-clamp-1 text-(length:--text-sm) leading-[16px] font-medium ${props.folded ? "text-muted-foreground" : "text-foreground"}`}
+      >
+        {props.group.file.slice(slash() + 1)}
+      </Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[16px] text-muted-foreground">
+        {slash() < 0 ? "" : props.group.file.slice(0, slash())}
+      </Text>
+      <Text testID={`search-file-count:${props.group.file}`} class="flex-none text-(length:--text-xs) leading-[16px] tabular-nums text-muted-foreground">
+        {`${props.group.hits.length}`}
       </Text>
     </Button>
   );
 }
 
-function Toggle(props: { testID: string; label: string; on: boolean; disabled?: boolean; onPress: () => void }) {
+/** A mode of the search, a small button inside the query field. */
+function Toggle(props: { testID: string; glyph: string; label: string; on: boolean; onPress: () => void }) {
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.label}
-      accessibilityState={{ checked: props.on, disabled: props.disabled }}
-      disabled={props.disabled}
+      accessibilityState={{ checked: props.on }}
+      focusable={false}
       onPress={props.onPress}
-      class={`rounded-sm border border-border px-1.5 py-0.5 hover:bg-accent ${
-        props.on ? "bg-accent" : ""
-      } ${props.disabled ? "opacity-50" : ""}`}
+      class={`h-[22px] w-[22px] flex-none items-center justify-center rounded ${props.on ? "bg-primary-fill" : "hover:bg-accent"}`}
     >
-      <Text class={`text-(length:--text-xs) leading-[1.3333] ${props.on ? "text-foreground" : "text-muted-foreground"}`}>
-        {props.label}
+      <Text
+        class={`text-[11px] leading-[14px] ${props.on ? "font-semibold text-primary-fill-foreground" : "text-muted-foreground"}`}
+      >
+        {props.glyph}
       </Text>
     </Button>
   );
 }
+
+const FIELD_CLASS =
+  "min-w-0 flex-1 h-[26px] rounded-md border border-input bg-chrome px-2 py-0 text-(length:--text-xs) leading-[16px] text-foreground";
 
 /**
  * The Search in Files panel. `onOpen` gets a file's absolute path, its line
@@ -117,7 +146,12 @@ export function SearchPanel(props: {
   const regex = signal(false);
   // Fuzzy is the default: a line matches when the query's characters do.
   const fuzzy = signal(true);
-  const globs = signal("");
+  const include = signal("");
+  const exclude = signal("");
+  // The files folded away, and the result last opened (else the first one).
+  const folded = signal<ReadonlySet<string>>(new Set());
+  const opened = signal<SearchHit | null>(null);
+  const focused = signal(false);
   const hits = signal<readonly SearchHit[]>([]);
   const scanned = signal(0);
   const done = signal(true);
@@ -143,7 +177,15 @@ export function SearchPanel(props: {
     wholeWord: wholeWord(),
     regex: regex(),
     fuzzy: fuzzy(),
-    globs: globs(),
+    // Every pattern of the Exclude field is left out, with or without its "!".
+    globs: [
+      include(),
+      ...exclude()
+        .split(",")
+        .map((part) => part.trim().replace(/^!/, ""))
+        .filter((part) => part !== "")
+        .map((part) => `!${part}`),
+    ].join(","),
   });
 
   const run = async (mine: number, asked: SearchRequest) => {
@@ -179,6 +221,8 @@ export function SearchPanel(props: {
       done.set(false);
       capped.set(false);
       error.set(null);
+      folded.set(new Set<string>());
+      opened.set(null);
     });
     if (query().trim().length === 0) {
       done.set(true);
@@ -197,8 +241,7 @@ export function SearchPanel(props: {
     refocus();
   });
 
-  const groups = (): Group[] => {
-    if (fuzzy()) return [];
+  const groups = computed<Group[]>(() => {
     const byFile = new Map<string, SearchHit[]>();
     for (const hit of hits()) {
       const list = byFile.get(hit.file);
@@ -206,22 +249,29 @@ export function SearchPanel(props: {
       else byFile.set(hit.file, [hit]);
     }
     return [...byFile].map(([file, list]) => ({ file, hits: list }));
-  };
+  });
+  const current = computed(() => opened() ?? groups()[0]?.hits[0] ?? null);
 
-  const status = computed(() => {
-    if (query().trim().length === 0) return "Type to search the folder's text files";
-    if (error()) return error()!;
-    const count = hits().length;
-    const results = `${count}${capped() ? "+" : ""} ${count === 1 ? "result" : "results"}`;
-    if (searching()) return scanned() > 0 ? `${results} · searching ${scanned()} files` : `${results} · searching`;
-    return scanned() > 0 ? `${results} in ${scanned()} files` : results;
+  /** The totals beside the panel's name. */
+  const totals = computed(() => {
+    if (query().trim().length === 0 || error()) return "";
+    const count = `${hits().length}${capped() ? "+" : ""}`;
+    if (searching()) return scanned() > 0 ? `${count} · searching ${scanned()} files` : `${count} · searching`;
+    const files = groups().length;
+    return `${count} in ${files} ${files === 1 ? "file" : "files"}`;
   });
 
   const open = (hit: SearchHit) => {
+    opened.set(hit);
     props.onOpen(absoluteIn(props.root, hit.file), hit.line, {
       start: hit.column,
       end: hit.column + hit.length,
     });
+  };
+  const fold = (file: string) => {
+    const next = new Set(folded());
+    if (!next.delete(file)) next.add(file);
+    folded.set(next);
   };
 
   const toggleFuzzy = () => {
@@ -246,103 +296,125 @@ export function SearchPanel(props: {
   // Escape closes the panel while it is shown; the input keeps its own keys otherwise.
   keymap.bind("escape", () => props.onClose(), { when: "always", overFocused: true });
 
+  const toggleCase = () => {
+    matchCase.update((value) => !value);
+    schedule();
+    refocus();
+  };
+  const toggleWord = () => {
+    if (wholeWord()) wholeWord.set(false);
+    else batch(() => {
+      wholeWord.set(true);
+      fuzzy.set(false);
+    });
+    schedule();
+    refocus();
+  };
+
   return (
     <View testID="search-files-panel" class="flex-1">
-      <SidebarTitle testID="search-header" title="Search" onClose={props.onClose} />
-      <View class="border-b border-border px-3 py-1.5">
-        <Input
-          testID="search-files-input"
-          ref={(r) => (input = r)}
-          accessibilityLabel="Search in files"
-          class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-          style={codeInputStyle()}
-          placeholder="Search in files"
-          value={query()}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChange={(e) => {
-            query.set(e.value);
-            schedule();
-          }}
-          onSubmit={() => {
-            const first = hits()[0];
-            if (first) open(first);
-          }}
-        />
-        <View class="mt-1 flex-row flex-wrap gap-1">
-          <Toggle testID="search-toggle-case" label="Match case" on={matchCase()} onPress={() => {
-            matchCase.update((value) => !value);
-            schedule();
-            refocus();
-          }} />
-          <Toggle testID="search-toggle-word" label="Whole word" on={wholeWord()} onPress={() => {
-            if (wholeWord()) wholeWord.set(false);
-            else batch(() => {
-              wholeWord.set(true);
-              fuzzy.set(false);
-            });
-            schedule();
-            refocus();
-          }} />
-          <Toggle testID="search-toggle-regex" label="Regex" on={regex()} onPress={toggleRegex} />
-          <Toggle testID="search-toggle-fuzzy" label="Fuzzy" on={fuzzy()} onPress={toggleFuzzy} />
+      <SidebarTitle testID="search-header" title="Search" badge={totals()} badgeTestID="search-files-status" onClose={props.onClose} />
+      <View class="gap-2 border-b border-border px-3 py-2.5">
+        <View
+          class={`h-[30px] flex-row items-center gap-1.5 rounded-[7px] border bg-chrome pl-[9px] pr-1.5 ${focused() ? "border-primary" : "border-input"}`}
+        >
+          <Icon name="search" tone="muted" size={iconSize() * 0.875} class="flex-none" />
+          <Input
+            testID="search-files-input"
+            ref={(r) => (input = r)}
+            accessibilityLabel="Search in files"
+            class="min-w-0 flex-1 h-[26px] rounded-none border-0 bg-transparent px-0 py-0 text-(length:--text-sm) leading-[18px] text-foreground focus:ring-0 focus-visible:ring-0"
+            style={codeInputStyle()}
+            placeholder="Search"
+            value={query()}
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            onFocus={() => focused.set(true)}
+            onBlur={() => focused.set(false)}
+            onChange={(e) => {
+              query.set(e.value);
+              schedule();
+            }}
+            onSubmit={() => {
+              const first = hits()[0];
+              if (first) open(first);
+            }}
+          />
+          <Toggle testID="search-toggle-case" glyph="Aa" label="Match case" on={matchCase()} onPress={toggleCase} />
+          <Toggle testID="search-toggle-word" glyph="ab" label="Whole word" on={wholeWord()} onPress={toggleWord} />
+          <Toggle testID="search-toggle-regex" glyph=".*" label="Regex" on={regex()} onPress={toggleRegex} />
+          <Toggle testID="search-toggle-fuzzy" glyph="~" label="Fuzzy" on={fuzzy()} onPress={toggleFuzzy} />
         </View>
-        <Input
-          testID="search-globs-input"
-          accessibilityLabel="Files to include or exclude"
-          class="mt-1 w-full rounded-sm border border-input px-2 py-1 text-(length:--text-xs) leading-[1.3333] text-foreground"
-          placeholder="Include/exclude: src/**, !**/*.test.ts"
-          value={globs()}
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChange={(e) => {
-            globs.set(e.value);
-            schedule();
-          }}
-        />
-        <Text testID="search-files-status" class="mt-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {status()}
-        </Text>
+        <View class="flex-row gap-1.5">
+          <Input
+            testID="search-globs-input"
+            accessibilityLabel="Files to include"
+            class={FIELD_CLASS}
+            placeholder="Include: src/**"
+            value={include()}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChange={(e) => {
+              include.set(e.value);
+              schedule();
+            }}
+          />
+          <Input
+            testID="search-exclude-input"
+            accessibilityLabel="Files to exclude"
+            class={FIELD_CLASS}
+            placeholder="Exclude"
+            value={exclude()}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChange={(e) => {
+              exclude.set(e.value);
+              schedule();
+            }}
+          />
+        </View>
         <If when={capped()}>
-          <Text testID="search-files-capped" class="mt-1 text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300">
+          <Text testID="search-files-capped" class="text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300">
             {`Showing the first ${SEARCH_HIT_LIMIT.toLocaleString("en-US")} matches; narrow the search.`}
           </Text>
         </If>
+        <If when={error()}>
+          <Text testID="search-files-error" class="text-(length:--text-xs) leading-[1.3333] text-destructive">
+            {error()!}
+          </Text>
+        </If>
       </View>
-      <If when={hits().length > 0}>
-        <Scroll scrollbar={themedScrollbar()} class="flex-1">
-          <View class="py-1">
-            <If when={fuzzy()}>
-              <Each of={hits()}>
-                {(hit) => <HitRow hit={hit()} fuzzy onOpen={() => open(hit())} />}
-              </Each>
-            </If>
-            <If when={!fuzzy()}>
-              <Each of={groups()}>
-                {(group) => (
+      <View class="min-h-0 flex-1">
+        <If when={hits().length > 0}>
+          <Scroll scrollbar={themedScrollbar()} class="flex-1">
+            <View class="py-1.5">
+              <Each of={groups()} key={(group) => group.file}>
+                {(group, i) => (
                   <View>
-                    <Text
-                      testID={`search-file:${group().file}`}
-                      class="block px-3 py-1 text-(length:--text-xs) leading-[1.3333] font-medium text-foreground"
-                    >
-                      {group().file}
-                    </Text>
-                    <Each of={group().hits}>
-                      {(hit) => <HitRow hit={hit()} fuzzy={false} onOpen={() => open(hit())} />}
-                    </Each>
+                    <FileHeading group={group()} folded={folded().has(group().file)} first={i() === 0} onPress={() => fold(group().file)} />
+                    <If when={!folded().has(group().file)}>
+                      <Each of={group().hits}>
+                        {(hit) => <HitRow hit={hit()} current={current() === hit()} onOpen={() => open(hit())} />}
+                      </Each>
+                    </If>
                   </View>
                 )}
               </Each>
-            </If>
-          </View>
-        </Scroll>
-      </If>
-      <If when={query().trim().length > 0 && done() && error() === null && hits().length === 0}>
-        <Text testID="search-files-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-          No matches
+            </View>
+          </Scroll>
+        </If>
+        <If when={query().trim().length > 0 && done() && error() === null && hits().length === 0}>
+          <Text testID="search-files-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+            No matches
+          </Text>
+        </If>
+      </View>
+      <View class="border-t border-border px-3.5 py-2.5">
+        <Text testID="search-files-footer" class="text-(length:--text-xs) leading-[1.4] text-muted-foreground">
+          {`Folder search finds; replace works in one file (${keymap.label(platform.os === "macos" ? "mod+alt+f" : "ctrl+h")}).`}
         </Text>
-      </If>
+      </View>
     </View>
   );
 }

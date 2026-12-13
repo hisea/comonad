@@ -96,6 +96,8 @@ interface StoredNavigation {
   recent: string[];
   history: Location[];
   index: number;
+  /** When each recent file was last opened, in milliseconds since 1970. */
+  opened?: Record<string, number>;
 }
 
 /** The file in `dir` that holds the recent files and history of `folder`; null without a store directory. */
@@ -124,8 +126,17 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
+/** What a folder's store holds. */
+type Stored = Omit<StoredNavigation, "version" | "folder">;
+
+/** The stored open times that are numbers. */
+function readTimes(value: unknown): Record<string, number> {
+  if (typeof value !== "object" || value === null) return {};
+  return Object.fromEntries(Object.entries(value).filter((e): e is [string, number] => Number.isFinite(e[1])));
+}
+
 /** Reads what is stored for `folder` in `dir`; nothing when there is no file or it is not readable as one. */
-async function readStored(dir: string | null, folder: string): Promise<Omit<StoredNavigation, "version" | "folder">> {
+async function readStored(dir: string | null, folder: string): Promise<Stored> {
   const file = fileName(dir, folder);
   if (!file) return { recent: [], history: [], index: 0 };
   let raw: string;
@@ -142,7 +153,7 @@ async function readStored(dir: string | null, folder: string): Promise<Omit<Stor
       : [];
     const history = Array.isArray(data.history) ? data.history.filter(isLocation) : [];
     const index = Number.isInteger(data.index) ? (data.index as number) : history.length - 1;
-    return { recent, history, index };
+    return { recent, history, index, opened: readTimes(data.opened) };
   } catch {
     return { recent: [], history: [], index: 0 };
   }
@@ -157,13 +168,25 @@ export class FolderMemory {
   private readonly historyIndex = signal(0);
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  /** When each file was last opened, by absolute path. */
+  private readonly times = new Map<string, number>();
 
-  constructor(root: string, dir: string | null, stored: { recent: readonly string[]; history: readonly Location[]; index: number }) {
+  constructor(root: string, dir: string | null, stored: Stored) {
     this.root = root;
     this.dir = dir;
     this.recentList.set(stored.recent.map((r) => absoluteIn(root, r)));
     this.historyList.set(stored.history.map((h) => ({ file: absoluteIn(root, h.file), line: h.line })));
     this.historyIndex.set(Math.max(0, Math.min(stored.index, Math.max(0, stored.history.length - 1))));
+    this.takeTimes(stored);
+  }
+
+  private takeTimes(stored: Stored): void {
+    for (const [file, at] of Object.entries(stored.opened ?? {})) this.times.set(absoluteIn(this.root, file), at);
+  }
+
+  /** When `file` was last opened, if that is known. */
+  openedAt(file: string): number | undefined {
+    return this.times.get(file);
   }
 
   /** The folder's recent files, most recent first (reactive). */
@@ -194,6 +217,7 @@ export class FolderMemory {
   visit(file: string, line: number): void {
     if (relativeTo(this.root, file) === null) return;
     const place = { file, line: Math.max(0, line) };
+    this.times.set(file, Date.now());
     this.recentList.set(touchRecent(this.recentList(), file));
     const pushed = pushLocation(this.historyList(), this.historyIndex(), place);
     this.historyList.set(pushed.history);
@@ -204,6 +228,7 @@ export class FolderMemory {
   /** `file` was opened (by going back or forward): first among the recent files, the history as it is. */
   touch(file: string): void {
     if (relativeTo(this.root, file) === null) return;
+    this.times.set(file, Date.now());
     this.recentList.set(touchRecent(this.recentList(), file));
     this.save();
   }
@@ -221,7 +246,11 @@ export class FolderMemory {
     let changed = false;
     const recent = this.recentList().map((file) => {
       const next = remapPath(file, from, to);
-      if (next !== file) changed = true;
+      if (next !== file) {
+        changed = true;
+        const at = this.times.get(file);
+        if (at !== undefined) this.times.set(next, at);
+      }
       return next;
     });
     const history = this.historyList().map((place) => {
@@ -268,13 +297,14 @@ export class FolderMemory {
    * A view that went away meanwhile had asked for a save; it runs now, with
    * what the store holds in it, rather than before this read and over it.
    */
-  restore(stored: { recent: readonly string[]; history: readonly Location[]; index: number }): void {
+  restore(stored: Stored): void {
     if (this.disposed || this.restored) return;
     this.restored = true;
     if (this.historyList().length === 0 && this.recentList().length === 0) {
       this.recentList.set(stored.recent.map((r) => absoluteIn(this.root, r)));
       this.historyList.set(stored.history.map((h) => ({ file: absoluteIn(this.root, h.file), line: h.line })));
       this.historyIndex.set(Math.max(0, Math.min(stored.index, Math.max(0, stored.history.length - 1))));
+      this.takeTimes(stored);
     }
     if (this.saveWanted) {
       this.saveWanted = false;
@@ -330,6 +360,13 @@ export class FolderMemory {
         recent,
         history,
         index: Math.max(0, Math.min(this.historyIndex(), history.length - 1)),
+        opened: Object.fromEntries(
+          this.recentList().flatMap((file): [string, number][] => {
+            const at = this.times.get(file);
+            const name = relative(file);
+            return at === undefined || name === null ? [] : [[name, at]];
+          }),
+        ),
       };
       try {
         await fs.mkdir(this.dir!, { recursive: true });
@@ -373,7 +410,7 @@ async function prune(root: string, stored: Awaited<ReturnType<typeof readStored>
   for (const place of stored.history) {
     if (await exists(absoluteIn(root, place.file))) history.push(place);
   }
-  return { recent, history, index: Math.max(0, Math.min(stored.index, history.length - 1)) };
+  return { recent, history, index: Math.max(0, Math.min(stored.index, history.length - 1)), opened: stored.opened };
 }
 
 /** Reads a folder's recent files and history from the store, keeping only the files that still exist. */
