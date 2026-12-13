@@ -1,7 +1,8 @@
 // The code view's change marks: which lines of the file's text, unsaved edits
 // included, differ from the comparison base. The base's version is read from
 // git and followed (a commit, a checkout); the line diff is the diff view's
-// own, in Rust (`Diffs.compute`), off the UI thread.
+// own, in Rust (`Diffs.within`, which first checks the text's size), off the UI
+// thread.
 
 import { cleanup, effect, signal, untracked } from "nsh";
 import { Diffs } from "comonad-native";
@@ -159,11 +160,12 @@ export function followGutterMarks(
         continue;
       }
       try {
-        const result = await Diffs.compute(before, now, 0);
+        // Over the limit in UTF-8 bytes (or lines), nothing is diffed.
+        const maxBytes = Math.max(0, MAX_DIFF_BYTES - untracked(extraBytes));
+        const result = await Diffs.within(before, now, maxBytes, MAX_DIFF_LINES);
         // A text edited meanwhile is diffed next: these marks are shown until then.
         if (!stopped && untracked(baseText) === before) {
-          const huge = result.newLines > MAX_DIFF_LINES || result.newBytes + untracked(extraBytes) > MAX_DIFF_BYTES;
-          marks.set(huge ? [] : markHunks(result.hunks));
+          marks.set(result ? markHunks(result.hunks) : []);
         }
       } catch (e) {
         console.warn("change marks", e);

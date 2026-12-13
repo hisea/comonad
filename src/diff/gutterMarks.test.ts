@@ -5,6 +5,7 @@
 import { expect } from "nsh/test";
 import { Diffs } from "comonad-native";
 import { expectWithinBudget, median, stopwatch, test } from "../testing/testing";
+import { MAX_DIFF_BYTES, MAX_DIFF_LINES } from "./fileDiff";
 import { markHunks } from "./gutterMarks";
 
 test("the marks of a 26,000-line file follow a keystroke within budget", async () => {
@@ -18,9 +19,9 @@ test("the marks of a 26,000-line file follow a keystroke within budget", async (
     edited[13_000] = `typed ${"x".repeat(key)}`;
     const next = edited.join("\n") + "\n";
     const clock = stopwatch();
-    const running = Diffs.compute(base, next, 0);
+    const running = Diffs.within(base, next, MAX_DIFF_BYTES, MAX_DIFF_LINES);
     const handedOver = clock();
-    const result = await running;
+    const result = (await running)!;
     const received = stopwatch();
     const marks = markHunks(result.hunks);
     const read = received();
