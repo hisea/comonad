@@ -7,16 +7,32 @@
 /** How many unreported offsets a side keeps; a scroll asks for one per event. */
 const KEPT = 64;
 
+/**
+ * How long the side the reader scrolls keeps the lead. The other side's
+ * reports in that time are never the reader's: a late one that matches no ask
+ * would otherwise pull the lead side back, whose report would move the
+ * follower again, and the two would swap offsets for good.
+ */
+export const LEAD_HOLD_MS = 150;
+
 export interface ScrollEchoes<Side> {
   /** `side` was asked to move to `offset`. */
   asked(side: Side, offset: number): void;
   /** Whether `side`'s report of `offset` is the echo of an ask, and not the reader. */
   echoed(side: Side, offset: number): boolean;
+  /** Whether the reader's report from `side` at `now` (ms) may move the other side; it takes the lead. */
+  leads(side: Side, now: number): boolean;
 }
 
 export function scrollEchoes<Side>(): ScrollEchoes<Side> {
   const waiting = new Map<Side, number[]>();
+  let lead: { side: Side; at: number } | null = null;
   return {
+    leads(side, now) {
+      if (lead && lead.side !== side && now - lead.at < LEAD_HOLD_MS) return false;
+      lead = { side, at: now };
+      return true;
+    },
     asked(side, offset) {
       const list = waiting.get(side) ?? [];
       list.push(offset);
