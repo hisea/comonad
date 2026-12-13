@@ -1999,21 +1999,26 @@ fn apply_rename_links(plan: &str) -> Result<VaultLinkUpdate, String> {
 }
 
 /// Where a new destination replaces the old one in `raw`, and what it becomes.
-/// Only the destination changes: `<...>` and a title stay as they were, and a
-/// bare destination that gains spaces is written in `<...>`.
+/// Only the destination changes: `<...>`, a title and the fragment stay as
+/// they were written. A bare destination that was percent-encoded stays so;
+/// one that gains spaces or an unmatched parenthesis otherwise is written in
+/// `<...>`.
 fn rewritten_destination(
     raw: &str,
     rel: &str,
     new_rel: &str,
 ) -> Option<(usize, usize, String)> {
     let destination = parse_markdown_destination(raw)?;
-    let anchor = destination
-        .target
-        .find('#')
-        .map(|at| destination.target[at..].to_string())
-        .unwrap_or_default();
-    let next = format!("{}{}", relative_link(rel, new_rel), anchor);
-    let replacement = if !destination.angled && next.chars().any(char::is_whitespace) {
+    let written = &raw[destination.start..destination.end];
+    let (old_path, anchor) = written.split_at(written.find('#').unwrap_or(written.len()));
+    let mut path = relative_link(rel, new_rel);
+    if !destination.angled && percent_decode(old_path) != old_path {
+        path = percent_encode(&path);
+    }
+    let next = format!("{path}{anchor}");
+    // The fragment is as it was, so only the path can newly need brackets.
+    let unbracketed = path.chars().any(char::is_whitespace) || !balanced_parentheses(&path);
+    let replacement = if !destination.angled && unbracketed {
         format!("<{}>", next)
     } else {
         next
@@ -2353,7 +2358,16 @@ fn wiki_re() -> &'static Regex {
 
 fn markdown_link_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(!)?\[([^\]\n]*)\]\(([^)\n]*)\)").expect("markdown link regex"))
+    // The destination may hold balanced parentheses (to three deep), and
+    // `<...>` or a quoted title may hold any.
+    RE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(!)?\[([^\]\n]*)\]\(",
+            r"((?:<[^>\n]*>|\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*\)|[^()\n])*?",
+            r#"(?:[ \t](?:"[^"\n]*"|'[^'\n]*')[ \t]*)?)\)"#,
+        ))
+        .expect("markdown link regex")
+    })
 }
 
 fn reference_def_re() -> &'static Regex {
@@ -2680,6 +2694,33 @@ fn normalize_path(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// Encodes what would end or change a bare destination.
+fn percent_encode(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let unbalanced = !balanced_parentheses(path);
+    for c in path.chars() {
+        match c {
+            ' ' | '\t' | '%' | '#' | '?' | '<' | '>' => out.push_str(&format!("%{:02X}", c as u32)),
+            '(' | ')' if unbalanced => out.push_str(&format!("%{:02X}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn balanced_parentheses(text: &str) -> bool {
+    let mut depth = 0u32;
+    for c in text.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return false,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
 }
 
 fn percent_decode(text: &str) -> String {
@@ -3053,6 +3094,55 @@ mod tests {
             next,
             "[a](<New Note.md>)\n[b](<New Note.md> \"title\")\n[c](<New Note.md> 'title')\n[d][old]\n\n[old]: <New Note.md> \"t\"\n"
         );
+    }
+
+    /// `text` after `Old.md`-like `from` is renamed to `to`.
+    fn renamed(text: &str, from: &str, to: &str) -> (String, u32) {
+        let stem = to.trim_end_matches(".md");
+        rewrite_links(text, Path::new("/vault"), "Home.md", from, to, stem, &Lookup::default(), "")
+    }
+
+    #[test]
+    fn destinations_with_balanced_parentheses_are_whole() {
+        let text = "[a](Plan(v2).md) [b](Plan(v2).md \"why :(\") [c](<Plan(v2).md>) ([d](Plan(v2).md))\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert_eq!(links.len(), 4);
+        assert!(links.iter().all(|link| {
+            matches!(&link.target, RawTarget::Markdown(path) if path == "/vault/Plan(v2).md")
+        }));
+        assert_eq!(
+            renamed(text, "Plan(v2).md", "Done.md"),
+            ("[a](Done.md) [b](Done.md \"why :(\") [c](<Done.md>) ([d](Done.md))\n".to_owned(), 4)
+        );
+        assert_eq!(renamed("[a](Old.md)", "Old.md", "1).md").0, "[a](<1).md>)");
+    }
+
+    #[test]
+    fn a_rewritten_destination_keeps_its_encoding() {
+        let text = "[a](Old%20Note.md#My%20Heading)\n[b]: Old%20Note.md#%5Eid\n";
+        assert_eq!(
+            renamed(text, "Old Note.md", "New.md").0,
+            "[a](New.md#My%20Heading)\n[b]: New.md#%5Eid\n"
+        );
+        assert_eq!(
+            renamed(text, "Old Note.md", "A New Note.md").0,
+            "[a](A%20New%20Note.md#My%20Heading)\n[b]: A%20New%20Note.md#%5Eid\n"
+        );
+    }
+
+    #[test]
+    fn a_reference_definition_keeps_the_spaces_of_its_path() {
+        let text = "[a][n]\n\n[n]: My Old Note.md\n";
+        let (links, _) = parse_links(text, Path::new("/vault"), "Home.md");
+        assert!(matches!(&links[..], [link] if matches!(&link.target, RawTarget::Markdown(p) if p == "/vault/My Old Note.md")));
+        assert_eq!(renamed(text, "My Old Note.md", "New.md").0, "[a][n]\n\n[n]: New.md\n");
+    }
+
+    #[test]
+    fn headings_are_not_tags() {
+        let meta = note_meta("# Title\n## Second ##\n   ### Indented\n#\tTabbed\n# 2024\nBody #real\n");
+        assert_eq!(meta.tags, ["real"]);
+        assert_eq!(meta.headings.len(), 5);
     }
 
     #[test]
