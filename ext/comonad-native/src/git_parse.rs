@@ -3,6 +3,12 @@
 //! of thousands of paths and thousands of changes, so the loops run here, off
 //! the engine thread.
 
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::Path;
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
+
 use nsh_core::prelude::*;
 
 /// A changed file, as `src/diff/changes.ts` describes it.
@@ -24,10 +30,20 @@ pub struct LineStat {
     pub removed: i32,
 }
 
-/// Untracked files past this size are not counted.
-const COUNT_LIMIT_BYTES: u64 = 4 * 1024 * 1024;
-/// Untracked files past this many are not counted.
-const COUNT_LIMIT_FILES: usize = 2_000;
+/// A file holding a NUL in this many first bytes is binary, as git judges it.
+const BINARY_PROBE_BYTES: usize = 8_000;
+
+/// An untracked file's count, good while its size and modification time are.
+#[derive(Clone, Copy)]
+struct Counted {
+    len: u64,
+    modified: SystemTime,
+    /// -1 for a binary file.
+    added: i32,
+}
+
+/// The last counts of each folder, so that a poll only reads what changed.
+static COUNTS: LazyLock<Mutex<HashMap<String, HashMap<String, Counted>>>> = LazyLock::new(Default::default);
 
 /// Git's output, parsed.
 #[module]
@@ -48,7 +64,8 @@ impl GitParse {
     }
 
     /// Counts the lines of untracked files under `folder`, which git's numstat
-    /// leaves out: each is all added lines.
+    /// leaves out: each is all added lines. Every file is counted, whatever its
+    /// size or their number, so that the totals are whole.
     pub fn count_lines(folder: String, paths: Vec<String>) -> Later<Vec<LineStat>> {
         Later::new(async move {
             let stats = blocking(move || count_lines(&folder, paths))
@@ -241,27 +258,61 @@ fn parse_numstat(out: &str, prefix: &str) -> Vec<LineStat> {
 }
 
 fn count_lines(folder: &str, paths: Vec<String>) -> Vec<LineStat> {
-    let root = std::path::Path::new(folder);
-    paths
+    let root = Path::new(folder);
+    // Not held while reading: another window's count need not wait.
+    let known = COUNTS.lock().unwrap().get(folder).cloned().unwrap_or_default();
+    let mut counts = HashMap::with_capacity(paths.len());
+    let mut buffer = vec![0; 64 * 1024];
+    let stats = paths
         .into_iter()
-        .take(COUNT_LIMIT_FILES)
         .filter_map(|path| {
             let file = root.join(&path);
             let meta = std::fs::symlink_metadata(&file).ok()?;
-            if !meta.is_file() || meta.len() > COUNT_LIMIT_BYTES {
+            if !meta.is_file() {
                 return None;
             }
-            let bytes = std::fs::read(&file).ok()?;
-            let binary = bytes[..bytes.len().min(8000)].contains(&0);
-            let lines = bytes.iter().filter(|b| **b == b'\n').count()
-                + usize::from(bytes.last().is_some_and(|b| *b != b'\n'));
+            let (len, modified) = (meta.len(), meta.modified().ok()?);
+            let added = match known.get(&path) {
+                Some(c) if c.len == len && c.modified == modified => c.added,
+                _ => count_file(&file, &mut buffer).ok()?,
+            };
+            counts.insert(path.clone(), Counted { len, modified, added });
             Some(LineStat {
                 path,
-                added: if binary { -1 } else { lines as i32 },
-                removed: if binary { -1 } else { 0 },
+                added,
+                removed: if added < 0 { -1 } else { 0 },
             })
         })
-        .collect()
+        .collect();
+    COUNTS.lock().unwrap().insert(folder.to_owned(), counts);
+    stats
+}
+
+/// A file's lines, or -1 when it is binary; read a buffer at a time, so that a
+/// large file is not held in memory.
+fn count_file(file: &Path, buffer: &mut [u8]) -> std::io::Result<i32> {
+    let mut file = std::fs::File::open(file)?;
+    let mut lines = 0usize;
+    let mut read = 0usize;
+    let mut last = b'\n';
+    loop {
+        let n = match file.read(buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let chunk = &buffer[..n];
+        let probe = BINARY_PROBE_BYTES.saturating_sub(read).min(n);
+        if chunk[..probe].contains(&0) {
+            return Ok(-1);
+        }
+        lines += chunk.iter().filter(|b| **b == b'\n').count();
+        read += n;
+        last = chunk[n - 1];
+    }
+    lines += usize::from(last != b'\n');
+    Ok(i32::try_from(lines).unwrap_or(i32::MAX))
 }
 
 fn parse_untracked(out: &str, prefix: &str) -> Vec<Change> {
@@ -344,6 +395,47 @@ mod tests {
         let stats = count_lines(dir.to_str().unwrap(), vec!["a.txt".into(), "b.bin".into(), "gone".into()]);
         let seen: Vec<_> = stats.iter().map(|s| (s.path.as_str(), s.added)).collect();
         assert_eq!(seen, [("a.txt", 3), ("b.bin", -1)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn counts_large_and_numerous_files_and_recounts_a_changed_one() {
+        let dir = std::env::temp_dir().join(format!("comonad-count-all-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut paths: Vec<String> = (0..2_500).map(|i| format!("{i}.txt")).collect();
+        for path in &paths {
+            std::fs::write(dir.join(path), "one\n").unwrap();
+        }
+        // 5 MiB, so that it takes many reads.
+        std::fs::write(dir.join("large.txt"), "1234567\n".repeat(655_360)).unwrap();
+        paths.push("large.txt".into());
+        let folder = dir.to_str().unwrap();
+        let total = |stats: Vec<super::LineStat>| stats.iter().map(|s| i64::from(s.added)).sum::<i64>();
+        assert_eq!(total(count_lines(folder, paths.clone())), 2_500 + 655_360);
+        std::fs::write(dir.join("0.txt"), "one\ntwo\n").unwrap();
+        assert_eq!(total(count_lines(folder, paths)), 2_501 + 655_360);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn counts_many_untracked_files_in_time() {
+        let dir = std::env::temp_dir().join(format!("comonad-count-time-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<String> = (0..20_000).map(|i| format!("{i}.rs")).collect();
+        let text = "let x = 1;\n".repeat(100);
+        for path in &paths {
+            std::fs::write(dir.join(path), &text).unwrap();
+        }
+        let folder = dir.to_str().unwrap();
+        let _alone = alone();
+        // Budgets, off the UI thread: 20,000 files of 100 lines read in 2 s,
+        // and counted again, unchanged, in 500 ms (more for a debug build).
+        for (label, millis) in [("first count of 20,000 files", 2_000), ("unchanged count of 20,000 files", 500)] {
+            let start = Instant::now();
+            assert_eq!(count_lines(folder, paths.clone()).len(), 20_000);
+            let budget = if cfg!(debug_assertions) { millis * 3 } else { millis };
+            expect_within_budget(label, start.elapsed(), Duration::from_millis(budget));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
