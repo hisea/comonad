@@ -32,7 +32,7 @@ function FolderRow(props: { item: RecentFolder; index: number }) {
       class={`flex-row items-center gap-3 self-stretch rounded-[7px] px-2.5 py-[9px] text-left hover:bg-muted ${props.index === 0 ? "bg-muted" : ""}`}
     >
       <Icon name={props.item.vault ? "book" : "folder"} tone="muted" class="flex-none" />
-      <Text class={`line-clamp-1 ${BODY} text-foreground`} style={{ flexGrow: 0, flexShrink: 1, minWidth: 0 }}>
+      <Text class={`line-clamp-1 ${BODY} text-foreground`} style={{ flexGrow: 0, flexShrink: 0, maxWidth: 320 }}>
         {props.item.name}
       </Text>
       {/* The detail gives way first: a long path is cut, the name and key stay. */}
@@ -66,7 +66,7 @@ export function EmptyState(props: { onDrop: (paths: string[]) => void }) {
     >
       <View testID="empty-title-bar" desktop={{ windowDrag: true }} class="border-b border-border" style={{ height: frame.titleBar().height }} />
       <View class="flex-1 items-center justify-center">
-        <View class="w-[520px] max-w-full gap-7 px-4">
+        <View class="w-[640px] max-w-full gap-7 px-4">
           <View class="gap-2">
             <Icon name="book-open" size={34} tone="primary" class="self-start" />
             <Text
