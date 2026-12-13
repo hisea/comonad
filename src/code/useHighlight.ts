@@ -25,6 +25,8 @@ interface Painted {
   /** The lines of the text parsed: what `runs` are runs of. */
   lines: readonly string[];
   runs: HighlightRun[];
+  /** The window `runs` are of. */
+  window: LineWindow;
 }
 
 export interface Highlighting {
@@ -46,7 +48,7 @@ export function followHighlight(
   const painted = signal<Painted | null>(null);
   const tooLarge = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let wanted: { value: string; syntax: HighlightThemes } | null = null;
+  let wanted: { value: string; lines: readonly string[]; syntax: HighlightThemes } | null = null;
   let running = false;
   let again = false;
   // Changes when the colors are dropped: a parse from before is not wanted.
@@ -54,8 +56,7 @@ export function followHighlight(
   let slices = 0;
 
   /** The window, in the lines of a parse of `parsed` lines: lines typed or removed since moved it. */
-  const slice = (session: HighlightSession, parsed: number) => {
-    const { from, to } = untracked(window);
+  const slice = (session: HighlightSession, parsed: number, { from, to }: LineWindow) => {
     const delta = untracked(lines).length - parsed;
     return session.slice(Math.max(0, from - Math.max(0, delta)), to + Math.max(0, -delta));
   };
@@ -73,7 +74,7 @@ export function followHighlight(
     if (!wanted) return;
     running = true;
     again = false;
-    const { value: text, syntax } = wanted;
+    const { value: text, lines: parsed, syntax } = wanted;
     const mine = epoch;
     const next = openHighlight(syntax);
     let kept = false;
@@ -85,13 +86,13 @@ export function followHighlight(
         drop();
         return;
       }
-      const parsed = text.split("\n");
-      const part = await slice(next, parsed.length);
+      const asked = untracked(window);
+      const part = await slice(next, parsed.length, asked);
       if (mine !== epoch) return;
       const old = untracked(painted);
       kept = true;
       tooLarge.set(false);
-      painted.set({ session: next, info, lines: parsed, runs: part.runs });
+      painted.set({ session: next, info, lines: parsed, runs: part.runs, window: asked });
       old?.session.finish();
     } catch (e) {
       console.warn("highlight", e);
@@ -114,7 +115,7 @@ export function followHighlight(
         drop();
         return;
       }
-      wanted = { value: text, syntax };
+      wanted = { value: text, lines: lines(), syntax };
       clearTimeout(timer);
       timer = setTimeout(() => void parse(), SETTLE_MS);
     });
@@ -128,13 +129,15 @@ export function followHighlight(
   const session = computed(() => painted()?.session ?? null);
   effect(() => {
     const current = session();
-    window();
-    if (!current) return;
+    const asked = window();
+    const held = untracked(painted);
+    if (!current || !held) return;
     const mine = ++slices;
-    void slice(current, untracked(painted)!.lines.length)
+    if (held.window === asked) return;
+    void slice(current, held.lines.length, asked)
       .then((part) => {
         const now = untracked(painted);
-        if (mine === slices && now?.session === current) painted.set({ ...now, runs: part.runs });
+        if (mine === slices && now?.session === current) painted.set({ ...now, runs: part.runs, window: asked });
       })
       .catch((e) => console.warn("highlight", e));
   });

@@ -34,10 +34,13 @@ export function shiftRuns(
   // The lines the two texts start and end with in common.
   const most = Math.min(before.length, after.length);
   let head = 0;
-  while (head < most && before[head] === after[head]) head++;
-  if (head === before.length && head === after.length) return runs;
   let tail = 0;
-  while (tail < most - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  // With as many lines as before, typing, each line is compared with itself:
+  // only the runs' lines are read, not the whole text.
+  if (before.length !== after.length) {
+    while (head < most && before[head] === after[head]) head++;
+    while (tail < most - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  }
   const oldEnd = before.length - tail;
   const newEnd = after.length - tail;
   const delta = after.length - before.length;
