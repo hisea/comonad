@@ -24,7 +24,7 @@ export function IconButton(props: {
   shortcutLabel?: string | null;
   /** Overrides the tooltip; by default the label and the key. */
   tooltip?: string;
-  /** A count shown on the icon; with `dot`, only a mark. */
+  /** A count shown on the icon, as "99+" past 99; the label and tooltip then say it in full. */
   badge?: number | string | null;
   /** A small dot on the icon (unsaved changes). */
   dot?: boolean;
@@ -49,12 +49,15 @@ export function IconButton(props: {
   class?: string;
   onPress: () => void;
 }) {
-  const hint = () => props.tooltip ?? iconHint(props.label, props.shortcut, props.shortcutLabel);
   const badge = () => (props.badge === null || props.badge === undefined || props.badge === "" ? null : props.badge);
+  const capped = () => Number(badge()) > 99;
+  /** `text`, with the count the badge cuts short. */
+  const counted = (text: string) => (capped() ? `${text} (${badge()})` : text);
+  const hint = () => counted(props.tooltip ?? iconHint(props.label, props.shortcut, props.shortcutLabel));
   return (
     <Button
       testID={props.testID}
-      accessibilityLabel={props.label}
+      accessibilityLabel={counted(props.label)}
       accessibilityState={props.pressed === undefined ? undefined : { pressed: props.pressed }}
       disabled={props.disabled}
       focusable={props.focusable}
@@ -87,8 +90,14 @@ export function IconButton(props: {
         </Text>
       </If>
       <If when={badge() !== null}>
-        <View class="absolute -top-1 -right-1 h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary-fill px-1" testID={props.testID ? `${props.testID}-badge` : undefined}>
-          <Text class="text-[10px] leading-[1] font-semibold tabular-nums text-primary-fill-foreground">{`${badge()}`}</Text>
+        {/* Above the icon's glyph, so only its blank edge is under the pill. */}
+        <View class="absolute -top-1.5 -right-1 h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary-fill px-1" testID={props.testID ? `${props.testID}-badge` : undefined}>
+          <Text
+            testID={props.testID ? `${props.testID}-badge-text` : undefined}
+            class="whitespace-nowrap text-[10px] leading-[1] font-semibold tabular-nums text-primary-fill-foreground"
+          >
+            {capped() ? "99+" : `${badge()}`}
+          </Text>
         </View>
       </If>
       <If when={props.dot && badge() === null}>
