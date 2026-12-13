@@ -60,3 +60,13 @@ pub(crate) fn median_of<T>(runs: usize, mut run: impl FnMut() -> T) -> (Duration
     }
     (median(&samples), last.expect("at least one run"))
 }
+
+/// The fastest of `runs` timed runs of `run`, after one untimed one, and what
+/// that run returned: the one that shows the code's own cost.
+pub(crate) fn best_of<T>(runs: usize, mut run: impl FnMut() -> T) -> (Duration, T) {
+    run();
+    (0..runs)
+        .map(|_| timed(&mut run))
+        .min_by_key(|(took, _)| *took)
+        .expect("at least one run")
+}

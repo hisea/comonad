@@ -31,6 +31,7 @@ mod testing;
 pub mod themes;
 pub mod tree_watch;
 pub mod vault;
+pub mod vim;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -60,6 +61,7 @@ fn native(registry: &mut Registry) {
         .module::<picker::Picker>()
         .module::<tree_watch::Tree>()
         .module::<vault::Vault>()
+        .module::<vim::Vim>()
         .module::<structure::session::Structure>()
         .module::<structure::index::SymbolIndex>();
 }

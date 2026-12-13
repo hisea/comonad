@@ -157,6 +157,139 @@ fn covering(doc: &Document, start: usize, end: usize) -> Option<Node<'_>> {
     }
 }
 
+/// A definition's or an argument's text, as vim's `if af ic ac ia aa` take it:
+/// `(start, end, whole lines)`. Around the cursor, else the next one.
+pub fn text_object(doc: &Document, kind: &str, around: bool, at: usize) -> Option<(usize, usize, bool)> {
+    let (start, end) = match kind {
+        "argument" => return argument(doc, around, at).map(|(start, end)| (start, end, false)),
+        "function" => definition(doc, at, &["function", "method", "macro"], &["function", "method", "closure", "lambda", "arrow", "func_literal"])?,
+        "class" => definition(doc, at, &["class", "struct", "enum", "trait", "interface", "impl", "module"], &[])?,
+        _ => return None,
+    };
+    let (start, end) = if around { (start, end) } else { body(doc, start, end)? };
+    let line_start = doc.text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = doc.text[end..].find('\n').map_or(doc.text.len(), |i| end + i);
+    let whole = doc.text[line_start..start].trim().is_empty() && doc.text[end..line_end].trim().is_empty();
+    Some((start, end, whole))
+}
+
+/// The smallest definition around `at`: one of the outline's kinds, or a node
+/// of one of the `anonymous` kinds (a closure); else the next definition.
+fn definition(doc: &Document, at: usize, kinds: &[&str], anonymous: &[&str]) -> Option<(usize, usize)> {
+    let symbols: Vec<_> = doc.symbols().into_iter().filter(|s| kinds.contains(&s.kind)).collect();
+    let named = symbols.iter().filter(|s| s.start <= at && at < s.end).map(|s| (s.start, s.end));
+    let mut closure = None;
+    let mut node = covering(doc, at, at);
+    while let Some(current) = node {
+        let kind = current.kind();
+        if current.is_named()
+            && anonymous.iter().any(|part| kind.contains(part))
+            && !kind.contains("type")
+            && current.child_by_field_name("body").is_some()
+        {
+            closure = Some((current.start_byte(), current.end_byte()));
+            break;
+        }
+        node = current.parent();
+    }
+    named
+        .chain(closure)
+        .min_by_key(|&(start, end)| end - start)
+        .or_else(|| symbols.iter().filter(|s| s.start > at).min_by_key(|s| s.start).map(|s| (s.start, s.end)))
+}
+
+/// What is inside the definition at `start..end`: its body without the braces
+/// and the blank space around.
+fn body(doc: &Document, start: usize, end: usize) -> Option<(usize, usize)> {
+    let mut queue = std::collections::VecDeque::from([doc.tree.root_node().descendant_for_byte_range(start, end)?]);
+    let mut found = None;
+    while let Some(node) = queue.pop_front() {
+        let inside = node.child_by_field_name("body").or_else(|| {
+            let mut cursor = node.walk();
+            let child = node.named_children(&mut cursor).find(|c| {
+                let kind = c.kind();
+                ["body", "block", "declaration_list", "compound_statement"].iter().any(|part| kind.contains(part))
+            });
+            child
+        });
+        if let Some(inside) = inside {
+            found = Some(inside);
+            break;
+        }
+        let mut cursor = node.walk();
+        queue.extend(node.named_children(&mut cursor));
+    }
+    let node = found?;
+    let (mut from, mut to) = (node.start_byte(), node.end_byte());
+    let text = &doc.text[from..to];
+    if text.starts_with('{') && text.ends_with('}') && text.len() >= 2 {
+        from += 1;
+        to -= 1;
+    }
+    let inner = &doc.text[from..to];
+    let from = from + (inner.len() - inner.trim_start().len());
+    let to = from + doc.text[from..to].trim_end().len();
+    Some((from, to))
+}
+
+/// The argument or parameter around `at` (else the next in its list): the
+/// items between a pair of brackets, split at its commas.
+fn argument(doc: &Document, around: bool, at: usize) -> Option<(usize, usize)> {
+    let mut node = covering(doc, at, at);
+    while let Some(current) = node {
+        node = current.parent();
+        let mut cursor = current.walk();
+        let children: Vec<Node> = current.children(&mut cursor).collect();
+        let open = children.iter().position(|c| !c.is_named() && matches!(c.kind(), "(" | "[" | "<" | "|" | "{"));
+        let Some(open) = open else { continue };
+        let closing = match children[open].kind() {
+            "(" => ")",
+            "[" => "]",
+            "<" => ">",
+            "{" => "}",
+            _ => "|",
+        };
+        let Some(close) = children.iter().rposition(|c| !c.is_named() && c.kind() == closing) else { continue };
+        if close <= open || at < children[open].start_byte() || at >= children[close].end_byte() {
+            continue;
+        }
+        let kind = current.kind();
+        let commas = children[open..close].iter().any(|c| c.kind() == ",");
+        let lists = ["argument", "parameter", "array", "tuple", "list", "call", "function", "method", "declaration", "signature", "token_tree"];
+        // A brace holds arguments only in an object or a list, never a body.
+        if closing == "}" && !(commas && ["object", "dictionary", "set", "literal", "pattern", "use_list"].iter().any(|part| kind.contains(part))) {
+            continue;
+        }
+        if !commas && !lists.iter().any(|part| kind.contains(part)) {
+            continue;
+        }
+        // The items: what lies between two commas, comments aside.
+        let mut items: Vec<(usize, usize)> = Vec::new();
+        let mut item: Option<(usize, usize)> = None;
+        for child in &children[open + 1..close] {
+            if child.kind() == "," {
+                items.extend(item.take());
+            } else if !child.kind().contains("comment") {
+                let start = item.map_or(child.start_byte(), |(start, _)| start);
+                item = Some((start, child.end_byte()));
+            }
+        }
+        items.extend(item);
+        if items.is_empty() {
+            continue;
+        }
+        let index = items.iter().position(|&(_, end)| at < end).unwrap_or(items.len() - 1);
+        let (start, end) = items[index];
+        return Some(match (around, items.get(index + 1), index.checked_sub(1)) {
+            (false, _, _) => (start, end),
+            (true, Some(&(next, _)), _) => (start, next),
+            (true, None, Some(previous)) => (items[previous].1, end),
+            (true, None, None) => (start, end),
+        });
+    }
+    None
+}
+
 /// The outermost node with the same range as `node`, below the root.
 fn outermost(mut node: Node) -> Node {
     while let Some(parent) = node.parent() {

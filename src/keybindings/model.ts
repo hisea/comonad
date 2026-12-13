@@ -5,7 +5,9 @@
 // The file is VS Code's shape, an array of { key, command, when? }; an entry
 // whose command starts with "-" removes that command's default key. The last
 // entry for a command wins, and an entry's `when` is kept although this app
-// has no context expressions to evaluate yet.
+// has no context expressions to evaluate, except `vim.mode`: an entry whose
+// `when` names it is a vim mapping (`src/vim/mappings.ts`), may be a chord such
+// as "j k", and leaves the app's own keys alone.
 
 /** One entry of keybindings.json, as it is written. */
 export interface KeybindingEntry {
@@ -15,6 +17,13 @@ export interface KeybindingEntry {
   command: string;
   /** VS Code's context expression; kept as written. */
   when?: string;
+  /** What the command is given (a vim mapping's keys); kept as written. */
+  args?: unknown;
+}
+
+/** Whether the entry is a vim mapping rather than an app shortcut. */
+export function isVimEntry(entry: { when?: string }): boolean {
+  return entry.when !== undefined && /\bvim\.mode\b/.test(entry.when);
 }
 
 /** A command with a default key, as the resolver sees it. */
@@ -56,12 +65,14 @@ export function parseKeybindings(text: string): ParsedKeybindings | null {
     if (!removal && typeof record.key !== "string") return null;
     if (record.key !== undefined && typeof record.key !== "string") return null;
     if (record.when !== undefined && typeof record.when !== "string") return null;
-    const key = typeof record.key === "string" ? normalizeKeystroke(record.key) : null;
+    const vim = isVimEntry({ when: record.when as string | undefined });
+    const key = typeof record.key !== "string" ? null : vim ? normalizeChord(record.key) : normalizeKeystroke(record.key);
     if (!removal && key === null) return null;
     entries.push({
       ...(key !== null ? { key } : {}),
       command: record.command,
       ...(typeof record.when === "string" ? { when: record.when } : {}),
+      ...(record.args !== undefined ? { args: record.args } : {}),
     });
   }
   return { entries };
@@ -71,6 +82,7 @@ export function parseKeybindings(text: string): ParsedKeybindings | null {
 export function entryFor(entries: readonly KeybindingEntry[], commandId: string): KeybindingEntry | null {
   const removal = `-${commandId}`;
   for (let i = entries.length - 1; i >= 0; i--) {
+    if (isVimEntry(entries[i])) continue;
     if (entries[i].command === commandId || entries[i].command === removal) return entries[i];
   }
   return null;
@@ -98,13 +110,13 @@ export function effectiveKey(
 
 /** Whether the file holds an entry for `commandId`, positive or a removal. */
 export function hasEntry(entries: readonly KeybindingEntry[], commandId: string): boolean {
-  return entries.some((entry) => entry.command === commandId || entry.command === `-${commandId}`);
+  return entries.some((entry) => !isVimEntry(entry) && (entry.command === commandId || entry.command === `-${commandId}`));
 }
 
 /** `entries` with every entry for `commandIds` left out: their defaults come back. */
 export function withoutEntries(entries: readonly KeybindingEntry[], commandIds: readonly string[]): KeybindingEntry[] {
   const ids = new Set(commandIds.flatMap((id) => [id, `-${id}`]));
-  return entries.filter((entry) => !ids.has(entry.command));
+  return entries.filter((entry) => isVimEntry(entry) || !ids.has(entry.command));
 }
 
 /**
@@ -221,6 +233,12 @@ export function normalizeKeystroke(keystroke: string): string | null {
   const order = ["mod", "cmd", "ctrl", "alt", "shift"];
   const prefix = order.filter((name) => modifiers.has(name));
   return [...prefix, key].join("+");
+}
+
+/** A chord's keystrokes, each normalized, or `null` when one is not a keystroke. */
+function normalizeChord(chord: string): string | null {
+  const strokes = chord.trim().split(/\s+/).map(normalizeKeystroke);
+  return strokes.every((stroke) => stroke !== null) ? strokes.join(" ") : null;
 }
 
 /** Whether `keystroke` is one the app can bind. */
