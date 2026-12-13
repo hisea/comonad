@@ -47,7 +47,7 @@ import { imagePath, linkTarget } from "./links";
 import { headingSlug, MISSING_SCHEME, NOTE_SCHEME, stripObsidian, TAG_SCHEME } from "./obsidian";
 import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
 import { Properties } from "./Properties";
-import { TableScroll } from "./TableScroll";
+import { TableScroll, tableStyles } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
@@ -655,7 +655,7 @@ export function MarkdownView(props: {
           renderCustom={customBlock}
           renderCodeBlock={ui.renderCodeBlock}
           classes={CLASSES}
-          styles={readingTextStyles()}
+          styles={b().kind === "table" ? tableStyles(docs.document(b()), readingTextStyles()) : readingTextStyles()}
           tableScrollbar={b().kind !== "table"}
           onLinkPress={(e) => void openLink(e.url)}
           onImagePress={(e) => ui.onImagePress(e.image)}

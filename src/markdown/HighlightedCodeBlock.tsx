@@ -12,7 +12,7 @@
 // block's source text. With nsh's own highlighter the code is a `TextView`'s,
 // in the same frame.
 
-import { cleanup, colorScheme, computed, effect, type JSX, List, type ListRef, Scroll, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type JSX, List, type ListRef, Scroll, signal, Text, untracked, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { TextView, type TextViewCodeBlock, type TextViewInline } from "nsh/base";
 import {
@@ -245,6 +245,15 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     };
   });
 
+  // Wrapping or not is a new view, at the top: the window of a long fence goes there too.
+  effect(() => {
+    wrapLines();
+    untracked(() => {
+      top.set(0);
+      requestSlice();
+    });
+  });
+
   const dark = computed(() => colorScheme() === "dark");
   const fallback = computed((): Record<string, unknown> => {
     const parsed = info();
@@ -363,7 +372,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
   };
 
   const body = () => (
-    <View class="px-3 py-2">
+    <View testID="markdown-code-body" class="px-3 py-2">
       <If when={windowed()}>
         <Scroll
           testID="markdown-code-scroll"
@@ -395,12 +404,14 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
 
   // nsh's own highlighter colors its own code block: this one only frames it.
   const plain = () => (
-    <TextView
-      document={{ blocks: [{ type: "codeBlock", ...props.block, wrap: wrapLines() }] }}
-      classes={{ codeBlock: "border-0 bg-transparent", codeBlockCode: "font-mono px-3 py-2" }}
-      styles={readingTextStyles()}
-      codeBlockScrollbar={false}
-    />
+    <View testID="markdown-code-body">
+      <TextView
+        document={{ blocks: [{ type: "codeBlock", ...props.block, wrap: wrapLines() }] }}
+        classes={{ codeBlock: "border-0 bg-transparent", codeBlockCode: "font-mono px-3 py-2" }}
+        styles={readingTextStyles()}
+        codeBlockScrollbar={false}
+      />
+    </View>
   );
 
   /** `content` at the block's width: scrolling sideways, or wrapped within it. */

@@ -170,9 +170,6 @@ export function readingTextStyles(): TextViewStyles {
     code,
     keyboard: code,
     codeBlockCode: { ...code, lineHeight: codeFontLine() },
-    // About 40 characters (half an em each), then the cell's text wraps; the
-    // 24 points are its padding.
-    tableCell: { maxWidth: 40 * 0.5 * readingFontSize() + 24 },
   };
 }
 
