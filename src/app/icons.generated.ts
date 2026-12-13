@@ -46,6 +46,10 @@ import icon42 from "./icons/code-xml.svg?url";
 import icon43 from "./icons/tag.svg?url";
 import icon44 from "./icons/workflow.svg?url";
 import icon45 from "./icons/x.svg?url";
+import icon46 from "./icons/settings.svg?url";
+import icon47 from "./icons/sun-moon.svg?url";
+import icon48 from "./icons/keyboard.svg?url";
+import icon49 from "./icons/info.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -95,6 +99,10 @@ export const iconUrls: Record<IconName, string> = {
   "tag": icon43,
   "workflow": icon44,
   "x": icon45,
+  "settings": icon46,
+  "sun-moon": icon47,
+  "keyboard": icon48,
+  "info": icon49,
 };
 
 export const lucideVersion = "1.90.0";

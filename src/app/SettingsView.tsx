@@ -67,6 +67,7 @@ import {
 import { themes } from "./theme";
 import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from "./themeStore";
 import { openLicenses } from "./LicensesView";
+import { Icon, iconSize } from "./Icon";
 import { KeybindingsSettings } from "../keybindings/KeybindingsView";
 import { resetZoom, zoomIn, zoomLabel, zoomLevel, zoomOut } from "./zoom";
 import { themedScrollbar } from "./scrollbars";
@@ -800,10 +801,20 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
                   part() === entry().id ? "bg-accent text-foreground" : ""
                 }`}
               >
-                <Text class="w-5 text-center text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-                  {entry().icon}
+                {/* A fixed box, a quarter wider than the icon, so every row is as tall as the others. */}
+                <View
+                  testID={`settings-part-icon:${entry().id}`}
+                  class="flex-none items-center justify-center"
+                  style={{ width: iconSize() * 1.25, height: iconSize() * 1.25 }}
+                >
+                  <Icon name={entry().icon} />
+                </View>
+                <Text
+                  style={{ numberOfLines: 1 }}
+                  class="min-w-0 flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+                >
+                  {entry().title}
                 </Text>
-                <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">{entry().title}</Text>
               </Button>
             )}
           </Each>
