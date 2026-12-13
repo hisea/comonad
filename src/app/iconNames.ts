@@ -62,4 +62,6 @@ export type IconName =
   | "file-text"
   | "whole-word"
   | "regex"
-  | "wrap-text";
+  | "wrap-text"
+  | "plus"
+  | "minus";

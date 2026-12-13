@@ -74,6 +74,8 @@ export const ICON_NAMES = [
   "whole-word",
   "regex",
   "wrap-text",
+  "plus",
+  "minus",
 ] as const;
 
 const root = resolve(import.meta.dir, "..");

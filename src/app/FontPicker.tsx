@@ -277,7 +277,7 @@ export function FontField(props: {
   };
   return (
     <View class="gap-1.5">
-      <View class="flex-row items-center gap-2">
+      <View testID={`${props.testID}:primary`} class="h-7 flex-row items-center gap-2">
         <If when={primary()} else={<Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">Platform default</Text>}>
           {(family) => <FamilyName family={family()} />}
         </If>
@@ -289,7 +289,7 @@ export function FontField(props: {
           accessibilityLabel={`Choose ${props.label}`}
           ref={(r) => (changeTrigger = r)}
           onPress={() => picker.set("primary")}
-          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Change…</Text>
         </Button>

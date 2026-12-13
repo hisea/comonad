@@ -198,6 +198,7 @@ test("each kind of control writes settings.json at once", async () => {
     await part(app, "appearance");
     await app.press("id:settings-appearance:dark");
     await untilSaved(app, data, (values) => values.appearance === "dark");
+    await app.press("id:settings-theme-light");
     await app.press("id:settings-theme-light:github");
     await untilSaved(app, data, (values) => values.themeLight === "github");
 

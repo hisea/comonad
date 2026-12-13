@@ -216,6 +216,11 @@ test("the + beside a hovered line starts a comment on it", async () => {
   await app.waitUntil(() => app.texts().includes("+2 −2"));
   await app.hover("text:fn greet(name: &str) -> String {");
   await app.waitFor("id:diff-add");
+  const button = app.layout("id:diff-add")!;
+  const mark = app.layout("id:diff-add:icon")!;
+  expect(button.width).toBe(button.height);
+  expect(Math.abs(button.x + button.width / 2 - (mark.x + mark.width / 2))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(button.y + button.height / 2 - (mark.y + mark.height / 2))).toBeLessThanOrEqual(0.5);
   await app.press("id:diff-add");
   await write(app, "A borrowed name would do.");
   await app.waitFor("text:A borrowed name would do.");

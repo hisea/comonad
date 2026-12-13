@@ -1,0 +1,1428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comonad · Refined Design Mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  [data-theme="night"] {
+    --stage-bg: #080a0d;
+    --stage-bar: #0f1217;
+    --stage-border: #1e232c;
+    --stage-fg: #d7dce3;
+    --stage-muted: #7c8494;
+
+    --bg: #14171c;
+    --chrome: #0b0d10;
+    --tree: #111419;
+    --sidebar: #181c22;
+    --card: #1c2027;
+    --popover: #191d24;
+    --border: #1f232a;
+    --border-soft: #1b1f26;
+    --fg: #e6e8eb;
+    --fg-soft: #b3bac5;
+    --muted: #8b93a1;
+    --muted-2: #5b6370;
+    --hover: #1e232b;
+    --active: #1b2b2b;
+    --primary: #4cc5a4;
+    --primary-fill: #235a4c;
+    --primary-fill-hover: #296959;
+    --primary-fill-fg: #e6f2ef;
+    --added: #6ee7b7;
+    --added-bg: #122b23;
+    --added-strong: #1f5444;
+    --deleted: #fca5a5;
+    --deleted-bg: #2e1b1d;
+    --deleted-strong: #5a2a2e;
+    --modified: #fbbf24;
+    --modified-tint: rgba(251, 191, 36, 0.08);
+    --modified-wash: rgba(251, 191, 36, 0.22);
+    --sheen: rgba(76, 197, 164, 0.16);
+    --line-hi: rgba(76, 197, 164, 0.07);
+    --shadow: 0 26px 70px rgba(0,0,0,0.58), 0 0 0 1px rgba(255,255,255,0.06);
+    --pop-shadow: 0 14px 36px rgba(0,0,0,0.48), 0 0 0 1px #282e39;
+    --syn-kw: #c4b5fd;
+    --syn-fn: #7dd3fc;
+    --syn-str: #a7f3d0;
+    --syn-num: #fbbf24;
+    --syn-type: #93c5fd;
+    --syn-cm: #6b7484;
+  }
+  [data-theme="paper"] {
+    --stage-bg: #eae4da;
+    --stage-bar: #f4efe6;
+    --stage-border: #ddd4c5;
+    --stage-fg: #2b2722;
+    --stage-muted: #6a5f51;
+
+    --bg: #fbf8f2;
+    --chrome: #f4efe6;
+    --tree: #f4efe6;
+    --sidebar: #f5f0e7;
+    --card: #f2ece1;
+    --popover: #fbf8f2;
+    --border: #e2d9ca;
+    --border-soft: #ece4d6;
+    --fg: #2b2722;
+    --fg-soft: #564c40;
+    --muted: #6a5f51;
+    --muted-2: #a59887;
+    --hover: #ede6d9;
+    --active: #e8dcc8;
+    --primary: #9a4a2b;
+    --primary-fill: #9a4a2b;
+    --primary-fill-hover: #833d22;
+    --primary-fill-fg: #fbf8f2;
+    --added: #376a42;
+    --added-bg: #ebf4ec;
+    --added-strong: #cde4d0;
+    --deleted: #a33b35;
+    --deleted-bg: #f9ebe9;
+    --deleted-strong: #f0cbc7;
+    --modified: #8a5a1f;
+    --modified-tint: rgba(168, 108, 22, 0.08);
+    --modified-wash: rgba(186, 122, 26, 0.22);
+    --sheen: rgba(154, 74, 43, 0.14);
+    --line-hi: #f3ead9;
+    --shadow: 0 22px 54px rgba(45,35,20,0.14), 0 0 0 1px rgba(43,39,34,0.08);
+    --pop-shadow: 0 14px 32px rgba(45,35,20,0.16), 0 0 0 1px #dcd2c1;
+    --syn-kw: #8a4a6a;
+    --syn-fn: #9a4a2b;
+    --syn-str: #3f6b45;
+    --syn-num: #8a5a1f;
+    --syn-type: #3d5f86;
+    --syn-cm: #7d7163;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: var(--stage-bg);
+    color: var(--stage-fg);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  textarea {
+    font: inherit;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    outline: none;
+  }
+  textarea:focus { border-color: var(--primary); }
+
+  /* Calm motion keyframes (replacing toasts & alerts) */
+  @keyframes rowSheen {
+    0% { transform: translateX(-100%); opacity: 0; }
+    20% { opacity: 1; }
+    100% { transform: translateX(140%); opacity: 0; }
+  }
+  @keyframes inkWash {
+    0% { background: var(--modified-wash); }
+    45% { background: var(--modified-wash); }
+    100% { background: var(--modified-tint); }
+  }
+  @keyframes focusPulse {
+    0% { background: var(--modified-wash); }
+    100% { background: var(--line-hi); }
+  }
+  @keyframes gutterGrow {
+    0% { transform: scaleY(0); opacity: 0; }
+    100% { transform: scaleY(1); opacity: 1; }
+  }
+  @keyframes iconRipple {
+    0% { box-shadow: 0 0 0 0 var(--primary); opacity: 0.7; }
+    100% { box-shadow: 0 0 0 8px transparent; opacity: 0; }
+  }
+  @keyframes checkDraw {
+    from { stroke-dashoffset: 24; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes softReveal {
+    from { opacity: 0; transform: translateY(-3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes countTick {
+    0% { opacity: 0.3; transform: translateY(3px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fadePulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.28; transform: scale(0.85); }
+  }
+  @keyframes cardOut {
+    0% { opacity: 1; transform: translateY(0); max-height: 220px; margin-top: 5px; margin-bottom: 8px; padding-top: 10px; padding-bottom: 10px; }
+    100% { opacity: 0; transform: translateY(-4px); max-height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /* Minimal presenter strip */
+  .stage-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 22px;
+    background: var(--stage-bar);
+    border-bottom: 1px solid var(--stage-border);
+    font-size: 12px;
+  }
+  .stage-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--stage-bg);
+    border: 1px solid var(--stage-border);
+  }
+  .stage-seg button {
+    padding: 4px 10px;
+    border-radius: 5px;
+    color: var(--stage-muted);
+    font-weight: 500;
+    transition: color .14s, background .14s;
+  }
+  .stage-seg button.on {
+    background: var(--stage-bar);
+    color: var(--stage-fg);
+  }
+  .stage-btn {
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--stage-border);
+    color: var(--stage-fg);
+    font-size: 12px;
+    transition: background .14s;
+  }
+  .stage-btn:hover { background: rgba(128,128,128,0.1); }
+
+  .stage {
+    padding: 22px 24px 36px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .stage-note {
+    width: 1280px;
+    max-width: 100%;
+    font-size: 12px;
+    color: var(--stage-muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  /* 1280x780 Comonad macOS Window */
+  .win {
+    width: 1280px;
+    max-width: 100%;
+    height: 780px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 40px single toolbar */
+  .tb {
+    height: 40px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px 0 14px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+  }
+  .lights { display: flex; gap: 8px; margin-right: 10px; }
+  .lights span { width: 12px; height: 12px; border-radius: 50%; }
+  .ib {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--fg-soft);
+    position: relative;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
+  }
+  .ib:hover { background: var(--hover); color: var(--fg); }
+  .ib:active { transform: scale(0.95); }
+  .ib.on { background: var(--active); color: var(--primary); }
+  .ib.sm { width: 22px; height: 22px; border-radius: 5px; }
+  .ib.ripple::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: 6px;
+    pointer-events: none;
+    animation: iconRipple .9s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  .ib-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--primary);
+    line-height: 1;
+  }
+  .loc {
+    height: 28px;
+    padding: 0 8px 0 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+  }
+  .loc .b { font-weight: 600; }
+  .loc .f { color: var(--muted); }
+  .tb-mid { flex: 1; display: flex; justify-content: center; }
+  .go-hint { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .kbd {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--muted);
+  }
+  .sep-v { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* 248px File Tree */
+  .tree {
+    width: 248px;
+    flex: none;
+    background: var(--tree);
+    border-right: 1px solid var(--border);
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow-y: auto;
+  }
+  .tree-root { font-size: 12px; font-weight: 500; color: var(--muted); padding: 4px 10px 8px; }
+  .tr {
+    height: 26px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    border-radius: 5px;
+    padding-right: 8px;
+    cursor: pointer;
+    user-select: none;
+    transition: background .12s;
+  }
+  .tr:hover { background: var(--hover); }
+  .tr.sel { background: var(--active); font-weight: 500; }
+  .tr .sp { flex: 1; }
+  .fdot { width: 6px; height: 6px; border-radius: 50%; background: var(--modified); }
+  .clet { font-size: 11px; font-weight: 600; width: 12px; text-align: right; flex: none; }
+  .cM { color: var(--modified); }
+  .cU { color: var(--added); }
+
+  /* Main reading / diff pane */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+  .fhead {
+    height: 36px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px 0 20px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .crumb { font-size: 12px; color: var(--muted); }
+  .csep { font-size: 12px; color: var(--muted-2); }
+  .fname { margin: 0; font-size: 13px; font-weight: 600; }
+  .s-add { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--added); }
+  .s-del { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--deleted); }
+  .reload-link {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--modified);
+    margin-left: 6px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: background .14s;
+    animation: softReveal .28s ease-out;
+  }
+  .reload-link:hover { background: var(--modified-tint); }
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--card);
+    margin-left: 4px;
+  }
+  .seg button {
+    width: 28px;
+    height: 22px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+  .seg button.on { background: var(--bg); color: var(--fg); }
+
+  /* Animated check stroke */
+  .chk-anim path.tick {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 0;
+    animation: checkDraw .26s cubic-bezier(.22,1,.36,1);
+  }
+
+  /* Editor / Diff body */
+  .canvas {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 0 40px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13px;
+    position: relative;
+  }
+  .cl, .dl {
+    display: flex;
+    align-items: center;
+    height: 23px;
+    line-height: 23px;
+    padding-right: 24px;
+    position: relative;
+    cursor: pointer;
+    transition: background .18s ease;
+  }
+  .cl:hover, .dl:hover { background: rgba(128,128,128,0.045); }
+  .cl.sel, .dl.sel { background: var(--line-hi); }
+  .cl.reloaded { background: var(--modified-tint); }
+  .cl.wash { animation: inkWash 1.5s cubic-bezier(.22,1,.36,1) forwards; }
+  .cl.jump-pulse { animation: focusPulse .9s ease-out forwards; }
+  .ln {
+    width: 48px;
+    flex: none;
+    text-align: right;
+    padding-right: 16px;
+    color: var(--muted-2);
+    user-select: none;
+  }
+  .dln {
+    width: 38px;
+    flex: none;
+    text-align: right;
+    color: var(--muted-2);
+    user-select: none;
+  }
+  .dsign { width: 24px; flex: none; text-align: center; user-select: none; }
+  .dl.add { background: var(--added-bg); }
+  .dl.del { background: var(--deleted-bg); }
+  .dl.add .dsign { color: var(--added); }
+  .dl.del .dsign { color: var(--deleted); }
+  .code { white-space: pre; flex: 1; min-width: 0; }
+  .ah { background: var(--added-strong); border-radius: 2px; }
+  .dh { background: var(--deleted-strong); border-radius: 2px; }
+  .gbar {
+    position: absolute;
+    left: 39px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    transform-origin: top center;
+  }
+  .gbar.mod { background: var(--modified); }
+  .gbar.pri { background: var(--primary); }
+  .gbar.grow { animation: gutterGrow .35s cubic-bezier(.22,1,.36,1); }
+
+  .sep-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 30px;
+    padding: 0 14px 0 18px;
+    background: var(--chrome);
+    border-top: 1px solid var(--border-soft);
+    border-bottom: 1px solid var(--border-soft);
+    font-family: Inter, sans-serif;
+    font-size: 12px;
+    color: var(--muted);
+    margin: 4px 0;
+  }
+  .sep-row button { color: var(--fg-soft); font-size: 12px; }
+  .sep-row button:hover { color: var(--fg); }
+
+  /* Whisper-quiet contextual selection bar */
+  .sel-bar {
+    margin: 3px 24px 6px 64px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--popover);
+    border: 1px solid var(--border);
+    box-shadow: var(--pop-shadow);
+    font-family: Inter, sans-serif;
+    font-size: 12px;
+    animation: softReveal .15s cubic-bezier(.22,1,.36,1);
+  }
+  .sel-bar.diff { margin-left: 100px; }
+  .sel-bar button {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    color: var(--fg);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .12s;
+  }
+  .sel-bar button:hover { background: var(--hover); }
+  .sel-bar .hk { font-size: 11px; color: var(--muted); }
+
+  /* Quiet inline annotation card */
+  .card {
+    margin: 5px 32px 8px 64px;
+    max-width: 600px;
+    padding: 10px 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: Inter, sans-serif;
+    display: flex;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .card.diff { margin-left: 100px; max-width: 560px; }
+  .card.enter { animation: softReveal .2s cubic-bezier(.22,1,.36,1); }
+  .card.leaving { animation: cardOut .28s cubic-bezier(.4,0,.2,1) forwards; }
+  .card-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .card-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .card-meta strong { font-weight: 600; color: var(--fg); }
+  .card-txt { font-size: 13px; line-height: 1.5; color: var(--fg); }
+  .reply-line {
+    margin-top: 4px;
+    padding-top: 7px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 7px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .reply-line.enter { animation: softReveal .22s ease-out; }
+  .reply-who { font-weight: 600; color: var(--primary); flex: none; }
+  .reply-who.you { color: var(--fg); }
+  .compose {
+    margin: 5px 32px 8px 64px;
+    max-width: 600px;
+    padding: 10px 12px;
+    background: var(--popover);
+    border: 1px solid var(--primary);
+    border-radius: 8px;
+    font-family: Inter, sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    animation: softReveal .16s cubic-bezier(.22,1,.36,1);
+  }
+  .compose.diff { margin-left: 100px; max-width: 560px; }
+  .compose textarea { width: 100%; min-height: 54px; padding: 7px 9px; font-size: 12.5px; resize: vertical; }
+  .btn-pri {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: var(--primary-fill);
+    color: var(--primary-fill-fg);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .15s ease, transform .1s ease;
+  }
+  .btn-pri:hover { background: var(--primary-fill-hover); }
+  .btn-pri:active { transform: scale(0.97); }
+  .btn-quiet {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    transition: background .12s, color .12s;
+  }
+  .btn-quiet:hover { background: var(--hover); color: var(--fg); }
+
+  /* 300px Right Sidebar */
+  .sb {
+    width: 300px;
+    flex: none;
+    background: var(--sidebar);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sb-head {
+    height: 36px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px 0 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sb-head span.t { font-size: 13px; font-weight: 600; }
+  .sb-head span.c { font-size: 12px; color: var(--muted); }
+  .tick-num { display: inline-block; animation: countTick .22s ease-out; }
+  .sb-row {
+    height: 34px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .sb-body { flex: 1; overflow-y: auto; padding: 6px 0 12px; }
+  .sb-grp { font-size: 12px; font-weight: 500; color: var(--muted); padding: 10px 14px 4px; }
+  .ch {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 0 14px;
+    font-size: 13px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: color .24s ease, background .14s ease;
+  }
+  .ch:hover { background: var(--hover); }
+  .ch.cur { background: var(--active); }
+  .ch.rev { color: var(--muted); }
+  .ch.rev .s-add, .ch.rev .s-del, .ch.rev .clet { opacity: 0.42; transition: opacity .24s ease; }
+  .ch.sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, var(--sheen) 50%, transparent 100%);
+    pointer-events: none;
+    animation: rowSheen 1.15s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  .ch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ch-chk {
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted-2);
+    opacity: 0;
+    transition: opacity .15s ease, color .18s ease;
+  }
+  .ch:hover .ch-chk, .ch.rev .ch-chk { opacity: 1; }
+  .ch.rev .ch-chk { color: var(--primary); }
+  .fresh-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
+    flex: none;
+    animation: fadePulse 2.4s ease-in-out infinite;
+  }
+
+  /* Annotations sidebar */
+  .tabs3 {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--card);
+  }
+  .tabs3 button {
+    padding: 3px 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    transition: background .14s, color .14s;
+  }
+  .tabs3 button.on { background: var(--bg); color: var(--fg); }
+  .mcp-box {
+    padding: 10px 14px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    animation: softReveal .18s ease-out;
+  }
+  .mcp-pre {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .acard {
+    margin: 0 10px 8px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color .14s ease, opacity .2s ease;
+  }
+  .acard:hover { border-color: var(--muted-2); }
+  .acard.done { opacity: 0.6; }
+
+  /* Syntax */
+  .kw { color: var(--syn-kw); }
+  .fn { color: var(--syn-fn); }
+  .str { color: var(--syn-str); }
+  .num { color: var(--syn-num); }
+  .ty { color: var(--syn-type); }
+  .cm { color: var(--syn-cm); font-style: italic; }
+</style>
+</head>
+<body data-theme="night">
+
+<div class="stage-bar">
+  <strong style="font-size:12.5px">Comonad · 极简微动效版 Mock</strong>
+  <div class="stage-seg">
+    <button class="on" data-scene="diff">1 · Diff &amp; Reviewed</button>
+    <button data-scene="code">2 · Code, Replies &amp; MCP</button>
+  </div>
+  <span style="flex:1"></span>
+  <button class="stage-btn" id="btn-sim-bg">模拟后台 Agent 改文件</button>
+  <button class="stage-btn" id="btn-sim-reload">模拟当前文件重载</button>
+  <button class="stage-btn" id="btn-theme">Paper Light</button>
+</div>
+
+<div class="stage">
+  <div class="stage-note">
+    <span id="note-l"></span>
+    <span>无 toast · 无横幅 · 用原地微光、墨水晕染、描边勾号和波纹传递变化（尊重 Reduce motion）</span>
+  </div>
+
+  <div class="win">
+    <header class="tb">
+      <div class="lights" aria-hidden="true">
+        <span style="background:#e0796b"></span>
+        <span style="background:#e3b45a"></span>
+        <span style="background:#8fba6a"></span>
+      </div>
+
+      <button class="ib" id="tb-tree" title="Toggle files (⌘B)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+
+      <button class="loc" title="Switch branch or worktree (⌘⇧B)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>
+        <span class="b">main</span>
+        <span class="f">comonad</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+
+      <div style="display:flex;gap:2px;margin-left:4px">
+        <button class="ib" title="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button>
+        <button class="ib" style="opacity:.35" title="Forward"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg></button>
+      </div>
+
+      <div class="tb-mid">
+        <span class="go-hint">Go to file <span class="kbd">⌘P</span></span>
+      </div>
+
+      <button class="ib" id="tb-changes" data-sb="changes" title="Changes (⌘⇧G)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M12 10v6M9 13h6"/></svg>
+        <span class="ib-count" id="tb-left"></span>
+      </button>
+      <button class="ib" title="Search in files (⌘⇧F)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+      </button>
+      <button class="ib" title="Links (⌘⇧L)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+      </button>
+      <button class="ib" id="tb-annos" data-sb="annotations" title="Annotations (⌘⇧A)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <span class="sep-v"></span>
+      <button class="ib" id="tb-focus" title="Focus mode (⌘K Z)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
+    </header>
+
+    <div class="workspace">
+      <nav class="tree" id="tree"></nav>
+      <main class="main" id="main"></main>
+      <aside class="sb" id="sb"></aside>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = {
+  scene: 'diff',
+  theme: 'night',
+  sidebar: 'changes',
+  showTree: false,
+  focus: false,
+  editing: false,
+  annoFilter: 'pending',
+  showConnect: false,
+  mcpClient: 'claude',
+  mcpInstalled: false,
+  copied: false,
+  selectedDiffLine: null,
+  selectedCodeLine: 7,
+  composing: null,
+  followUpId: null,
+  leavingId: null,
+  justAddedId: null,
+  justTickedPath: null,
+  sheenPath: null,
+  changesRipple: false,
+  reloaded: true,
+  reloadWashSeq: 0,
+  jumpPulseLine: null,
+  activeFile: 'src/search/pathRank.test.ts',
+  changes: [
+    { path: 'src/search/pathRank.test.ts', folder: 'src/search', name: 'pathRank.test.ts', add: 14, del: 4, kind: 'M', reviewed: false, fresh: false },
+    { path: 'src/search/pathRank.ts', folder: 'src/search', name: 'pathRank.ts', add: 12, del: 3, kind: 'M', reviewed: false, fresh: true },
+    { path: 'src/annotations/model.ts', folder: 'src/annotations', name: 'model.ts', add: 18, del: 2, kind: 'M', reviewed: true, fresh: false },
+    { path: 'docs/ranking.png', folder: 'docs', name: 'ranking.png', add: null, del: null, kind: 'U', reviewed: true, fresh: false }
+  ],
+  annotations: [
+    {
+      id: 'a1',
+      file: 'src/search/pathRank.test.ts',
+      line: 13,
+      kind: 'Change request',
+      status: 'pending',
+      body: 'Twelve near-identical cases. A table-driven test would read better.'
+    },
+    {
+      id: 'a2',
+      file: 'src/search/pathRank.ts',
+      line: 7,
+      kind: 'Question',
+      status: 'pending',
+      body: 'Does reusing previous survivors stay exact when the user edits in the middle of the query?'
+    },
+    {
+      id: 'a3',
+      file: 'src/search/pathRank.ts',
+      line: 14,
+      kind: 'Change request',
+      status: 'pending',
+      body: 'Reuse previous query survivors when the new query only extends it.',
+      reply: 'Added prefix-extension fast path; median keystroke dropped from 6.4 ms to 0.9 ms.',
+      followUps: []
+    }
+  ]
+};
+
+const ICON_MSG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linejoin="round" style="flex:none;margin-top:2px"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg>`;
+const iconCircleCheck = (anim) => `<svg class="${anim?'chk-anim':''}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path class="tick" d="m9 12 2 2 4-4"/></svg>`;
+const iconTick = (anim) => `<svg class="${anim?'chk-anim':''}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="tick" d="M20 6 9 17l-5-5"/></svg>`;
+const ICON_REPLY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
+const ICON_X = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+const ICON_PLUG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>`;
+const ICON_PENCIL = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`;
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderTree() {
+  const el = document.getElementById('tree');
+  el.style.display = state.showTree && !state.focus ? 'flex' : 'none';
+  if (!state.showTree || state.focus) return;
+  const cur = state.scene === 'diff' ? state.activeFile : 'src/search/pathRank.ts';
+  el.innerHTML = `
+    <div class="tree-root">comonad</div>
+    <div class="tr" style="padding-left:6px"><span style="color:var(--muted)">▸</span>docs</div>
+    <div class="tr" style="padding-left:6px"><span style="color:var(--muted)">▸</span>ext</div>
+    <div class="tr" style="padding-left:6px"><span style="color:var(--muted)">▾</span>src<span class="sp"></span><span class="fdot"></span></div>
+    <div class="tr" style="padding-left:22px"><span style="color:var(--muted)">▸</span>annotations<span class="sp"></span><span class="fdot"></span></div>
+    <div class="tr" style="padding-left:22px"><span style="color:var(--muted)">▸</span>diff</div>
+    <div class="tr" style="padding-left:22px"><span style="color:var(--muted)">▾</span>search<span class="sp"></span><span class="fdot"></span></div>
+    <div class="tr" style="padding-left:44px">fuzzy.ts</div>
+    <div class="tr ${cur==='src/search/pathRank.ts'?'sel':''}" style="padding-left:44px" onclick="openCode()">pathRank.ts<span class="sp"></span><span class="clet cM">M</span></div>
+    <div class="tr ${cur==='src/search/pathRank.test.ts'?'sel':''}" style="padding-left:44px" onclick="openDiff('src/search/pathRank.test.ts')">pathRank.test.ts<span class="sp"></span><span class="clet cM">M</span></div>
+    <div class="tr" style="padding-left:44px">SearchPanel.tsx</div>
+    <div class="tr" style="padding-left:22px"><span style="color:var(--muted)">▸</span>notes</div>
+    <div class="tr" style="padding-left:22px">App.tsx</div>
+    <div class="tr" style="padding-left:6px;margin-left:14px">README.md</div>
+    <div class="tr" style="padding-left:6px;margin-left:14px">nsh.json</div>
+  `;
+}
+
+function renderSelectionBar(view, line) {
+  return `
+    <div class="sel-bar ${view==='diff'?'diff':''}">
+      <button onclick="startCompose('${view}',${line},'Question')">Question <span class="hk">⌘⌥Q</span></button>
+      <button onclick="startCompose('${view}',${line},'Change request')">Change request <span class="hk">⌘⌥M</span></button>
+      <button onclick="startCompose('${view}',${line},'Suggested deletion')">Delete <span class="hk">⌘⌥D</span></button>
+      <button onclick="startCompose('${view}',${line},'Suggested insertion')">Insert <span class="hk">⌘⌥I</span></button>
+    </div>
+  `;
+}
+
+function renderComposer(view, line, kind) {
+  return `
+    <div class="compose ${view==='diff'?'diff':''}">
+      <div class="card-meta"><strong>${esc(kind)}</strong><span>· line ${line}</span></div>
+      <textarea id="compose-input" placeholder="Write a note for the agent…"></textarea>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button class="btn-pri" onclick="saveCompose()">Save</button>
+        <button class="btn-quiet" onclick="state.composing=null;render()">Cancel</button>
+        <span style="font-size:11.5px;color:var(--muted);margin-left:4px">⌘↩ save · Esc cancel</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderCard(a, isDiff) {
+  const statusWord = a.status === 'handled' ? 'handled' : a.reply ? 'agent replied' : 'pending';
+  const hasReply = Boolean(a.reply);
+  const cls = [
+    'card',
+    isDiff ? 'diff' : '',
+    state.leavingId === a.id ? 'leaving' : '',
+    state.justAddedId === a.id ? 'enter' : ''
+  ].filter(Boolean).join(' ');
+
+  return `
+    <div class="${cls}">
+      ${ICON_MSG}
+      <div class="card-col">
+        <div class="card-meta">
+          <strong>${esc(a.kind)}</strong>
+          <span>· line ${a.line} · ${statusWord}</span>
+          <span style="flex:1"></span>
+          ${hasReply && a.status === 'pending' ? `
+            <button class="ib sm" title="Approve and mark handled" onclick="approveAnno('${a.id}')">${iconTick(false)}</button>
+            <button class="ib sm" title="Follow up (keeps agent reply)" onclick="openFollowUp('${a.id}')">${ICON_REPLY}</button>
+          ` : ''}
+          <button class="ib sm" title="Delete" onclick="delAnno('${a.id}')">${ICON_X}</button>
+        </div>
+        <div class="card-txt">${esc(a.body)}</div>
+        ${hasReply ? `
+          <div class="reply-line">
+            <span class="reply-who">Agent</span>
+            <span>${esc(a.reply)}</span>
+          </div>
+        ` : ''}
+        ${(a.followUps || []).map(f => `
+          <div class="reply-line enter">
+            <span class="reply-who you">You</span>
+            <span>${esc(f)}</span>
+          </div>
+        `).join('')}
+        ${state.followUpId === a.id ? `
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;animation:softReveal .15s ease-out">
+            <textarea id="followup-input" style="min-height:48px;padding:6px 8px;font-size:12.5px" placeholder="Follow up without erasing the agent's reply…"></textarea>
+            <div style="display:flex;gap:6px">
+              <button class="btn-pri" onclick="submitFollowUp('${a.id}')">Send follow-up</button>
+              <button class="btn-quiet" onclick="state.followUpId=null;render()">Cancel</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderDiffMain() {
+  const ch = state.changes.find(c => c.path === state.activeFile) || state.changes[0];
+  const annos = state.annotations.filter(a => a.file === ch.path && a.status !== 'handled');
+  const rows = [
+    { o:'1', n:'', t:'del', h:`test(<span class="str">"path <span class="dh">0</span>"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">0</span>)).toBe(<span class="num">0</span>); });` },
+    { o:'', n:'1', t:'add', h:`test(<span class="str">"<span class="ah">pathRank ranks the top file first</span>"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">0</span>)).toBe(<span class="num">0</span>); });` },
+    { o:'2', n:'2', t:'', h:`test(<span class="str">"path 1"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">1</span>)).toBe(<span class="num">1</span>); });` },
+    { o:'3', n:'3', t:'', h:`test(<span class="str">"path 2"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">2</span>)).toBe(<span class="num">2</span>); });` },
+    { sep:'4 unchanged lines' },
+    { o:'8', n:'8', t:'', h:`test(<span class="str">"path 7"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">7</span>)).toBe(<span class="num">7</span>); });` },
+    { o:'9', n:'9', t:'', h:`test(<span class="str">"path 8"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">8</span>)).toBe(<span class="num">8</span>); });` },
+    { o:'10', n:'', t:'del', h:`test(<span class="str">"path 9"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">9</span>)).toBe(<span class="num">9</span>); });` },
+    { o:'11', n:'', t:'del', h:`test(<span class="str">"path 10"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">10</span>)).toBe(<span class="num">10</span>); });` },
+    { o:'', n:'10', t:'add', h:`test(<span class="str">"pathRank replacement 0"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">0</span>)).toBe(<span class="num">0</span>); });` },
+    { o:'', n:'11', t:'add', h:`test(<span class="str">"pathRank replacement 1"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">1</span>)).toBe(<span class="num">1</span>); });` },
+    { o:'', n:'12', t:'add', h:`test(<span class="str">"pathRank replacement 2"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">2</span>)).toBe(<span class="num">2</span>); });` },
+    { o:'', n:'13', t:'add', h:`test(<span class="str">"pathRank replacement 3"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">3</span>)).toBe(<span class="num">3</span>); });` },
+    { o:'', n:'14', t:'add', h:`test(<span class="str">"pathRank replacement 4"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">4</span>)).toBe(<span class="num">4</span>); });` },
+    { o:'13', n:'15', t:'', h:`test(<span class="str">"path 12"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">12</span>)).toBe(<span class="num">12</span>); });` },
+    { sep:'52 unchanged lines' },
+    { o:'69', n:'71', t:'', h:`test(<span class="str">"path 68"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">68</span>)).toBe(<span class="num">68</span>); });` },
+    { o:'70', n:'', t:'del', h:`test(<span class="str">"path <span class="dh">69</span>"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">69</span>)).toBe(<span class="num">69</span>); });` },
+    { o:'', n:'72', t:'add', h:`test(<span class="str">"<span class="ah">pathRank keeps one line changed</span>"</span>, <span class="kw">async</span> () =&gt; { expect(rank(<span class="num">80</span>)).toBe(<span class="num">80</span>); });` }
+  ];
+
+  const body = rows.map(r => {
+    if (r.sep) {
+      return `<div class="sep-row"><span>↕ ${r.sep}</span><span style="flex:1"></span><button>Show 20 above</button><button>Show 20 below</button><button>Show all</button></div>`;
+    }
+    const ln = r.n ? Number(r.n) : null;
+    const sel = ln && state.selectedDiffLine === ln;
+    const sign = r.t === 'add' ? '+' : r.t === 'del' ? '−' : '';
+    let out = `
+      <div class="dl ${r.t} ${sel?'sel':''}" onclick="${ln ? `pickDiff(${ln})` : ''}">
+        <span class="dln">${r.o}</span>
+        <span class="dln">${r.n}</span>
+        <span class="dsign">${sign}</span>
+        <span class="code">${r.h}</span>
+      </div>
+    `;
+    if (sel && (!state.composing || state.composing.line !== ln)) out += renderSelectionBar('diff', ln);
+    if (state.composing && state.composing.view === 'diff' && state.composing.line === ln) out += renderComposer('diff', ln, state.composing.kind);
+    for (const a of annos.filter(x => x.line === ln)) out += renderCard(a, true);
+    return out;
+  }).join('');
+
+  return `
+    <div class="fhead">
+      <span class="crumb">${esc(ch.folder.replace('/', ' / '))}</span><span class="csep">/</span>
+      <h1 class="fname">${esc(ch.name)}</h1>
+      ${ch.add !== null ? `<span class="s-add" style="margin-left:6px">+${ch.add}</span><span class="s-del">−${ch.del}</span>` : ''}
+      <span style="flex:1"></span>
+      <button class="ib ${ch.reviewed?'on':''}" title="${ch.reviewed ? 'Reviewed (press R to unmark)' : 'Mark file reviewed (R)'}" onclick="toggleRev('${ch.path}')">
+        ${iconCircleCheck(ch.reviewed && state.justTickedPath === ch.path)}
+      </button>
+      <span class="sep-v"></span>
+      <button class="ib" title="Previous change (⌥↑)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button>
+      <button class="ib" title="Next change (⌥↓)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="seg" role="group" aria-label="Diff layout">
+        <button class="on" title="Unified"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 10h8M8 14h8"/></svg></button>
+        <button title="Side by side"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+      </div>
+    </div>
+    <div class="canvas">${body}</div>
+  `;
+}
+
+function renderCodeMain() {
+  const annos = state.annotations.filter(a => a.file === 'src/search/pathRank.ts' && a.status !== 'handled');
+  const lines = [
+    { n:1, h:`<span class="kw">import</span> { fuzzyScore } <span class="kw">from</span> <span class="str">"./fuzzy"</span>;` },
+    { n:2, h:`` },
+    { n:3, h:`<span class="cm">/** Ranks paths for Quick Open: name hits first, then shorter paths. */</span>` },
+    { n:4, h:`<span class="kw">let</span> prevQuery = <span class="str">""</span>; <span class="kw">let</span> prevSurvivors: <span class="ty">string</span>[] = [];`, rel:true },
+    { n:5, h:`<span class="kw">export function</span> <span class="fn">rankPaths</span>(query: <span class="ty">string</span>, paths: <span class="ty">string</span>[]): <span class="ty">Ranked</span>[] {` },
+    { n:6, h:`  <span class="kw">const</span> q = query.<span class="fn">toLowerCase</span>();` },
+    { n:7, h:`  <span class="kw">const</span> pool = q.<span class="fn">startsWith</span>(prevQuery) &amp;&amp; prevQuery ? prevSurvivors : paths;`, rel:true },
+    { n:8, h:`  <span class="kw">const</span> out: <span class="ty">Ranked</span>[] = [];` },
+    { n:9, h:`  <span class="kw">for</span> (<span class="kw">const</span> path <span class="kw">of</span> pool) {` },
+    { n:10, h:`    <span class="kw">const</span> name = path.<span class="fn">slice</span>(path.<span class="fn">lastIndexOf</span>(<span class="str">"/"</span>) + <span class="num">1</span>);` },
+    { n:11, h:`    <span class="kw">const</span> score = <span class="fn">fuzzyScore</span>(q, name) * <span class="num">2</span> + <span class="fn">fuzzyScore</span>(q, path);` },
+    { n:12, h:`    <span class="kw">if</span> (score &gt; <span class="num">0</span>) out.<span class="fn">push</span>({ path, score });` },
+    { n:13, h:`  }` },
+    { n:14, h:`  prevQuery = q; prevSurvivors = out.<span class="fn">map</span>((r) =&gt; r.path);`, rel:true },
+    { n:15, h:`  <span class="kw">return</span> out.<span class="fn">sort</span>((a, b) =&gt; b.score - a.score || a.path.length - b.path.length);` },
+    { n:16, h:`}` },
+    { n:17, h:`` },
+    { n:18, h:`<span class="kw">export interface</span> <span class="ty">Ranked</span> {` },
+    { n:19, h:`  path: <span class="ty">string</span>;` },
+    { n:20, h:`  score: <span class="ty">number</span>;` },
+    { n:21, h:`}` },
+    { n:22, h:`<span class="kw">export const</span> MAX_RESULTS = <span class="num">200</span>;` }
+  ];
+
+  const wash = state.reloadWashSeq > 0;
+  const body = lines.map(r => {
+    const sel = state.selectedCodeLine === r.n;
+    const hasAnno = annos.some(a => a.line === r.n);
+    const cls = [
+      'cl',
+      sel ? 'sel' : '',
+      r.rel && state.reloaded ? 'reloaded' : '',
+      r.rel && wash ? 'wash' : '',
+      state.jumpPulseLine === r.n ? 'jump-pulse' : ''
+    ].filter(Boolean).join(' ');
+    let out = `
+      <div class="${cls}" id="cline-${r.n}" onclick="pickCode(${r.n})">
+        ${hasAnno ? `<span class="gbar pri"></span>` : (r.rel && state.reloaded ? `<span class="gbar mod ${wash?'grow':''}"></span>` : '')}
+        <span class="ln">${r.n}</span>
+        <span class="code">${r.h}</span>
+      </div>
+    `;
+    if (sel && (!state.composing || state.composing.line !== r.n)) out += renderSelectionBar('code', r.n);
+    if (state.composing && state.composing.view === 'code' && state.composing.line === r.n) out += renderComposer('code', r.n, state.composing.kind);
+    for (const a of annos.filter(x => x.line === r.n)) out += renderCard(a, false);
+    return out;
+  }).join('');
+
+  return `
+    <div class="fhead">
+      <span class="crumb">src</span><span class="csep">/</span>
+      <span class="crumb">search</span><span class="csep">/</span>
+      <h1 class="fname">pathRank.ts</h1>
+      ${state.reloaded
+        ? `<button class="reload-link" title="Jump to the first changed line" onclick="jumpReload()">Reloaded</button>`
+        : `<span style="font-size:11px;font-weight:600;color:var(--modified);margin-left:6px">Modified</span>`}
+      <span style="flex:1"></span>
+      <button class="ib" title="Show changes in this file" onclick="openDiff('src/search/pathRank.ts')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M5 8h4M7 6v4M15 16h4"/></svg>
+      </button>
+      <button class="ib ${state.editing?'on':''}" title="${state.editing ? 'Stop editing (⌘⇧E)' : 'Edit (⌘⇧E)'}" onclick="state.editing=!state.editing;render()">
+        ${ICON_PENCIL}
+      </button>
+    </div>
+    <div class="canvas">${body}</div>
+  `;
+}
+
+function renderChangesSidebar() {
+  const left = state.changes.filter(c => !c.reviewed).length;
+  const groups = new Map();
+  for (const c of state.changes) {
+    if (!groups.has(c.folder)) groups.set(c.folder, []);
+    groups.get(c.folder).push(c);
+  }
+  let rows = '';
+  for (const [folder, list] of groups) {
+    rows += `<div class="sb-grp">${esc(folder)}</div>`;
+    for (const c of list) {
+      const cur = state.scene === 'diff' && c.path === state.activeFile;
+      const sheen = state.sheenPath === c.path;
+      rows += `
+        <div class="ch ${cur?'cur':''} ${c.reviewed?'rev':''} ${sheen?'sheen':''}" onclick="openDiff('${c.path}')">
+          <button class="ch-chk" title="${c.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}" onclick="event.stopPropagation();toggleRev('${c.path}')">${iconTick(c.reviewed && state.justTickedPath === c.path)}</button>
+          <span class="ch-name">${esc(c.name)}</span>
+          ${c.fresh ? `<span class="fresh-dot" title="Updated by agent"></span>` : ''}
+          ${c.add !== null ? `<span class="s-add">+${c.add}</span><span class="s-del">−${c.del}</span>` : `<span style="font-size:11px;color:var(--muted)">image</span>`}
+          <span class="clet c${c.kind}">${c.kind}</span>
+        </div>
+      `;
+    }
+  }
+  return `
+    <div class="sb-head">
+      <span class="t">Changes</span>
+      <span class="c"><span class="tick-num">${left === 0 ? 'all reviewed' : `${left} left`}</span></span>
+      <span style="flex:1"></span>
+      <button class="ib sm" onclick="state.sidebar=null;render()">${ICON_X}</button>
+    </div>
+    <div class="sb-row">
+      <span style="color:var(--muted)">Against</span>
+      <span style="font-weight:500">HEAD</span>
+      <span style="color:var(--muted)">· uncommitted</span>
+      <span style="flex:1"></span>
+      <span style="color:var(--muted)">▾</span>
+    </div>
+    <div class="sb-body">${rows}</div>
+  `;
+}
+
+function renderAnnotationsSidebar() {
+  const pending = state.annotations.filter(a => a.status !== 'handled');
+  const handled = state.annotations.filter(a => a.status === 'handled');
+  const shown = state.annoFilter === 'pending' ? pending : state.annoFilter === 'handled' ? handled : state.annotations;
+
+  const snippets = {
+    claude: `claude mcp add --scope user comonad -- comonad-mcp`,
+    codex: `[mcp_servers.comonad]\ncommand = "comonad-mcp"`,
+    json: `{\n  "mcpServers": {\n    "comonad": { "command": "comonad-mcp" }\n  }\n}`
+  };
+
+  const connectBox = state.showConnect ? `
+    <div class="mcp-box">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <span style="color:var(--fg);font-weight:500">comonad-mcp</span>
+        ${state.mcpInstalled
+          ? `<span style="color:var(--added);display:inline-flex;align-items:center;gap:4px">${iconTick(true)} Installed</span>`
+          : `<button class="btn-pri" style="height:22px;padding:0 8px;font-size:11.5px" onclick="state.mcpInstalled=true;render()">Install CLI</button>`}
+      </div>
+      <div class="tabs3" style="width:100%;display:flex">
+        <button style="flex:1" class="${state.mcpClient==='claude'?'on':''}" onclick="state.mcpClient='claude';render()">Claude Code</button>
+        <button style="flex:1" class="${state.mcpClient==='codex'?'on':''}" onclick="state.mcpClient='codex';render()">Codex</button>
+        <button style="flex:1" class="${state.mcpClient==='json'?'on':''}" onclick="state.mcpClient='json';render()">.mcp.json</button>
+      </div>
+      <div class="mcp-pre">${esc(snippets[state.mcpClient])}</div>
+    </div>
+  ` : '';
+
+  const byFile = new Map();
+  for (const a of shown) {
+    if (!byFile.has(a.file)) byFile.set(a.file, []);
+    byFile.get(a.file).push(a);
+  }
+
+  let listHtml = '';
+  for (const [file, items] of byFile) {
+    const slash = file.lastIndexOf('/');
+    const name = file.slice(slash + 1);
+    const dir = slash > 0 ? file.slice(0, slash) : '';
+    listHtml += `<div class="sb-grp"><strong style="color:var(--fg)">${esc(name)}</strong> <span style="font-weight:400">${esc(dir)}</span></div>`;
+    for (const a of items) {
+      listHtml += `
+        <div class="acard ${a.status==='handled'?'done':''}" onclick="jumpAnno('${a.id}')">
+          <div class="card-meta">
+            <strong>${esc(a.kind)}</strong>
+            <span>· line ${a.line}</span>
+            ${a.reply && a.status !== 'handled' ? `<span style="color:var(--primary)">· replied</span>` : ''}
+          </div>
+          <div style="font-size:12.5px;line-height:1.45">${esc(a.body)}</div>
+          ${a.reply ? `<div style="font-size:12px;color:var(--muted);padding-top:3px;border-top:1px solid var(--border)"><span style="color:var(--primary);font-weight:600">Agent</span> ${esc(a.reply)}</div>` : ''}
+        </div>
+      `;
+    }
+  }
+
+  return `
+    <div class="sb-head">
+      <span class="t">Annotations</span>
+      <span class="c"><span class="tick-num">${pending.length} pending</span></span>
+      <span style="flex:1"></span>
+      <button class="ib sm" onclick="state.sidebar=null;render()">${ICON_X}</button>
+    </div>
+    <div class="sb-row">
+      <span style="font-weight:600">main</span>
+      <span style="color:var(--muted)">4161332</span>
+      <span style="flex:1"></span>
+      <span style="color:var(--muted)">▾</span>
+    </div>
+    <div class="sb-row" style="height:40px">
+      <button class="btn-pri" onclick="copyForAgent()">
+        ${state.copied ? `${iconTick(true)}<span>Copied</span>` : `<span>Copy for agent</span>`}
+      </button>
+      <span style="flex:1"></span>
+      <button class="ib ${state.showConnect?'on':''}" title="Connect an agent (MCP)" onclick="state.showConnect=!state.showConnect;render()">${ICON_PLUG}</button>
+    </div>
+    ${connectBox}
+    <div class="sb-row" style="height:36px">
+      <div class="tabs3">
+        <button class="${state.annoFilter==='pending'?'on':''}" onclick="state.annoFilter='pending';render()">Pending</button>
+        <button class="${state.annoFilter==='handled'?'on':''}" onclick="state.annoFilter='handled';render()">Handled${handled.length?` · <span class="tick-num">${handled.length}</span>`:''}</button>
+        <button class="${state.annoFilter==='all'?'on':''}" onclick="state.annoFilter='all';render()">All</button>
+      </div>
+    </div>
+    <div class="sb-body">${listHtml || '<div style="padding:28px 16px;text-align:center;color:var(--muted);font-size:12.5px">No annotations</div>'}</div>
+  `;
+}
+
+function render() {
+  document.body.dataset.theme = state.theme;
+  document.getElementById('btn-theme').textContent = state.theme === 'night' ? 'Paper Light' : 'Night Dark';
+  document.querySelectorAll('[data-scene]').forEach(b => b.classList.toggle('on', b.dataset.scene === state.scene));
+  document.getElementById('tb-tree').classList.toggle('on', state.showTree);
+  document.getElementById('tb-focus').classList.toggle('on', state.focus);
+  document.querySelectorAll('[data-sb]').forEach(b => b.classList.toggle('on', b.dataset.sb === state.sidebar));
+
+  const chBtn = document.getElementById('tb-changes');
+  chBtn.classList.toggle('ripple', state.changesRipple);
+
+  const left = state.changes.filter(c => !c.reviewed).length;
+  document.getElementById('tb-left').textContent = left > 0 ? String(left) : '';
+
+  document.getElementById('note-l').textContent = state.scene === 'diff'
+    ? '点「模拟后台 Agent 改文件」：Changes 列表闪过轻柔微光并恢复未读，若侧栏收起则工具栏图标泛起波纹——零弹窗提醒。'
+    : '点「模拟当前文件重载」：变动行以墨水晕染动画淡入、gutter 竖条自上而下展开；点 ✓ 归档批注卡片平滑收起；Copy 按钮原地描边反馈。';
+
+  renderTree();
+  document.getElementById('main').innerHTML = state.scene === 'diff' ? renderDiffMain() : renderCodeMain();
+
+  const sb = document.getElementById('sb');
+  if (!state.sidebar || state.focus) {
+    sb.style.display = 'none';
+  } else {
+    sb.style.display = 'flex';
+    sb.innerHTML = state.sidebar === 'changes' ? renderChangesSidebar() : renderAnnotationsSidebar();
+  }
+}
+
+function setScene(s) {
+  state.scene = s;
+  state.composing = null;
+  if (s === 'diff') { state.showTree = false; state.sidebar = 'changes'; }
+  else { state.showTree = true; state.sidebar = 'annotations'; }
+  render();
+}
+function openDiff(path) {
+  state.activeFile = path;
+  const c = state.changes.find(x => x.path === path);
+  if (c) c.fresh = false;
+  state.scene = 'diff';
+  render();
+}
+function openCode() { state.scene = 'code'; render(); }
+function toggleRev(path) {
+  const c = state.changes.find(x => x.path === path);
+  if (!c) return;
+  c.reviewed = !c.reviewed;
+  if (c.reviewed) {
+    c.fresh = false;
+    state.justTickedPath = path;
+    setTimeout(() => { state.justTickedPath = null; }, 320);
+  }
+  render();
+}
+function pickDiff(ln) { state.selectedDiffLine = state.selectedDiffLine === ln ? null : ln; render(); }
+function pickCode(ln) { state.selectedCodeLine = state.selectedCodeLine === ln ? null : ln; render(); }
+function startCompose(view, line, kind) {
+  state.composing = { view, line, kind };
+  render();
+  setTimeout(() => document.getElementById('compose-input')?.focus(), 0);
+}
+function saveCompose() {
+  const val = document.getElementById('compose-input')?.value.trim();
+  if (!val || !state.composing) return;
+  const id = 'n' + Date.now();
+  state.annotations.push({
+    id,
+    file: state.composing.view === 'diff' ? state.activeFile : 'src/search/pathRank.ts',
+    line: state.composing.line,
+    kind: state.composing.kind,
+    status: 'pending',
+    body: val
+  });
+  state.composing = null;
+  state.justAddedId = id;
+  render();
+  setTimeout(() => { state.justAddedId = null; }, 260);
+}
+function delAnno(id) {
+  state.leavingId = id;
+  render();
+  setTimeout(() => {
+    state.annotations = state.annotations.filter(a => a.id !== id);
+    state.leavingId = null;
+    render();
+  }, 270);
+}
+function approveAnno(id) {
+  state.leavingId = id;
+  render();
+  setTimeout(() => {
+    const a = state.annotations.find(x => x.id === id);
+    if (a) a.status = 'handled';
+    state.leavingId = null;
+    state.followUpId = null;
+    render();
+  }, 270);
+}
+function openFollowUp(id) {
+  state.followUpId = state.followUpId === id ? null : id;
+  render();
+  setTimeout(() => document.getElementById('followup-input')?.focus(), 0);
+}
+function submitFollowUp(id) {
+  const val = document.getElementById('followup-input')?.value.trim();
+  if (!val) return;
+  const a = state.annotations.find(x => x.id === id);
+  if (a) { a.followUps = a.followUps || []; a.followUps.push(val); }
+  state.followUpId = null;
+  render();
+}
+function copyForAgent() {
+  state.copied = true;
+  render();
+  setTimeout(() => { state.copied = false; render(); }, 1500);
+}
+function jumpReload() {
+  state.selectedCodeLine = 4;
+  state.jumpPulseLine = 4;
+  render();
+  document.getElementById('cline-4')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { state.jumpPulseLine = null; }, 950);
+}
+function jumpAnno(id) {
+  const a = state.annotations.find(x => x.id === id);
+  if (!a) return;
+  if (a.file === 'src/search/pathRank.test.ts') { state.scene = 'diff'; state.activeFile = a.file; state.selectedDiffLine = a.line; }
+  else { state.scene = 'code'; state.selectedCodeLine = a.line; }
+  render();
+}
+
+document.querySelectorAll('[data-scene]').forEach(b => b.addEventListener('click', () => setScene(b.dataset.scene)));
+document.querySelectorAll('[data-sb]').forEach(b => b.addEventListener('click', () => {
+  state.sidebar = state.sidebar === b.dataset.sb ? null : b.dataset.sb;
+  render();
+}));
+document.getElementById('tb-tree').addEventListener('click', () => { state.showTree = !state.showTree; render(); });
+document.getElementById('tb-focus').addEventListener('click', () => { state.focus = !state.focus; render(); });
+document.getElementById('btn-theme').addEventListener('click', () => {
+  state.theme = state.theme === 'night' ? 'paper' : 'night';
+  render();
+});
+document.getElementById('btn-sim-bg').addEventListener('click', () => {
+  const m = state.changes.find(c => c.path === 'src/annotations/model.ts');
+  if (m) { m.reviewed = false; m.fresh = true; m.add += 4; }
+  state.sheenPath = 'src/annotations/model.ts';
+  state.changesRipple = true;
+  render();
+  setTimeout(() => { state.sheenPath = null; state.changesRipple = false; render(); }, 1200);
+});
+document.getElementById('btn-sim-reload').addEventListener('click', () => {
+  state.scene = 'code';
+  state.reloaded = true;
+  state.reloadWashSeq += 1;
+  render();
+  setTimeout(() => { state.reloadWashSeq = 0; }, 1600);
+});
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'r' || e.key === 'R') {
+    if (state.scene === 'diff') toggleRev(state.activeFile);
+  }
+});
+
+render();
+</script>
+</body>
+</html>

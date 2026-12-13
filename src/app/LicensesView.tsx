@@ -6,6 +6,7 @@
 import { keymap, Scroll, signal, Text, View } from "nsh";
 import { themedScrollbar } from "./scrollbars";
 import { Button } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 import data from "./licenses.json";
 
 /** One component's entry in the generated notices. */
@@ -50,8 +51,9 @@ const KIND_TITLES: Record<LicenseComponent["kind"], string> = {
 export function Licenses() {
   keymap.bind("escape", closeLicenses, { when: "always", overFocused: true });
   return (
-    <View testID="licenses-view" class="absolute inset-0 items-center justify-center bg-black/20">
-      <View class="w-[880px] gap-3 rounded-md border border-border bg-background p-4 shadow-lg">
+    // Padded by the title bar's height, so the card stays below the window's controls.
+    <View testID="licenses-view" style={{ paddingTop: titleBar().height }} class="absolute inset-0 items-center justify-center bg-black/20">
+      <View testID="licenses-card" class="max-h-full w-[880px] gap-3 rounded-md border border-border bg-background p-4 shadow-lg">
         <View class="flex-row items-center">
           <Text class="flex-1 text-(length:--text-lg) leading-[1.5556] font-semibold text-foreground">Third-party licenses</Text>
           <Button
@@ -66,7 +68,7 @@ export function Licenses() {
         <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           giallo 0.6.0 is used unmodified under EUPL-1.2. Source: https://github.com/kermanx/giallo
         </Text>
-        <Scroll scrollbar={themedScrollbar()} class="max-h-[560px]">
+        <Scroll scrollbar={themedScrollbar()} class="max-h-[560px] min-h-0 shrink">
           <View class="gap-3">
             <Each of={(["crate", "grammar", "theme", "asset"] as const)}>
               {(kind) => (
