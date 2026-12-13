@@ -194,28 +194,18 @@ test("the source and the preview scroll together, both ways", async () => {
     await app.waitUntil(() => app.accessibility("id:view-split")?.pressed === "true");
     await app.wait(300);
     expect(app.shows("id:markdown-list >> text:A long plan")).toBe(true);
+    const section = () =>
+      (app.accessibility("id:markdown-list")?.children ?? [])
+        .filter((c) => c.role === "header")
+        .map((c) => c.name)
+        .find((name) => /^Section ([5-9]|\d\d)/.test(name ?? ""));
+    expect(section()).toBeUndefined();
 
-    // Source to preview: the preview's first block follows the source's line.
+    // Source to preview: the preview goes to the source's line, far down the
+    // file. The first block's leaving says nothing: the headless list can keep
+    // that row mounted after it has scrolled.
     await app.scroll("id:code-editor", 6000);
-    // The preview follows a frame or so later; a loaded machine may take
-    // longer than a fixed wait. Headless, the list sometimes moves without a
-    // scroll event and keeps its first rows drawn: the source is then moved a
-    // little further, which asks the preview again.
-    const followed = () => !app.shows("id:markdown-list >> text:A long plan");
-    let nudged = Date.now();
-    await waitFor(
-      async () => {
-        if (!followed() && Date.now() - nudged >= 1000) {
-          await app.scroll("id:code-editor", 100);
-          nudged = Date.now();
-        }
-        return followed();
-      },
-      { app, what: "the preview following the source" },
-    );
-    const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
-    const shown = sections.find((name) => name.startsWith("Section"));
-    expect(shown).toBeTruthy();
+    await waitFor(() => section() !== undefined, { app, what: "the preview following the source" });
 
     // Preview to source: a scroll of the preview brings the source to the
     // same line, so the source's rows show that section's heading.
