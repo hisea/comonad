@@ -47,6 +47,7 @@ import { imagePath, linkTarget } from "./links";
 import { headingSlug, MISSING_SCHEME, NOTE_SCHEME, stripObsidian, TAG_SCHEME } from "./obsidian";
 import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
 import { Properties } from "./Properties";
+import { TableScroll } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
@@ -291,7 +292,7 @@ export function MarkdownView(props: {
       if (local) props.onOpenImage?.(local);
     },
     onNotice: (text: string) => showNotice(text),
-    renderCodeBlock: highlighter() === "nsh" ? undefined : (block) => <HighlightedCodeBlock block={block} file={props.file} />,
+    renderCodeBlock: (block) => <HighlightedCodeBlock block={block} file={props.file} />,
   };
   /** Whether a diagram's source holds a match, or the current one. */
   const diagramFound = (b: MdBlock): "match" | "current" | null => {
@@ -639,6 +640,34 @@ export function MarkdownView(props: {
     }
   };
 
+  /**
+   * One block's text. It is keyed by the highlighter: its `renderCodeBlock` is
+   * read when the view is made, so a setting changed after the first frame
+   * makes a new one. A top-level table scrolls in `TableScroll`, so its own
+   * bar is off; a table nested in another block keeps it.
+   */
+  const blockText = (b: () => MdBlock) => (
+    <Each of={[highlighter()]}>
+      {() => (
+        <TextView
+          testID={`md-block:${b().startLine}`}
+          document={documentOf(b())}
+          renderCustom={customBlock}
+          renderCodeBlock={ui.renderCodeBlock}
+          classes={CLASSES}
+          styles={readingTextStyles()}
+          tableScrollbar={b().kind !== "table"}
+          onLinkPress={(e) => void openLink(e.url)}
+          onImagePress={(e) => ui.onImagePress(e.image)}
+          onTaskPress={(e) => {
+            const line = taskLineOf(b().source, e.index);
+            if (line >= 0) props.onTaskToggle?.(b().startLine + line, e.checked);
+          }}
+        />
+      )}
+    </Each>
+  );
+
   const startIndex = untracked(() => (props.startLine ? Math.max(0, blockAtLine(blocks(), props.startLine)) : 0));
 
   return (
@@ -683,24 +712,9 @@ export function MarkdownView(props: {
                         // Keyed by the highlighter: its `renderCodeBlock` is read
                         // when the view is made, so a setting changed after the
                         // first frame makes a new one.
-                        <Each of={[highlighter()]}>
-                          {() => (
-                            <TextView
-                              testID={`md-block:${b().startLine}`}
-                              document={documentOf(b())}
-                              renderCustom={customBlock}
-                              renderCodeBlock={ui.renderCodeBlock}
-                              classes={CLASSES}
-                              styles={readingTextStyles()}
-                              onLinkPress={(e) => void openLink(e.url)}
-                              onImagePress={(e) => ui.onImagePress(e.image)}
-                              onTaskPress={(e) => {
-                                const line = taskLineOf(b().source, e.index);
-                                if (line >= 0) props.onTaskToggle?.(b().startLine + line, e.checked);
-                              }}
-                            />
-                          )}
-                        </Each>
+                        <If when={b().kind === "table"} else={blockText(b)}>
+                          <TableScroll testID={`md-table-scroll:${b().startLine}`}>{blockText(b)}</TableScroll>
+                        </If>
                       }
                     >
                       {(source) => <Diagram source={source()} testID={`diagram:${b().startLine}`} found={diagramFound(b())} />}

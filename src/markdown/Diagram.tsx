@@ -8,8 +8,9 @@
 // Each card shows its SVG in a small web view of its own, which has no mermaid
 // in it and tells the card how tall the picture is.
 
-import { Clipboard, cleanup, colorScheme, computed, effect, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import { colorScheme, computed, effect, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
+import { CodeButtons, CopyButton } from "./CodeButtons";
 import {
   type DiagramEngine,
   diagramQueue,
@@ -165,7 +166,6 @@ export function Diagram(props: {
 }) {
   const drawn = signal<Drawn>({ state: "drawing" });
   const showSource = signal(false);
-  const copied = signal<"copied" | "failed" | null>(null);
 
   let shownSource: string | null = null;
   effect(() => {
@@ -189,20 +189,6 @@ export function Diagram(props: {
     };
   });
 
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(copiedTimer));
-  const copy = async () => {
-    let result: "copied" | "failed";
-    try {
-      result = (await Clipboard.writeText(props.source)) === "failed" ? "failed" : "copied";
-    } catch {
-      result = "failed";
-    }
-    copied.set(result);
-    clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => copied.set(null), 1500);
-  };
-
   const svg = () => {
     const d = drawn();
     return d.state === "drawn" && !showSource() ? d.svg : null;
@@ -217,7 +203,7 @@ export function Diagram(props: {
       testID={props.testID}
       accessibilityLabel="Mermaid diagram"
       accessibilityState={{ selected: props.found === "current" }}
-      class={`rounded-lg border bg-muted/50 px-3 py-2.5 ${
+      class={`group rounded-lg border bg-muted/50 px-3 py-2.5 ${
         props.found === "current" ? "border-orange-500 ring-2 ring-orange-500/60" : props.found ? "border-amber-500/70" : "border-border"
       }`}
     >
@@ -256,13 +242,9 @@ export function Diagram(props: {
           />
         </View>
       </If>
-      <View class="absolute right-2 top-2">
-        <CardButton
-          testID={`${props.testID}-copy`}
-          label={copied() === "copied" ? "Copied" : copied() === "failed" ? "Cannot copy" : "Copy"}
-          onPress={() => void copy()}
-        />
-      </View>
+      <CodeButtons>
+        <CopyButton testID={`${props.testID}-copy`} text={() => props.source} />
+      </CodeButtons>
     </View>
   );
 }

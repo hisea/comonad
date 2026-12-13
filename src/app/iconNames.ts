@@ -60,4 +60,5 @@ export type IconName =
   | "chevrons-up-down"
   | "file-text"
   | "whole-word"
-  | "regex";
+  | "regex"
+  | "wrap-text";

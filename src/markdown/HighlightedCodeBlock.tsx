@@ -6,10 +6,15 @@
 // fence's own viewport (plus some) cross into QuickJS. A short one asks for
 // all its runs once. Either way the session is finished when the block
 // unmounts or its text or theme changes.
+//
+// The block is as wide as the column. A line longer than that scrolls inside
+// it, or wraps when "Wrap lines" is on (`CodeButtons.tsx`); Copy takes the
+// block's source text. With nsh's own highlighter the code is a `TextView`'s,
+// in the same frame.
 
-import { cleanup, colorScheme, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type JSX, List, type ListRef, Scroll, signal, Text, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
-import type { TextViewCodeBlock, TextViewInline } from "nsh/base";
+import { TextView, type TextViewCodeBlock, type TextViewInline } from "nsh/base";
 import {
   type HighlightInfo,
   type HighlightRun,
@@ -21,7 +26,8 @@ import {
 } from "../code/highlight";
 import { activeThemeId, highlighter } from "../app/settings";
 import { themeById } from "../app/theme";
-import { codeInputStyle, codeFontLine } from "../app/fonts";
+import { codeInputStyle, codeFontLine, readingTextStyles } from "../app/fonts";
+import { CodeButtons, CopyButton, WrapButton, wrapLines } from "./CodeButtons";
 
 /** Fences up to this many lines ask for all their runs at once; longer ones window. */
 const SHORT_FENCE_LINES = 120;
@@ -268,8 +274,10 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
   // A short fence is one selectable Text, as TextView's own code block was:
   // its newlines and annotation marks stay together. A long one draws only
   // its visible rows, each a line of its own.
+  const textClass = () => `font-mono text-foreground ${wrapLines() ? "" : "whitespace-nowrap"}`;
+
   const shortContent = () => (
-    <Text class="font-mono whitespace-nowrap text-foreground" style={codeInputStyle()}>
+    <Text class={textClass()} style={codeInputStyle()}>
       <Each of={rows()}>
         {(line, i) => (
           <>
@@ -283,8 +291,19 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     </Text>
   );
 
+  // The longest line of a long fence, drawn with no height: it keeps the width
+  // to scroll the same whichever rows are drawn.
+  const longest = computed(() => codeLines().reduce((a, b) => (b.length > a.length ? b : a), ""));
+
   const longContent = () => (
     <>
+      <If when={windowed()}>
+        <View class="overflow-hidden select-none" accessibilityElementsHidden style={{ height: 0 }}>
+          <Text class="font-mono whitespace-nowrap" style={codeInputStyle()}>
+            {longest()}
+          </Text>
+        </View>
+      </If>
       <If when={first() > 0}>
         <View style={{ height: first() * rowHeight() }} />
       </If>
@@ -303,8 +322,48 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     </>
   );
 
-  return (
-    <View class="rounded-md border border-border bg-muted/50 px-3 py-2">
+  // A long fence that wraps: its rows are as tall as they wrap to, so a list
+  // places them, and the window follows the row at the top.
+  const wrappedRows = () => {
+    let list: ListRef | undefined;
+    const numbers = computed(() => codeLines().map((_, i) => i));
+    const colored = computed(() => runsByLine(runs()));
+    const spans = (line: number): StyledSpan[] => {
+      const text = codeLines()[line] ?? "";
+      const parsed = info();
+      return parsed ? lineSpans(text, colored()[line] ?? [], parsed.styles, dark(), fallback()) : [{ text, style: {} }];
+    };
+    return (
+      <List
+        testID="markdown-code-scroll"
+        ref={(r) => (list = r)}
+        scrollbar={themedScrollbar()}
+        each={numbers()}
+        keyExtractor={(line) => String(line)}
+        estimatedItemSize={rowHeight()}
+        style={{ height: MAX_FENCE_HEIGHT }}
+        scrollEventThrottle={16}
+        onScroll={() =>
+          void list?.measureScrollPosition().then((p) => {
+            if (!p) return;
+            top.set(p.index * rowHeight());
+            requestSlice();
+          })
+        }
+      >
+        {(line) => (
+          <View class="px-3" style={{ minHeight: rowHeight() }}>
+            <Text class="font-mono text-foreground" style={codeInputStyle()}>
+              <Each of={spans(line())}>{(span) => <Text style={span().style}>{span().text}</Text>}</Each>
+            </Text>
+          </View>
+        )}
+      </List>
+    );
+  };
+
+  const body = () => (
+    <View class="px-3 py-2">
       <If when={windowed()}>
         <Scroll
           testID="markdown-code-scroll"
@@ -322,11 +381,58 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
         </Scroll>
       </If>
       <If when={!windowed() && annotatedLines() !== null}>
-        <View class="flex-col">{longContent()}</View>
+        <View class="flex-col">
+          <If when={wrapLines()} else={longContent()}>
+            {shortContent()}
+          </If>
+        </View>
       </If>
       <If when={!windowed() && annotatedLines() === null}>
         <View class="flex-col">{shortContent()}</View>
       </If>
+    </View>
+  );
+
+  // nsh's own highlighter colors its own code block: this one only frames it.
+  const plain = () => (
+    <TextView
+      document={{ blocks: [{ type: "codeBlock", ...props.block, wrap: wrapLines() }] }}
+      classes={{ codeBlock: "border-0 bg-transparent", codeBlockCode: "font-mono px-3 py-2" }}
+      styles={readingTextStyles()}
+      codeBlockScrollbar={false}
+    />
+  );
+
+  /** `content` at the block's width: scrolling sideways, or wrapped within it. */
+  const framed = (content: () => JSX.Element) => (
+    <If
+      when={wrapLines()}
+      else={
+        <Scroll horizontal testID="markdown-code-hscroll" scrollbar={themedScrollbar()}>
+          {content()}
+        </Scroll>
+      }
+    >
+      {content()}
+    </If>
+  );
+
+  return (
+    <View testID="markdown-code" class="group rounded-md border border-border bg-muted/50">
+      <If
+        when={highlighter() === "nsh"}
+        else={
+          <If when={windowed() && wrapLines()} else={framed(body)}>
+            <View class="py-2">{wrappedRows()}</View>
+          </If>
+        }
+      >
+        {framed(plain)}
+      </If>
+      <CodeButtons>
+        <WrapButton testID="markdown-code-wrap" />
+        <CopyButton testID="markdown-code-copy" text={code} />
+      </CodeButtons>
     </View>
   );
 }
