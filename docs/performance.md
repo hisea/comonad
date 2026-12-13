@@ -31,6 +31,8 @@ regression.
 
 | Path | Scale | Before (TSX) | After (Rust) | Budget |
 |---|---|---|---|---|
+| Token colors after a key | 26,000 lines, a 240-line window | cleared, then a new parse | 2.1 (TSX, the last parse's runs moved with the edit) | under 5 |
+| Decoration list after a vim cursor motion | 26,000 lines, 2,000 token colors | the whole list, as made | 3.4 (TSX, matched to the places of the last) | under 5 |
 | Quick Open ranking | 100,000 paths, one query | 85.3 (full `rankPaths`); chunked search 85.8 total, 4.4 for the slowest chunk | 9.2 for the slowest of five queries (9.2/5.7/0.6/1.2/1.3) | under 30 per keystroke |
 | Changed lines on reload | 26,000 lines | 16.3 | 8.8 | under 100 |
 | Annotation re-anchoring | 100 annotations in 26,000 lines | 313.3 | 43.1 | under 100 |
@@ -229,6 +231,39 @@ opens the window and waits for the file tree, with a 700 ms budget on this
 machine (about 175 ms headless). It also holds the sidebar and tree widths and
 the folder's sidebar view, and checks that focus mode hides the chrome without
 re-reading anything.
+
+## Typing: colors in every frame
+
+No visible row may be drawn without its colors after a key, not for one frame.
+`nsh test` reads the app's state after a step, not what reached the screen, so
+this is checked on the packaged app:
+
+```sh
+bun scripts/typing-frames/run.ts                     # package, type, check every picture
+bun scripts/typing-frames/run.ts --app <Comonad.app> # another build, to compare
+```
+
+It types ten characters, 0.9 s or more apart so that each is parsed again, into
+a 260-line Markdown note (source view) and a 26,000-line `.ts` file. The window,
+as the window server composites it, is captured after every turn of the main run
+loop (the thread held), every 30 ms, and by a thread that captures back to back.
+In every picture that differs from the one before, each of the 31 editor rows is
+compared with the first: under 80% of its colored pixels is color lost. It needs
+an unlocked screen with the window in front, and exits 2 when the run says
+nothing. As for the scroll bench, macOS may ask for Screen Recording permission
+for the pictures.
+
+Measured 2026-12-13 on a Mac mini M4 (macOS 27.0.1, a 5K display at 120 Hz),
+load average 10 to 20:
+
+| Build | File | Captures | Different pictures | With rows missing color |
+|---|---|---|---|---|
+| `main` before (52e8d51) | note, 260 lines | 2,460 | 55 | 11, all 31 rows |
+| `main` before (52e8d51) | `.ts`, 26,000 lines | 2,323 | 51 | 14, all 31 rows |
+| This fix | note, 260 lines | 2,222 | 69 | 0 |
+| This fix | `.ts`, 26,000 lines | 2,206 | 65 | 0 |
+
+It does not type new lines, switch themes, scroll or use vim mode.
 
 ## Scrolling
 

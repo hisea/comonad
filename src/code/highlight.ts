@@ -107,6 +107,11 @@ export function highlightRunStyle(token: HighlightStyle, dark = colorScheme() ==
   return style;
 }
 
+// The decoration made of each run and the inline style of each token style: a
+// run carried over an edit gives the object it gave before.
+const made = new WeakMap<HighlightRun, EditorDecoration>();
+const inlineStyles = [new WeakMap<HighlightStyle, Record<string, unknown>>(), new WeakMap<HighlightStyle, Record<string, unknown>>()];
+
 /** The decorations of `runs` in the current appearance, with `styles`. */
 export function highlightDecorations(
   runs: readonly HighlightRun[],
@@ -115,18 +120,24 @@ export function highlightDecorations(
 ): EditorDecoration[] {
   const out: EditorDecoration[] = [];
   // One object per token style, not per run: a window has thousands of runs.
-  const inline: Record<string, unknown>[] = [];
+  const inline = inlineStyles[dark ? 1 : 0];
   for (const run of runs) {
     const token = styles[run.style];
     if (!token || run.start >= run.end) continue;
-    const style = (inline[run.style] ??= highlightRunStyle(token, dark));
-    out.push({
-      range: {
-        start: { line: run.line, column: run.start },
-        end: { line: run.line, column: run.end },
-      },
-      style,
-    });
+    let style = inline.get(token);
+    if (!style) inline.set(token, (style = highlightRunStyle(token, dark)));
+    let decoration = made.get(run);
+    if (decoration?.style !== style) {
+      decoration = {
+        range: {
+          start: { line: run.line, column: run.start },
+          end: { line: run.line, column: run.end },
+        },
+        style,
+      };
+      made.set(run, decoration);
+    }
+    out.push(decoration);
   }
   return out;
 }
