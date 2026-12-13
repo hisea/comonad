@@ -358,15 +358,14 @@ mod tests {
                 }
             })
             .collect();
-        let started = std::time::Instant::now();
-        let result = compute(&old, &new, 10_000);
-        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        let _alone = crate::testing::alone();
+        let (took, result) = crate::testing::median_of(5, || compute(&old, &new, 10_000));
         println!(
-            "diff 26k lines: {elapsed:.1} ms, {} hunks, {} words",
+            "diff 26k lines: {} hunks, {} words",
             result.hunks.len(),
             result.words.len()
         );
         assert!(!result.hunks.is_empty());
-        assert!(elapsed < 2_000.0);
+        crate::testing::expect_within_budget("diff of 26,000 lines", took, std::time::Duration::from_secs(2));
     }
 }

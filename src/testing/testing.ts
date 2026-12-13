@@ -57,19 +57,69 @@ export async function open(...args: Parameters<typeof openApp>): Promise<App> {
 /**
  * Resolves once `condition` holds: for what `app.waitFor` and `app.waitUntil`
  * cannot say, such as a file's content on disk. With `app`, the app runs
- * between two looks.
+ * between two looks. `every` is the time between two looks: shorter when the
+ * wait itself is being timed.
  */
 export async function waitFor(
   condition: () => boolean | Promise<boolean>,
-  { app, timeout = WAIT_TIMEOUT, what = "the condition" }: { app?: App; timeout?: number; what?: string } = {},
+  {
+    app,
+    timeout = WAIT_TIMEOUT,
+    every = 10,
+    what = "the condition",
+  }: { app?: App; timeout?: number; every?: number; what?: string } = {},
 ): Promise<void> {
   const end = Date.now() + timeout;
   for (;;) {
     if (await condition()) return;
     if (Date.now() >= end) throw new Error(`${what} never held in ${timeout} ms`);
-    if (app) await app.wait(10);
-    else await new Promise((resolve) => setTimeout(resolve, 10));
+    if (app) await app.wait(every);
+    else await elapse(every);
   }
+}
+
+// The only fixed waits. A test that waits for something to happen uses
+// `waitFor`; these are for when there is nothing to wait for, and
+// lint.test.ts fails a test file that sleeps any other way.
+
+/**
+ * Lets `ms` of real time pass, where time itself is what the test needs: an
+ * mtime that differs from the last one, or a fake that answers slowly.
+ */
+export function elapse(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Lets what is queued run. */
+export function tick(): Promise<void> {
+  return elapse(0);
+}
+
+/**
+ * Fails if `condition` stops holding during `ms`: for showing that something
+ * does *not* happen. With `app`, the app runs meanwhile.
+ */
+export async function expectStays(
+  condition: () => boolean | Promise<boolean>,
+  { app, ms = 300, what = "the condition" }: { app?: App; ms?: number; what?: string } = {},
+): Promise<void> {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (!(await condition())) throw new Error(`${what} stopped holding within ${ms} ms`);
+    if (Date.now() >= end) return;
+    if (app) await app.wait(20);
+    else await elapse(20);
+  }
+}
+
+/** Lets a host's animations end before a screenshot, which nothing reports. */
+export async function settleForScreenshot(app: App): Promise<void> {
+  await app.wait(800);
+}
+
+/** Waits out the double-click time, so that the next press is a single one. */
+export async function pastDoubleClick(app: App): Promise<void> {
+  await app.wait(600);
 }
 
 /**
@@ -110,11 +160,17 @@ export function expectWithinBudget(label: string, ms: number, budgetMs: number):
   expect(ms).toBeLessThan(limit);
 }
 
+/** Starts a clock: the function returned says the milliseconds since. */
+export function stopwatch(): () => number {
+  const start = performance.now();
+  return () => performance.now() - start;
+}
+
 /** The milliseconds `run` takes, and what it returns. */
 export async function timed<T>(run: () => T | Promise<T>): Promise<{ ms: number; result: T }> {
-  const start = performance.now();
+  const elapsed = stopwatch();
   const result = await run();
-  return { ms: performance.now() - start, result };
+  return { ms: elapsed(), result };
 }
 
 /**
@@ -192,7 +248,7 @@ export async function removeCopy(dir: string): Promise<void> {
       const code = (e as { code?: string }).code;
       if (code === "ENOENT") return;
       if (Date.now() >= end) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await elapse(100);
     }
   }
 }

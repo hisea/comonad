@@ -883,7 +883,7 @@ impl Session {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A query comes back before the counts are read, and the counts arrive
     /// afterwards for the popover.
@@ -891,13 +891,9 @@ mod tests {
     fn a_query_returns_before_a_slow_dirty_read() {
         let id = format!("slow-{}", std::process::id());
         Picker::fixture_slow(id.clone(), 2, 2, 300);
-        let started = Instant::now();
-        let rows = rows_for(&id, "", true, 50);
-        let took = started.elapsed();
-        assert!(
-            took < Duration::from_millis(100),
-            "the rows waited {took:?} for a count"
-        );
+        let (took, rows) = crate::testing::timed(|| rows_for(&id, "", true, 50));
+        // The read takes 300 ms: the rows must not have waited for it.
+        crate::testing::expect_within_budget("rows during a slow dirty read", took, Duration::from_millis(100));
         assert!(rows.iter().any(|row| row.kind == "worktree"));
         assert!(Picker::dirty(id.clone()).is_empty());
         std::thread::sleep(Duration::from_millis(500));
@@ -1178,13 +1174,8 @@ mod tests {
             let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
             assert!(state.statuses > 0, "no status was running");
         }
-        let start = Instant::now();
-        Picker::finish(id.clone());
-        let waited = start.elapsed();
-        assert!(
-            waited < Duration::from_millis(100),
-            "finish waited {waited:?} for a status"
-        );
+        let (waited, ()) = crate::testing::timed(|| Picker::finish(id.clone()));
+        crate::testing::expect_within_budget("finish while a status runs", waited, Duration::from_millis(100));
         assert!(session(&id).is_none());
     }
 }

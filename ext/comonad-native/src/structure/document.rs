@@ -480,9 +480,10 @@ pub(crate) mod tests {
 
 #[cfg(test)]
 mod timing {
-    use std::time::Instant;
+    use std::time::Duration;
 
     use super::tests::parse;
+    use crate::testing::{alone, expect_within_budget, median, median_of, timed};
 
     /// 26,000 lines of functions in the language of `path`.
     fn large(path: &str) -> String {
@@ -502,45 +503,43 @@ mod timing {
 
     /// Budgets of the task for a 26,000-line file: parsed under 150 ms,
     /// re-parsed after a keystroke under 5 ms, its outline within 100 ms of
-    /// the edit.
+    /// the edit. Each is the median of several runs after an untimed one.
     #[test]
     fn a_large_file_parses_and_follows_keystrokes_in_budget() {
-        let _alone = crate::structure::TIMING.lock().unwrap_or_else(|e| e.into_inner());
+        let _alone = alone();
         for path in ["x.rs", "x.ts"] {
             let mut text = large(path);
             assert_eq!(text.lines().count(), 26_000);
             // The language's queries are compiled once, before the clock runs.
             parse(path, "").symbols();
 
-            let started = Instant::now();
-            let mut doc = parse(path, &text);
-            let parsed = started.elapsed();
-            assert!(parsed.as_millis() < 150, "{path}: parsed in {parsed:?}");
+            let (parsed, mut doc) = median_of(5, || parse(path, &text));
+            expect_within_budget(&format!("{path}: parse of 26,000 lines"), parsed, Duration::from_millis(150));
 
             let at = text.find("compute_1600(input").unwrap() + "compute_1600(".len();
             let mut keys = Vec::new();
             for (i, key) in "abcdefghijklmnopqrstu".chars().enumerate() {
                 text.insert(at + i, key);
                 let next = text.clone();
-                let started = Instant::now();
-                doc.update(next).unwrap();
-                keys.push(started.elapsed());
+                let (took, result) = timed(|| doc.update(next));
+                result.unwrap();
+                keys.push(took);
             }
-            // The fastest keystroke is the one that shows the parse's own
-            // cost: the whole suite runs on a loaded machine.
-            keys.sort();
-            let (best, typical) = (keys[0], keys[keys.len() / 2]);
-            assert!(best.as_millis() < 5, "{path}: re-parsed in {keys:?}");
+            // The first keystroke warms up.
+            expect_within_budget(&format!("{path}: re-parse after a keystroke"), median(&keys[1..]), Duration::from_millis(5));
 
-            text.insert(0, '\n');
-            let next = text.clone();
-            let started = Instant::now();
-            doc.update(next).unwrap();
-            let symbols = doc.symbols();
-            let outlined = started.elapsed();
-            assert_eq!(symbols.len(), 3250);
-            assert!(outlined.as_millis() < 100, "{path}: outlined in {outlined:?}");
-            println!("{path}: parse {parsed:?}, keystroke {best:?} (median {typical:?}, slowest {:?}), outline after an edit {outlined:?}", keys[keys.len() - 1]);
+            let mut outlines = Vec::new();
+            for _ in 0..6 {
+                text.insert(0, '\n');
+                let next = text.clone();
+                let (took, symbols) = timed(|| {
+                    doc.update(next).unwrap();
+                    doc.symbols()
+                });
+                assert_eq!(symbols.len(), 3250);
+                outlines.push(took);
+            }
+            expect_within_budget(&format!("{path}: outline after an edit"), median(&outlines[1..]), Duration::from_millis(100));
         }
     }
 }

@@ -435,7 +435,7 @@ fn reveal(path: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     struct Temp(PathBuf);
 
@@ -563,11 +563,9 @@ mod tests {
         for i in 0..10_000 {
             fs::write(format!("{source}/{i}.txt"), b"").unwrap();
         }
-        let started = Instant::now();
-        duplicate(&root, &source, &temp.path("many copy")).unwrap();
-        let elapsed = started.elapsed();
-        println!("duplicate 10,000 files: {} ms", elapsed.as_millis());
-        assert!(elapsed < Duration::from_secs(10), "took {elapsed:?}");
+        let (took, copied) = crate::testing::timed(|| duplicate(&root, &source, &temp.path("many copy")));
+        copied.unwrap();
+        crate::testing::expect_within_budget("duplicate 10,000 files", took, Duration::from_secs(10));
         assert_eq!(fs::read_dir(temp.path("many copy")).unwrap().count(), 10_000);
     }
 }
