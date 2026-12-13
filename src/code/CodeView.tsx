@@ -169,6 +169,9 @@ export const EDIT_KEY = "mod+shift+e";
 /** The keys that save the open file. */
 export const SAVE_KEY = "mod+s";
 
+/** Where a file was scrolled to when a change mark opened its diff, by the file's find, which lasts as long as it is open. */
+const returnOffsets = new WeakMap<FindSession, { x: number; y: number }>();
+
 /**
  * One file, with find (cmd+f) and annotations; read-only unless `editable`.
  * `value` is the editor's text, `text` the same in the file's line endings:
@@ -951,6 +954,11 @@ function TextView(props: {
                 editor?.setSelections([{ anchor: at, head }]);
               }
               if (top > 0) editor?.scrollToLine(top);
+              // Back from a mark's diff: the very scroll offset the mark was pressed at.
+              const offset = returnOffsets.get(props.find);
+              returnOffsets.delete(props.find);
+              // Unless a line was asked for meanwhile (the diff's "open at").
+              if (offset !== undefined && !props.goTo) setTimeout(() => editor?.setScrollOffset(offset), 0);
               void editor
                 ?.visibleRange()
                 .then((r) => {
@@ -1071,8 +1079,11 @@ function TextView(props: {
               revision={[scrolled(), props.value, blocks(), editorLine()]}
               onPress={(mark) => {
                 // Where the reader is, for the way back.
-                props.onTopLine(untracked(visibleTop));
-                props.onOpenMark(mark);
+                void editor
+                  ?.scrollOffset()
+                  .then((offset) => returnOffsets.set(props.find, offset))
+                  .catch(() => {})
+                  .then(() => props.onOpenMark(mark));
               }}
             />
           )}
