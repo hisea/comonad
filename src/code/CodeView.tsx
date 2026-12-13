@@ -52,6 +52,7 @@ import {
 } from "./highlight";
 import { colorWindow } from "./highlightWindow";
 import { followHighlight } from "./useHighlight";
+import { followDecorations } from "./editorDecorations";
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
@@ -109,7 +110,8 @@ function changeDecorations(changes: readonly LineChange[], text: string): Editor
     }
     const end = Math.min(to, lines.length) - 1;
     return {
-      range: { start: { line: from, column: 0 }, end: { line: end, column: lines[end].length } },
+      // Drawn by lines, so that typing on the last one does not move the end.
+      range: { start: { line: from, column: 0 }, end: { line: end, column: Math.min(1, lines[end].length) } },
       lineClass: "bg-amber-400/15",
       gutter: { class: "bg-amber-500" },
       overviewRuler: { class: "bg-amber-500" },
@@ -819,6 +821,10 @@ function TextView(props: {
     return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex, inSelection: false } : null;
   };
 
+  // Made after the effect that pushes a text into the editor: that text is in
+  // the editor before the decorations for it are.
+  const drawn = followDecorations(() => [...decorations(), ...vim.cursor()], valueLines);
+
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
@@ -975,7 +981,7 @@ function TextView(props: {
                 .catch(() => {});
             }, 40);
           }}
-          decorations={[...decorations(), ...vim.cursor()]}
+          decorations={drawn()}
           blocks={blocks()}
           renderBlock={renderBlock}
           search={barSearch() ?? vimHighlight()}

@@ -24,9 +24,10 @@ test("typing moves the runs after it and leaves the other lines' as they are", (
   expect(out[3]).toBe(runs[3]);
 });
 
-test("what is typed in or after a token takes its color", () => {
+test("a token grows with what is typed inside it, not at its ends", () => {
   expect(shifted(RUNS(0), LINE, 'const a = "xy";')).toEqual([[0, 0, 5, 1], [0, 8, 9, 2], [0, 10, 14, 3]]);
-  expect(shifted(RUNS(0), LINE, 'consts a = "x";')).toEqual([[0, 0, 6, 1], [0, 9, 10, 2], [0, 11, 14, 3]]);
+  expect(shifted(RUNS(0), LINE, 'const a = "x"y;')).toEqual(PLAIN(0));
+  expect(shifted(RUNS(0), LINE, 'consts a = "x";')).toEqual([[0, 0, 5, 1], [0, 9, 10, 2], [0, 11, 14, 3]]);
   expect(shifted(RUNS(0), LINE, 'const a = "x";yz')).toEqual([[0, 0, 5, 1], [0, 8, 9, 2], [0, 10, 13, 3]]);
 });
 

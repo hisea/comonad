@@ -1,7 +1,8 @@
 // Carries the colors of a parsed text over to the text as it is now, so that
 // typing shows no uncolored row while the next parse runs: a line that did not
 // change keeps its runs, wherever it moved to, and an edited line keeps those
-// of the characters the edit left alone.
+// of the characters the edit left alone. A token grows with what is typed
+// inside it and not with what is typed at its ends, as the editor moves it.
 
 import type { HighlightRun } from "./highlight";
 
@@ -98,16 +99,12 @@ export function shiftRuns(
     }
     // A run around the whole edit grows or shrinks with it.
     const around = a >= 0 && a === b ? ofLine.get(a)?.find((r) => r.start < prefix && r.end > cut) : undefined;
-    let previous: HighlightRun | null = null;
     for (const run of a >= 0 ? (ofLine.get(a) ?? []) : []) {
       if (run === around) break;
       if (run.start >= prefix) break;
-      previous = { line, start: run.start, end: Math.min(run.end, prefix), style: run.style };
-      out.push(previous);
+      out.push({ line, start: run.start, end: Math.min(run.end, prefix), style: run.style });
     }
     if (around) out.push({ line, start: around.start, end: around.end + shift, style: around.style });
-    // What was typed takes the color of the token it follows.
-    else if (a === b && previous && previous.end === prefix) previous.end = Math.max(prefix, text.length - suffix);
     for (const run of b >= 0 ? (ofLine.get(b) ?? []) : []) {
       if (run === around || run.end <= cut) continue;
       out.push({ line, start: Math.max(run.start, cut) + shift, end: run.end + shift, style: run.style });

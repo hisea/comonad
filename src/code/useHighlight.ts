@@ -14,10 +14,12 @@ import {
   openHighlight,
 } from "./highlight";
 import { shiftRuns } from "./highlightShift";
-import type { LineWindow } from "./highlightWindow";
+import { covers, type LineWindow, parsedLines } from "./highlightWindow";
 
 /** How long a parse waits for the next keystroke. */
 const SETTLE_MS = 80;
+/** Lines asked for beyond the needed ones, so that a few lines typed need no new ask. */
+const SLACK = 16;
 
 interface Painted {
   session: HighlightSession;
@@ -25,8 +27,6 @@ interface Painted {
   /** The lines of the text parsed: what `runs` are runs of. */
   lines: readonly string[];
   runs: HighlightRun[];
-  /** The window `runs` are of. */
-  window: LineWindow;
 }
 
 export interface Highlighting {
@@ -38,12 +38,16 @@ export interface Highlighting {
   tooLarge(): boolean;
 }
 
-/** Follows the colors of `file`, whose text is `value()` and lines `lines()`, over `window()`. */
+/**
+ * Follows the colors of `file`, whose text is `value()` and lines `lines()`,
+ * over `window()`; `sessions` opens a parse.
+ */
 export function followHighlight(
   file: string,
   value: () => string,
   lines: () => readonly string[],
   window: () => LineWindow,
+  sessions: (themes: HighlightThemes) => HighlightSession = openHighlight,
 ): Highlighting {
   const painted = signal<Painted | null>(null);
   const tooLarge = signal(false);
@@ -54,11 +58,15 @@ export function followHighlight(
   // Changes when the colors are dropped: a parse from before is not wanted.
   let epoch = 0;
   let slices = 0;
+  // The lines last asked of a session: in hand, or on their way.
+  let asked: { session: HighlightSession; range: LineWindow } | null = null;
 
-  /** The window, in the lines of a parse of `parsed` lines: lines typed or removed since moved it. */
-  const slice = (session: HighlightSession, parsed: number, { from, to }: LineWindow) => {
-    const delta = untracked(lines).length - parsed;
-    return session.slice(Math.max(0, from - Math.max(0, delta)), to + Math.max(0, -delta));
+  /** The lines to ask of a parse of `parsed` lines, for the window of the text as it is now. */
+  const needed = (parsed: number) => parsedLines(untracked(window), untracked(lines).length - parsed);
+  const slice = (session: HighlightSession, { from, to }: LineWindow) => {
+    const range = { from: Math.max(0, from - SLACK), to: to + SLACK };
+    asked = { session, range };
+    return session.slice(range.from, range.to);
   };
   const drop = () => {
     epoch++;
@@ -75,7 +83,7 @@ export function followHighlight(
     again = false;
     const { value: text, lines: parsed, syntax } = wanted;
     const mine = epoch;
-    const next = openHighlight(syntax);
+    const next = sessions(syntax);
     let kept = false;
     try {
       const info = await next.begin(file, text);
@@ -85,13 +93,12 @@ export function followHighlight(
         drop();
         return;
       }
-      const asked = untracked(window);
-      const part = await slice(next, parsed.length, asked);
+      const part = await slice(next, needed(parsed.length));
       if (mine !== epoch) return;
       const old = untracked(painted);
       kept = true;
       tooLarge.set(false);
-      painted.set({ session: next, info, lines: parsed, runs: part.runs, window: asked });
+      painted.set({ session: next, info, lines: parsed, runs: part.runs });
       old?.session.finish();
     } catch (e) {
       console.warn("highlight", e);
@@ -126,19 +133,26 @@ export function followHighlight(
     drop();
   });
 
-  // The window moved, or there is a new parse: its runs there.
+  // The window moved, lines were typed or removed, or there is a new parse:
+  // its runs there, unless those asked for already cover them.
   const session = computed(() => painted()?.session ?? null);
+  const delta = computed(() => {
+    const p = painted();
+    return p ? lines().length - p.lines.length : 0;
+  });
   effect(() => {
     const current = session();
-    const asked = window();
+    window();
+    delta();
     const held = untracked(painted);
     if (!current || !held) return;
+    const range = needed(held.lines.length);
+    if (asked?.session === current && covers(asked.range, range)) return;
     const mine = ++slices;
-    if (held.window === asked) return;
-    void slice(current, held.lines.length, asked)
+    void slice(current, range)
       .then((part) => {
         const now = untracked(painted);
-        if (mine === slices && now?.session === current) painted.set({ ...now, runs: part.runs, window: asked });
+        if (mine === slices && now?.session === current) painted.set({ ...now, runs: part.runs });
       })
       .catch((e) => console.warn("highlight", e));
   });
