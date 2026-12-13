@@ -82,6 +82,7 @@ test("exact search groups matches by file and opens one with its match selected"
       await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("needle here"));
     },
     {
+      within: 500,
       // Each run opens it from another file.
       reset: async () => {
         await app.press("text:README.md");

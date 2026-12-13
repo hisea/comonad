@@ -348,6 +348,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
   try {
     let index!: Awaited<ReturnType<typeof Vault.index>>;
     const indexed = await bestOf(async () => (index = await Vault.index(dir, "")), {
+      within: 2000,
       reset: async () => {
         if (index) await Vault.close(index.id);
       },
@@ -367,11 +368,11 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     expect(idle.removed.length).toBe(0);
     expect(idleCalls).toBe(0);
 
-    const shown = await bestOf(() => Vault.backlinks(index.id, target));
+    const shown = await bestOf(() => Vault.backlinks(index.id, target), { within: 50 });
     expect(shown.result.length).toBe(count - 1);
     expectWithinBudget(`backlinks show: ${shown.result.length} links to one note`, shown.ms, 50);
 
-    const mentions = await bestOf(() => Vault.unlinked(index.id, target));
+    const mentions = await bestOf(() => Vault.unlinked(index.id, target), { within: 1000 });
     expectWithinBudget(`unlinked mentions: ${mentions.result.length}`, mentions.ms, 1000);
 
     // Each change follows within a second, and only its path is touched. Three

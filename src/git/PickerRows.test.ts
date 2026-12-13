@@ -19,7 +19,7 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
   Picker.fixtureSlow(id, 2, 2, DIRTY_MS);
   try {
     // A query that waited for the count read would take it in every run.
-    const sample = (query: string) => bestOf(() => Picker.query(id, query, true, 50));
+    const sample = (query: string) => bestOf(() => Picker.query(id, query, true, 50), { within: ROWS_BUDGET_MS });
 
     const expanded = await sample("");
     expectWithinBudget("expanded group rows", expanded.ms, ROWS_BUDGET_MS);

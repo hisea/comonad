@@ -96,7 +96,7 @@ test("10,000 file names resolve within the icon lookup budget", async () => {
       if (materialIconUrls[fileIcon(name)] !== undefined) count++;
     }
     return count;
-  });
+  }, { within: 100 });
   expect(found).toBe(names.length);
   // A few map reads per row: 10,000 lookups stay well under a frame's worth of work.
   expectWithinBudget(`icon lookup: ${names.length} names`, ms, 100);

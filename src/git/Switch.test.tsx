@@ -106,6 +106,7 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
     await app.waitFor(`id:location-worktree:${agent(0)}`);
   };
   const rows = await bestOf(openPicker, {
+    within: PICKER_BUDGET_MS,
     reset: async () => {
       if (!app.shows("id:location-picker")) return;
       await app.keyboard.press("escape");
@@ -122,7 +123,7 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
     await app.waitUntil(() => !app.shows(`id:location-worktree:${agent(0)}`));
     await app.press(agentRow);
     await app.waitFor(`id:location-worktree:${agent(0)}`);
-  });
+  }, { within: PICKER_BUDGET_MS });
   expectWithinBudget("agent group collapsed and expanded", expanding.ms, PICKER_BUDGET_MS);
 
   const sinceClick = stopwatch();

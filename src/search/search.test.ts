@@ -147,7 +147,7 @@ test("200,000 paths are glob-filtered in under 2,000 ms", async () => {
     paths.push(`src/feature-${i % 97}/File${i}.ts`);
     paths.push(`test/feature-${i % 89}/File${i}.test.ts`);
   }
-  const { ms, result: kept } = await bestOf(() => Search.filterPaths(paths, ["src/**"], ["**/*.test.ts"]));
+  const { ms, result: kept } = await bestOf(() => Search.filterPaths(paths, ["src/**"], ["**/*.test.ts"]), { within: 2_000 });
   expect(kept.length).toBe(100_000);
   expectWithinBudget(`filterPaths: ${paths.length} paths`, ms, 2_000);
 });
@@ -156,7 +156,7 @@ test("a 26,000-line file is fuzzy-searched in under 2,000 ms", async () => {
   const lines: string[] = [];
   for (let i = 0; i < 26_000; i++) lines.push(`  pub fn feature_${i}(value: usize) -> usize { value + ${i} }`);
   const text = lines.join("\n");
-  const { ms, result: hits } = await bestOf(() => Search.textFuzzy(text, "pfn value", false, 2_001));
+  const { ms, result: hits } = await bestOf(() => Search.textFuzzy(text, "pfn value", false, 2_001), { within: 2_000 });
   expect(hits.length).toBe(2_001);
   expectWithinBudget(`textFuzzy: ${lines.length} lines`, ms, 2_000);
 });
@@ -164,7 +164,7 @@ test("a 26,000-line file is fuzzy-searched in under 2,000 ms", async () => {
 test("20,000 git grep matches are parsed in under 2,000 ms", async () => {
   let output = "";
   for (let i = 0; i < 20_000; i++) output += record(`src/file-${i % 700}.ts`, (i % 900) + 1, 7, `const needle = ${i};`);
-  const { ms, result: hits } = await bestOf(() => Search.grepExact(output, "needle", PLAIN, 2_001));
+  const { ms, result: hits } = await bestOf(() => Search.grepExact(output, "needle", PLAIN, 2_001), { within: 2_000 });
   expect(hits.length).toBe(2_001);
   expectWithinBudget("grepExact: 20,000 matches", ms, 2_000);
 });

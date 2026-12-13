@@ -466,7 +466,7 @@ test("opening the window stays within today's budget", async () => {
       app = await openFixture();
       await app.waitFor("id:file-tree");
     },
-    { reset: () => app?.dispose() },
+    { within: 700, reset: () => app?.dispose() },
   );
   // About 0.15-0.25 s headless; the chrome adds no work over the file tree.
   expectWithinBudget("reading-first window, to the tree", opened.ms, 700);

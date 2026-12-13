@@ -251,7 +251,7 @@ test("a vault of 20,000 notes indexes within 1 s, and a link resolves under 1 ms
         const target = Vault.resolve(index!.id, `Note ${i * 17 % count}`, "", true);
         if (!target.path) throw new Error("not found");
       }
-    });
+    }, { within: 1000 });
     expectWithinBudget("vault resolve, per link", resolved.ms / rounds, 1);
     await Vault.close(index!.id);
   } finally {

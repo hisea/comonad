@@ -291,6 +291,7 @@ test("a 5,000-line file stays responsive while a query is typed, and opens as fa
         await app.waitUntil(() => (app.value("id:code-editor") ?? "").length > 0);
       },
       {
+        within: 500,
         reset: async () => {
           if (launched) app.dispose();
           app = await openFolder(dir);

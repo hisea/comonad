@@ -108,7 +108,7 @@ test("the line at the top of a 20,000-row removed block is found without scannin
       const row = removed[(i * 7_919) % removed.length];
       expect(topLineAt(table, row.top)).toBe(1_000);
     }
-  });
+  }, { within: 100 });
   expectWithinBudget("diff topLineAt: 2000 calls inside a 20,000-row removed block", looked.ms, 100);
 });
 
