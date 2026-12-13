@@ -87,7 +87,7 @@ test("the picker lists worktrees, then local branches, with their commits", asyn
   const app = await openApp(root);
   await app.press("id:location-pill");
   await app.waitFor("id:location-picker");
-  await app.waitFor("text:WORKTREES");
+  await app.waitFor("text:Worktrees");
   expect(app.texts()).toContain("Agent changes");
   expect(app.texts()).toContain("Test User");
   expect(app.shows(`id:location-worktree:${root}`)).toBe(true);
@@ -290,7 +290,7 @@ test("Option+Enter on a branch browses it and opens the comparison", async () =>
   const app = await openApp(root);
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:agent");
-  // WORKTREES: root, agent; BRANCHES: main, agent.
+  // Worktrees: root, agent; Branches: main, agent.
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.keyboard.press("down");

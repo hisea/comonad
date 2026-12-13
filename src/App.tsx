@@ -393,15 +393,29 @@ function EmptyState() {
   return (
     <View class="flex-1 bg-background">
       <View testID="empty-title-bar" desktop={{ windowDrag: true }} style={{ height: frame.titleBar().height }} />
-      <View class="flex-1 items-center justify-center gap-4">
-        <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
-        <Button
-          testID="open-folder"
-          onPress={() => void chooseFolder()}
-          class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
-        >
-          <Text class="text-primary-fill-foreground">Open Folder</Text>
-        </Button>
+      <View class="flex-1 items-center justify-center">
+        <View class="w-[404px] max-w-full gap-2 px-6">
+          <Icon name="book-open" size={28} tone="primary" class="self-start" />
+          <Text class="text-(length:--text-h1) leading-[1.3] font-semibold text-foreground" style={{ fontFamily: "Newsreader" }}>
+            Comonad
+          </Text>
+          <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">
+            Read a folder: its code, its notes, and what changed.
+          </Text>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">No folder open</Text>
+          <View class="flex-row pt-3">
+            <Button
+              testID="open-folder"
+              accessibilityLabel="Open Folder"
+              onPress={() => void chooseFolder()}
+              class="flex-row items-center gap-2 rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
+            >
+              <Icon name="folder" tone="on-primary" class="flex-none" />
+              <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-primary-fill-foreground">Open Folder</Text>
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground opacity-70">{keymap.label(OPEN_FOLDER_KEY)}</Text>
+            </Button>
+          </View>
+        </View>
       </View>
     </View>
   );
