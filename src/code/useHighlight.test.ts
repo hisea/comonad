@@ -49,6 +49,8 @@ function heldSessions(count: number) {
     pending: () => pending.length,
     hold: () => (answer = false),
     release: () => pending.splice(0).forEach((give) => give()),
+    /** Answers one held slice, the `at`th of those waiting. */
+    releaseOne: (at: number) => pending.splice(at, 1).forEach((give) => give()),
   };
 }
 
@@ -108,4 +110,71 @@ test("a new parse's runs are not taken from a slice asked for older text", async
   sessions.release();
   await elapse(0);
   expect(shown()).toEqual([2]);
+});
+
+/** The window's lines that have no run. */
+const bare = (runs: readonly HighlightRun[], { from, to }: LineWindow, lines: number) => {
+  const colored = new Set(runs.map((r) => r.line));
+  const out: number[] = [];
+  for (let line = from; line <= Math.min(to, lines - 1); line++) if (!colored.has(line)) out.push(line);
+  return out;
+};
+
+for (const order of ["before", "after"] as const) {
+  test(`a new parse's slice for a window scrolled away from, answered ${order} the new window's, is not taken`, async () => {
+    const before = Array.from({ length: 2_000 }, (_, i) => `const v${i} = ${i};`);
+    const lines = signal<readonly string[]>(before);
+    const window = signal<LineWindow>({ from: 0, to: 160 });
+    const sessions = heldSessions(before.length + 1);
+    const highlight = followHighlight("a.ts", () => lines().join("\n"), () => lines(), () => window(), sessions.open);
+    const uncolored = () => bare(highlight.runs(), window(), lines().length);
+    await waitFor(() => highlight.runs().length > 0);
+    sessions.hold();
+    lines.set(["const added = 0;", ...before]);
+    await waitFor(() => sessions.pending() === 1);
+    // No text changes: only the view moves. The parse shown is asked for it.
+    window.set({ from: 1_000, to: 1_160 });
+    expect(sessions.pending()).toBe(2);
+    if (order === "after") {
+      // The new window's colors are in, then the old window's arrive.
+      sessions.releaseOne(1);
+      await elapse(0);
+      expect(uncolored()).toEqual([]);
+      sessions.releaseOne(0);
+      await elapse(0);
+      expect(uncolored()).toEqual([]);
+    } else {
+      // The old window's arrive first: the colors shown stay as they are.
+      const shown = highlight.runs();
+      sessions.releaseOne(0);
+      await elapse(0);
+      expect(highlight.runs()).toBe(shown);
+    }
+    sessions.release();
+    await elapse(0);
+    expect(uncolored()).toEqual([]);
+    expect([...new Set(highlight.runs().map((r) => r.end))]).toEqual([2]);
+  });
+}
+
+test("a window scrolled within the margin of a slice on the way is colored by it", async () => {
+  const before = Array.from({ length: 4_000 }, (_, i) => `const v${i} = ${i};`);
+  const window = signal<LineWindow>({ from: 0, to: 160 });
+  const sessions = heldSessions(before.length);
+  const highlight = followHighlight("a.ts", () => before.join("\n"), () => before, () => window(), sessions.open);
+  const uncolored = () => bare(highlight.runs(), window(), before.length);
+  await waitFor(() => highlight.runs().length > 0);
+  sessions.hold();
+  window.set({ from: 1_000, to: 1_160 });
+  window.set({ from: 2_000, to: 2_160 });
+  // Within the margin of the one asked last: nothing more is asked.
+  window.set({ from: 2_010, to: 2_170 });
+  expect(sessions.pending()).toBe(2);
+  sessions.releaseOne(1);
+  await elapse(0);
+  expect(uncolored()).toEqual([]);
+  // The older window's answer comes last.
+  sessions.release();
+  await elapse(0);
+  expect(uncolored()).toEqual([]);
 });

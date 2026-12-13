@@ -82,9 +82,10 @@ export function followHighlight(
   const needed = (parsed: number) => parsedLines(untracked(window), untracked(lines).length - parsed);
   /**
    * The runs of a parse of `parsed` lines for the window, their styles the
-   * table's (`table` gives each of the parse's). A slice is for the text it
-   * was asked for: one the text changed under is asked again, and `null` is
-   * given once it is not `wanted`. The colors shown stay meanwhile.
+   * table's (`table` gives each of the parse's). A slice is for the text and
+   * the window it was asked for: one the text changed under, or the window
+   * moved out of, is asked again, and `null` is given once it is not `wanted`.
+   * The colors shown stay meanwhile.
    */
   const slice = async (
     session: HighlightSession,
@@ -99,7 +100,7 @@ export function followHighlight(
       asked = { session, range };
       const part = await session.slice(range.from, range.to);
       if (!wanted()) break;
-      if (untracked(lines) === text) {
+      if (untracked(lines) === text && covers(range, needed(parsed))) {
         asked = { session, range };
         return part.runs.map((run) => ({ line: run.line, start: run.start, end: run.end, style: table[run.style] }));
       }
