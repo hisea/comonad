@@ -152,7 +152,7 @@ test("another base in the Changes panel moves the marks", async () => {
   await marked(app, 0, "1 line modified · against HEAD");
   await app.press("id:toggle-changes");
   await app.press("id:base-toggle");
-  await app.press("id:base:branch:main");
+  await app.press("id:base:main");
   await marked(app, 0, "2 lines modified · against main");
   await removeCopy(dir);
 });
