@@ -6,6 +6,25 @@
 
 import type { HighlightRun } from "./highlight";
 
+/**
+ * `next` with `previous`'s object for every run that is where it was, in the
+ * style it had; `previous` itself when that is all of them. Both are in line
+ * and column order.
+ */
+export function keepRuns(previous: readonly HighlightRun[], next: readonly HighlightRun[]): readonly HighlightRun[] {
+  if (previous === next) return next;
+  let at = 0;
+  let kept = 0;
+  const out = next.map((run) => {
+    let old = previous[at];
+    while (old && (old.line < run.line || (old.line === run.line && old.start < run.start))) old = previous[++at];
+    if (!old || old.line !== run.line || old.start !== run.start || old.end !== run.end || old.style !== run.style) return run;
+    kept++;
+    return old;
+  });
+  return kept === next.length && kept === previous.length ? previous : out;
+}
+
 /** How many characters `a` and `b` start with in common. */
 function commonPrefix(a: string, b: string): number {
   const most = Math.min(a.length, b.length);

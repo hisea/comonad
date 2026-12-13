@@ -1,7 +1,14 @@
-// What the editor is handed to draw. It takes its decorations as one list, and
-// setting it draws every row's again. But the editor also carries the ones it
-// has through each edit, so a new list is handed over only when it differs
-// from what that leaves: typing inside a line sends nothing.
+// What the editor is handed to draw. It takes its decorations as one list,
+// and carries those it has through each edit, so a new list is handed over only
+// when it differs from what that leaves: typing inside a line sends nothing.
+//
+// A row of the editor is drawn again when the places in the list of the
+// decorations over it change, and not when what is at a place does
+// (docs/nsh-issues/editor-decorations.md). So a place in the list keeps one
+// look for good: a decoration that goes leaves its place empty, a new one takes
+// an empty place of its own look or a new one at the end. The rows whose
+// decorations did not change then keep theirs where they were, and a new color
+// is always at a new place.
 
 import { effect, signal, untracked } from "nsh";
 import type { EditorDecoration } from "nsh/base";
@@ -95,81 +102,180 @@ function move(at: Position, { start, oldEnd, newEnd }: Change, bias: Bias): Posi
   return at;
 }
 
-/** Deep equality of the plain values decorations are made of. */
-function equal(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const x = a as Record<string, unknown>;
-  const y = b as Record<string, unknown>;
-  const keys = Object.keys(x);
-  return keys.length === Object.keys(y).length && keys.every((key) => equal(x[key], y[key]));
-}
-
 /** Text colors only: nothing shows of one that covers no text. */
 const textOnly = (d: EditorDecoration) => !d.gutter && !d.lineClass && !d.overviewRuler && !d.class;
 
+const looks = new WeakMap<object, string>();
+
+/** All of a decoration but where it is. */
+function lookOf(decoration: EditorDecoration): string {
+  // The token colors, the most of them, share a style object for each look.
+  const { range: _, ...rest } = decoration;
+  const shared = Object.keys(rest).length === 1 && rest.style ? rest.style : decoration;
+  let look = looks.get(shared);
+  if (look === undefined) {
+    look = JSON.stringify(rest);
+    looks.set(shared, look);
+  }
+  return look;
+}
+
+/** What an empty place holds: it covers no text and draws nothing. */
+const EMPTY: EditorDecoration = { range: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } } };
+
+type Range = EditorDecoration["range"];
+
 /**
- * Whether an editor holding `held`, whose text then became `after` from
- * `before`, now holds what `next` would give it. `false` when in doubt.
+ * Where `range` of an editor's decoration is after its text became another by
+ * one of `ways`; `null` when that cannot be told.
  */
-export function editorHolds(
-  held: readonly EditorDecoration[],
-  before: readonly string[],
-  after: readonly string[],
-  next: readonly EditorDecoration[],
-): boolean {
-  const ways = before === after ? [] : changes(before, after);
-  if (ways.length === 0) return held.length === next.length && held.every((d, i) => equal(d, next[i]));
+function carry(range: Range, ways: readonly Change[]): Range | null {
+  let found: Range | null = null;
   for (const change of ways) {
     const { start, oldEnd, newEnd } = change;
-    // Text replaced by other text may have been several edits: what a mark
-    // with an end in there became is not known.
-    const replaced = compare(start, oldEnd) < 0 && compare(start, newEnd) < 0;
-    const unmoved = oldEnd.line === newEnd.line;
-    let j = 0;
-    for (const decoration of held) {
-      const { range } = decoration;
-      let from = range.start;
-      let to = range.end;
-      // Most are on lines the edit is not on.
-      if (to.line >= start.line && !(unmoved && from.line > oldEnd.line)) {
-        if (replaced) {
-          for (const at of [from, to]) if (compare(at, start) >= 0 && compare(at, oldEnd) <= 0) return false;
-        }
-        from = move(range.start, change, "right");
-        to = move(range.end, change, "left");
-        if (compare(to, from) < 0) from = to = move(range.start, change, "left");
-        if (same(from, to) && textOnly(decoration)) continue;
+    let { start: from, end: to } = range;
+    // Most are on lines the edit is not on.
+    if (to.line >= start.line && !(oldEnd.line === newEnd.line && from.line > oldEnd.line)) {
+      // Text replaced by other text may have been several edits: what a mark
+      // with an end in there became is not known.
+      if (compare(start, oldEnd) < 0 && compare(start, newEnd) < 0) {
+        for (const at of [from, to]) if (compare(at, start) >= 0 && compare(at, oldEnd) <= 0) return null;
       }
-      const wanted = next[j++];
-      if (!wanted) return false;
-      if (from === range.start && to === range.end) {
-        if (!equal(decoration, wanted)) return false;
-      } else if (!equal({ ...decoration, range: { start: from, end: to } }, wanted)) return false;
+      from = move(range.start, change, "right");
+      to = move(range.end, change, "left");
+      if (compare(to, from) < 0) from = to = move(range.start, change, "left");
     }
-    if (j !== next.length) return false;
+    const moved = from === range.start && to === range.end ? range : { start: from, end: to };
+    if (found && !(same(found.start, moved.start) && same(found.end, moved.end))) return null;
+    found = moved;
   }
-  return true;
+  return found ?? range;
+}
+
+/** The decorations an editor has, by their places in the list it was given. */
+export class EditorPlaces {
+  private list: EditorDecoration[] = [];
+  /** Where the editor has each place's decoration now; `null`: the place is empty. */
+  private ranges: (Range | null)[] = [];
+  /** Each place's one look. */
+  private looks: string[] = [];
+  /** The place of each decoration of the last list asked for. */
+  private order: number[] = [];
+
+  /**
+   * The list to hand an editor so that it has `next`, after its text's lines
+   * became `after` from `before`; `null` when it has them already.
+   */
+  update(next: readonly EditorDecoration[], before: readonly string[], after: readonly string[]): EditorDecoration[] | null {
+    const ways = before === after ? [] : changes(before, after);
+    let unknown = false;
+    let filled = 0;
+    for (let at = 0; at < this.ranges.length; at++) {
+      let range = this.ranges[at];
+      if (range && ways.length > 0) {
+        range = carry(range, ways);
+        if (!range) unknown = true;
+        // A color over no text shows nothing: its place is as good as empty.
+        else if (same(range.start, range.end) && textOnly(this.list[at])) range = null;
+        this.ranges[at] = range;
+      }
+      if (range) filled++;
+    }
+    const holds = (decoration: EditorDecoration, at: number) => {
+      const range = this.ranges[at];
+      return (
+        !!range &&
+        same(range.start, decoration.range.start) &&
+        same(range.end, decoration.range.end) &&
+        lookOf(decoration) === this.looks[at]
+      );
+    };
+    // Typing: the same decorations, each where the editor has it.
+    if (!unknown && next.length === this.order.length && filled === next.length && next.every((d, i) => holds(d, this.order[i]))) {
+      return null;
+    }
+
+    const key = (look: string, { start, end }: Range) => `${start.line}:${start.column}:${end.line}:${end.column}:${look}`;
+    const held = new Map<string, number[]>();
+    this.ranges.forEach((range, at) => {
+      if (!range) return;
+      const id = key(this.looks[at], range);
+      const places = held.get(id);
+      if (places) places.push(at);
+      else held.set(id, [at]);
+    });
+    const taken = new Set<number>();
+    // Classes over the same text apply in list order, so all but the colors
+    // keep theirs: each takes a place after the one before it.
+    let floor = -1;
+    const order = next.map((decoration) => {
+      const places = held.get(key(lookOf(decoration), decoration.range));
+      let at = places?.[places.length - 1];
+      if (at !== undefined && !textOnly(decoration)) {
+        if (at < floor) at = undefined;
+        else floor = at;
+      }
+      if (at === undefined) return -1;
+      places!.pop();
+      taken.add(at);
+      return at;
+    });
+    let changed = unknown || taken.size !== filled;
+    // The rest take a place of their own look: an empty one, or a new one.
+    const free = new Map<string, number[]>();
+    for (let at = this.looks.length - 1; at >= 0; at--) {
+      if (taken.has(at)) continue;
+      const places = free.get(this.looks[at]);
+      if (places) places.push(at);
+      else free.set(this.looks[at], [at]);
+    }
+    floor = -1;
+    for (let i = 0; i < next.length; i++) {
+      const ordered = !textOnly(next[i]);
+      if (order[i] >= 0 && !(ordered && order[i] < floor)) {
+        if (ordered) floor = order[i];
+        continue;
+      }
+      changed = true;
+      const look = lookOf(next[i]);
+      const places = free.get(look);
+      let at = places?.[places.length - 1];
+      if (at !== undefined && !(ordered && at < floor)) places!.pop();
+      else at = this.looks.push(look) - 1;
+      order[i] = at;
+      if (ordered) floor = at;
+    }
+    this.order = order;
+    const list: EditorDecoration[] = new Array(this.looks.length).fill(EMPTY);
+    const ranges: (Range | null)[] = new Array(this.looks.length).fill(null);
+    next.forEach((decoration, i) => {
+      list[order[i]] = decoration;
+      ranges[order[i]] = decoration.range;
+    });
+    this.list = list;
+    this.ranges = ranges;
+    return changed ? list : null;
+  }
 }
 
 /**
  * The list to hand the editor for `next`, its text's lines being `lines`:
- * it changes only when the editor does not hold `next` already.
+ * it changes only when the editor does not have `next` already.
  */
 export function followDecorations(
   next: () => EditorDecoration[],
   lines: () => readonly string[],
 ): () => EditorDecoration[] {
   const sent = signal<EditorDecoration[]>([]);
-  let held: EditorDecoration[] = [];
+  const places = new EditorPlaces();
   let text = untracked(lines);
   effect(() => {
     const list = next();
     const now = lines();
     untracked(() => {
-      if (!editorHolds(held, text, now, list)) sent.set(list);
-      held = list;
+      const give = places.update(list, text, now);
       text = now;
+      if (give) sent.set(give);
     });
   });
   return () => sent();
