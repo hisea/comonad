@@ -1,4 +1,5 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
+import { test } from "../testing/testing";
 import { folderDetail, shortenHome, touchFolder } from "./recentFolders";
 
 test("the newest folder is first, listed once, and four are kept", () => {

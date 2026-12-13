@@ -1575,6 +1575,8 @@ mod tests {
 
     #[test]
     fn forgetting_a_repository_runs_no_git() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
         let path = std::env::temp_dir().join(format!("comonad-forget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         let _ = std::fs::remove_dir_all(format!("{}-agent", path.display()));
@@ -1613,6 +1615,8 @@ mod tests {
 
     #[test]
     fn a_repository_without_branches_is_read_once_and_kept() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
         let path = std::env::temp_dir().join(format!("comonad-unborn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
@@ -1657,6 +1661,8 @@ mod tests {
 
     #[test]
     fn the_primary_checkout_is_named_though_a_worktree_sorts_before_it() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
         let base = std::env::temp_dir().join(format!("comonad-primary-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let main = base.join("z-main");
