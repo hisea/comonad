@@ -364,10 +364,6 @@ test("rendered: a later match stays below the card as it is gone to and as the z
     await app.waitUntil(paragraph);
     await app.keyboard.press("mod+g");
     await countIs(app, "2 of 2");
-    for (let k = 0; k < 4; k++) {
-      await app.wait(300);
-      console.log("DBG", k, app.layout("text:needle in code")?.y, app.layout("text:line 0")?.y, app.layout("text:line 39")?.y, app.layout("text:line 41")?.y, below());
-    }
     await app.waitUntil(inCode);
     await zoom("mod+plus");
     await app.waitUntil(inCode);
