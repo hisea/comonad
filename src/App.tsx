@@ -2456,6 +2456,8 @@ function FolderView(props: {
             root={branchRoot()}
             files={activeFiles()}
             recent={recentFiles()}
+            changes={activeChangeList}
+            openedAt={(file) => memory.openedAt(file)}
             windowId={props.windowId}
             onOpen={(file, line) => {
               closePalette();
