@@ -6,6 +6,7 @@
 import { computed, signal, Text, token, View, type JSX } from "nsh";
 import { TextView } from "nsh/base";
 import type {
+  TextViewBlock,
   TextViewClasses,
   TextViewCodeBlock,
   TextViewCustomNode,
@@ -29,6 +30,7 @@ import {
   stripObsidian,
   type CalloutKind,
 } from "./obsidian";
+import { BOXED_TABLE, boxTables, TableScroll, tableStyles } from "./TableScroll";
 import type { VaultState } from "./vault";
 /** What the app gives an Obsidian custom node: where links go and how a body is drawn. */
 export interface ObsidianUi {
@@ -97,7 +99,7 @@ export function ObsidianBody(props: { doc: TextViewDocument; ui: ObsidianUi; tes
   return (
     <TextView
       testID={props.testID}
-      document={props.doc}
+      document={boxTables(props.doc)}
       renderCustom={(node) => obsidianCustom(props.ui, node)}
       renderCodeBlock={props.ui.renderCodeBlock}
       classes={props.ui.classes}
@@ -111,6 +113,8 @@ export function ObsidianBody(props: { doc: TextViewDocument; ui: ObsidianUi; tes
 /** One custom node of an Obsidian document. */
 export function obsidianCustom(ui: ObsidianUi, node: TextViewCustomNode): JSX.Element {
   switch (node.name) {
+    case BOXED_TABLE:
+      return <NestedTable node={node} ui={ui} />;
     case CALLOUT:
       return <Callout node={node} ui={ui} />;
     case NOTE_EMBED:
@@ -122,6 +126,25 @@ export function obsidianCustom(ui: ObsidianUi, node: TextViewCustomNode): JSX.El
       if (node.children) return <ObsidianBody doc={{ blocks: node.children }} ui={ui} />;
       return <Text>{node.text ?? ""}</Text>;
   }
+}
+
+/** A table nested in another block, with columns sized for it and a scroll of its own. */
+function NestedTable(props: { node: TextViewCustomNode; ui: ObsidianUi }) {
+  const doc = (): TextViewDocument => ({ blocks: [props.node.data as TextViewBlock] });
+  return (
+    <TableScroll testID="md-nested-table-scroll">
+      <TextView
+        testID="md-nested-table"
+        document={doc()}
+        renderCustom={(node) => obsidianCustom(props.ui, node)}
+        classes={props.ui.classes}
+        styles={tableStyles(doc(), props.ui.styles, true)}
+        tableScrollbar={false}
+        onLinkPress={(e) => props.ui.onLinkPress(e.url)}
+        onImagePress={(e) => props.ui.onImagePress(e.image)}
+      />
+    </TableScroll>
+  );
 }
 
 /** A callout: a quiet framed box, its kind's color on its side and name. */

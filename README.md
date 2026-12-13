@@ -14,13 +14,14 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 
 ## What it does
 
-- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Outline, Backlinks or Annotations, one at a time, chosen by the toolbar; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
+- **Browse**: file tree with file-type icons and change colors, instant code viewing with syntax highlighting and search. The file tree, a single right sidebar and the text are the whole window; a focus mode (`cmd+k z`) hides them for reading. The sidebar shows Changes, Search, Links, Annotations or Outline, one at a time: the toolbar chooses the first four, and the file header or the palette opens the outline on its own. The one 40 px toolbar row is also the title bar. Changes are grouped by folder with their added and removed line counts; the tree and the sidebar resize by dragging their edges (180–480 and 220–560 px).
+- **Start a window with no folder**: open a folder or an Obsidian vault, one of the four folders opened last (`cmd+1` to `cmd+4`; kept in the app's data directory, never in a folder), or drop one on the window.
 - **Move between files**: fuzzy Quick Open (`cmd+P`), a recent-files switcher and back/forward through where you have been. There are no tabs: each file keeps its place, view mode, find query, unsaved edits and undo history while the folder is open.
 - **Move between worktrees and branches**: the toolbar's location pill shows the current branch and the folder's name, with the full path, worktree and commit in its tooltip; the picker (`cmd+shift+B`) switches worktrees in place or opens one in a new window, and browses any branch read-only from git objects, with no checkout and nothing changed on disk. A separate, confirmed checkout command does a real `git checkout`.
-- **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode.
+- **Read Markdown**: a rendered preview for agent-generated plans, specs and reports, its source, or both side by side (`cmd+shift+V`, and `cmd+K V` for the split): the preview follows a keystroke within 150 ms, and the two panes scroll together. Find, headings and annotations work in every mode. Code and tables wider than the column scroll inside their own box; a code block can wrap its lines instead and be copied.
 - **Read Obsidian vaults**: wikilinks, embeds, callouts, properties, tags and Obsidian's inline
   syntax render in the Markdown view, and links resolve across the vault. Notes are editable: on save
-  the vault's name and link index follows (not on every keystroke), and the Backlinks panel shows the
+  the vault's name and link index follows (not on every keystroke), and the Links view shows the note's outline, the
   notes that link to the open note, with each link's line, and on request the notes that mention its
   name or aliases as plain text. Renaming a note offers to update the vault's links to it, with the
   count first. Typing `[[` completes notes by name and alias, recent first, `#` after `[[Note` its
@@ -33,7 +34,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
   moves between cells. Every one is an unsaved edit, as typing is; the disk is still the source of
   truth and saving is by hand.
 - **Read code by its structure**: an Outline panel, Go to Symbol in the file and in the folder, Go to Definition and Find References by name, syntax-aware selection, folding and a sticky header, from tree-sitter grammars. No language server is run: see [Code structure](#code-structure).
-- **Review changes**: see what changed since the last commit, file by file.
+- **Review changes**: see what changed since the last commit, file by file. While reading a file, the gutter and the overview ruler mark the lines that differ from the Changes panel's base, unsaved edits included: a bar beside added and modified lines, a short line where lines were deleted. A mark's tooltip says what changed; a press opens the diff at that change, and Back returns to the line. An untracked file and one that cannot be diffed have no marks.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
@@ -56,7 +57,7 @@ Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` ho
 opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
 reading, disk sync and editing, `src/code/` the code view and find, `src/editor/` the editor's
 commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part, `src/vim/` Vim mode (with its search, substitute and sort in `ext/comonad-native/src/vim.rs`),
-`src/structure/` the outline, symbol palettes, navigation and sticky header, `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
+`src/structure/` the outline, symbol palettes, navigation and sticky header, `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Links view, `src/diff/`
 changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
 `src/search/` Quick Open, the fuzzy matcher and search. The file icon set's table is
 `src/files/comonadIconData.ts`, its SVG sources are in `src/files/comonad-icons/` (written by
@@ -189,7 +190,7 @@ PHP, Lua, JSON, YAML, TOML, Markdown, HTML, CSS and shell scripts have grammars;
 detected as the highlighter detects it. A file of another language, or over 4 MiB, has no
 structure features.
 
-- **Outline**: a sidebar view (toolbar, or "Show Outline" in the palette) of the file's symbols as
+- **Outline**: in the Links view, or on its own ("Show Outline" in the palette, or the file header's list button) of the file's symbols as
   a tree, or of a Markdown file's headings. It follows the caret and has a filter; a press goes
   there.
 - **Go to Symbol in File** (`cmd+shift+O` / `ctrl+shift+O`) and **in Folder** (`cmd+T` /

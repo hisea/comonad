@@ -95,7 +95,7 @@ export async function revBlob(git: Git, rev: string, relative: string): Promise<
 }
 
 /** The commit `base` names now, or why it names none. */
-async function baseRev(git: Git, base: Base): Promise<{ rev: string } | { message: string }> {
+export async function baseRev(git: Git, base: Base): Promise<{ rev: string } | { message: string }> {
   if (base.kind === "head") return { rev: "HEAD" };
   const c = await baseCommit(git, base);
   return "hash" in c ? { rev: c.hash } : c;
@@ -162,6 +162,8 @@ export function followFileDiff(
   base: Base,
   pollMs = BASE_POLL_MS,
   newRev?: string,
+  /** The file's unsaved text, shown as the new side in place of the disk's while there is one. */
+  unsaved?: () => string | null,
 ): FileDiff {
   const oldSide = signal<Side | null>(null);
   const revSide = signal<Side | null>(null);
@@ -229,7 +231,10 @@ export function followFileDiff(
     clearTimeout(timer);
   });
 
-  const content = computed(() => diffContent(oldSide(), newSide()));
+  const content = computed(() => {
+    const edited = unsaved?.() ?? null;
+    return diffContent(oldSide(), edited === null ? newSide() : textSide(edited));
+  });
   return { content };
 }
 

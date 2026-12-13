@@ -151,10 +151,16 @@ export function DiffPane(props: {
   newRev?: string | null;
   /** The branch the new side is read from, for the image comparison's heading. */
   newLabel?: string | null;
+  /** What each side of the side by side view is, over its column. */
+  headings: { old: string; new: string };
   notes: FolderAnnotations;
   file: { index: number; count: number };
   onOpenAt: (line: number) => void;
   onFile: (step: 1 | -1) => void;
+  /** Open at the change nearest this line of the base (from 0): a gutter mark was pressed. */
+  at?: number | null;
+  /** The file's unsaved text, diffed in place of the disk's while there is one. */
+  unsaved?: () => string | null;
 }) {
   // An image is not a text diff: its two versions are shown as pictures.
   if (isImage(props.change.path)) {
@@ -164,7 +170,15 @@ export function DiffPane(props: {
   // its hover bar would move the editor's offset. Other views keep the themed one.
   const hovering = signal(false);
   effect(() => (hovering() ? suppressCustomVerticalScrollbar() : undefined));
-  const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
+  const source = followFileDiff(
+    props.git,
+    props.folder,
+    props.change,
+    props.base,
+    undefined,
+    props.newRev ?? undefined,
+    () => props.unsaved?.() ?? null,
+  );
   const bind = (list: Parameters<typeof bindCommands>[0]) => bindCommands(list, props.scope ?? "main");
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
@@ -189,9 +203,17 @@ export function DiffPane(props: {
     const m = hunkMap();
     return m && m.oldText === t.oldText && m.newText === t.newText ? m.hunks : null;
   };
+  let asked = props.at ?? null;
   const readHunks = (t: Texts) => {
     void diff?.hunks().then((h) => {
-      if (shown() === t) setHunks(h, t);
+      if (shown() !== t) return;
+      setHunks(h, t);
+      if (asked === null) return;
+      const i = nearestHunk(h, { oldStart: asked } as DiffHunk, true);
+      asked = null;
+      if (i === null) return;
+      diff?.goToHunk(i);
+      current.set(i);
     });
   };
   let refresh = 0;
@@ -668,20 +690,30 @@ export function DiffPane(props: {
       onMouseMove={() => hovering.set(true)}
       onMouseLeave={() => hovering.set(false)}
     >
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-        <Text class={`text-(length:--text-xs) leading-[1.3333] font-medium ${mark().class}`}>{mark().letter}</Text>
+      <View class="h-9 flex-row items-center gap-1 border-b border-border pl-5 pr-2">
         <View class="flex-1 flex-row items-center gap-2" selectable>
-          <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+          <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground" style={{ flexShrink: 1, textOverflow: "ellipsis-middle" }}>
             {props.change.from !== undefined ? `${props.change.from} → ${props.change.path}` : props.change.path}
           </Text>
+          <Text class={`flex-none text-(length:--text-xs) leading-[1.3333] font-semibold ${mark().class}`}>{mark().letter}</Text>
           <If when={stats()}>
             {(s) => (
-              <Text testID="diff-stats" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                {`+${s().added} −${s().deleted}`}
+              <Text testID="diff-stats" class="flex-none font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                <Text class="font-mono text-(length:--text-xs) leading-[1.3333] text-change-added">{`+${s().added}`}</Text>
+                {" "}
+                <Text class="font-mono text-(length:--text-xs) leading-[1.3333] text-change-deleted">{`−${s().deleted}`}</Text>
               </Text>
             )}
           </If>
         </View>
+        <If when={!rendered()}>
+          <Text testID="change-position" class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+            {changeLabel()}
+          </Text>
+          <ToolButton testID="change-previous" label="Previous change" icon="chevron-up" onPress={() => void step(-1)} />
+          <ToolButton testID="change-next" label="Next change" icon="chevron-down" onPress={() => void step(1)} />
+        </If>
+        <View class="mx-1 h-4 w-px bg-border" />
         <ToolButton testID="file-previous" label="Previous file" icon="chevron-left" disabled={props.file.index <= 0} onPress={() => props.onFile(-1)} />
         <Text testID="file-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {`${props.file.index + 1} / ${props.file.count}`}
@@ -693,16 +725,6 @@ export function DiffPane(props: {
           disabled={props.file.index >= props.file.count - 1}
           onPress={() => props.onFile(1)}
         />
-      </View>
-      <View class="flex-row items-center gap-2 border-b border-border px-3 py-1">
-        <If when={!rendered()}>
-          <ToolButton testID="change-previous" label="Previous change" icon="arrow-up" onPress={() => void step(-1)} />
-          <ToolButton testID="change-next" label="Next change" icon="arrow-down" onPress={() => void step(1)} />
-          <Text testID="change-position" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {changeLabel()}
-          </Text>
-        </If>
-        <View class="flex-1" />
         <If when={isMarkdown}>
           <ToolButton
             testID="diff-rendered"
@@ -716,13 +738,23 @@ export function DiffPane(props: {
           />
         </If>
         <If when={!rendered()}>
-          <ToolButton
-            testID="diff-layout"
-            label={layout() === "unified" ? "Show side by side" : "Show unified"}
-            icon="columns-2"
-            on={layout() === "split"}
-            onPress={() => layout.update((l) => (l === "unified" ? "split" : "unified"))}
-          />
+          {/* One segmented control: the layout not shown is the `diff-layout` switch. */}
+          <View class="flex-row gap-0.5 rounded-[7px] bg-muted p-0.5">
+            <If
+              when={layout() === "unified"}
+              else={
+                <View class="flex-row gap-0.5">
+                  <IconButton testID="diff-layout" name="file-text" label="Show unified" segment onPress={() => layout.set("unified")} />
+                  <IconButton testID="diff-split-shown" name="columns-2" label="Side by side" segment pressed onPress={() => {}} />
+                </View>
+              }
+            >
+              <View class="flex-row gap-0.5">
+                <IconButton testID="diff-unified-shown" name="file-text" label="Unified" segment pressed onPress={() => {}} />
+                <IconButton testID="diff-layout" name="columns-2" label="Show side by side" segment onPress={() => layout.set("split")} />
+              </View>
+            </If>
+          </View>
         </If>
         <If when={canOpen}>
           <ToolButton testID="diff-open" label="Open in the code view at this line" icon="external-link" onPress={() => void openAt()} />
@@ -778,6 +810,16 @@ export function DiffPane(props: {
                         {`Byte order mark ${bom()}`}
                       </Text>
                     )}
+                  </If>
+                  <If when={layout() === "split" && !rendered()}>
+                    <View class="flex-row border-b border-border">
+                      <Text testID="diff-heading-old" class="line-clamp-1 flex-1 border-r border-border px-5 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                        {props.headings.old}
+                      </Text>
+                      <Text testID="diff-heading-new" class="line-clamp-1 flex-1 px-5 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                        {props.headings.new}
+                      </Text>
+                    </View>
                   </If>
                   {/* Hidden, not unmounted, while Markdown is rendered: the view keeps its place. */}
                   <View class={rendered() ? "hidden" : "flex-1"}>

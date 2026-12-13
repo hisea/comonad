@@ -2,9 +2,9 @@
   "cssVars": {
     "theme": {
       "text-xs": "12px",
-      "text-sm": "14px",
-      "text-base": "16px",
-      "text-lg": "18px",
+      "text-sm": "13px",
+      "text-base": "13px",
+      "text-lg": "14px",
       "text-h1": "30px",
       "text-h2": "24px",
       "text-h3": "20px",
@@ -20,6 +20,9 @@
       "diff-removed": "#ef44441f",
       "diff-added-strong": "#22c55e3d",
       "diff-removed-strong": "#ef44443d",
+      "mark-added": "#5ba377",
+      "mark-modified": "#c2903f",
+      "mark-removed": "#cf6f69",
       "change-added": "#1d7a4b",
       "change-untracked": "#1d7a4b",
       "change-modified": "#a65c00",

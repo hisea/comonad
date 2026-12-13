@@ -56,13 +56,13 @@ test("the editor's font follows the steps, the level is shown, and reset returns
   const app = await openApp(FIXTURE);
   await openZeta(app);
   closeTo(app.spanStyle(ZETA_LINE).fontSize, 13);
-  closeTo(app.spanStyle(ZETA_LINE).lineHeight ?? 0, 20);
+  closeTo(app.spanStyle(ZETA_LINE).lineHeight ?? 0, 22);
 
   await app.keyboard.press("mod+plus");
   await app.waitFor("text:110%");
   await app.waitUntil(() => app.spanStyle(ZETA_LINE).fontSize > 13);
   closeTo(app.spanStyle(ZETA_LINE).fontSize, 14.3);
-  closeTo(app.spanStyle(ZETA_LINE).lineHeight ?? 0, 22);
+  closeTo(app.spanStyle(ZETA_LINE).lineHeight ?? 0, 24);
   await app.waitUntil(() => app.storage().zoom === "1.1");
 
   // Command++ is the same key with Shift.
@@ -104,7 +104,7 @@ test("the saved level opens in another folder and at a larger size", async () =>
   await second.waitFor("id:code-editor");
   await second.waitUntil(() => second.spanStyle("text:# Guide").fontSize > 0);
   closeTo(second.spanStyle("text:# Guide").fontSize, 16.3);
-  closeTo(second.spanStyle("text:# Guide").lineHeight ?? 0, 25);
+  closeTo(second.spanStyle("text:# Guide").lineHeight ?? 0, 28);
 });
 
 test("rendered Markdown follows the level, its prose and its line heights too", async () => {
@@ -161,8 +161,8 @@ test("the editor keeps the same line at the top when zooming", async () => {
     const app = await openApp(dir);
     await app.press("text:long.txt");
     await app.waitFor("id:code-editor");
-    await app.scroll("id:code-editor", 2000);
-    // About line 100 is at the top at 20 points a row.
+    await app.scroll("id:code-editor", 2200);
+    // About line 100 is at the top at 22 points a row.
     await app.waitFor("text:line 100");
     await app.wait(100);
     const editor = app.layout("id:code-editor")!;

@@ -3,13 +3,32 @@
 // usable, and nothing on disk changes.
 
 import { Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { Icon } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
+
+/** A quiet text action of the banner. */
+function BannerLink(props: { testID: string; label: string; shortcutLabel?: string; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      tooltip={props.shortcutLabel ? `${props.label} (${props.shortcutLabel})` : props.label}
+      onPress={props.onPress}
+      class="rounded-sm px-1.5 py-0.5 hover:bg-accent"
+    >
+      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-primary">{props.label}</Text>
+    </Button>
+  );
+}
 
 /** The branch view's banner. */
 export function BranchBanner(props: {
   branch: string;
-  /** How many commits the branch is ahead of the base it is compared with. */
-  ahead: number | null;
+  /** The commit the branch is read from. */
+  sha: string;
+  /** What the working tree has checked out, to go back to. */
+  back: string;
   base: string;
   /** How many commits arrived since the view opened. */
   movedBy: number;
@@ -19,49 +38,23 @@ export function BranchBanner(props: {
   onRefresh: () => void;
 }) {
   return (
-    <View testID="branch-banner" class="flex-row flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-1.5">
-      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-        {"Browsing a branch from git: nothing on disk changes."}
+    <View testID="branch-banner" class="flex-row flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-1">
+      <Icon name="eye" size={14} class="flex-none" />
+      <Text testID="branch-note" class="text-(length:--text-xs) leading-[1.3333] text-foreground">
+        {"Browsing "}
+        <Text class="text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{props.branch}</Text>
+        {` from git at ${props.sha.slice(0, 7)}. Nothing on disk changes.`}
       </Text>
-      <If when={props.ahead !== null}>
-        <Text testID="branch-ahead" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {`${props.ahead} ${props.ahead === 1 ? "commit" : "commits"} ahead of ${props.base}.`}
-        </Text>
-      </If>
       <If when={props.movedBy > 0}>
         <Text testID="branch-moved" class="text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300">
           {`${props.movedBy} new ${props.movedBy === 1 ? "commit" : "commits"} since you opened it.`}
         </Text>
-        <IconButton
-          testID="branch-refresh"
-          name="refresh-cw"
-          label="Refresh the branch"
-          onPress={props.onRefresh}
-        />
+        <IconButton testID="branch-refresh" name="refresh-cw" label="Refresh the branch" onPress={props.onRefresh} small />
       </If>
       <View class="flex-1" />
-      <IconButton
-        testID="branch-compare"
-        name="git-compare"
-        label={`Compare with ${props.base}`}
-        onPress={props.onCompare}
-      />
-      <IconButton
-        testID="branch-checkout"
-        name="git-branch"
-        label="Checkout"
-        tooltip="Checkout…"
-        onPress={props.onCheckout}
-      />
-      <IconButton
-        testID="branch-back"
-        name="arrow-left"
-        label="Back to working tree"
-        shortcutLabel="Esc"
-        tone="accent"
-        class="bg-accent"
-        onPress={props.onBack}
-      />
+      <IconButton testID="branch-compare" name="git-compare" label={`Compare with ${props.base}`} onPress={props.onCompare} small />
+      <BannerLink testID="branch-checkout" label="Check out…" onPress={props.onCheckout} />
+      <BannerLink testID="branch-back" label={`Back to ${props.back}`} shortcutLabel="Esc" onPress={props.onBack} />
     </View>
   );
 }

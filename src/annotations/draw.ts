@@ -66,12 +66,14 @@ export function textRows(text: string, perRow = 100): number {
 }
 
 const ROW = 18;
+/** A line of a card's body: 13 pt text at 1.5. */
+const BODY_ROW = 20;
 /** The block heights, in points. */
 export const HEIGHTS = {
   /** A comment, a deletion or a chip insertion: a header row and the text. */
-  card: (text: string) => 44 + (text ? ROW * textRows(text) : 0),
+  card: (text: string) => 50 + (text ? BODY_ROW * textRows(text, 92) : 0),
   /** An insertion drawn as lines: a header row and the lines. */
-  lines: (text: string) => 44 + ROW * text.split("\n").length,
+  lines: (text: string) => 50 + BODY_ROW * text.split("\n").length,
   /** The agent's reply under a handled annotation. */
   reply: (reply: string) => 8 + ROW * textRows(reply),
   form: 152,

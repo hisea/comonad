@@ -50,6 +50,16 @@ import icon46 from "./icons/settings.svg?url";
 import icon47 from "./icons/sun-moon.svg?url";
 import icon48 from "./icons/keyboard.svg?url";
 import icon49 from "./icons/info.svg?url";
+import icon50 from "./icons/book.svg?url";
+import icon51 from "./icons/link.svg?url";
+import icon52 from "./icons/folder.svg?url";
+import icon53 from "./icons/diff.svg?url";
+import icon54 from "./icons/chevron-up.svg?url";
+import icon55 from "./icons/chevrons-up-down.svg?url";
+import icon56 from "./icons/file-text.svg?url";
+import icon57 from "./icons/whole-word.svg?url";
+import icon58 from "./icons/regex.svg?url";
+import icon59 from "./icons/wrap-text.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -103,6 +113,16 @@ export const iconUrls: Record<IconName, string> = {
   "sun-moon": icon47,
   "keyboard": icon48,
   "info": icon49,
+  "book": icon50,
+  "link": icon51,
+  "folder": icon52,
+  "diff": icon53,
+  "chevron-up": icon54,
+  "chevrons-up-down": icon55,
+  "file-text": icon56,
+  "whole-word": icon57,
+  "regex": icon58,
+  "wrap-text": icon59,
 };
 
 export const lucideVersion = "1.90.0";

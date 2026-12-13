@@ -82,6 +82,29 @@ function scriptCode(source: string): string {
 }
 
 /**
+ * The expression that starts at `start`, over as many lines as it takes: up to
+ * a `;`, a bracket it did not open, a `{` that ends its line (a block, not part
+ * of the value) or a line's end that no bracket or operator carries over.
+ */
+function expressionAt(code: string, start: number): string {
+  const operator = /[-+*/<>=!&|?:.]/;
+  let end = start;
+  for (let depth = 0; end < code.length && code[end] !== ";"; end++) {
+    const char = code[end];
+    if (char === "{" && /^[ \t\r]*\n/.test(code.slice(end + 1))) break;
+    if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) {
+      if (depth-- === 0) break;
+    } else if (char === "\n" && depth === 0) {
+      const before = code.slice(start, end).trimEnd().slice(-1);
+      const after = /\S/.exec(code.slice(end))?.[0] ?? "";
+      if (!operator.test(before) && !operator.test(after)) break;
+    }
+  }
+  return code.slice(start, end);
+}
+
+/**
  * The variables of `code` that hold a time or something made from one: from a
  * clock, from a `stopwatch`, a `ms` renamed, or worked out from another such.
  */
@@ -89,12 +112,12 @@ function timeVariables(code: string): Set<string> {
   const names = new Set<string>();
   for (const [, name] of code.matchAll(/\bms:\s*([a-zA-Z_]\w*)\s*[,}]/g)) names.add(name);
   const values = [
-    ...code.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;\n]+)?=(?!>)\s*([^;\n]+)/g),
-    ...code.matchAll(/\b(\w+)\.push\(([^;\n]+)/g),
-  ];
+    ...code.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;\n]+)?=(?!>)\s*/g),
+    ...code.matchAll(/\b(\w+)\.push\(\s*/g),
+  ].map((match) => [match[1], expressionAt(code, match.index + match[0].length)]);
   for (let found = -1; found !== names.size; ) {
     found = names.size;
-    for (const [, name, value] of values) {
+    for (const [name, value] of values) {
       // What `timed` and `bestOf` give holds the time as `ms`, beside the result.
       const clock = CLOCK.test(value) || /^(performance\.now|Date\.now|stopwatch)\(\)/.test(value);
       if (clock || computesWithTime(value, names)) names.add(name);
@@ -269,6 +292,12 @@ test("the check sees a bare sleep, a clock, a timing expect and a new fixed wait
     "expect(budget).not.toBeLessThan(info.parseMs);",
     "expect(limit)\n  .toBeGreaterThan(\n    Math.round(took),\n  );",
     "const spent = performance.now() - from;\nexpect(true).toBe(spent < 100);",
+    // The value the `expect` is given, worked out over several lines.
+    "const fast = took\n  < 100;\nexpect(fast).toBe(true);",
+    "const fast = (\n  took < 100\n);\nexpect(fast).toBe(true);",
+    "const clock = stopwatch();\nconst spent = Math.round(\n  clock(),\n);\nexpect(spent).toEqual(99);",
+    "const slowest = Math.max(\n  ...times,\n);\nexpect(slowest).toEqual(99);",
+    "laps.push(\n  Math.round(took),\n);\nexpect(laps).toEqual([99]);",
   ];
   const timingExpect = (source: string) =>
     problems("src/new.test.ts", source).filter((problem) => problem.endsWith("use expectWithinBudget"));
@@ -280,6 +309,9 @@ test("the check sees a bare sleep, a clock, a timing expect and a new fixed wait
     "const opened = await bestOf(open);\nexpect(opened.result).toEqual(rows);",
     'expect(label).toBe("took 3 ms");',
     "const run = await scroll(app, times);\nexpect(run.steps).toBe(3);",
+    // A value ends where its statement does, and a block is not part of it.
+    "const label = name\nconst wide = took\nexpect(label).toBe(name);",
+    "const check = () => {\n  return took < 100\n};\nexpect(check).toBeDefined();",
   ];
   for (const source of untimed) expect(problems("src/new.test.ts", source)).toEqual([]);
   expect(rustProblems("x.rs", "assert!(\n    took < Duration::from_millis(5),\n);").length).toBe(1);

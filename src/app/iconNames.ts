@@ -51,4 +51,14 @@ export type IconName =
   | "settings"
   | "sun-moon"
   | "keyboard"
-  | "info";
+  | "info"
+  | "book"
+  | "link"
+  | "folder"
+  | "diff"
+  | "chevron-up"
+  | "chevrons-up-down"
+  | "file-text"
+  | "whole-word"
+  | "regex"
+  | "wrap-text";

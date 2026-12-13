@@ -1,4 +1,5 @@
 import { expect } from "nsh/test";
+import { keymap } from "nsh";
 import { themeById } from "../app/theme";
 import { open, test } from "../testing/testing";
 
@@ -80,21 +81,20 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   const app = await openWith(git);
   // The tree is marked with the panel closed.
   await app.waitFor("id:changed:README.md");
-  expect(app.shows("id:toggle-changes-badge")).toBe(true);
-  expect(app.texts()).toContain("4");
+  expect(app.shows("id:toggle-changes-badge >> text:4")).toBe(true);
   expect(app.accessibility("id:changed:README.md")?.label).toBe("Modified");
   expect(app.accessibility("id:changed:Zeta.toml")?.label).toBe("Renamed");
   expect(app.count("id:changed:image.png")).toBe(0);
 
   await app.press("id:toggle-changes");
   await app.waitFor("id:changes-panel");
-  expect(app.shows("id:change-icon:README.md")).toBe(true);
   expect(app.texts()).toContain("4 files");
-  expect(app.texts()).toContain("HEAD (uncommitted)");
-  // In path order, renames with where they came from.
+  expect(app.texts()).toContain("· uncommitted");
+  // Grouped under their folder; a rename says where it came from in its tooltip.
   expect(app.accessibility("id:change:README.md")?.label).toBe("Modified: README.md");
   expect(app.accessibility("id:change:Zeta.toml")?.label).toBe("Renamed: Zeta.toml");
-  expect(app.texts()).toContain("← Old name.toml");
+  expect(app.shows("id:change-group:src")).toBe(true);
+  expect(app.shows("id:change-group:")).toBe(true);
   expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Untracked: src/main.rs");
   expect(app.accessibility("id:change:src/removed.rs")?.label).toBe("Deleted: src/removed.rs");
   // A file pressed shows its diff in place of the code view, a deleted one too; the row is marked as the one shown.
@@ -119,21 +119,33 @@ test("a changed file and its collapsed folder take their kind's colors; the sele
   await app.waitFor("id:changed:README.md");
   expect(app.shows("id:icon:README.md")).toBe(true);
   expect(app.shows("id:icon:src")).toBe(true);
-  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:Zeta.toml")?.color).toBe(PAPER_LIGHT["change-renamed"] + "ff");
-  // The folder holds changed files and is closed: its name still says so.
-  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
+  // Names keep the ink; the letter at the right and a closed folder's dot say what changed.
+  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(PAPER_LIGHT.foreground + "ff");
+  expect(app.shows("id:changed:Zeta.toml")).toBe(true);
+  expect(app.shows("id:folder-changed:src")).toBe(true);
   expect(app.shows("text:main.rs")).toBe(false);
 
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:changed:main.rs");
   expect(app.accessibility("id:changed:main.rs")?.label).toBe("Untracked");
-  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(PAPER_LIGHT["change-untracked"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(PAPER_LIGHT.foreground + "ff");
 
   await app.press("id:file-tree >> text:README.md");
-  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.color === PAPER_LIGHT["accent-foreground"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["accent-foreground"] + "ff");
+  // The selected name keeps the ink too, in medium weight.
+  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.fontWeight === 500);
+});
+
+test("the toolbar's Changes button counts the changed files, on one line and capped at 99+", async () => {
+  const stdout = Array.from({ length: 500 }, (_, i) => `? new-${i}.txt\x00`).join("");
+  const git = fakeGit(FIXTURE, { "rev-parse --show-prefix": { stdout: "\n" }, [STATUS]: { stdout } });
+  const app = await openWith(git);
+  await app.waitFor("id:toggle-changes-badge");
+  expect(app.shows("id:toggle-changes-badge >> text:99+")).toBe(true);
+  expect(app.layout("id:toggle-changes-badge")!.height).toBe(14);
+  expect(app.layout("id:toggle-changes-badge-text")!.height).toBe(10);
+  expect(app.accessibility("id:toggle-changes")?.label).toBe("Changes (500)");
+  await app.hover("id:toggle-changes");
+  await app.waitFor(`text:Changes ${keymap.label("mod+shift+g")} (500)`);
 });
 
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {
@@ -146,12 +158,12 @@ test("follows the disk: the list changes within a second or two, and git runs at
   await app.waitFor("id:change:docs/notes.txt");
   await app.waitFor("id:change:README.md", { state: "gone" });
   expect(app.texts()).toContain("1 file");
-  expect(app.shows("id:toggle-changes-badge")).toBe(true);
-  expect(app.texts()).toContain("1");
+  expect(app.shows("id:toggle-changes-badge >> text:1")).toBe(true);
 
   git.answers[STATUS] = { stdout: "" };
   await app.waitFor("id:no-changes");
   expect(app.texts()).toContain("Changes");
+  expect(app.shows("id:toggle-changes-badge")).toBe(false);
 
   const before = statusCalls(git).length;
   await app.wait(3000);
@@ -181,26 +193,30 @@ test("the base switches to a branch's merge base and to a commit", async () => {
   await app.waitFor("id:change:README.md");
 
   await app.press("id:base-toggle");
+  await app.press("id:base:more");
   await app.waitFor("id:base:branch:main");
   expect(app.shows("id:base:branch:origin")).toBe(false);
   expect(app.texts()).toContain("First commit");
   await app.press("id:base:branch:main");
   await app.waitFor("id:change:docs/notes.txt");
-  expect(app.texts()).toContain("Branch main");
+  expect(app.texts()).toContain("main");
+  expect(app.texts()).toContain("· merge base c0ffee");
   expect(app.shows("id:change:README.md")).toBe(false);
   expect(app.accessibility("id:change:src/main.rs")?.label).toBe("Untracked: src/main.rs");
   expect(app.shows("id:base-chooser")).toBe(false);
 
   await app.press("id:base-toggle");
+  await app.press("id:base:more");
   await app.press("id:base:commit:7898192");
   await app.waitFor("id:change:Zeta.toml");
-  expect(app.texts()).toContain("Commit 7898192");
+  await app.waitFor("text:7898192");
 
   await app.press("id:base-toggle");
+  await app.press("id:base:more");
   await app.type("id:base-rev", "v0.1");
   await app.press("id:base-rev-use");
   await app.waitFor("id:change:gone.rs");
-  expect(app.texts()).toContain("Commit v0.1");
+  await app.waitFor("text:v0.1");
 
   await app.press("id:base-toggle");
   await app.press("id:base:head");
@@ -213,6 +229,7 @@ test("a commit that is not one is reported in the panel", async () => {
   await app.press("id:toggle-changes");
   await app.waitFor("id:no-changes");
   await app.press("id:base-toggle");
+  await app.press("id:base:more");
   await app.type("id:base-rev", "nope");
   await app.keyboard.press("enter");
   await app.waitFor("text:Not a commit: nope");

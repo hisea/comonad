@@ -1,0 +1,245 @@
+// The app's screens on fixtures shaped like the mocks in docs/design/screens/,
+// on the real macOS host, for docs/screenshots/mock-compare/. Build the
+// fixtures, take the shots, then put each beside its mock:
+//
+//     sh scripts/mock-compare/fixtures.sh
+//     nsh test --target macos src/app/MockScreenshots.test.tsx
+//     python3 scripts/mock-compare/compose.py
+//
+// Without the fixtures, and headless, the tests end at once.
+
+import { expect } from "nsh/test";
+import fs from "fs/promises";
+import path from "path";
+import { open, settleForScreenshot, test, WORK } from "../testing/testing";
+
+const FIXTURES = `${WORK}/mock-compare`;
+const SHOTS = "docs/screenshots/mock-compare/app";
+
+const FIRST_LINE = 'import { fuzzyScore } from "./fuzzy";';
+
+type App = Awaited<ReturnType<typeof open>>;
+
+/** The app on a fixture in `theme`, or nothing when there is no host to draw on. */
+async function screen(
+  name: string,
+  folder: string | null,
+  theme: "paper" | "night",
+  run: (app: App, shot: (file: string) => Promise<void>) => Promise<void>,
+): Promise<void> {
+  if (!(await fs.stat(FIXTURES).catch(() => null))) return;
+  const data = path.join(WORK, `mock-shot-${name}-${Date.now()}`);
+  await fs.mkdir(data, { recursive: true });
+  const scheme = theme === "paper" ? "light" : "dark";
+  await fs.writeFile(
+    `${data}/settings.json`,
+    JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: scheme, fileIcons: "comonad" }) + "\n",
+  );
+  if (folder === null) {
+    // The folders Empty.html lists as recent, newest first.
+    const recent = ["main/comonad", "picker/comonad/.operad-worktrees/T-0067-file-open-and-gap", "vault/Research", "recent/operad"];
+    await fs.mkdir(`${data}/annotations`, { recursive: true });
+    await fs.writeFile(`${data}/annotations/recent-folders.json`, JSON.stringify(recent.map((f) => `${FIXTURES}/${f}`)));
+  }
+  let app: App;
+  try {
+    app = await open("../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 800,
+      colorScheme: scheme,
+      host: { params: { folder: folder === null ? null : `${FIXTURES}/${folder}`, storeDir: `${data}/annotations` } },
+    });
+    await app.screenshot();
+  } catch {
+    // Headless: nothing can be drawn, and there is no host to open on.
+    return;
+  }
+  try {
+    await run(app, async (file) => {
+      await settleForScreenshot(app);
+      await app.screenshot(`${SHOTS}/${file}.png`);
+    });
+  } finally {
+    app.dispose();
+  }
+}
+
+async function openFile(app: App, file: string): Promise<void> {
+  await app.waitFor("id:file-tree");
+  await app.keyboard.press("mod+p");
+  await app.waitFor("id:quick-input");
+  await app.type("id:quick-input", path.basename(file));
+  await app.waitFor(`id:quick:${file}`);
+  await app.press(`id:quick:${file}`);
+}
+
+/** Comments on line `line` (1-based) of the open file, whose first line reads `first`. */
+async function comment(app: App, first: string, line: number, text: string): Promise<void> {
+  await app.press(`text:${first}`);
+  await app.keyboard.press("mod+up");
+  for (let i = 1; i < line; i++) await app.keyboard.press("down");
+  await app.keyboard.press("home");
+  await app.keyboard.press("shift+end");
+  await app.keyboard.press("mod+alt+m");
+  await app.type("id:annotation-input", text);
+  await app.press("id:annotation-save");
+  await app.waitFor("id:annotation-form", { state: "gone" });
+}
+
+async function expand(app: App, ...folders: string[]): Promise<void> {
+  for (const folder of folders) await app.press(`id:tree-row:${folder}`);
+}
+
+test("Main: reading code with the tree and an annotation", async () => {
+  await screen("main", "main/comonad", "paper", async (app, shot) => {
+    await openFile(app, "src/search/pathRank.ts");
+    await app.waitFor("id:code-editor");
+    await comment(
+      app,
+      FIRST_LINE,
+      7,
+      "This walks 100k paths on every keystroke. Could the previous query's survivors be reused when the new query only extends it?",
+    );
+    await shot("Main");
+  });
+}, 180_000);
+
+test("NightCode: a worktree's code with the Changes sidebar", async () => {
+  await screen("night", "night/t-0062-worktree-switch-lag", "night", async (app, shot) => {
+    await openFile(app, "ext/comonad-native/src/git.rs");
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-changes");
+    await app.press("id:base-toggle");
+    await app.press("id:base:main");
+    await app.waitFor("id:change:README.md");
+    await app.waitFor("id:changes-footer");
+    // Line 176, where the mock's view starts, at 22 points a row.
+    await app.scroll("id:code-editor", 175 * 22);
+    await app.waitFor("text:fn normalize(path: &str) -> String {");
+    await shot("NightCode");
+    await app.press("id:base-toggle");
+    await shot("Panels-changes");
+  });
+}, 180_000);
+
+test("Diff: the unified diff with Changes", async () => {
+  await screen("diff", "diff/comonad", "night", async (app, shot) => {
+    await app.waitFor("id:file-tree");
+    await app.press("id:toggle-changes");
+    await app.press("id:change:src/search/pathRank.test.ts");
+    await app.waitFor("id:diff-view");
+    await app.press('text:test("pathRank replacement 3", async () => { expect(rank(3)).toBe(3); });');
+    await app.press("id:annotate-comment");
+    await app.waitFor("id:annotation-form");
+    await app.type("id:annotation-input", "Twelve near-identical cases. A table-driven test would read better.");
+    await app.press("id:annotation-save");
+    await app.waitFor("id:annotation-form", { state: "gone" });
+    await app.waitFor("id:annotation:13");
+    // Writing it leaves the view scrolled sideways: open the diff again.
+    await app.press("id:change:src/search/pathRank.ts");
+    await app.waitFor("text:export const MAX_RESULTS = 100;");
+    await app.press("id:change:src/search/pathRank.test.ts");
+    await app.waitFor("id:annotation:13");
+    await shot("Diff");
+  });
+}, 180_000);
+
+test("DiffSplit: a branch browsed read-only, side by side", async () => {
+  await screen("split", "split/comonad", "paper", async (app, shot) => {
+    await app.waitFor("id:file-tree");
+    await app.press("id:location-pill");
+    await app.press("id:location-branch:feature/rank-cache");
+    await app.waitFor("id:location-read-only");
+    await app.press("id:toggle-changes");
+    await app.press("id:base-toggle");
+    await app.press("id:base:main");
+    await app.press("id:change:src/search/pathRank.ts");
+    await app.waitFor("id:diff-view");
+    await app.press("id:diff-layout");
+    await app.waitFor("id:diff-editor-old");
+    await shot("DiffSplit");
+  });
+}, 180_000);
+
+test("Panels: search, annotations, links", async () => {
+  await screen("panels", "main/comonad", "night", async (app, shot) => {
+    await openFile(app, "src/search/pathRank.ts");
+    await app.waitFor("id:code-editor");
+    await comment(app, FIRST_LINE, 7, "Could the previous query's survivors be reused when the new query only extends it?");
+    await app.press("id:toggle-annotations");
+    await shot("Panels-annotations");
+    await app.press("id:toggle-search");
+    await app.type("id:search-files-input", "rankPaths");
+    await app.waitFor("text:3 results in 2 files");
+    await shot("Panels-search");
+    await app.press("id:toggle-backlinks");
+    await shot("Panels-links");
+  });
+}, 180_000);
+
+test("Markdown: a rendered note with Links", async () => {
+  await screen("markdown", "vault/Research", "paper", async (app, shot) => {
+    await openFile(app, "Reading/Comonads for readers.md");
+    await app.waitFor("id:markdown-view");
+    await app.press("id:toggle-backlinks");
+    await shot("Markdown");
+  });
+}, 180_000);
+
+test("Edit: the split with find and replace and link completion", async () => {
+  await screen("edit", "vault/Research", "paper", async (app, shot) => {
+    await openFile(app, "Reading/Comonads for readers.md");
+    await app.waitFor("id:markdown-view");
+    await app.press("id:view-split");
+    await app.press("id:toggle-edit");
+    await app.keyboard.press("mod+alt+f");
+    await app.type("id:find-input", "extend");
+    await shot("Edit");
+  });
+}, 180_000);
+
+test("QuickOpen: files and commands", async () => {
+  await screen("quick", "main/comonad", "paper", async (app, shot) => {
+    await openFile(app, "src/App.tsx");
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:quick-input");
+    await app.type("id:quick-input", "prank");
+    await app.waitFor("id:quick:src/search/pathRank.ts");
+    await app.waitFor("id:quick:ext/comonad-native/src/pickerRank.rs");
+    await shot("QuickOpen-files");
+    await app.keyboard.press("escape");
+    await app.keyboard.press("mod+shift+p");
+    await app.waitFor("id:quick-input");
+    await app.type("id:quick-input", "theme");
+    await shot("QuickOpen-commands");
+  });
+}, 180_000);
+
+test("Picker: branches and worktrees", async () => {
+  await screen("picker", "picker/comonad", "night", async (app, shot) => {
+    await app.waitFor("id:file-tree");
+    await app.press("id:location-pill");
+    await app.waitFor("id:location-branch:feature/rank-cache");
+    await shot("Picker");
+  });
+}, 180_000);
+
+test("Settings: Appearance", async () => {
+  await screen("settings", "main/comonad", "paper", async (app, shot) => {
+    await app.waitFor("id:file-tree");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-part:appearance");
+    await shot("Settings");
+  });
+}, 180_000);
+
+test("Empty: no folder open", async () => {
+  await screen("empty", null, "night", async (app, shot) => {
+    await app.waitFor("id:recent-folder:operad");
+    expect(app.shows("id:notice")).toBe(false);
+    expect(app.texts().join("")).not.toContain("Cannot open");
+    await shot("Empty");
+  });
+  expect(true).toBe(true);
+}, 180_000);

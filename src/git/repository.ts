@@ -45,6 +45,8 @@ export interface WorktreeInfo {
 export interface RepositoryOverview {
   /** The worktree root the folder is in. */
   root: string;
+  /** The primary checkout's root (`root` itself when the folder is in it). */
+  mainRoot: string;
   head: string;
   short: string;
   /** The branch HEAD is on; `null` when detached. */
@@ -77,6 +79,7 @@ export async function readRepository(folder: string): Promise<RepositoryResult> 
     return {
       overview: {
         root: o.root,
+        mainRoot: o.mainRoot,
         head: o.head,
         short: o.short,
         branch: o.branch ?? null,

@@ -63,6 +63,16 @@ export const ICON_NAMES = [
   "sun-moon",
   "keyboard",
   "info",
+  "book",
+  "link",
+  "folder",
+  "diff",
+  "chevron-up",
+  "chevrons-up-down",
+  "file-text",
+  "whole-word",
+  "regex",
+  "wrap-text",
 ] as const;
 
 const root = resolve(import.meta.dir, "..");

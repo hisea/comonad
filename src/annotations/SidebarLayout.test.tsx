@@ -205,7 +205,7 @@ test("every sidebar view shares the title row, and its close closes the sidebar"
     for (const [view, panel, title] of [
       ["changes", "changes-panel", "Changes"],
       ["search", "search-files-panel", "Search"],
-      ["backlinks", "backlinks-panel", "Backlinks"],
+      ["backlinks", "backlinks-panel", "Links"],
     ] as const) {
       await app.press(`id:toggle-${view}`);
       await app.waitFor(`id:${panel}`);

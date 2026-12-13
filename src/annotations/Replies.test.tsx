@@ -88,20 +88,16 @@ test("an agent's reply shows up without a restart: muted, under its annotation, 
   const [comment] = await stored(app, data, folder, 2);
   await app.press("id:toggle-annotations");
   await app.waitFor("text:2 pending");
-  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
-  expect(app.texts()).toContain("2");
 
   // The agent, in another process, marks the comment handled.
   await agent(data, "mark_handled", { folder, id: comment.id, reply: "It returns a new string; kept." });
   await app.waitFor("id:reply:3");
   expect(app.texts()).toContain("It returns a new string; kept.");
-  expect(app.texts()).toContain("Comment (handled)");
+  expect(app.texts()).toContain(" · line 3 · handled");
   expect(app.shows("id:reopen:3")).toBe(true);
   expect(app.shows("id:edit:3")).toBe(false);
   // The pending count leaves it out; the panel says it is handled and shows the reply too.
   expect(app.texts()).toContain("1 pending");
-  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
-  expect(app.texts()).toContain("1");
   expect(app.shows("id:handled:src/main.rs:3")).toBe(true);
   expect(app.shows("id:panel-reply:src/main.rs:3")).toBe(true);
   expect(app.texts()).toContain("Handled · 1");
@@ -146,8 +142,6 @@ test("a handled annotation is reopened or deleted, in the store too", async () =
   // Reopened from its block: pending again, without the reply, here and in the store.
   await app.press("id:reopen:3");
   await app.waitFor("id:reply:3", { state: "gone" });
-  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
-  expect(app.texts()).toContain("1");
   expect(app.shows("id:edit:3")).toBe(true);
   await waitFor(async () => {
     const a = (await loadAnnotations(`${data}/annotations`, folderScope(folder))).annotations.find((x) => x.id === first.id, { app });

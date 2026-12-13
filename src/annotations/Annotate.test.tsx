@@ -94,8 +94,7 @@ test("a comment is drawn under its range, and the file on disk does not change",
   const nameFrame = app.layout("id:name:main.rs")!;
   const markFrame = app.layout("id:annotated:main.rs")!;
   expect(Math.abs(nameFrame.y + nameFrame.height / 2 - (markFrame.y + markFrame.height / 2))).toBeLessThanOrEqual(1);
-  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
-  expect(app.texts()).toContain("1");
+  expect(app.shows("id:toggle-annotations-badge")).toBe(false);
 
   await app.wait(600); // a few polls of the file
   expect(await fs.readFile(file)).toEqual(bytes);
@@ -234,14 +233,14 @@ test("the panel lists the annotations by file; choosing one opens its file", asy
   await app.press("id:toggle-annotations");
   await app.waitFor("id:annotations-panel");
   expect(app.texts()).toContain("2 pending");
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.shows("id:panel-file:src/main.rs")).toBe(true);
   expect(app.texts()).toContain("On greet");
   expect(app.texts()).toContain("// end of greet");
 
   await app.press("id:panel:src/main.rs:3");
   await app.waitFor("text:fn main() {");
   await app.waitFor("id:annotation:3");
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.shows("id:panel-file:src/main.rs")).toBe(true);
 
   // The shortcut hides it again.
   await app.keyboard.press("mod+alt+b");

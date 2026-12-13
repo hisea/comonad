@@ -21,6 +21,7 @@ import {
   type EditorFoldRange,
   type EditorRef,
 } from "nsh/base";
+import { Icon } from "../app/Icon";
 import { activeThemeId } from "../app/settings";
 import { codeSelectionStyles } from "../app/fonts";
 import { themeById } from "../app/theme";
@@ -502,6 +503,10 @@ function DiffTextEditor(props: {
         lineHeight={props.lineHeight}
         styles={{
           ...codeSelectionStyles(),
+          // The folds only hide unchanged lines, and the view draws its own
+          // separators and numbers: the editor's markers would cover them.
+          gutter: { width: 0, paddingLeft: 0, paddingRight: 0, overflow: "hidden" },
+          foldMarker: { color: "transparent" },
           content: {
             paddingLeft: props.contentPaddingLeft,
             fontFeatureSettings: props.fontFeatures,
@@ -689,10 +694,12 @@ function DiffGutter(props: {
   );
 }
 
-/** A separator row's text: how many unchanged lines it hides, and their new numbers. */
+/** The fewest unchanged lines a separator row hides. */
+const MIN_COLLAPSED = 4;
+
+/** A separator row's text: how many unchanged lines it hides. */
 function separatorText(region: CollapsedRegion): string {
-  const lines = region.count === 1 ? "line" : "lines";
-  return `⋯ ${region.count} unchanged ${lines} (${region.newStart + 1}–${region.newEnd + 1})`;
+  return `${region.count} unchanged ${region.count === 1 ? "line" : "lines"}`;
 }
 
 /**
@@ -743,6 +750,7 @@ function DiffSeparators(props: {
               class="absolute left-0 right-0 flex-row items-center gap-2 border-y border-border bg-muted px-3"
               style={{ top: s().top, height: props.lineHeight }}
             >
+              <Icon name="chevrons-up-down" size={12} class="flex-none" />
               <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{separatorText(s().region)}</Text>
               <View class="flex-1" />
               <View class="flex-row items-center gap-1" style={{ pointerEvents: "auto" }}>
@@ -752,7 +760,7 @@ function DiffSeparators(props: {
                   onPress={() => props.onExpand(s().region.gap, "up")}
                   class="rounded-sm px-1.5 hover:bg-accent"
                 >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↑ 20</Text>
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Show 20 above</Text>
                 </Button>
                 <Button
                   testID={`diff-expand-down:${s().region.gap}`}
@@ -760,7 +768,7 @@ function DiffSeparators(props: {
                   onPress={() => props.onExpand(s().region.gap, "down")}
                   class="rounded-sm px-1.5 hover:bg-accent"
                 >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">↓ 20</Text>
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Show 20 below</Text>
                 </Button>
                 <Button
                   testID={`diff-expand-all:${s().region.gap}`}
@@ -768,7 +776,7 @@ function DiffSeparators(props: {
                   onPress={() => props.onExpand(s().region.gap, "all")}
                   class="rounded-sm px-1.5 hover:bg-accent"
                 >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">All</Text>
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Show all</Text>
                 </Button>
               </View>
             </View>
@@ -892,10 +900,9 @@ export function DiffText(props: {
     const r = result();
     if (!r || (props.layout === "unified" && side === "old")) return [];
     const lines = side === "old" ? r.oldLines : r.newLines;
-    // A short diff shows every line: collapsing two or three hides more of
-    // the view than it saves.
-    if (lines <= 80) return [];
-    return collapsedRegions(r.hunks, side, lines, expanded());
+    // A gap of two or three lines stays open: a separator row would hide
+    // more than it saves.
+    return collapsedRegions(r.hunks, side, lines, expanded()).filter((region) => region.count >= MIN_COLLAPSED);
   };
 
   const foldsFor = (side: DiffSide): EditorFoldRange[] =>
