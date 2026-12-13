@@ -112,6 +112,15 @@ export async function expectStays(
   }
 }
 
+/**
+ * Gives the app `ms` to take in an input that shows nothing once it is done: a
+ * key, a caret's jump, the focus moving. Where something does show, wait for
+ * that instead.
+ */
+export async function afterInput(app: App, ms = 100): Promise<void> {
+  await app.wait(ms);
+}
+
 /** Lets a host's animations end before a screenshot, which nothing reports. */
 export async function settleForScreenshot(app: App): Promise<void> {
   await app.wait(800);

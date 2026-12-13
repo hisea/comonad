@@ -90,7 +90,8 @@ timeout is not a timing assertion. To show that something does *not* happen, use
 fake), `elapse(ms)`.
 
 `src/testing/lint.test.ts` fails a test file that sleeps, reads a clock or compares a time by
-itself, or adds an `app.wait`. In Rust, time with the helpers of `ext/comonad-native/src/testing.rs`.
+itself, or adds an `app.wait`. In Rust, time and
+wait with the helpers of `ext/comonad-native/src/testing.rs`; a timed test takes `alone()` first.
 
 Headless `app.scroll` drags 10 points a display frame, so a long one is slow: drag no further
 than the test needs, or open the window tall enough not to scroll. A list keeps some rows it has
