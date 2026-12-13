@@ -108,6 +108,8 @@ export interface OpenFileOptions {
   write?: FileWriter;
   /** How `recreate` creates the file (default `Files.create`). */
   create?: FileCreator;
+  /** How the lines a reload changed are found (default `changedLines`). */
+  diff?: typeof changedLines;
 }
 
 /** What a `stat` of the file says, to tell a change by. */
@@ -133,6 +135,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   const noticeMs = options.noticeMs ?? 3000;
   const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
   const create: FileCreator = options.create ?? ((p, t) => Files.create(p, t));
+  const diff = options.diff ?? changedLines;
 
   const state = signal<DiskState>("inStep");
   const content = signal<FileContent | null>(null);
@@ -221,8 +224,8 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       return;
     }
     clearNotice();
-    const changed = oldText !== null && newText !== null ? await changedLines(oldText, newText) : [];
-    if (closed) return;
+    const changed = oldText !== null && newText !== null ? await diff(oldText, newText) : [];
+    if (closed || move !== moves) return;
     batch(() => {
       content.set(next);
       changes.set(changed);
