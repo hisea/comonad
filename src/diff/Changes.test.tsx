@@ -118,21 +118,20 @@ test("a changed file and its collapsed folder take their kind's colors; the sele
   await app.waitFor("id:changed:README.md");
   expect(app.shows("id:icon:README.md")).toBe(true);
   expect(app.shows("id:icon:src")).toBe(true);
-  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:Zeta.toml")?.color).toBe(PAPER_LIGHT["change-renamed"] + "ff");
-  // The folder holds changed files and is closed: its name still says so.
-  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
+  // Names keep the ink; the letter at the right and a closed folder's dot say what changed.
+  expect(app.spanStyle("id:file-tree >> text:README.md")?.color).toBe(PAPER_LIGHT.foreground + "ff");
+  expect(app.shows("id:changed:Zeta.toml")).toBe(true);
+  expect(app.shows("id:folder-changed:src")).toBe(true);
   expect(app.shows("text:main.rs")).toBe(false);
 
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:changed:main.rs");
   expect(app.accessibility("id:changed:main.rs")?.label).toBe("Untracked");
-  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(PAPER_LIGHT["change-untracked"] + "ff");
+  expect(app.spanStyle("id:file-tree >> text:main.rs")?.color).toBe(PAPER_LIGHT.foreground + "ff");
 
   await app.press("id:file-tree >> text:README.md");
-  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.color === PAPER_LIGHT["accent-foreground"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:M >> nth=0")?.color).toBe(PAPER_LIGHT["accent-foreground"] + "ff");
+  // The selected name keeps the ink too, in medium weight.
+  await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.fontWeight === 500);
 });
 
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {

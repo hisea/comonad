@@ -85,8 +85,8 @@ test("an imported theme colors the code and the UI, and settings select it", asy
     modules: native(HIGHLIGHT, data),
   });
   await app.waitFor("id:file-tree");
-  await app.waitUntil(() => app.spanStyle("id:folder-path-foreground").color === "#d8dee9ff");
-  expect(app.spanStyle("id:folder-path-foreground").color).toBe("#d8dee9ff");
+  await app.waitUntil(() => app.spanStyle("id:location-branch-foreground").color === "#d8dee9ff");
+  expect(app.spanStyle("id:location-branch-foreground").color).toBe("#d8dee9ff");
   await app.press("text:showcase.rs");
   await app.waitFor("id:code-editor");
   await app.wait(500);

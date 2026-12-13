@@ -746,19 +746,26 @@ export function AnnotationsPanel(props: {
           <Each of={groups()}>
             {(g) => (
               <View class="pb-1">
-                <Text class="px-3 pt-2 pb-0.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{g().path}</Text>
+                <View testID={`panel-file:${g().path}`} class="flex-row items-baseline gap-1.5 px-3 pt-2.5 pb-1">
+                  <Text class="flex-none text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">
+                    {g().path.slice(g().path.lastIndexOf("/") + 1)}
+                  </Text>
+                  <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                    {g().path.slice(0, Math.max(0, g().path.lastIndexOf("/")))}
+                  </Text>
+                </View>
                 <Each of={g().list}>
                   {(a) => (
-                    <View class="mx-1">
-                      <View class="flex-row items-center rounded-sm">
+                    <View class="mx-1.5 mb-1.5 rounded-lg border border-border">
+                      <View class="flex-row items-center rounded-lg">
                         <Button
                           testID={`panel:${rowId(a())}`}
                           onPress={() => props.onSelect(a())}
-                          class={`min-w-0 flex-1 gap-0.5 overflow-hidden rounded-sm px-2 py-1 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
+                          class={`min-w-0 flex-1 gap-1 overflow-hidden rounded-lg px-2 py-2 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
                         >
                           <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
-                            <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${a().range.start.line + 1}`}</Text>
-                            <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
+                            <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
+                            <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 100 }}>{`· line ${a().range.start.line + 1}`}</Text>
                             <If when={a().status === "sent"}>
                               <Text testID={`sent:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">sent</Text>
                             </If>
@@ -769,19 +776,21 @@ export function AnnotationsPanel(props: {
                               <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
                             </If>
                           </View>
-                          <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                          <Text class="line-clamp-3 text-(length:--text-sm) leading-[1.4286] text-foreground">
                             {summary(a()) || `“${firstLine(a().quote)}”`}
                           </Text>
                         </Button>
                         <If when={a().status === "sent"}>
                           <IconButton
                             testID={`unsend:${rowId(a())}`}
+                            small
                             name="arrow-left"
                             label="Set back to pending"
                             onPress={() => props.notes.setStatus([a().id], "pending")}
                           />
                           <IconButton
                             testID={`resolve:${rowId(a())}`}
+                            small
                             name="check"
                             label="Mark handled"
                             onPress={() => props.notes.setStatus([a().id], "resolved")}
@@ -790,12 +799,14 @@ export function AnnotationsPanel(props: {
                         <If when={isHandled(a())}>
                           <IconButton
                             testID={`panel-reopen:${rowId(a())}`}
+                            small
                             name="refresh-cw"
                             label="Reopen handled annotation"
                             onPress={() => props.notes.reopen(a().id)}
                           />
                           <IconButton
                             testID={`panel-delete:${rowId(a())}`}
+                            small
                             name="x"
                             label="Delete handled annotation"
                             onPress={() => props.notes.remove(a().id)}
