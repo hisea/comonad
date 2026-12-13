@@ -261,6 +261,7 @@ dependencies = [
  "image",
  "imagesize",
  "imara-diff",
+ "libc",
  "log",
  "notify",
  "nsh-core",

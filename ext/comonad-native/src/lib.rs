@@ -223,8 +223,9 @@ impl Files {
     }
 
     /// Whether the user may write the file at `path`: it is opened for
-    /// writing, which changes nothing in it. `true` for a missing path, which
-    /// a save creates.
+    /// writing, which changes nothing in it. A missing file, which a save
+    /// creates, is writable only when the user may create it in its
+    /// directory; with no such directory it is not.
     pub fn writable(path: String) -> Later<bool> {
         Later::new(async move {
             blocking(move || writable(&path)).await.map_err(|e| e.to_string())
@@ -270,8 +271,30 @@ fn readable(path: &str) -> bool {
 fn writable(path: &str) -> bool {
     match std::fs::OpenOptions::new().write(true).open(path) {
         Ok(_) => true,
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::path::Path::new(path)
+            .parent()
+            .is_some_and(can_create_in),
+        Err(_) => false,
     }
+}
+
+/// Whether `dir` is a directory the user may create a file in, asked of the
+/// system so that nothing is written there.
+#[cfg(unix)]
+fn can_create_in(dir: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(name) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `name` is a NUL-terminated string that outlives the call.
+    dir.is_dir() && unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) } == 0
+}
+
+/// A directory's read-only attribute does not stop files being made in it.
+#[cfg(not(unix))]
+fn can_create_in(dir: &std::path::Path) -> bool {
+    dir.is_dir()
 }
 
 /// `Files.create`.
@@ -663,18 +686,28 @@ mod tests {
     fn writable_follows_the_permission_and_changes_nothing() {
         let dir = temp_dir("writable");
         let file = dir.join("a.txt");
-        let path = file.to_str().unwrap();
         std::fs::write(&file, "text\n").unwrap();
-        assert!(writable(path));
-        assert!(writable(dir.join("missing.txt").to_str().unwrap()));
+        let shut = dir.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        let path = |p: &std::path::Path| writable(p.to_str().unwrap());
+        let mode = |p: &std::path::Path, mode: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        assert!(path(&file));
+        assert!(path(&dir.join("missing.txt")));
+        assert!(!path(&dir.join("no-such-dir").join("missing.txt")));
+        assert!(!path(&file.join("under-a-file.txt")));
+        // Asking wrote nothing.
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "text\n");
-        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&file, permissions.clone()).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+
+        mode(&file, 0o444);
+        mode(&shut, 0o555);
         // Root may write whatever the mode says.
-        let root = std::fs::OpenOptions::new().write(true).open(&file).is_ok();
-        assert_eq!(writable(path), root);
-        std::fs::remove_file(&file).unwrap();
+        let root = std::fs::File::create(shut.join("probe")).is_ok();
+        assert_eq!(path(&file), root);
+        assert_eq!(path(&shut.join("missing.txt")), root);
+        mode(&shut, 0o755);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
