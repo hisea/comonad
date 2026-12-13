@@ -157,6 +157,10 @@ export function DiffPane(props: {
   file: { index: number; count: number };
   onOpenAt: (line: number) => void;
   onFile: (step: 1 | -1) => void;
+  /** Open at the change nearest this line of the base (from 0): a gutter mark was pressed. */
+  at?: number | null;
+  /** The file's unsaved text, diffed in place of the disk's while there is one. */
+  unsaved?: () => string | null;
 }) {
   // An image is not a text diff: its two versions are shown as pictures.
   if (isImage(props.change.path)) {
@@ -166,7 +170,15 @@ export function DiffPane(props: {
   // its hover bar would move the editor's offset. Other views keep the themed one.
   const hovering = signal(false);
   effect(() => (hovering() ? suppressCustomVerticalScrollbar() : undefined));
-  const source = followFileDiff(props.git, props.folder, props.change, props.base, undefined, props.newRev ?? undefined);
+  const source = followFileDiff(
+    props.git,
+    props.folder,
+    props.change,
+    props.base,
+    undefined,
+    props.newRev ?? undefined,
+    () => props.unsaved?.() ?? null,
+  );
   const bind = (list: Parameters<typeof bindCommands>[0]) => bindCommands(list, props.scope ?? "main");
   const layout = signal<"unified" | "split">("unified");
   const isMarkdown = /\.(md|markdown)$/i.test(props.change.path) && props.change.kind !== "deleted";
@@ -191,9 +203,17 @@ export function DiffPane(props: {
     const m = hunkMap();
     return m && m.oldText === t.oldText && m.newText === t.newText ? m.hunks : null;
   };
+  let asked = props.at ?? null;
   const readHunks = (t: Texts) => {
     void diff?.hunks().then((h) => {
-      if (shown() === t) setHunks(h, t);
+      if (shown() !== t) return;
+      setHunks(h, t);
+      if (asked === null) return;
+      const i = nearestHunk(h, { oldStart: asked } as DiffHunk, true);
+      asked = null;
+      if (i === null) return;
+      diff?.goToHunk(i);
+      current.set(i);
     });
   };
   let refresh = 0;

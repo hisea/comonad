@@ -25,6 +25,8 @@ import { type Filter, type Kind, type Range, comparePositions } from "../annotat
 import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { DiffText } from "../diff/DiffText";
+import { type Compare, followGutterMarks, type MarkHunk } from "../diff/gutterMarks";
+import { GutterMarkTargets, markDecorations } from "./GutterMarks";
 import { editorText } from "../files/edit";
 import type { VimFile } from "../vim/controller";
 import { VimGutter } from "../vim/Gutter";
@@ -169,6 +171,9 @@ export const EDIT_KEY = "mod+shift+e";
 /** The keys that save the open file. */
 export const SAVE_KEY = "mod+s";
 
+/** Where a file was scrolled to when a change mark opened its diff, by the file's find, which lasts as long as it is open. */
+const returnOffsets = new WeakMap<FindSession, { x: number; y: number }>();
+
 /**
  * One file, with find (cmd+f) and annotations; read-only unless `editable`.
  * `value` is the editor's text, `text` the same in the file's line endings:
@@ -184,6 +189,10 @@ function TextView(props: {
   editable: boolean;
   onEdit: (value: string) => void;
   decorations: EditorDecoration[];
+  /** The lines that differ from the comparison base, how it is named, and a press on a mark. */
+  marks: MarkHunk[];
+  markBase: string;
+  onOpenMark: (mark: MarkHunk) => void;
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
   /** Which annotations are drawn. */
@@ -223,6 +232,7 @@ function TextView(props: {
   vimFile: VimFile | null;
 }) {
   let editor: EditorRef | undefined;
+  const mounted = signal<EditorRef | null>(null);
   const structured = () => props.structure.language() !== "";
   // What each expansion grew from, so shrinking goes back the way it came.
   let expansions: { before: EditorSelection[]; after: string }[] = [];
@@ -435,6 +445,7 @@ function TextView(props: {
     return [
       ...withoutTokenStyles(colored(), deletions),
       ...props.decorations,
+      ...markDecorations(props.marks, lines()),
       ...findScopeDecorations(props.find, lines()),
       ...annotationDecorations(live(), lines(), draftRange()),
     ];
@@ -917,11 +928,13 @@ function TextView(props: {
             />
           )}
         </If>
+        <View class="relative flex-1">
         <Editor
           testID="code-editor"
           accessibilityLabel={path.basename(props.file)}
           ref={(r) => {
             editor = r;
+            mounted.set(r);
             if (held !== mountedValue) r.setValue(held);
             props.onEditor?.(r);
             vim.attach(r);
@@ -943,6 +956,11 @@ function TextView(props: {
                 editor?.setSelections([{ anchor: at, head }]);
               }
               if (top > 0) editor?.scrollToLine(top);
+              // Back from a mark's diff: the very scroll offset the mark was pressed at.
+              const offset = returnOffsets.get(props.find);
+              returnOffsets.delete(props.find);
+              // Unless a line was asked for meanwhile (the diff's "open at").
+              if (offset !== undefined && !props.goTo) setTimeout(() => editor?.setScrollOffset(offset), 0);
               void editor
                 ?.visibleRange()
                 .then((r) => {
@@ -1051,6 +1069,28 @@ function TextView(props: {
             });
           }}
         />
+        <If when={props.marks.length > 0 ? mounted() : null}>
+          {(ref) => (
+            <GutterMarkTargets
+              editor={ref()}
+              marks={props.marks}
+              top={visibleTop()}
+              bottom={visibleBottom()}
+              lineCount={lines().length}
+              base={props.markBase}
+              revision={[scrolled(), props.value, blocks(), editorLine()]}
+              onPress={(mark) => {
+                // Where the reader is, for the way back.
+                void editor
+                  ?.scrollOffset()
+                  .then((offset) => returnOffsets.set(props.find, offset))
+                  .catch(() => {})
+                  .then(() => props.onOpenMark(mark));
+              }}
+            />
+          )}
+        </If>
+        </View>
         <If when={pinned() > 0}>
           <StickyHeader
             symbols={props.structure.symbols()}
@@ -1406,6 +1446,8 @@ function FileView(props: {
   /** The folder's recent files, most recent first: notes come first in a vault's completion. */
   recent?: readonly string[];
   onDefinition?: (at: Place) => void;
+  compare: Compare | null;
+  onOpenMark?: (session: FileSession, oldStart: number) => void;
 }) {
   const s = props.session;
   const file = s.file;
@@ -1421,6 +1463,16 @@ function FileView(props: {
 
   const decorations = computed(() => changeDecorations(open.changedLines(), open.text() ?? ""));
   const relative = relativePath(props.root, file);
+  const marks = followGutterMarks(
+    () => props.compare,
+    relative,
+    () => s.value(),
+    () => {
+      const content = open.content();
+      // Each CR of a CRLF file, and the byte order mark's three bytes.
+      return s.text().length - s.value().length + (content?.kind === "text" && content.bom ? 3 : 0);
+    },
+  );
 
   // The editor stays while there are edits, even when the file on disk is no longer text.
   const isText = computed(() => open.content()?.kind === "text");
@@ -1800,6 +1852,9 @@ function FileView(props: {
                       editable={s.editable()}
                       onEdit={(next) => s.edit(next)}
                       decorations={decorations()}
+                      marks={marks.marks()}
+                      markBase={props.compare?.label() ?? ""}
+                      onOpenMark={(mark) => props.onOpenMark?.(s, mark.oldStart)}
                       notes={props.notes}
                       reveal={props.reveal}
                       filter={props.filter}
@@ -1943,6 +1998,10 @@ export function CodeView(props: {
   recent?: readonly string[];
   /** A name's definition was asked for in the code (mod+click, F12). */
   onDefinition?: (at: Place) => void;
+  /** The base the changed lines are marked against; none, no marks. */
+  compare?: Compare | null;
+  /** A change mark was pressed: show the file's diff at the change starting at this line of the base. */
+  onOpenMark?: (session: FileSession, oldStart: number) => void;
 }) {
   // Each file gets a view of its own when it is shown, and its state from the session otherwise.
   return (
@@ -1973,6 +2032,8 @@ export function CodeView(props: {
                 onShowOutline={props.onShowOutline}
                 recent={props.recent}
                 onDefinition={props.onDefinition}
+                compare={props.compare ?? null}
+                onOpenMark={props.onOpenMark}
               />
             )}
           </Each>
