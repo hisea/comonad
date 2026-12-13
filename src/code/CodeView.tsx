@@ -1185,11 +1185,11 @@ function FileHeader(props: {
         <If when={props.readOnly}>
           {(label) => (
             <>
-              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+              <Text testID="read-only-lock" accessibilityLabel="Read-only" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                 🔒
               </Text>
               <Breadcrumbs file={props.file} root={props.root} onReveal={props.onReveal} />
-              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+              <Text testID="file-read-only" class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                 {label()}
               </Text>
             </>

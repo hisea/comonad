@@ -78,6 +78,8 @@ for (const variant of VARIANTS) {
       await app.keyboard.press("mod+p");
       await app.waitFor("id:quick-input");
       await app.type("id:quick-input", path.basename(variant.file));
+      // Enter before the results are in would open nothing.
+      await app.waitFor(`id:quick:${variant.file}`);
       await app.keyboard.press("enter");
       await app.waitFor(variant.file.endsWith(".md") ? "id:markdown-view" : "id:code-editor");
       if (variant.theme !== "paper") {
