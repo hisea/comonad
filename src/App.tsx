@@ -17,7 +17,7 @@ import {
   windowLayout,
   writeSidebarView,
 } from "./app/layout";
-import { Application, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
+import { Application, currentWindow, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
@@ -42,6 +42,7 @@ import { loadInstalledFonts } from "./app/fonts";
 import { customVerticalScrollbarSuppressed, themedScrollbar } from "./app/scrollbars";
 import "./app/readingFonts";
 import { themeFor } from "./app/theme";
+import { TITLE_BAR } from "./app/titleBar";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
@@ -385,16 +386,20 @@ async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
 }
 
 function EmptyState() {
+  const frame = currentWindow();
   return (
-    <View class="flex-1 items-center justify-center gap-4 bg-background">
-      <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
-      <Button
-        testID="open-folder"
-        onPress={() => void chooseFolder()}
-        class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
-      >
-        <Text class="text-primary-fill-foreground">Open Folder</Text>
-      </Button>
+    <View class="flex-1 bg-background">
+      <View testID="empty-title-bar" desktop={{ windowDrag: true }} style={{ height: frame.titleBar().height }} />
+      <View class="flex-1 items-center justify-center gap-4">
+        <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
+        <Button
+          testID="open-folder"
+          onPress={() => void chooseFolder()}
+          class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
+        >
+          <Text class="text-primary-fill-foreground">Open Folder</Text>
+        </Button>
+      </View>
     </View>
   );
 }
@@ -510,6 +515,8 @@ function FolderView(props: {
   trail: FolderTrail;
   titleState: ReturnType<typeof signal<string | null>>;
 }) {
+  const frame = currentWindow();
+  const titleBar = () => frame.titleBar();
   // One file is shown at a time; there are no tabs. The sessions keep each
   // file's state while the folder is open.
   if (props.trail.history().length === 0) props.trail.reset({ folder: props.path, file: null, line: 0 });
@@ -1952,8 +1959,11 @@ function FolderView(props: {
       }}
     >
       <If when={!layout.focusMode() || toolbarRevealed()}>
+        {/* The window's title bar too where the system's is hidden: it drags the window and clears its controls. */}
         <View
           testID="toolbar"
+          desktop={{ windowDrag: true }}
+          style={{ paddingLeft: 8 + titleBar().left }}
           class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
             layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
           }`}
@@ -1980,7 +1990,7 @@ function FolderView(props: {
             }
             class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
               browsing()
-                ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
+                ? "border-border bg-accent"
                 : "border-border"
             }`}
             style={{ flexShrink: 1, maxWidth: 440 }}
@@ -1999,7 +2009,7 @@ function FolderView(props: {
             >
               {locationBranch()}
             </Text>
-            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
+            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-accent-foreground">{`${b().short} · read-only`}</Text>}</If>
             <Text
               testID="folder-path"
               class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
@@ -2050,6 +2060,10 @@ function FolderView(props: {
             onPress={() => layout.focusMode.update((on) => !on)}
           />
         </View>
+      </If>
+      <If when={layout.focusMode()}>
+        {/* Keeps the text clear of the window's controls; no height where the system draws the title bar. */}
+        <View testID="focus-title-bar" desktop={{ windowDrag: true }} style={{ height: titleBar().height }} />
       </If>
       <If when={layout.focusMode() && !toolbarRevealed()}>
         <View
@@ -2536,7 +2550,7 @@ function title(): string {
 // diagrams, once one is shown.
 mount(() => (
   <View class="flex-1">
-    <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
+    <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false} onClosePress={() => void closeWindow()}>
       <View class="flex-1 text-(length:--text-base)">
         <DiagramEngineView />
         <App />
@@ -2547,6 +2561,7 @@ mount(() => (
         <Window
           id={window().id}
           title={window().readOnlyTitle() ?? "Comonad"}
+          titleBar={TITLE_BAR}
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {

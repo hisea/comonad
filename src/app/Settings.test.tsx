@@ -12,7 +12,8 @@ import {
   waitFor,
 } from "../testing/testing";
 import { settingKeys } from "./settings";
-import { SETTING_ROWS } from "./settingsSchema";
+import { SETTING_ROWS, SETTINGS_PARTS } from "./settingsSchema";
+import { iconUrls } from "./icons.generated";
 import { filterFontChoices, fontChoices } from "./FontPicker";
 
 type App = Awaited<ReturnType<typeof open>>;
@@ -516,6 +517,34 @@ test("the Settings page shows every settings.json key exactly once", () => {
     }
   }
 });
+
+test("every settings part names a bundled icon", () => {
+  for (const entry of SETTINGS_PARTS) {
+    expect([entry.id, typeof iconUrls[entry.icon]]).toEqual([entry.id, "string"]);
+  }
+});
+
+// The box is a quarter wider than the icon, which follows the interface size.
+for (const [uiSize, box] of [[14, 20], [24, 34]] as const) {
+  test(`the settings parts have one height at interface size ${uiSize}`, async () => {
+    const folder = await copyFixture(`settings-part-rows-${uiSize}`);
+    const data = await tempData(`settings-part-rows-${uiSize}-data`);
+    const app = await start(folder, data, { fonts: { uiSize } });
+    try {
+      await app.keyboard.press("mod+,");
+      await app.waitFor("id:settings-view");
+      const heights = SETTINGS_PARTS.map((entry) => app.layout(`id:settings-part:${entry.id}`)!.height);
+      expect(heights).toEqual(SETTINGS_PARTS.map(() => heights[0]));
+      for (const entry of SETTINGS_PARTS) {
+        const icon = app.layout(`id:settings-part-icon:${entry.id}`)!;
+        expect([entry.id, Math.round(icon.width), Math.round(icon.height)]).toEqual([entry.id, box, box]);
+      }
+    } finally {
+      app.dispose();
+      await removeCopy(folder);
+    }
+  });
+}
 
 test("font choices stay under 50 ms at 1,000 installed families", async () => {
   const families = Array.from({ length: 1000 }, (_, i) => `Family ${i} Mono`);

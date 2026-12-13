@@ -67,6 +67,50 @@ test("every theme defines every UI token for both appearances", () => {
   }
 });
 
+/** CIELAB (D65) of an opaque color. */
+function lab(color: string): [number, number, number] {
+  const [r, g, b] = rgb(color).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+/** CIE76 delta-E: about 2 is just visible side by side. */
+function deltaE(a: string, b: string): number {
+  const [p, q] = [lab(a), lab(b)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+test("the toolbar and tree are a small, visible tone step from the editor", () => {
+  eachTheme((theme, c, scheme) => {
+    const at = `${theme.id} ${scheme}`;
+    // 1.7 admits the designed dark themes' steps (Night's mocks are about 1.9).
+    const step = deltaE(c.chrome, c.background);
+    expect([at, step >= 1.7 && step <= 12]).toEqual([at, true]);
+  });
+});
+
+test("the selected row shows in the tree and the sidebar", () => {
+  eachTheme((theme, c, scheme) => {
+    const at = `${theme.id} ${scheme}`;
+    expect([`${at} tree`, deltaE(c.accent, c.chrome) >= 2]).toEqual([`${at} tree`, true]);
+    expect([`${at} sidebar`, deltaE(c["sidebar-accent"], c.sidebar) >= 2]).toEqual([`${at} sidebar`, true]);
+  });
+});
+
+test("no theme but Comonad paints its surfaces with Comonad's greys", () => {
+  const own = themeById("comonad");
+  eachTheme((theme, c, scheme) => {
+    if (theme.id === "comonad") return;
+    for (const token of ["window", "chrome", "sidebar"] as const) {
+      const at = `${theme.id} ${scheme} ${token}`;
+      expect([at, c[token] === own[scheme][token]]).toEqual([at, false]);
+    }
+  });
+});
+
 test("every surface's text and icons read at AA in every variant", () => {
   eachTheme((theme, c, scheme) => {
     const at = `${theme.id} ${scheme}`;
@@ -221,4 +265,18 @@ test("an imported theme's colors map onto the app's UI tokens", () => {
   ).toBe("#d18616");
   // A color the theme did not give keeps the built-in base.
   expect(mapped.destructive).toBe(NEUTRAL_DARK.destructive);
+});
+
+test("an imported theme without chrome colors steps them from its own editor color", () => {
+  const mapped = importThemeColors(
+    [
+      { key: "editor.background", value: "#002b36" },
+      { key: "editor.foreground", value: "#eee8d5" },
+    ],
+    NEUTRAL_DARK,
+  );
+  for (const token of ["chrome", "sidebar"] as const) {
+    const step = deltaE(mapped[token], mapped.background);
+    expect([token, step >= 1.7 && step <= 12]).toEqual([token, true]);
+  }
 });

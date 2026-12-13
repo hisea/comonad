@@ -47,4 +47,8 @@ export type IconName =
   | "code-xml"
   | "tag"
   | "workflow"
-  | "x";
+  | "x"
+  | "settings"
+  | "sun-moon"
+  | "keyboard"
+  | "info";

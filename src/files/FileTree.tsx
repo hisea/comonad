@@ -708,7 +708,7 @@ export function FileTree(props: {
               testID={`annotated:${item.label}`}
               name="pencil"
               size={iconSize() * 0.75}
-              color={colorScheme() === "dark" ? "#38bdf8" : "#0284c7"}
+              tone="primary"
             />
           </If>
           <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>

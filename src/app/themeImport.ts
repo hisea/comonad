@@ -166,6 +166,14 @@ export function importThemeColors(colors: readonly ThemeColor[], base: ThemeColo
   if (!raw.has("sidebar-accent")) out["sidebar-accent"] = out.accent;
   if (!raw.has("input")) out.input = out.border;
   if (!raw.has("border")) out.border = out.input;
+  // A theme with its own editor color but none for these surfaces gets them a
+  // small step from that color, not the base's greys.
+  if (TOKEN_KEYS.background.some((key) => raw.has(key))) {
+    const step = blend(out.foreground, out.background, 0.04);
+    for (const token of ["chrome", "sidebar"] as const) {
+      if (!TOKEN_KEYS[token].some((key) => raw.has(key))) out[token] = step;
+    }
+  }
   // An imported theme has one primary color: it fills buttons too.
   if (TOKEN_KEYS.primary.some((key) => raw.has(key))) {
     out["primary-fill"] = out.primary;
