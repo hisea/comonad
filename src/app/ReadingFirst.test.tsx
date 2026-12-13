@@ -78,9 +78,9 @@ const OLD_TEXT_BUTTONS = [
   "Annotations · 1",
 ];
 
-test("the toolbar is one 36-point row of icon buttons with labels and tooltips", async () => {
+test("the toolbar is one 40-point row of icon buttons with labels and tooltips", async () => {
   const app = await openFixture();
-  expect(app.layout("id:toolbar")!.height).toBe(36);
+  expect(app.layout("id:toolbar")!.height).toBe(40);
   noText(app, ["Changes", "Search", "Backlinks", "Annotations", ...OLD_TEXT_BUTTONS]);
 
   // Each button has an accessibility label and a tooltip; the icon toggles are pressed buttons.
@@ -211,20 +211,20 @@ test("the tree and the sidebar resize within their bounds and keep their width",
   const app = await openFixture(1200, 800);
   await app.press("id:toggle-changes");
   await app.waitFor("id:changes-panel");
-  expect(Math.round(app.layout("id:tree-pane")!.width)).toBe(256);
-  expect(Math.round(app.layout("id:sidebar-pane")!.width)).toBe(288);
+  expect(Math.round(app.layout("id:tree-pane")!.width)).toBe(248);
+  expect(Math.round(app.layout("id:sidebar-pane")!.width)).toBe(300);
 
   await app.drag("id:tree-resize", { x: 80 });
-  await app.waitUntil(() => Math.abs(app.layout("id:tree-pane")!.width - 336) < 12);
+  await app.waitUntil(() => Math.abs(app.layout("id:tree-pane")!.width - 328) < 12);
   await app.drag("id:sidebar-resize", { x: -60 });
-  await app.waitUntil(() => Math.abs(app.layout("id:sidebar-pane")!.width - 348) < 12);
+  await app.waitUntil(() => Math.abs(app.layout("id:sidebar-pane")!.width - 360) < 12);
 
   // They stay while files come and go.
   await app.press("text:docs");
   await app.press("text:notes.txt");
   await app.waitFor("id:code-editor");
-  expect(Math.abs(app.layout("id:tree-pane")!.width - 336) < 12).toBe(true);
-  expect(Math.abs(app.layout("id:sidebar-pane")!.width - 348) < 12).toBe(true);
+  expect(Math.abs(app.layout("id:tree-pane")!.width - 328) < 12).toBe(true);
+  expect(Math.abs(app.layout("id:sidebar-pane")!.width - 360) < 12).toBe(true);
 
   // The bounds hold.
   await app.drag("id:tree-resize", { x: -600 });
@@ -237,11 +237,11 @@ test("the tree and the sidebar resize within their bounds and keep their width",
   // A double press puts the tree back to its default; it then keeps it.
   await app.press("id:tree-resize");
   await app.press("id:tree-resize");
-  await app.waitUntil(() => Math.round(app.layout("id:tree-pane")!.width) === 256);
+  await app.waitUntil(() => Math.round(app.layout("id:tree-pane")!.width) === 248);
   await app.press("id:file-tree >> text:docs");
   await app.press("text:notes.txt");
   await app.waitFor("id:code-editor");
-  expect(Math.round(app.layout("id:tree-pane")!.width)).toBe(256);
+  expect(Math.round(app.layout("id:tree-pane")!.width)).toBe(248);
 });
 
 test("the folder remembers its sidebar view, and a window keeps its widths across folders", async () => {
@@ -363,11 +363,11 @@ test("Command+K and its focus chord act on the focused window only", async () =>
   await app.keyboard.press("escape");
   await app.waitFor("id:command-palette", { state: "gone" });
 
-  // The chord now hides main's tree: the second window's (256) stays.
+  // The chord now hides main's tree: the second window's (248) stays.
   await app.keyboard.press("mod+k");
   await app.keyboard.press("z");
   await app.waitUntil(() => app.count("id:tree-pane") === 1);
-  expect(Math.abs(app.layout("id:tree-pane")!.width - 256) < 12).toBe(true);
+  expect(Math.abs(app.layout("id:tree-pane")!.width - 248) < 12).toBe(true);
 });
 
 /** A repository with a long branch checked out in a folder with a long name; its parent is the test's copy. */
@@ -404,7 +404,7 @@ test("the location pill keeps its children inside it and shrinks the folder befo
   const { parent, root, branch } = await longLocation();
   const seen: { width: number; name: number; folder: number }[] = [];
   try {
-    for (const width of [530, 630, 900, 1600]) {
+    for (const width of [630, 760, 900, 1600]) {
       const app = await open("../App.tsx", {
         platform: "macos",
         width,
@@ -447,13 +447,13 @@ test("the location pill keeps its children inside it and shrinks the folder befo
       expect(focus.x + focus.width).toBeLessThanOrEqual(width);
     }
     const at = (width: number) => seen.find((s) => s.width === width)!;
-    // 630 is narrower than the pill's content: the folder gives way first.
-    expect(at(630).folder).toBeLessThan(at(1600).folder - 1);
-    expect(Math.abs(at(630).name - at(1600).name)).toBeLessThanOrEqual(2);
+    // 760 is narrower than the pill's content: the folder gives way first.
+    expect(at(760).folder).toBeLessThan(at(1600).folder - 1);
+    expect(Math.abs(at(760).name - at(1600).name)).toBeLessThanOrEqual(2);
     // 900 is the reported window: still inside the pill's maximum.
     expect(at(900).folder).toBeLessThanOrEqual(200);
-    // 530 is past the folder's minimum: now the branch truncates.
-    expect(at(530).name).toBeLessThan(at(1600).name - 1);
+    // 630 is past the folder's minimum: now the branch truncates.
+    expect(at(630).name).toBeLessThan(at(1600).name - 1);
   } finally {
     await removeTree(parent);
   }

@@ -5,8 +5,8 @@
 import os from "os";
 import type { TitleBarOptions } from "nsh/desktop";
 
-/** The toolbar's height in points, its `h-9`. */
-export const TOOLBAR_HEIGHT = 36;
+/** The toolbar's height in points, its `h-10`. */
+export const TOOLBAR_HEIGHT = 40;
 
 /** Every window's `titleBar`. */
 export const TITLE_BAR: TitleBarOptions =

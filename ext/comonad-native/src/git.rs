@@ -49,6 +49,8 @@ pub struct GitWorktree {
     pub missing: bool,
     /// This is the worktree the reader is in.
     pub current: bool,
+    /// The repository's primary checkout, which git lists first.
+    pub primary: bool,
     /// Why git considers it prunable, when it says so.
     pub prunable: String,
     /// Uncommitted files (staged, unstaged and untracked together).
@@ -63,6 +65,8 @@ pub struct GitOverview {
     pub message: String,
     /// The worktree root the folder is in.
     pub root: String,
+    /// The primary checkout's root (`root` itself when the folder is in it).
+    pub main_root: String,
     pub head: String,
     pub short: String,
     pub branch: Option<String>,
@@ -655,6 +659,7 @@ pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String>
                 state: if not_repo(&message) { "not-repo" } else { "error" }.to_owned(),
                 message,
                 root: String::new(),
+                main_root: String::new(),
                 head: String::new(),
                 short: String::new(),
                 branch: None,
@@ -679,6 +684,7 @@ pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String>
     let shared = cached_refs(folder, &root, fresh);
     let mut worktrees = shared.worktrees;
     mark_current(&mut worktrees, &root);
+    let main_root = main_root(&worktrees, &root);
     // One `for-each-ref` per overview: the cached lists serve, empty or not.
     let (mut branches, remotes) = match (shared.branches, shared.remotes) {
         (Some(branches), Some(remotes)) => (branches, remotes),
@@ -690,6 +696,7 @@ pub(crate) fn overview(folder: &str, fresh: bool) -> Result<GitOverview, String>
         state: "ok".to_owned(),
         message: String::new(),
         root,
+        main_root,
         head: head_sha,
         short,
         branch,
@@ -737,6 +744,14 @@ fn head_ids(folder: &str) -> Result<(String, String), String> {
     Ok((sha, short))
 }
 
+/// The primary checkout's root, as `root` spells it when the folder is in it.
+fn main_root(worktrees: &[GitWorktree], root: &str) -> String {
+    match worktrees.iter().find(|w| w.primary) {
+        Some(w) if !w.current => w.path.trim_end_matches('/').to_owned(),
+        _ => root.to_owned(),
+    }
+}
+
 pub(crate) fn same_path(a: &str, b: &str) -> bool {
     let clean = |p: &str| p.trim_end_matches('/').to_owned();
     clean(a) == clean(b)
@@ -769,6 +784,7 @@ fn worktrees(root: &str) -> Result<(Vec<GitWorktree>, u32), String> {
                 short: String::new(),
                 missing: false,
                 current: false,
+                primary: list.is_empty(),
                 prunable: String::new(),
                 dirty: 0,
             });
@@ -1559,6 +1575,8 @@ mod tests {
 
     #[test]
     fn forgetting_a_repository_runs_no_git() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
         let path = std::env::temp_dir().join(format!("comonad-forget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         let _ = std::fs::remove_dir_all(format!("{}-agent", path.display()));
@@ -1597,6 +1615,8 @@ mod tests {
 
     #[test]
     fn a_repository_without_branches_is_read_once_and_kept() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
         let path = std::env::temp_dir().join(format!("comonad-unborn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
@@ -1637,6 +1657,39 @@ mod tests {
         assert!(root_key.contains(".git"));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&agent);
+    }
+
+    #[test]
+    fn the_primary_checkout_is_named_though_a_worktree_sorts_before_it() {
+        // These count git runs, or run git while another counts: they take turns.
+        let _turn = crate::testing::alone();
+        let base = std::env::temp_dir().join(format!("comonad-primary-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("z-main");
+        std::fs::create_dir_all(&main).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&main)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(&["worktree", "add", "-q", "-b", "side", "../a-side"]);
+        let main = std::fs::canonicalize(&main).unwrap().to_string_lossy().into_owned();
+        let side = std::fs::canonicalize(base.join("a-side")).unwrap().to_string_lossy().into_owned();
+
+        let from_main = super::overview(&main, true).unwrap();
+        assert_eq!(from_main.worktrees[0].path, side, "the list is in path order");
+        assert_eq!(from_main.main_root, from_main.root);
+        let from_side = super::overview(&side, true).unwrap();
+        assert_eq!(from_side.main_root, main);
+        assert_ne!(from_side.main_root, from_side.root);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

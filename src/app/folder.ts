@@ -7,6 +7,7 @@ import path from "path";
 import { Folders, Launch } from "comonad-native";
 import { defaultStoreDir } from "../annotations/store";
 import { confirmUnsaved } from "../files/edit";
+import { loadRecentFolders } from "./recentFolders";
 import { openLaunch, type OpenHost } from "../open/windows";
 
 const current = signal<string | null>(null);
@@ -82,6 +83,9 @@ export async function openLaunchFolder(host: OpenHost): Promise<void> {
   const params = host.params ?? {};
   const store = typeof params.storeDir === "string" ? params.storeDir : null;
   testStoreDir = (await Launch.storeDirForTests()) ?? store;
+  void loadRecentFolders(storeDir());
+  // An embedding host that asks for no folder gets the empty state.
+  if (params.folder === null) return;
   const args = await Launch.args();
   const folder = typeof params.folder === "string" ? params.folder : null;
   await openLaunch({ args: folder === null ? args : [folder], cwd: await Launch.cwd() }, host);

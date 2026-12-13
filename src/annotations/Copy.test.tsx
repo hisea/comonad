@@ -125,7 +125,7 @@ test("Copy for agent copies the pending annotations, stale ones apart, and marks
   expect(app.enabled("id:copy-for-agent")).toBe(false);
   expect(app.shows("id:sent:src/main.rs:3")).toBe(true);
   expect(app.shows("id:annotation:3")).toBe(true);
-  expect(app.texts()).toContain("Comment (sent)");
+  expect(app.texts()).toContain(" · line 3 · sent");
 
   // The notice goes away.
   await app.wait(3200);
@@ -173,7 +173,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   await app.waitFor("id:pending-count", { state: "gone" });
   await app.press("id:resolve:src/main.rs:3");
   await app.waitFor("id:handled:3");
-  expect(app.texts()).toContain("Comment (handled)");
+  expect(app.texts()).toContain(" · line 3 · handled");
   expect(app.shows("id:edit:3")).toBe(false);
   expect(app.shows("id:reopen:3")).toBe(true);
   expect(app.shows("id:handled:src/main.rs:3")).toBe(true);

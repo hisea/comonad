@@ -50,17 +50,17 @@ export function stateText(state: FileState, gone: boolean, kind: "text" | "image
 /** The colors of `state` in the status line and the tree: unsaved and conflict each have their own. */
 export const STATE_CLASS: Record<FileState, string> = {
   inStep: "text-muted-foreground",
-  changed: "text-amber-700 dark:text-amber-300",
-  unsaved: "text-sky-700 dark:text-sky-300",
-  conflict: "text-red-700 dark:text-red-300",
+  changed: "text-change-modified",
+  unsaved: "text-muted-foreground",
+  conflict: "text-destructive",
 };
 
 /** The same states as dots in the file header. */
 export const STATE_DOT_CLASS: Record<FileState, string> = {
   inStep: "bg-muted-foreground/60",
-  changed: "bg-amber-500",
-  unsaved: "bg-sky-500",
-  conflict: "bg-red-500",
+  changed: "bg-change-modified",
+  unsaved: "bg-primary",
+  conflict: "bg-destructive",
 };
 
 /** The notification of a conflict in `name`. */

@@ -569,9 +569,8 @@ export function FileTree(props: {
     item.folder && (props.changedFolders?.has(item.id.normalize("NFC")) ?? false);
   const nameClass = (item: TreeEntry): string => {
     if (item.disabled) return "line-clamp-1 text-(length:--text-sm) leading-[1.4286] italic text-muted-foreground";
-    const kind = changeKind(item);
-    const color = folderChanged(item) ? KIND_MARK.modified.class : kind ? KIND_MARK[kind].class : "text-foreground";
-    return `line-clamp-1 text-(length:--text-sm) leading-[1.4286] group-selected:text-accent-foreground ${color}`;
+    // Names keep their ink: the marks at the row's end say what changed.
+    return "line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground group-selected:font-medium group-selected:text-accent-foreground";
   };
 
   const inputRef = (ref: InputRef) => {
@@ -628,8 +627,8 @@ export function FileTree(props: {
     return (
       <View
         testID={`tree-row:${item.label}`}
-        class="relative h-7 flex-row items-center gap-1 py-0"
-        style={{ paddingLeft: 8 + item.depth * 12 }}
+        class="relative h-[26px] flex-row items-center gap-1.5 py-0 pr-1"
+        style={{ paddingLeft: item.depth * 18 }}
         ref={(ref) => {
           if (ref) rows.set(id, { ref, folder: item.folder });
           else rows.delete(id);
@@ -691,31 +690,20 @@ export function FileTree(props: {
         >
           {() => (current ? nameInput(current) : <View class="flex-1" />)}
         </If>
-        <View class="flex-none flex-row items-center justify-end gap-1">
-          <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
-            {(kind) => (
-              <Text
-                testID={`changed:${item.label}`}
-                accessibilityLabel={KIND_MARK[kind()].label}
-                class={`text-(length:--text-xs) leading-[1.6667] font-medium group-selected:text-accent-foreground ${KIND_MARK[kind()].class}`}
-              >
-                {KIND_MARK[kind()].letter}
-              </Text>
-            )}
-          </If>
+        <View class="flex-none flex-row items-center justify-end gap-1.5">
           <If when={!isNew && !renaming && !item.folder && (props.annotated?.has(id) ?? false)}>
             <Icon
               testID={`annotated:${item.label}`}
               name="pencil"
               size={iconSize() * 0.75}
-              tone="primary"
+              tone="muted"
             />
           </If>
           <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>
             <View
               testID={`unsaved:${item.label}`}
               accessibilityLabel="Unsaved changes"
-              class={`flex-none rounded-full ${STATE_DOT_CLASS.unsaved}`}
+              class="flex-none rounded-full bg-muted-foreground"
               style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
             />
           </If>
@@ -732,8 +720,26 @@ export function FileTree(props: {
             <View
               testID={`recent:${item.label}`}
               accessibilityLabel="Changed in the last minute"
-              class="flex-none rounded-full bg-amber-600 dark:bg-amber-400"
+              class="flex-none rounded-full bg-change-modified"
               style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+            />
+          </If>
+          <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
+            {(kind) => (
+              <Text
+                testID={`changed:${item.label}`}
+                accessibilityLabel={KIND_MARK[kind()].label}
+                class={`w-2.5 text-right text-[11px] leading-[18px] font-semibold ${KIND_MARK[kind()].class}`}
+              >
+                {KIND_MARK[kind()].letter}
+              </Text>
+            )}
+          </If>
+          <If when={!isNew && !renaming && folderChanged({ ...item, id })}>
+            <View
+              testID={`folder-changed:${item.label}`}
+              accessibilityLabel="Has changes"
+              class="mx-0.5 h-1.5 w-1.5 flex-none rounded-full bg-change-modified"
             />
           </If>
         </View>
@@ -897,7 +903,7 @@ export function FileTree(props: {
         accessibilityLabel="Files"
         class="flex-1"
         listClass="py-1"
-        itemClass={`group mx-1 rounded-sm ${reduceMotion() ? "" : "transition-colors duration-150 ease-out"} selected:bg-accent hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
+        itemClass={`group mx-1.5 rounded-[5px] ${reduceMotion() ? "" : "transition-colors duration-150 ease-out"} selected:bg-accent hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
         items={items()}
         expanded={expanded()}
         selected={selected()}

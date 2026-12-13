@@ -148,7 +148,7 @@ async function goesTo(app: App, rest: string): Promise<void> {
 }
 
 async function openOutline(app: App): Promise<void> {
-  await app.press("id:toggle-outline");
+  await app.press("id:file-outline");
   await app.waitFor("id:outline-panel");
 }
 

@@ -4,6 +4,7 @@
 // this file draws the rows it hands back and runs the chosen action.
 
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { Icon } from "../app/Icon";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { Picker } from "comonad-native";
@@ -70,9 +71,9 @@ function detailOf(row: Row): string {
 
 /** The section a row belongs to; the picker draws one header per change. */
 function groupOf(row: Row): string {
-  if (row.kind === "branch" || (row.kind === "more" && row.key === "branches")) return "BRANCHES";
-  if (row.kind === "remote" || (row.kind === "more" && row.key === "remotes")) return "REMOTE";
-  return "WORKTREES";
+  if (row.kind === "branch" || (row.kind === "more" && row.key === "branches")) return "Branches";
+  if (row.kind === "remote" || (row.kind === "more" && row.key === "remotes")) return "Remote";
+  return "Worktrees";
 }
 
 /** A worktree whose folder is gone, or whose git link is broken: choosing it would not reach a usable worktree. */
@@ -102,6 +103,21 @@ export function footerFor(row: Row | null): string[] {
   return ["↵ Browse (read-only)", "⌘↵ New window", "⌥↵ Compare with current", "⇧⌘↵ Checkout…"];
 }
 
+/** A row's second line: the commit's subject, when and who, each cut short rather than pushed out. */
+function CommitLine(props: { subject: string; date: string; author: string }) {
+  return (
+    <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+      <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 1 }}>
+        {props.subject}
+      </Text>
+      <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.date}</Text>
+      <Text class="max-w-[120px] flex-none line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.author}</Text>
+    </View>
+  );
+}
+
+const ROW_CLASS = "mx-1 flex-row items-center gap-2.5 self-stretch rounded-md px-2 py-1 text-left hover:bg-accent";
+
 /**
  * One row of the picker, drawn the same whether it was filtered or not. It
  * reads its row from the `Each` item, so a keystroke, a cursor move or a
@@ -118,7 +134,7 @@ function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPr
         accessibilityLabel="Agent worktrees"
         accessibilityState={{ selected: selected(), expanded: row().open }}
         onPress={props.onPress}
-        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
+        class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""}`}
       >
         <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
@@ -135,63 +151,54 @@ function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPr
         accessibilityState={{ selected: selected(), disabled: unusable }}
         disabled={unusable}
         onPress={props.onPress}
-        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""} ${unusable ? "opacity-50" : ""}`}
+        class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""} ${unusable ? "opacity-50" : ""}`}
       >
-        <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
-        <Text class={`line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium ${unusable ? "text-muted-foreground" : "text-foreground"}`}>
-          {row().name}
-        </Text>
+        <Icon name="folder" tone={row().current ? "primary" : "muted"} class="flex-none" />
+        <View class="min-w-0 flex-1">
+          <View class="min-w-0 flex-row items-baseline gap-1.5 overflow-hidden">
+            <Text class={`line-clamp-1 flex-none max-w-[320px] text-(length:--text-sm) leading-[1.4286] font-medium ${unusable ? "text-muted-foreground" : "text-foreground"}`}>
+              {row().name}
+            </Text>
+            <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>
+              {detailOf(row())}
+            </Text>
+          </View>
+          <If when={!row().missing}>
+            <CommitLine subject={row().subject || (row().branch ?? `detached at ${row().short}`)} date={row().date} author={row().author} />
+          </If>
+        </View>
         <If when={!unusable && row().dirty > 0}>
-          <Text testID={`location-dirty:${row().key}`} class="rounded-sm bg-muted px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          <Text testID={`location-dirty:${row().key}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-change-modified">
             {`${row().dirty} uncommitted`}
           </Text>
         </If>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {detailOf(row())}
-        </Text>
-        <Text class="line-clamp-1 max-w-[180px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {row().missing ? "" : row().subject || (row().branch ?? `detached at ${row().short}`)}
-        </Text>
-        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {row().missing ? "" : row().date}
-        </Text>
-        <Text class="line-clamp-1 max-w-[110px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-          {row().missing ? "" : row().author}
-        </Text>
+        <If when={row().current}>
+          <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-primary">current</Text>
+        </If>
       </Button>
     );
   }
-  if (row().kind === "branch") {
+  if (row().kind === "branch" || row().kind === "remote") {
+    const remote = row().kind === "remote";
     return (
       <Button
-        testID={`location-branch:${row().key}`}
+        testID={remote ? `location-remote:${row().key}` : `location-branch:${row().key}`}
         accessibilityLabel={row().key}
         accessibilityState={{ selected: selected() }}
         onPress={props.onPress}
-        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
+        class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""}`}
       >
-        <Text class="w-3 text-(length:--text-xs) text-foreground">{row().current ? "✓" : ""}</Text>
-        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
-        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
-      </Button>
-    );
-  }
-  if (row().kind === "remote") {
-    return (
-      <Button
-        testID={`location-remote:${row().key}`}
-        accessibilityLabel={row().key}
-        accessibilityState={{ selected: selected() }}
-        onPress={props.onPress}
-        class={`mx-1 w-full flex-row items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent ${selected() ? "bg-accent" : ""}`}
-      >
-        <Text class="w-3 text-(length:--text-xs) text-foreground" />
-        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
-        <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().subject}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().date}</Text>
-        <Text class="line-clamp-1 max-w-[120px] text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().author}</Text>
+        <Icon name="git-branch" tone={row().current ? "primary" : "muted"} class="flex-none" />
+        <View class="min-w-0 flex-1">
+          <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
+          <CommitLine subject={row().subject} date={row().date} author={row().author} />
+        </View>
+        <If when={row().current}>
+          <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-primary">current</Text>
+        </If>
+        <If when={remote}>
+          <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">remote</Text>
+        </If>
       </Button>
     );
   }
@@ -387,7 +394,7 @@ export function LocationPicker(props: {
             when={failure() === ""}
             else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{failure()}</Text>}
           >
-            <Scroll scrollbar={themedScrollbar()} class="max-h-[380px]">
+            <Scroll scrollbar={themedScrollbar()} class="max-h-[440px]">
               <View testID="location-results" class="py-1">
                 <Each of={display()} key={(item) => (item.row ? `${item.row.kind}:${item.row.key}` : `header:${item.header}`)}>
                   {(item) => {
