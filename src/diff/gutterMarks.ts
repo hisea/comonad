@@ -52,6 +52,16 @@ export function markHunks(
   }));
 }
 
+function sameMarks(a: readonly MarkHunk[], b: readonly MarkHunk[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((m, i) => {
+      const n = b[i];
+      return m.kind === n.kind && m.from === n.from && m.to === n.to && m.count === n.count && m.oldStart === n.oldStart;
+    })
+  );
+}
+
 /** A mark's tooltip: "3 lines added · against HEAD". */
 export function markLabel(mark: MarkHunk, base: string): string {
   return `${mark.count} ${mark.count === 1 ? "line" : "lines"} ${mark.kind} · against ${base}`;
@@ -165,7 +175,9 @@ export function followGutterMarks(
         const result = await Diffs.within(before, now, maxBytes, MAX_DIFF_LINES);
         // A text edited meanwhile is diffed next: these marks are shown until then.
         if (!stopped && untracked(baseText) === before) {
-          marks.set(result ? markHunks(result.hunks) : []);
+          const next = result ? markHunks(result.hunks) : [];
+          // Most keystrokes change no mark: its drawing is left alone.
+          if (!sameMarks(untracked(marks), next)) marks.set(next);
         }
       } catch (e) {
         console.warn("change marks", e);

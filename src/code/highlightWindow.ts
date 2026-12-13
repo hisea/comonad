@@ -22,6 +22,19 @@ export function coveringWindow(now: LineWindow, top: number, bottom: number): Li
   return { from: Math.max(0, top - COLOR_MARGIN), to: bottom + COLOR_MARGIN };
 }
 
+/** Whether `outer` holds every line of `inner`. */
+export function covers(outer: LineWindow, inner: LineWindow): boolean {
+  return outer.from <= inner.from && outer.to >= inner.to;
+}
+
+/**
+ * The lines of a parsed text that can be in `window` of a text of `delta`
+ * lines more (or fewer) than it: typing moved them by no more than that.
+ */
+export function parsedLines({ from, to }: LineWindow, delta: number): LineWindow {
+  return { from: Math.max(0, from - Math.max(0, delta)), to: to + Math.max(0, -delta) };
+}
+
 /**
  * The window of one editor. `moved` is for every scroll event, `seen` for a
  * range already at hand.

@@ -21,7 +21,9 @@ export function markDecorations(marks: readonly MarkHunk[], lines: readonly stri
     }
     const end = Math.max(from, Math.min(mark.to - 1, last));
     return {
-      range: { start: { line: from, column: 0 }, end: { line: end, column: lines[end]?.length ?? 0 } },
+      // Drawn by lines: an end just inside the last line stays where it is as
+      // that line is typed on.
+      range: { start: { line: from, column: 0 }, end: { line: end, column: Math.min(1, lines[end]?.length ?? 0) } },
       gutter: { class: COLOR[mark.kind] },
       overviewRuler,
     };
