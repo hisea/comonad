@@ -45,7 +45,12 @@ async function temp(name: string, files: Record<string, string>): Promise<string
   return dir;
 }
 
-async function start(files: Record<string, string>, settings: Record<string, unknown> = {}, bindings: unknown[] = []) {
+async function start(
+  files: Record<string, string>,
+  settings: Record<string, unknown> = {},
+  bindings: unknown[] = [],
+  native: Record<string, () => unknown> = {},
+) {
   const folder = await temp("vim-app", files);
   const data = await temp("vim-data", {
     "settings.json": JSON.stringify({ keymap: "vim", vimClipboard: false, ...settings }) + "\n",
@@ -62,6 +67,7 @@ async function start(files: Record<string, string>, settings: Record<string, unk
         "Launch.args": () => [folder],
         "Launch.cwd": () => "/",
         "Launch.storeDirForTests": () => `${data}/annotations`,
+        ...native,
       },
     },
   });
@@ -260,6 +266,25 @@ test("turning editing off puts vim back in Normal, and the edits stay", async ()
     expect(pressed(app)).toBe(false);
     // The button is the pencil alone, with no words that a narrow pane would cut.
     expect(app.shows("text:Stop editing")).toBe(false);
+  } finally {
+    await done();
+  }
+});
+
+test("a file without write permission is not unlocked, and the reason is said", async () => {
+  const { app, done } = await start({ "a.txt": TEXT }, {}, [], { "Files.writable": () => false });
+  try {
+    await show(app, "a.txt", false);
+    await keys(app, "yy");
+    for (const command of ["i", "a", "o", "x", "dd", "p", ".", ":%s/a/b/<CR>"]) {
+      await keys(app, "gg");
+      await app.waitUntil(() => message(app) === "");
+      await keys(app, command);
+      await app.waitUntil(() => message(app) === "editing is off: no write permission");
+      expect(mode(app)).toBe("NORMAL");
+      expect(pressed(app)).toBe(false);
+      expect(editor(app)).toBe(TEXT);
+    }
   } finally {
     await done();
   }

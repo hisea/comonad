@@ -549,7 +549,7 @@ fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{Expected, Step, create, readable, save, save_with};
+    use super::{Expected, Step, create, readable, save, save_with, writable};
     use std::os::unix::fs::PermissionsExt;
 
     /// The file's size and mtime now, as a caller that just read it has them.
@@ -656,6 +656,25 @@ mod tests {
         assert!(readable(file.to_str().unwrap()));
         assert!(readable(dir.to_str().unwrap()));
         assert!(!readable(dir.join("missing.txt").to_str().unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn writable_follows_the_permission_and_changes_nothing() {
+        let dir = temp_dir("writable");
+        let file = dir.join("a.txt");
+        let path = file.to_str().unwrap();
+        std::fs::write(&file, "text\n").unwrap();
+        assert!(writable(path));
+        assert!(writable(dir.join("missing.txt").to_str().unwrap()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "text\n");
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions.clone()).unwrap();
+        // Root may write whatever the mode says.
+        let root = std::fs::OpenOptions::new().write(true).open(&file).is_ok();
+        assert_eq!(writable(path), root);
+        std::fs::remove_file(&file).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
