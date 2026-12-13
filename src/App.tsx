@@ -2343,6 +2343,8 @@ function FolderView(props: {
                 <BacklinksPanel
                   file={openFile()}
                   state={backlinks}
+                  structure={openStructure(props.windowId)}
+                  onGo={(file, line, column) => showFile(file, { line, column })}
                   onOpen={(file, line) => showFile(file, { line })}
                   onClose={closeSidebar}
                 />
