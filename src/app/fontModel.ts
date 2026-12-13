@@ -10,7 +10,7 @@ export type ReadingWidth = "narrow" | "medium" | "wide";
 
 /** The code font: the code view, the diff view, code in Markdown and code inputs. */
 export interface CodeFont {
-  /** A family name; empty is the platform's monospaced font. */
+  /** A family name; empty is the bundled JetBrains Mono. */
   family: string;
   /** In points, before zoom. */
   size: number;

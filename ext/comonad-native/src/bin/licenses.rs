@@ -75,6 +75,22 @@ fn main() {
             "vendor/themes/LICENSE.comonad.txt",
         ),
         (
+            "Inter",
+            "4.1",
+            "asset",
+            "OFL-1.1",
+            "https://github.com/rsms/inter",
+            "src/app/ui-fonts/Inter-OFL.txt",
+        ),
+        (
+            "JetBrains Mono",
+            "2.304",
+            "asset",
+            "OFL-1.1",
+            "https://github.com/JetBrains/JetBrainsMono",
+            "src/app/ui-fonts/JetBrainsMono-OFL.txt",
+        ),
+        (
             "Newsreader",
             "26",
             "asset",

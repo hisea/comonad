@@ -210,7 +210,7 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     description: "The code view, the diff view, code in Markdown, and the find and search fields.",
     control: "font",
     keywords: ["family", "typeface", "monospace", "fallback", "fallbacks"],
-    defaultText: () => "Platform default",
+    defaultText: () => "JetBrains Mono",
     changed: () => codeFont().family.trim().length > 0,
     reset: () => setCodeFont({ family: DEFAULT_FONTS.code.family }),
   },
