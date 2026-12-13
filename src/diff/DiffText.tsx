@@ -34,6 +34,7 @@ import {
   openHighlight,
   type HighlightSession,
 } from "../code/highlight";
+import { colorWindow, type LineWindow } from "../code/highlightWindow";
 import { lineFate, unifiedReveal } from "./diffAnnotations";
 import {
   blockAt,
@@ -65,6 +66,8 @@ function wordsBySide(words: readonly DiffWord[]): { old: WordRanges; new: WordRa
   return { old, new: next };
 }
 
+const FIRST_LINES: LineWindow = { from: 0, to: 40 };
+
 /**
  * The visible lines' giallo runs of one text. The parse stays in Rust; only
  * the runs of the visible window cross into QuickJS.
@@ -72,8 +75,7 @@ function wordsBySide(words: readonly DiffWord[]): { old: WordRanges; new: WordRa
 function useTextHighlight(source: {
   text: () => string;
   file: () => string;
-  top: () => number;
-  bottom: () => number;
+  lines: () => LineWindow;
   enabled?: () => boolean;
 }) {
   const runs = signal<HighlightRun[]>([]);
@@ -140,12 +142,11 @@ function useTextHighlight(source: {
   effect(() => {
     const info = parse();
     const current = session();
-    const top = source.top();
-    const bottom = source.bottom();
+    const { from, to } = source.lines();
     if (!info || !current) return;
     const mine = ++slices;
     void current
-      .slice(Math.max(0, top - 40), bottom + 40)
+      .slice(from, to)
       .then((part) => {
         if (mine === slices && session() === current) runs.set(part.runs);
       })
@@ -416,9 +417,8 @@ function DiffTextEditor(props: {
   }) => void;
   testID: string;
 }) {
-  const top = signal(0);
-  const bottom = signal(80);
-  const highlight = useTextHighlight({ text: () => props.text, file: () => props.file, top, bottom });
+  const colors = colorWindow(() => editor?.visibleRange());
+  const highlight = useTextHighlight({ text: () => props.text, file: () => props.file, lines: colors.lines });
   let editor: EditorRef | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
@@ -476,6 +476,8 @@ function DiffTextEditor(props: {
         onHover={(e) => props.onHover(props.side, e.position.line, e.pageBounds.origin.y + e.pageBounds.size.height / 2)}
         onScroll={(e) => {
           props.onScroll?.(e);
+          // The colors keep ahead of a scroll; the rest waits for it to pause.
+          colors.moved(e.offset.y, props.lineHeight);
           clearTimeout(timer);
           timer = setTimeout(() => {
             const at = editor;
@@ -483,8 +485,7 @@ function DiffTextEditor(props: {
             void at
               .visibleRange()
               .then((range) => {
-                top.set(range.start.line);
-                bottom.set(range.end.line);
+                colors.seen(range.start.line, range.end.line);
                 props.onTopLine(range.start.line);
               })
               .catch(() => {});
@@ -835,8 +836,8 @@ export function DiffText(props: {
   const oldHighlight = useTextHighlight({
     text: () => props.oldValue,
     file: () => props.path,
-    top: () => 0,
-    bottom: () => 0,
+    // Only its parse is used: each removed block asks for its own lines.
+    lines: () => FIRST_LINES,
     enabled: () => props.layout === "unified",
   });
   const words = computed(() => wordsBySide(result()?.words ?? []));

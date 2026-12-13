@@ -45,6 +45,7 @@ import {
   openHighlight,
   type HighlightSession,
 } from "./highlight";
+import { colorWindow } from "./highlightWindow";
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
@@ -314,8 +315,8 @@ function TextView(props: {
 
   // giallo: the visible lines' runs, colored by the session's parse. `nsh`
   // leaves the editor's own colors on, the fallback behavior.
+  const colors = colorWindow(() => editor?.visibleRange());
   const visibleTop = signal(0);
-  const visibleBottom = signal(80);
   const runs = signal<HighlightRun[]>([]);
   const parse = signal<HighlightInfo | null>(null);
   const tooLarge = signal(false);
@@ -369,13 +370,12 @@ function TextView(props: {
   });
   effect(() => {
     const info = parse();
-    const start = Math.max(0, visibleTop() - 40);
-    const end = visibleBottom() + 40;
+    const { from, to } = colors.lines();
     if (!info || !session) return;
     const mine = ++slices;
     const active = session;
     void active
-      .slice(start, end)
+      .slice(from, to)
       .then((part) => {
         if (mine === slices && session === active) runs.set(part.runs);
       })
@@ -853,7 +853,7 @@ function TextView(props: {
                 ?.visibleRange()
                 .then((r) => {
                   visibleTop.set(r.start.line);
-                  visibleBottom.set(r.end.line);
+                  colors.seen(r.start.line, r.end.line);
                 })
                 .catch(() => {});
             }, 0);
@@ -912,7 +912,9 @@ function TextView(props: {
               });
             });
           }}
-          onScroll={() => {
+          onScroll={(e) => {
+            // The colors keep ahead of a scroll; the rest waits for it to pause.
+            colors.moved(e.offset.y, editorLine());
             // A scroll that is not the reader's (putting the view back, a
             // jump) still moves what is in view, but is no visit.
             if (Date.now() >= ignoreScrollUntil) readerScrolled = true;
@@ -927,7 +929,7 @@ function TextView(props: {
                 .then((r) => {
                   if (record) props.onTopLine(r.start.line);
                   visibleTop.set(r.start.line);
-                  visibleBottom.set(r.end.line);
+                  colors.seen(r.start.line, r.end.line);
                 })
                 .catch(() => {});
             }, 40);

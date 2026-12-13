@@ -113,10 +113,12 @@ export function highlightDecorations(
   dark = colorScheme() === "dark",
 ): EditorDecoration[] {
   const out: EditorDecoration[] = [];
+  // One object per token style, not per run: a window has thousands of runs.
+  const inline: Record<string, unknown>[] = [];
   for (const run of runs) {
     const token = styles[run.style];
     if (!token || run.start >= run.end) continue;
-    const style = highlightRunStyle(token, dark);
+    const style = (inline[run.style] ??= highlightRunStyle(token, dark));
     out.push({
       range: {
         start: { line: run.line, column: run.start },
