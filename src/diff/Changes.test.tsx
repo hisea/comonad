@@ -1,4 +1,5 @@
 import { expect } from "nsh/test";
+import { keymap } from "nsh";
 import { themeById } from "../app/theme";
 import { open, test } from "../testing/testing";
 
@@ -80,7 +81,7 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   const app = await openWith(git);
   // The tree is marked with the panel closed.
   await app.waitFor("id:changed:README.md");
-  expect(app.shows("id:toggle-changes-dot")).toBe(true);
+  expect(app.shows("id:toggle-changes-badge >> text:4")).toBe(true);
   expect(app.accessibility("id:changed:README.md")?.label).toBe("Modified");
   expect(app.accessibility("id:changed:Zeta.toml")?.label).toBe("Renamed");
   expect(app.count("id:changed:image.png")).toBe(0);
@@ -134,6 +135,19 @@ test("a changed file and its collapsed folder take their kind's colors; the sele
   await app.waitUntil(() => app.spanStyle("id:file-tree >> text:README.md")?.fontWeight === 500);
 });
 
+test("the toolbar's Changes button counts the changed files, on one line and capped at 99+", async () => {
+  const stdout = Array.from({ length: 500 }, (_, i) => `? new-${i}.txt\x00`).join("");
+  const git = fakeGit(FIXTURE, { "rev-parse --show-prefix": { stdout: "\n" }, [STATUS]: { stdout } });
+  const app = await openWith(git);
+  await app.waitFor("id:toggle-changes-badge");
+  expect(app.shows("id:toggle-changes-badge >> text:99+")).toBe(true);
+  expect(app.layout("id:toggle-changes-badge")!.height).toBe(14);
+  expect(app.layout("id:toggle-changes-badge-text")!.height).toBe(10);
+  expect(app.accessibility("id:toggle-changes")?.label).toBe("Changes (500)");
+  await app.hover("id:toggle-changes");
+  await app.waitFor(`text:Changes ${keymap.label("mod+shift+g")} (500)`);
+});
+
 test("follows the disk: the list changes within a second or two, and git runs at most about once a second", async () => {
   const git = fakeGit(FIXTURE, { "rev-parse --show-prefix": { stdout: "\n" }, [STATUS]: { stdout: FIXTURE_STATUS } });
   const app = await openWith(git);
@@ -144,11 +158,12 @@ test("follows the disk: the list changes within a second or two, and git runs at
   await app.waitFor("id:change:docs/notes.txt");
   await app.waitFor("id:change:README.md", { state: "gone" });
   expect(app.texts()).toContain("1 file");
-  expect(app.shows("id:toggle-changes-dot")).toBe(true);
+  expect(app.shows("id:toggle-changes-badge >> text:1")).toBe(true);
 
   git.answers[STATUS] = { stdout: "" };
   await app.waitFor("id:no-changes");
   expect(app.texts()).toContain("Changes");
+  expect(app.shows("id:toggle-changes-badge")).toBe(false);
 
   const before = statusCalls(git).length;
   await app.wait(3000);
