@@ -346,11 +346,14 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
                           >
                             <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Record</Text>
                           </Button>
-                          <If when={key() !== null && !row().modified}>
+                          <If when={key() !== null}>
                             <Button
                               testID={`keybinding-remove:${command().id}`}
                               accessibilityLabel={`Remove the key of ${command().title}`}
-                              onPress={() => setKeybinding(command().id, null)}
+                              // Without a default, dropping the entries unbinds; a removal would leave it "Modified".
+                              onPress={() =>
+                                row().defaultKey === null ? resetKeybinding(command().id) : setKeybinding(command().id, null)
+                              }
                               class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
                             >
                               <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Remove</Text>
