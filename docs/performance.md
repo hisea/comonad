@@ -303,44 +303,43 @@ files.
 
 ### Results
 
-These predate the fixes for colors during a scroll, the Changes list and the
-annotated view (below). No quiet-machine run of the current build has been
-recorded yet: replace this table with one from `run.ts --check`.
+Measured on 2026-12-13 with T-0076's fixes: `run.ts --check`, 120 Hz, 2x, screen
+unlocked and the window in front, load average under 4. Each row is the median
+of three runs (the run whose p95 work per turn is the median). Gaps between
+frames in ms; late is the share of frames over 1.5 refreshes; the longest turn is
+the median run's slowest main-thread turn.
 
-Frame gaps in ms, locked screen, late over 1.5 refreshes. "Before" is the build without the two diff fixes below.
-
-| View | Theme | Before p50 / p95 / max / late | After p50 / p95 / max / late | Main CPU ms, before → after | Change |
+| View | Theme | Gap p50 / p95 / max | Late | Longest turn | Main CPU ms |
 | --- | --- | --- | --- | --- | --- |
-| control | none | 8.3 / 8.3 / 16.7 / 0.18% | 8.3 / 8.3 / 8.4 / 0.00% | 277 → 266 | none |
-| ts | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 399 → 385 | none |
-| ts | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 387 → 383 | none |
-| rust | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 16.7 / 0.18% | 381 → 411 | none |
-| rust | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 425 → 414 | none |
-| annotated | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 25.0 / 0.53% | 373 → 422 | none |
-| annotated | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.18% | 380 → 408 | none |
-| markdown | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 329 → 351 | none |
-| markdown | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 324 → 353 | none |
-| markdown-split | Paper light | 8.3 / 8.3 / 16.7 / 0.35% | 8.3 / 8.3 / 16.7 / 0.18% | 456 → 451 | none |
-| markdown-split | Night dark | 8.3 / 8.3 / 25.0 / 0.53% | 8.3 / 8.3 / 16.7 / 0.70% | 476 → 418 | none |
-| diff-unified | Paper light | 8.3 / 8.3 / 16.7 / 0.88% | 8.3 / 8.3 / 8.4 / 0.00% | 926 → 665 | gutter numbers kept by key |
-| diff-unified | Night dark | 8.3 / 8.3 / 16.7 / 1.60% | 8.3 / 8.3 / 8.4 / 0.00% | 878 → 701 | gutter numbers kept by key |
-| diff-side-by-side | Paper light | 8.3 / 8.3 / 16.7 / 1.60% | 8.3 / 8.3 / 16.7 / 0.35% | 1055 → 819 | gutter keyed; panes no longer swap offsets |
-| diff-side-by-side | Night dark | 8.3 / 18.0 / 33.3 / 12.60% | 8.3 / 8.3 / 16.7 / 0.35% | 1858 → 851 | gutter keyed; panes no longer swap offsets |
-| tree | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 690 → 757 | none |
-| tree | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 744 → 782 | none |
-| quick-open | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 355 → 433 | none |
-| quick-open | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 8.4 / 0.00% | 380 → 441 | none |
-| changes | Paper light | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.53% | 778 → 809 | none |
-| changes | Night dark | 8.3 / 8.3 / 8.4 / 0.00% | 8.3 / 8.3 / 16.7 / 0.17% | 801 → 860 | none |
+| control | none | 8.3 / 8.3 / 16.7 | 0.18% | 7.8 | 229 |
+| ts | Paper light | 8.3 / 8.3 / 18.7 | 0.35% | 13.4 | 740 |
+| ts | Night dark | 8.3 / 8.3 / 21.8 | 0.53% | 14.9 | 756 |
+| rust | Paper light | 8.3 / 8.3 / 20.4 | 0.53% | 13.6 | 737 |
+| rust | Night dark | 8.3 / 8.3 / 17.5 | 0.53% | 12.1 | 728 |
+| annotated | Paper light | 8.3 / 8.3 / 19.4 | 1.24% | 13.0 | 793 |
+| annotated | Night dark | 8.3 / 8.3 / 18.5 | 0.71% | 12.9 | 706 |
+| markdown | Paper light | 8.3 / 8.3 / 16.7 | 0.35% | 9.3 | 603 |
+| markdown | Night dark | 8.3 / 8.3 / 17.0 | 0.18% | 10.9 | 604 |
+| markdown-split | Paper light | 8.3 / 8.3 / 22.0 | 1.60% | 16.0 | 824 |
+| markdown-split | Night dark | 8.3 / 8.3 / 22.5 | 2.33% | 16.7 | 859 |
+| diff-unified | Paper light | 8.3 / 8.3 / 17.4 | 1.42% | 11.9 | 1217 |
+| diff-unified | Night dark | 8.3 / 8.3 / 18.3 | 0.88% | 12.9 | 1186 |
+| diff-side-by-side | Paper light | 8.3 / 8.3 / 20.7 | 2.32% | 15.5 | 1342 |
+| diff-side-by-side | Night dark | 8.3 / 8.3 / 18.6 | 1.77% | 13.6 | 1313 |
+| tree | Paper light | 8.3 / 8.3 / 8.3 | 0.00% | 9.5 | 1331 |
+| tree | Night dark | 8.3 / 8.3 / 8.3 | 0.00% | 7.9 | 1265 |
+| quick-open | Paper light | 8.3 / 8.3 / 16.7 | 0.17% | 9.5 | 718 |
+| quick-open | Night dark | 8.3 / 8.3 / 8.3 | 0.00% | 6.3 | 665 |
+| changes | Paper light | 8.3 / 8.3 / 8.4 | 0.00% | 5.1 | 314 |
 
-The diff numbers depend heavily on load, because the faults cost main-thread
-time. With other builds running, the unfixed side-by-side diff reached 33-86%
-late with a p95 of 17-75 ms, and the unfixed unified diff 21-23% late.
+Changes in Night dark is missing: its runs were cut short twice because the
+window left the foreground.
 
-A final `--check` run, with the load average rising to 18, passed every view but
-one: the dark tree had a single 127 ms turn (2.39% late). Three reruns of it
-passed (worst turn 19 ms, at most 0.18% late), and the two full runs above had
-no turn over 9 ms there. The cause of that one turn is not known.
+Against the run before these fixes (load average 19), the annotated view's
+longest turn fell from 123 ms to 13 ms and its late frames from 6.25% to 1.24%;
+rendered Markdown fell from 24 ms to 11 ms, and the dark Rust file from 21.5 ms
+to 12 ms. The source and preview split is the one view whose longest turns still
+reach the 16.7 ms budget (16-26 ms turns in single runs, 2.33% late in dark).
 
 ### What was wrong
 
