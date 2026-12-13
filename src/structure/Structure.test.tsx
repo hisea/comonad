@@ -286,6 +286,8 @@ test("definitions and symbols work while browsing a branch, from its git objects
   await app.waitFor("id:location-branch:feature");
   await app.press("id:location-branch:feature");
   await app.waitFor("id:branch-banner", { timeout: 15000 });
+  // The banner shows while the branch's tree is still being listed.
+  await app.waitUntil(() => app.shows("id:file-tree >> text:src") && !app.texts().includes("Reading folder…"));
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:file-tree >> text:use.rs");
   await app.press("id:file-tree >> text:use.rs");
