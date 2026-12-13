@@ -244,10 +244,27 @@ test("in a vault, a table in a list, a quote, a callout or an embed has the same
       expect(cell.width).toBeLessThanOrEqual(40 * 0.5 * 16 + 0.5);
       // Six long columns: six times 40 characters and their padding, past the column of text.
       expectWithin(app, scroll, box(app, `id:md-block:${block}`));
+      // And the box has the room of the column, less what the block around it takes.
+      expect(box(app, scroll).width).toBeGreaterThan(700);
       expect(box(app, `id:md-block:${block}`).width).toBeLessThanOrEqual(760);
       expect(box(app, `${scroll} >> id:md-nested-table`).width).toBeGreaterThanOrEqual(6 * 344);
       await expectScrolls(app, scroll, `${scroll} >> id:md-nested-table`);
     }
+  });
+});
+
+test("in the split preview, an embedded note's table stays in the narrower column", async () => {
+  await withCopy("split-embed", async (dir) => {
+    await fs.mkdir(`${dir}/.obsidian`, { recursive: true });
+    const app = await openFile(dir, "inside.md");
+    await app.press("id:view-split");
+    const scroll = "id:md-block:19 >> id:md-nested-table-scroll";
+    await app.waitFor(scroll);
+    const column = box(app, "id:markdown-view >> id:md-block:2");
+    expect(column.width).toBeLessThan(760);
+    expectWithin(app, "id:md-block:19 >> id:obsidian-note-embed", column);
+    expectWithin(app, scroll, column);
+    await expectScrolls(app, scroll, "id:md-block:19 >> id:md-nested-table");
   });
 });
 
