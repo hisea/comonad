@@ -54,7 +54,7 @@ export interface ThemeColors {
   "chart-5": string;
   /** The outer surround behind the toolbar, tree, text panel and sidebar. */
   window: string;
-  /** The toolbar and the file tree: one plane above the window. */
+  /** The toolbar and the file tree: one plane, a tone step from the editor's `background`. */
   chrome: string;
   /** Selected text in the code editor and rendered Markdown. */
   selection: string;
@@ -118,7 +118,7 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   "secondary-foreground": "#343434",
   muted: "#f6f6f6",
   "muted-foreground": "#707070",
-  accent: "#f6f6f6",
+  accent: "#ededed",
   "accent-foreground": "#343434",
   destructive: "#e7000b",
   border: "#e5e5e5",
@@ -141,7 +141,7 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   "chart-4": "#5e5e5e",
   "chart-5": "#454545",
   window: "#f4f4f5",
-  chrome: "#fafafa",
+  chrome: "#f7f7f7",
   selection: "#b5b5b580",
   caret: "#343434",
   "icon-code": "#5e5e5e",
@@ -154,11 +154,11 @@ export const NEUTRAL_LIGHT: ThemeColors = {
   "icon-build": "#70604a",
   "icon-default": "#707070",
   "icon-folder": "#737373",
-  sidebar: "#fbfbfb",
+  sidebar: "#f7f7f7",
   "sidebar-foreground": "#252525",
   "sidebar-primary": "#343434",
   "sidebar-primary-foreground": "#fbfbfb",
-  "sidebar-accent": "#f6f6f6",
+  "sidebar-accent": "#ededed",
   "sidebar-accent-foreground": "#343434",
   "sidebar-border": "#e5e5e5",
   "sidebar-ring": "#b5b5b5",
@@ -202,7 +202,7 @@ export const NEUTRAL_DARK: ThemeColors = {
   "chart-4": "#5e5e5e",
   "chart-5": "#454545",
   window: "#1c1c1c",
-  chrome: "#212121",
+  chrome: "#1f1f1f",
   selection: "#8e8e8e66",
   caret: "#eaeaea",
   "icon-code": "#a3a3a3",
@@ -225,8 +225,23 @@ export const NEUTRAL_DARK: ThemeColors = {
   "sidebar-ring": "#8e8e8e",
 };
 
+/** The surfaces each theme takes from its own palette. */
+type SurfaceToken = "background" | "window" | "chrome" | "sidebar";
+
+/**
+ * The Comonad tokens without their surfaces, for the themes below to start
+ * from: a theme that leaves a surface out does not type-check, so none of them
+ * can fall back to the Comonad greys.
+ */
+function withoutSurfaces({ background, window, chrome, sidebar, ...rest }: ThemeColors): Omit<ThemeColors, SurfaceToken> {
+  return rest;
+}
+
+const SHARED_LIGHT = withoutSurfaces(NEUTRAL_LIGHT);
+const SHARED_DARK = withoutSurfaces(NEUTRAL_DARK);
+
 const GITHUB_LIGHT: ThemeColors = {
-  ...NEUTRAL_LIGHT,
+  ...SHARED_LIGHT,
   background: "#ffffff",
   foreground: "#1f2328",
   card: "#ffffff",
@@ -239,9 +254,9 @@ const GITHUB_LIGHT: ThemeColors = {
   "primary-fill-foreground": "#ffffff",
   secondary: "#f6f8fa",
   "secondary-foreground": "#1f2328",
-  muted: "#f6f8fa",
-  "muted-foreground": "#656d76",
-  accent: "#f6f8fa",
+  muted: "#eaeef2",
+  "muted-foreground": "#59636e",
+  accent: "#eaeef2",
   "accent-foreground": "#1f2328",
   destructive: "#cf222e",
   border: "#d0d7de",
@@ -255,10 +270,12 @@ const GITHUB_LIGHT: ThemeColors = {
   "sidebar-accent-foreground": "#1f2328",
   "sidebar-border": "#d0d7de",
   "sidebar-ring": "#0969da",
+  window: "#eaeef2",
+  chrome: "#f6f8fa",
 };
 
 const GITHUB_DARK: ThemeColors = {
-  ...NEUTRAL_DARK,
+  ...SHARED_DARK,
   background: "#0d1117",
   foreground: "#e6edf3",
   card: "#161b22",
@@ -287,10 +304,12 @@ const GITHUB_DARK: ThemeColors = {
   "sidebar-accent-foreground": "#e6edf3",
   "sidebar-border": "#30363d",
   "sidebar-ring": "#1f6feb",
+  window: "#010409",
+  chrome: "#161b22",
 };
 
 const SOLARIZED_LIGHT: ThemeColors = {
-  ...NEUTRAL_LIGHT,
+  ...SHARED_LIGHT,
   background: "#fdf6e3",
   foreground: "#073642",
   card: "#eee8d5",
@@ -305,7 +324,7 @@ const SOLARIZED_LIGHT: ThemeColors = {
   "secondary-foreground": "#073642",
   muted: "#eee8d5",
   "muted-foreground": "#4d6269",
-  accent: "#eee8d5",
+  accent: "#e3ddc9",
   "accent-foreground": "#073642",
   destructive: "#dc322f",
   border: "#d9d2bd",
@@ -319,10 +338,12 @@ const SOLARIZED_LIGHT: ThemeColors = {
   "sidebar-accent-foreground": "#073642",
   "sidebar-border": "#d9d2bd",
   "sidebar-ring": "#1f6f9e",
+  window: "#e4ddc9",
+  chrome: "#eee8d5",
 };
 
 const SOLARIZED_DARK: ThemeColors = {
-  ...NEUTRAL_DARK,
+  ...SHARED_DARK,
   background: "#002b36",
   foreground: "#eee8d5",
   card: "#073642",
@@ -353,10 +374,12 @@ const SOLARIZED_DARK: ThemeColors = {
   "sidebar-accent-foreground": "#eee8d5",
   "sidebar-border": "#0b4a5a",
   "sidebar-ring": "#5aa6d0",
+  window: "#00212b",
+  chrome: "#073642",
 };
 
 const ONE_LIGHT: ThemeColors = {
-  ...NEUTRAL_LIGHT,
+  ...SHARED_LIGHT,
   background: "#fafafa",
   foreground: "#383a42",
   card: "#ffffff",
@@ -371,24 +394,26 @@ const ONE_LIGHT: ThemeColors = {
   "secondary-foreground": "#383a42",
   muted: "#eaeaeb",
   "muted-foreground": "#5d606c",
-  accent: "#eaeaeb",
+  accent: "#dbdbdc",
   "accent-foreground": "#383a42",
   destructive: "#d13b2e",
   border: "#d7d7d8",
   input: "#d7d7d8",
   ring: "#2f65d4",
-  sidebar: "#f0f0f1",
+  sidebar: "#eaeaeb",
   "sidebar-foreground": "#383a42",
   "sidebar-primary": "#2f65d4",
   "sidebar-primary-foreground": "#ffffff",
-  "sidebar-accent": "#eaeaeb",
+  "sidebar-accent": "#dbdbdc",
   "sidebar-accent-foreground": "#383a42",
   "sidebar-border": "#d7d7d8",
   "sidebar-ring": "#2f65d4",
+  window: "#dbdbdc",
+  chrome: "#eaeaeb",
 };
 
 const ONE_DARK: ThemeColors = {
-  ...NEUTRAL_DARK,
+  ...SHARED_DARK,
   background: "#282c34",
   foreground: "#abb2bf",
   card: "#21252b",
@@ -421,10 +446,12 @@ const ONE_DARK: ThemeColors = {
   "sidebar-accent-foreground": "#abb2bf",
   "sidebar-border": "#3a404b",
   "sidebar-ring": "#61afef",
+  window: "#1b1d23",
+  chrome: "#21252b",
 };
 
 const NORD_LIGHT: ThemeColors = {
-  ...NEUTRAL_LIGHT,
+  ...SHARED_LIGHT,
   background: "#eceff4",
   foreground: "#2e3440",
   card: "#e5e9f0",
@@ -453,10 +480,12 @@ const NORD_LIGHT: ThemeColors = {
   "sidebar-accent-foreground": "#2e3440",
   "sidebar-border": "#d8dee9",
   "sidebar-ring": "#35608d",
+  window: "#d8dee9",
+  chrome: "#e5e9f0",
 };
 
 const NORD_DARK: ThemeColors = {
-  ...NEUTRAL_DARK,
+  ...SHARED_DARK,
   background: "#2e3440",
   foreground: "#e5e9f0",
   card: "#3b4252",
@@ -487,6 +516,8 @@ const NORD_DARK: ThemeColors = {
   "sidebar-accent-foreground": "#eceff4",
   "sidebar-border": "#434c5e",
   "sidebar-ring": "#88c0d0",
+  window: "#272c36",
+  chrome: "#3b4252",
 };
 
 const PAPER_LIGHT: ThemeColors = {
