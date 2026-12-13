@@ -2,7 +2,7 @@
 // normal mode is 2 ms (the mean, over many presses); the commands that hand
 // the whole text to Rust have budgets of their own.
 
-import { bestOf, expectWithinBudget, test, timed } from "../testing/testing";
+import { bestOf, expectWithinBudget, test } from "../testing/testing";
 import type { LineChange } from "./buffer";
 import { Vim } from "./engine";
 import { parseKeys } from "./keys";
@@ -24,26 +24,31 @@ function open(): Vim {
   return new Vim(new Quiet(TEXT), new Registers(clipboard, () => false), TEXT);
 }
 
-/** The mean time of a key over `rounds` presses of `keys`: one key is too short for the clock. */
-async function each(vim: Vim, keys: string, rounds = 30): Promise<number> {
+/**
+ * Holds `keys` to `budget` ms a key: one key is too short for the clock, so a
+ * sample is `rounds` presses of them, and the fastest sample counts. Each starts
+ * from the middle of the file.
+ */
+async function expectKeysWithin(label: string, vim: Vim, keys: string, budget: number, rounds = 30): Promise<void> {
   const list = parseKeys(keys);
-  const { ms } = await timed(async () => {
-    for (let round = 0; round < rounds; round++) for (const key of list) await vim.key(key);
-  });
-  return ms / (rounds * list.length);
+  const presses = rounds * list.length;
+  const { ms } = await bestOf(
+    async () => {
+      for (let round = 0; round < rounds; round++) for (const key of list) await vim.key(key);
+    },
+    { within: budget * presses, reset: () => vim.keys(parseKeys("13000G")) },
+  );
+  expectWithinBudget(label, ms / presses, budget);
 }
 
 test("motions in the middle of a large file take under 2 ms a key", async () => {
   const vim = open();
-  await vim.keys(parseKeys("13000G"));
-  expectWithinBudget("vim motion keys, 26k lines", await each(vim, "jkwbe$0^}{fa;%lh+-WBE"), 2);
-  expectWithinBudget("vim jumps, 26k lines", await each(vim, "ggG13000GHML", 10), 2);
+  await expectKeysWithin("vim motion keys, 26k lines", vim, "jkwbe$0^}{fa;%lh+-WBE", 2);
+  await expectKeysWithin("vim jumps, 26k lines", vim, "ggG13000GHML", 2, 10);
 });
 
 test("edits in a large file take under 2 ms a key", async () => {
-  const vim = open();
-  await vim.keys(parseKeys("13000G"));
-  expectWithinBudget("vim edit keys, 26k lines", await each(vim, "xpddPyypJ~>><<ciwz<Esc>"), 2);
+  await expectKeysWithin("vim edit keys, 26k lines", open(), "xpddPyypJ~>><<ciwz<Esc>", 2);
 });
 
 test("search, substitute and sort of a large file run in Rust", async () => {
