@@ -183,6 +183,7 @@ export function findSession(): FindSession {
     toggleReplace() {
       replaceOpen.update((on) => !on);
       if (replaceOpen()) replaceFocusN.update((n) => n + 1);
+      else focusN.update((n) => n + 1);
     },
     replacement,
     setReplacement: (text) => replacement.set(text),
@@ -255,15 +256,16 @@ function IconToggle(props: { testID: string; label: string; icon: IconName; on: 
 }
 
 /** The card's arrows and close. */
-function CardButton(props: { testID: string; label: string; icon: IconName; focusable?: boolean; onPress: () => void }) {
+function CardButton(props: { testID: string; label: string; icon: IconName; focusable?: boolean; pressed?: boolean; onPress: () => void }) {
   return (
     <Button
       testID={props.testID}
       focusable={props.focusable ?? false}
       accessibilityLabel={props.label}
+      accessibilityState={props.pressed === undefined ? undefined : { pressed: props.pressed }}
       tooltip={props.label}
       onPress={props.onPress}
-      class="h-6 w-6 flex-none items-center justify-center rounded-md hover:bg-accent"
+      class={`h-6 w-6 flex-none items-center justify-center rounded-md hover:bg-accent ${props.pressed ? "bg-accent" : ""}`}
     >
       <Icon name={props.icon} tone="muted" size={iconSize() * 0.875} />
     </Button>
@@ -457,8 +459,8 @@ export function FindBar(props: {
         </Text>
         <CardButton testID="find-previous" label={`Previous match (${hint(FIND_KEYS.previous)})`} icon="chevron-up" onPress={previous} />
         <CardButton testID="find-next" label={`Next match (${hint(FIND_KEYS.next)})`} icon="chevron-down" onPress={next} />
-        <If when={editable() && !find.replaceOpen()}>
-          <CardButton testID="find-replace-toggle" label={`Replace (${hint(FIND_KEYS.replace)})`} icon="replace" onPress={() => find.toggleReplace()} />
+        <If when={editable()}>
+          <CardButton testID="find-replace-toggle" label={`Replace (${hint(FIND_KEYS.replace)})`} icon="replace" pressed={find.replaceOpen()} onPress={() => find.toggleReplace()} />
         </If>
         <CardButton testID="find-close" label="Close find" icon="x" focusable onPress={() => find.close()} />
       </View>

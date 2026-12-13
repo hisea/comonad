@@ -316,6 +316,71 @@ test("the find card floats at the top right and the matched line is scrolled cle
   }
 });
 
+test("the replace row folds away again with its toggle", async () => {
+  const dir = await copyFixture("find-fold");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "needle\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+    await find(app, "needle");
+    await app.press("id:find-replace-toggle");
+    await app.waitFor("id:find-replace-row");
+    expect(app.accessibility("id:find-replace-toggle")?.pressed).toBe("true");
+    await app.press("id:find-replace-toggle");
+    await app.waitFor("id:find-replace-row", { state: "gone" });
+    expect(app.shows("id:find-bar")).toBe(true);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("rendered: a later match stays below the card as it is gone to and as the zoom changes", async () => {
+  const dir = await copyFixture("find-rendered-card");
+  try {
+    const filler = (from: number) => Array.from({ length: 30 }, (_, i) => `filler ${from + i}`).join("\n\n");
+    const code = Array.from({ length: 80 }, (_, i) => (i === 40 ? "needle in code" : `line ${i}`));
+    const text = [filler(0), "needle deep", filler(30), "```", ...code, "```", filler(60)].join("\n\n");
+    // The code's lines are one apart, not two.
+    await fs.writeFile(`${dir}/long.md`, text.replace(code.join("\n\n"), code.join("\n")) + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:long.md");
+    await app.waitFor("id:markdown-view");
+    await find(app, "needle");
+    await countIs(app, "1 of 2");
+
+    const below = () => app.layout("id:find-bar")!.y + app.layout("id:find-bar")!.height;
+    const clear = (line: string) => () => {
+      const at = app.layout(`text:${line}`);
+      return at !== null && at.y >= below();
+    };
+    const paragraph = clear("needle deep");
+    const inCode = clear("needle in code");
+    const zoom = async (key: string) => {
+      for (let i = 0; i < 6; i++) await app.keyboard.press(key);
+    };
+    await app.waitUntil(paragraph);
+    await app.keyboard.press("mod+g");
+    await countIs(app, "2 of 2");
+    for (let k = 0; k < 4; k++) {
+      await app.wait(300);
+      console.log("DBG", k, app.layout("text:needle in code")?.y, app.layout("text:line 0")?.y, app.layout("text:line 39")?.y, app.layout("text:line 41")?.y, below());
+    }
+    await app.waitUntil(inCode);
+    await zoom("mod+plus");
+    await app.waitUntil(inCode);
+    await zoom("mod+minus");
+    await app.waitUntil(inCode);
+    await app.keyboard.press("mod+g");
+    await countIs(app, "1 of 2");
+    await app.waitUntil(paragraph);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
 test("a 5,000-line file stays responsive while a query is typed, and opens as fast as before", async () => {
   const dir = await copyFixture("find-big");
   try {
