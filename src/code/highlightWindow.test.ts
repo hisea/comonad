@@ -1,4 +1,5 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
+import { test } from "../testing/testing";
 import { COLOR_GUARD, COLOR_MARGIN, colorWindow, coveringWindow, type LineWindow } from "./highlightWindow";
 
 test("the colored window moves before the view reaches its end", () => {
