@@ -4,7 +4,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK, open, test } from "../testing/testing";
+import { afterInput, open, removeCopy, test, WORK } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -21,6 +21,13 @@ function native(folder: string, data: string) {
 
 function link(file: string): string {
   return `comonad://open?target=${encodeURIComponent(file)}`;
+}
+
+// Waits until window `nth`'s file is editable. The editor takes the keyboard
+// a tick later, which nothing reports.
+async function editing(app: App, nth: number): Promise<void> {
+  await app.waitUntil(() => app.accessibility(`id:toggle-edit >> nth=${nth}`)?.pressed === "true");
+  await afterInput(app);
 }
 
 test("an editor command acts on the focused window's file only", async () => {
@@ -49,15 +56,17 @@ test("an editor command acts on the focused window's file only", async () => {
     await app.openWithUrl(link(secondFile));
     await app.waitFor("id:code-editor");
     await app.press("id:toggle-edit >> nth=0");
-    await app.wait(100);
+    await editing(app, 0);
 
     // The main window opens its file and takes the focus.
     await app.reopen();
     await app.waitUntil(() => app.window("main").state()?.focused === true);
     await app.openWithUrl(link(firstFile));
-    await app.waitFor("id:code-editor");
+    // The second window's editor is there already: wait for the main window's,
+    // which comes first, or the press below could reach the second's button.
+    await app.waitUntil(() => app.count("id:code-editor") === 2);
     await app.press("id:toggle-edit >> nth=0");
-    await app.wait(100);
+    await editing(app, 0);
 
     // The main window's command comments its line, not the other window's.
     await app.keyboard.press("mod+/");
@@ -67,6 +76,7 @@ test("an editor command acts on the focused window's file only", async () => {
     // The second window's command comments its own line, leaving main's as it was.
     await app.openWithUrl(link(secondFile));
     await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
+    await editing(app, 1);
     await app.keyboard.press("mod+/");
     await app.waitUntil(() => app.texts().includes("// let second = 2;"));
     expect(app.texts()).toContain("// let first = 1;");
