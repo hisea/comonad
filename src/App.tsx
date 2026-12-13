@@ -1929,101 +1929,104 @@ function FolderView(props: {
       <If when={!layout.focusMode() || toolbarRevealed()}>
         <TitleBar
           testID="toolbar"
-          class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
+          class={`h-9 border-b border-border bg-chrome ${
             layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
           }`}
           onMouseLeave={() => layout.focusMode() && toolbarRevealed.set(false)}
         >
-          <IconButton
-            testID="toggle-tree"
-            name="panel-left"
-            label="File tree"
-            shortcut="mod+b"
-            pressed={layout.treeOpen()}
-            onPress={() => layout.treeOpen.update((open) => !open)}
-          />
-          <Button
-            testID="location-pill"
-            accessibilityLabel="Switch branch or worktree"
-            onPress={() => choosingLocation.set(true)}
-            tooltip={
-              <Tooltip delay={300}>
-                <View class="max-w-[560px] rounded-md border border-border bg-popover px-2 py-1 shadow-md">
-                  <Text testID="location-hint" class="text-(length:--text-xs) leading-[1.4286] text-popover-foreground">{locationHint()}</Text>
-                </View>
-              </Tooltip>
-            }
-            class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
-              browsing()
-                ? "border-border bg-accent"
-                : "border-border"
-            }`}
-            style={{ flexShrink: 1, maxWidth: 440 }}
-          >
-            <Icon
-              testID="location-kind"
-              name={browsing() ? "circle-dot" : "git-branch"}
-              tone={browsing() ? "foreground" : "muted"}
-              size={iconSize() * 0.75}
-              class="flex-none"
-            />
-            <Text
-              testID="location-branch-name"
-              class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
-              style={{ flexShrink: 1, minWidth: 72 }}
-            >
-              {locationBranch()}
-            </Text>
-            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-accent-foreground">{`${b().short} · read-only`}</Text>}</If>
-            <Text
-              testID="folder-path"
-              class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
-              style={{ flexShrink: 10, minWidth: 40, maxWidth: 200 }}
-            >
-              <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{folderLabel()}</Text>
-            </Text>
-            <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
-          </Button>
-          <View class="flex-1" />
-          <If when={notice()}>
-            {(text) => (
-              <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
-                {text()}
-              </Text>
-            )}
-          </If>
-          <If when={unsaved().length > 0}>
+          {/* The padding is on this row: on the title bar it would replace the inset that clears the window's controls. */}
+          <View class="flex-1 flex-row items-center gap-1 px-2">
             <IconButton
-              testID="unsaved-count"
-              name="circle-dot"
-              label={unsaved().length === 1 ? "1 file with unsaved changes" : `${unsaved().length} files with unsaved changes`}
-              badge={unsaved().length}
-              pressed={showUnsaved()}
-              tone="foreground"
-              onPress={() => showUnsaved.update((v) => !v)}
+              testID="toggle-tree"
+              name="panel-left"
+              label="File tree"
+              shortcut="mod+b"
+              pressed={layout.treeOpen()}
+              onPress={() => layout.treeOpen.update((open) => !open)}
             />
-          </If>
-          <Each of={SIDEBAR_VIEWS.filter((view) => view.available())}>
-            {(view) => (
-              <IconButton
-                testID={view().toggleTestID}
-                name={view().icon}
-                label={view().title}
-                shortcut={view().key}
-                badge={viewBadge(view().id)}
-                pressed={sidebarView() === view().id}
-                onPress={() => toggleSidebarView(view().id)}
+            <Button
+              testID="location-pill"
+              accessibilityLabel="Switch branch or worktree"
+              onPress={() => choosingLocation.set(true)}
+              tooltip={
+                <Tooltip delay={300}>
+                  <View class="max-w-[560px] rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                    <Text testID="location-hint" class="text-(length:--text-xs) leading-[1.4286] text-popover-foreground">{locationHint()}</Text>
+                  </View>
+                </Tooltip>
+              }
+              class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
+                browsing()
+                  ? "border-border bg-accent"
+                  : "border-border"
+              }`}
+              style={{ flexShrink: 1, maxWidth: 440 }}
+            >
+              <Icon
+                testID="location-kind"
+                name={browsing() ? "circle-dot" : "git-branch"}
+                tone={browsing() ? "foreground" : "muted"}
+                size={iconSize() * 0.75}
+                class="flex-none"
               />
-            )}
-          </Each>
-          <IconButton
-            testID="toggle-focus"
-            name="maximize-2"
-            label="Focus mode"
-            shortcutLabel={`${keymap.label("mod+k")} Z`}
-            pressed={layout.focusMode()}
-            onPress={() => layout.focusMode.update((on) => !on)}
-          />
+              <Text
+                testID="location-branch-name"
+                class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
+                style={{ flexShrink: 1, minWidth: 72 }}
+              >
+                {locationBranch()}
+              </Text>
+              <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-accent-foreground">{`${b().short} · read-only`}</Text>}</If>
+              <Text
+                testID="folder-path"
+                class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
+                style={{ flexShrink: 10, minWidth: 40, maxWidth: 200 }}
+              >
+                <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{folderLabel()}</Text>
+              </Text>
+              <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
+            </Button>
+            <View class="flex-1" />
+            <If when={notice()}>
+              {(text) => (
+                <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
+                  {text()}
+                </Text>
+              )}
+            </If>
+            <If when={unsaved().length > 0}>
+              <IconButton
+                testID="unsaved-count"
+                name="circle-dot"
+                label={unsaved().length === 1 ? "1 file with unsaved changes" : `${unsaved().length} files with unsaved changes`}
+                badge={unsaved().length}
+                pressed={showUnsaved()}
+                tone="foreground"
+                onPress={() => showUnsaved.update((v) => !v)}
+              />
+            </If>
+            <Each of={SIDEBAR_VIEWS.filter((view) => view.available())}>
+              {(view) => (
+                <IconButton
+                  testID={view().toggleTestID}
+                  name={view().icon}
+                  label={view().title}
+                  shortcut={view().key}
+                  badge={viewBadge(view().id)}
+                  pressed={sidebarView() === view().id}
+                  onPress={() => toggleSidebarView(view().id)}
+                />
+              )}
+            </Each>
+            <IconButton
+              testID="toggle-focus"
+              name="maximize-2"
+              label="Focus mode"
+              shortcutLabel={`${keymap.label("mod+k")} Z`}
+              pressed={layout.focusMode()}
+              onPress={() => layout.focusMode.update((on) => !on)}
+            />
+          </View>
         </TitleBar>
       </If>
       <If when={layout.focusMode()}>

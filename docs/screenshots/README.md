@@ -20,3 +20,7 @@ sidebar. The repository is built by a headless run and reused on the host:
 
     nsh test src/app/ChromeScreenshots.test.tsx
     nsh test --target macos src/app/ChromeScreenshots.test.tsx
+
+`themes/window-one-dark.png` and `themes/window-empty-solarized-light.png` are
+captures of the whole macOS window, taken with `screencapture` from `nsh run`:
+the test host's screenshots leave out the title bar and the traffic lights.

@@ -10,4 +10,4 @@ export const TOOLBAR_HEIGHT = 36;
 
 /** Every window's `titleBar`. */
 export const TITLE_BAR: TitleBarOptions =
-  os.platform() === "darwin" ? { style: "hidden", height: TOOLBAR_HEIGHT } : { style: "default" };
+  os.platform() === "macos" ? { style: "hidden", height: TOOLBAR_HEIGHT } : { style: "default" };
