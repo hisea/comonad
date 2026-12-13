@@ -146,7 +146,7 @@ test("typing filters the picker and a filtered branch can still be chosen", asyn
   await app.waitUntil(() => !app.shows("id:location-branch:main"));
   await app.press("id:location-branch:agent");
   await app.waitFor("id:branch-banner");
-  expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
+  expect(app.texts().join("")).toContain("Nothing on disk changes.");
   await cleanup(root, agent);
 });
 
@@ -158,7 +158,7 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.waitFor("id:location-branch:agent");
   await app.press("id:location-branch:agent");
   await app.waitFor("id:branch-banner");
-  expect(app.texts()).toContain("Browsing a branch from git: nothing on disk changes.");
+  expect(app.texts().join("")).toContain("Nothing on disk changes.");
   await app.waitFor("id:location-read-only");
   await app.waitFor("id:file-tree >> text:src");
   await app.press("id:file-tree >> text:src");
@@ -169,14 +169,13 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await app.press("id:branch-compare");
   await app.waitFor("id:changes-panel");
   await app.waitFor("id:change:src/main.txt");
-  // The tree follows the branch comparison, not the working tree's changes.
-  expect(app.spanStyle("id:file-tree >> text:src")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
-  expect(app.spanStyle("id:file-tree >> text:readme.txt")?.color).toBe(PAPER_LIGHT.foreground + "ff");
-  // The open file stays selected; another row shows the branch's color.
-  expect(app.spanStyle("id:file-tree >> text:main.txt")?.color).toBe(PAPER_LIGHT["accent-foreground"] + "ff");
+  // The tree follows the branch comparison, not the working tree's changes: names
+  // keep the ink, and the marks at the right say what changed.
+  await app.waitFor("id:folder-changed:src");
+  expect(app.shows("id:changed:readme.txt")).toBe(false);
+  await app.waitFor("id:changed:main.txt");
   await app.press("id:file-tree >> text:readme.txt");
-  await app.waitFor("id:file-tree >> text:main.txt");
-  expect(app.spanStyle("id:file-tree >> text:main.txt")?.color).toBe(PAPER_LIGHT["change-modified"] + "ff");
+  await app.waitFor("id:changed:main.txt");
   // A deleted branch file opens as its comparison, not as a missing file.
   await app.waitFor("id:change:gone.txt");
   await app.press("id:change:gone.txt");

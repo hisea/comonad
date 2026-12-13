@@ -46,7 +46,7 @@ import { TITLE_BAR } from "./app/titleBar";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type ChangeStats, readStats, statsOf } from "./diff/changeStats";
-import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
+import { baseName, type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
 import { branchScope, resolveScope, scopeKey } from "./annotations/scope";
 import { type Annotation, type Filter, shownBy } from "./annotations/model";
@@ -843,6 +843,16 @@ function FolderView(props: {
 
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
+  // What the two columns of a side by side diff show: a revision and its short commit.
+  const diffHeadings = computed(() => {
+    const branch = browsing();
+    if (!branch) return { old: baseName(changes.base()), new: "Working tree" };
+    const sha = branchBaseSha();
+    return {
+      old: sha ? `${branchBaseLabel()} · ${sha.slice(0, 7)}` : branchBaseLabel(),
+      new: `${branch.name} · ${branch.sha.slice(0, 7)}`,
+    };
+  });
   const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
   // Shown while it is in the list; a file no longer changed shows a note.
   const diffChange = computed((): Change | null => activeChangeList()[diffIndex()] ?? null);
@@ -2036,18 +2046,22 @@ function FolderView(props: {
               <Text testID="location-branch-foreground" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">{location().name}</Text>
             </Text>
             <If when={location().detail !== ""}>
-              <Text
-                testID="folder-path"
-                class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground"
-                style={{ flexShrink: 10, minWidth: 40, maxWidth: 220, textOverflow: "ellipsis-middle" }}
+              <If
+                when={browsing()}
+                else={
+                  <Text
+                    testID="folder-path"
+                    class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground"
+                    style={{ flexShrink: 10, minWidth: 40, maxWidth: 220, textOverflow: "ellipsis-middle" }}
+                  >
+                    <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>
+                  </Text>
+                }
               >
-                <If
-                  when={browsing()}
-                  else={<Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>}
-                >
-                  <Text testID="location-read-only" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>
-                </If>
-              </Text>
+                <Text testID="location-read-only" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground" style={{ flexShrink: 10, minWidth: 40 }}>
+                  {location().detail}
+                </Text>
+              </If>
             </If>
             <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.875} class="flex-none" />
           </Button>
@@ -2136,7 +2150,8 @@ function FolderView(props: {
         {(b) => (
           <BranchBanner
             branch={b().name}
-            ahead={branchAhead()}
+            sha={b().sha}
+            back={repository()?.overview?.branch ?? "the working tree"}
             base={branchBaseLabel()}
             movedBy={branchMovedBy()}
             onBack={leaveBranch}
@@ -2272,6 +2287,7 @@ function FolderView(props: {
                       base={browsing() && branchBaseSha() ? { kind: "commit", rev: branchBaseSha()! } : changes.base()}
                       newRev={browsing()?.sha}
                       newLabel={browsing()?.name}
+                      headings={diffHeadings()}
                       notes={notes}
                       file={{ index: diffIndex(), count: activeChangeList().length }}
                       onOpenAt={(line) => openAt(p(), line)}

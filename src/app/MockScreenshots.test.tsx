@@ -129,7 +129,7 @@ test("DiffSplit: a branch browsed read-only, side by side", async () => {
     await app.waitFor("id:file-tree");
     await app.press("id:location-pill");
     await app.press("id:location-branch:feature/rank-cache");
-    await app.waitFor("text:read-only · 3 ahead");
+    await app.waitFor("id:location-read-only");
     await app.press("id:toggle-changes");
     await app.press("id:base-toggle");
     await app.press("id:base:main");

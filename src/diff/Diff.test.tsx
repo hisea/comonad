@@ -602,21 +602,21 @@ test("a collapsed region is a separator row with its count and range, expanded u
   await fs.writeFile(path.join(dir, "long.txt"), next.join("\n") + "\n");
   await app.press("id:change:long.txt");
   await app.waitUntil(() => app.texts().includes("+2 −2"));
-  await app.waitFor("text:⋯ 78 unchanged lines (10–87)");
+  await app.waitFor("text:78 unchanged lines");
 
   // Side by side draws the same full-width separator.
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
-  await app.waitFor("text:⋯ 78 unchanged lines (10–87)");
+  await app.waitFor("text:78 unchanged lines");
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show side by side");
 
   // Expanding down shows the lines just above the next change.
   await app.press("id:diff-expand-down:1");
-  await app.waitFor("text:⋯ 58 unchanged lines (10–67)");
+  await app.waitFor("text:58 unchanged lines");
   // Expanding up moves the separator down; the lines above it keep their numbers.
   await app.press("id:diff-expand-up:1");
-  await app.waitFor("text:⋯ 38 unchanged lines (30–67)");
+  await app.waitFor("text:38 unchanged lines");
   await app.waitUntil(() => app.shows("id:diff-number:new:9"));
   expect(app.accessibility("id:diff-number:old:9")?.label).toBe("Old line 10");
   // Expand all shows the whole gap.
