@@ -1,5 +1,6 @@
 // Comonad's own file and folder icons: one 16 px grid, one file silhouette,
-// a small two-letter mark per type, and a calm category palette. The SVGs are
+// a small two-letter mark per type (or a few strokes), and a calm category
+// palette. The SVGs are
 // generated from this table by `scripts/comonad-icons.ts` and tinted by the
 // active theme, so the same file never brings its own colors to the window.
 
@@ -16,12 +17,17 @@ export type FileIconCategory =
   | "default"
   | "folder";
 
-/** One generated icon: its id, its palette family and its mark. */
+/** What a page can hold instead of letters. */
+export type ComonadStrokes = "lines" | "check" | "braces";
+
+/** One generated icon: its id, its palette family and what its page holds. */
 export interface ComonadIconDefinition {
   id: string;
   category: FileIconCategory;
-  /** A two-character mark for a file, a one-character one for a folder. */
+  /** A file's two-character mark; empty for a folder or a drawn page. */
   mark: string;
+  /** The strokes on a page without a mark. */
+  strokes?: ComonadStrokes;
 }
 
 /** Every icon the generator writes. */
@@ -57,7 +63,7 @@ export const COMONAD_FILE_ICONS: readonly ComonadIconDefinition[] = [
   { id: "md", category: "markup", mark: "Md" },
   { id: "rst", category: "markup", mark: "Rs" },
   { id: "tex", category: "markup", mark: "Tx" },
-  { id: "json", category: "data", mark: "{}" },
+  { id: "json", category: "data", mark: "", strokes: "braces" },
   { id: "yaml", category: "data", mark: "Yl" },
   { id: "toml", category: "data", mark: "Tm" },
   { id: "xml", category: "data", mark: "Xm" },
@@ -86,21 +92,21 @@ export const COMONAD_FILE_ICONS: readonly ComonadIconDefinition[] = [
   { id: "audio", category: "media", mark: "Au" },
   { id: "video", category: "media", mark: "Vi" },
   { id: "font", category: "media", mark: "Fo" },
-  { id: "test", category: "test", mark: "T" },
-  { id: "spec", category: "test", mark: "S" },
-  { id: "file", category: "default", mark: "" },
+  { id: "test", category: "test", mark: "", strokes: "check" },
+  { id: "spec", category: "test", mark: "", strokes: "check" },
+  { id: "file", category: "default", mark: "", strokes: "lines" },
 ];
 
-/** The marks of folder variants; the plain folder has none. Each is drawn
- * closed and open. */
+/** The folders, one drawing for all: a variant differs only by its ink, a
+ * quiet tint for source, docs and tests. Each is drawn closed and open. */
 const CLOSED_FOLDER_ICONS: readonly ComonadIconDefinition[] = [
   { id: "folder", category: "folder", mark: "" },
-  { id: "folder-src", category: "folder", mark: "S" },
-  { id: "folder-docs", category: "folder", mark: "D" },
-  { id: "folder-test", category: "folder", mark: "T" },
-  { id: "folder-git", category: "folder", mark: "G" },
-  { id: "folder-node", category: "folder", mark: "N" },
-  { id: "folder-assets", category: "folder", mark: "A" },
+  { id: "folder-src", category: "code", mark: "" },
+  { id: "folder-docs", category: "docs", mark: "" },
+  { id: "folder-test", category: "test", mark: "" },
+  { id: "folder-git", category: "folder", mark: "" },
+  { id: "folder-node", category: "folder", mark: "" },
+  { id: "folder-assets", category: "folder", mark: "" },
 ];
 
 export const COMONAD_FOLDER_ICONS: readonly ComonadIconDefinition[] = CLOSED_FOLDER_ICONS.flatMap(

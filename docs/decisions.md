@@ -93,7 +93,7 @@ contributors and coding agents: follow them, and propose a change here before wo
   every UI token and names its own shipped TextMate theme for giallo. Paper reads rendered Markdown
   in Newsreader (bundled, OFL-1.1) while the reading font is still the system default; the others
   keep the current reading face. File and folder icons are Comonad's own set by default (16 px grid,
-  1.5 px strokes, category tints); Settings chooses Comonad, Material Icon Theme or None. VS Code and
+  1.07 px strokes, category tints); Settings chooses Comonad, Material Icon Theme or None. VS Code and
   Zed theme files are supported, with code colors through giallo; Zed's syntax colors are mapped to
   TextMate scopes. Theme files live in a `themes` folder in the app's data directory ("Install theme
   from file…", "Open themes folder"); invalid files are listed in Settings with the reason.

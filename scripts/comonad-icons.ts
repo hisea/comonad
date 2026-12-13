@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /**
  * Writes Comonad's own file and folder icons as 16 px SVGs and the URL table
- * that imports them. The drawings share one grid, one 1.5 px stroke and one
- * folded-corner file silhouette; the mark is the file type, the tint comes
- * from the theme's category token at draw time.
+ * that imports them. The drawings share one grid, one thin stroke and rounded
+ * corners: a folded-corner page for files, whose mark is the file type, and a
+ * tabbed folder. The tint comes from the theme's category token at draw time.
+ * Straight edges sit on half points, so the line covers one pixel row at 1x.
  *
  * Run it after changing the icon table:
  *   bun scripts/comonad-icons.ts
@@ -15,6 +16,7 @@ import {
   COMONAD_FILE_ICONS,
   COMONAD_FOLDER_ICONS,
   type ComonadIconDefinition,
+  type ComonadStrokes,
 } from "../src/files/comonadIconData";
 
 const root = resolve(import.meta.dir, "..");
@@ -23,7 +25,8 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
-const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">\n';
+// The design's 1.6 on a 24 point grid, drawn at 16 px.
+const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000000" stroke-width="1.07" stroke-linecap="round" stroke-linejoin="round">\n';
 const CLOSE = "</svg>\n";
 
 /** XML text content: a mark such as `<>` must not close the element. */
@@ -31,29 +34,40 @@ function escapeXml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function mark(def: ComonadIconDefinition, y: number, size: number): string {
-  const text = def.mark.trim();
-  if (text.length === 0) return "";
-  const weight = text.length > 1 ? 600 : 600;
-  return `  <text x="8" y="${y}" fill="#000000" stroke="none" font-family="Menlo, SF Mono, monospace" font-size="${size}" font-weight="${weight}" text-anchor="middle" letter-spacing="-0.15">${escapeXml(text)}</text>\n`;
+function path(d: string): string {
+  return `  <path d="${d}"/>\n`;
 }
+
+/** The two-letter mark; a longer one is set smaller to stay inside the page. */
+function mark(text: string): string {
+  const size = text.length > 2 ? 4.6 : 6;
+  return `  <text x="8" y="12" fill="#000000" stroke="none" font-family="Menlo, SF Mono, monospace" font-size="${size}" font-weight="600" text-anchor="middle" letter-spacing="-0.2">${escapeXml(text)}</text>\n`;
+}
+
+/** What a page without a mark holds: strokes that read better than letters. */
+const STROKES: Record<ComonadStrokes, string> = {
+  lines: path("M5.5 8.5H10.5") + path("M5.5 11.5H9.5"),
+  check: path("M5.5 9.5L7 11L10.5 7.5"),
+  braces:
+    path("M6.5 7C5.5 7 6.5 9.5 5 9.5C6.5 9.5 5.5 12 6.5 12") +
+    path("M9.5 7C10.5 7 9.5 9.5 11 9.5C9.5 9.5 10.5 12 9.5 12"),
+};
 
 /** A file page with a folded top-right corner. */
 function fileIcon(def: ComonadIconDefinition): string {
-  const page = '  <path d="M3.5 1.5H9L12.5 5V14.5H3.5Z"/>\n  <path d="M9 1.5V5H12.5"/>\n';
-  if (def.mark.length === 0) {
-    return HEAD + OPEN + page + '  <path d="M5.5 8.5H10.5"/>\n  <path d="M5.5 11H9.5"/>\n' + CLOSE;
-  }
-  return HEAD + OPEN + page + mark(def, 12.7, 5.0) + CLOSE;
+  const page =
+    path("M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3V13A1.5 1.5 0 0 0 4 14.5H12A1.5 1.5 0 0 0 13.5 13V5.5Z") +
+    path("M9.5 1.5V4.5A1 1 0 0 0 10.5 5.5H13.5");
+  return HEAD + OPEN + page + (def.strokes ? STROKES[def.strokes] : mark(def.mark)) + CLOSE;
 }
 
-/** A folder: its closed body, or the front flap of the open one. */
+/** A folder: its closed body, or the back and the leaning front of the open one. */
 function folderIcon(def: ComonadIconDefinition): string {
-  const open = def.id.endsWith("-open");
-  const body = open
-    ? '  <path d="M1.5 5.5C1.5 5 2 4.5 2.5 4.5H6.5L8 6H13.5C14 6 14.5 6.5 14.5 7V8"/>\n  <path d="M2.5 13.5C2.5 13.5 3 8 3.5 7H14.5C15 8 14.5 13.5 14.5 13.5Z"/>\n'
-    : '  <path d="M1.5 4.5C1.5 4 2 3.5 2.5 3.5H6.5L8 5H13.5C14 5 14.5 5.5 14.5 6V12.5C14.5 13 14 13.5 13.5 13.5H2.5C2 13.5 1.5 13 1.5 12.5Z"/>\n';
-  return HEAD + OPEN + body + mark(def, 11.4, 4.2) + CLOSE;
+  const body = def.id.endsWith("-open")
+    ? path("M1.5 12V5A1.5 1.5 0 0 1 3 3.5H6L8 5.5H12A1.5 1.5 0 0 1 13.5 7V8.5") +
+      path("M1.5 12L3.5 9C4 8.5 4 8.5 5 8.5H13.5C14.5 8.5 15 9 14.5 10L13.5 12.5C13 13.5 13 13.5 12 13.5H3C2 13.5 1.5 13 1.5 12")
+    : path("M1.5 5A1.5 1.5 0 0 1 3 3.5H6L8 5.5H13A1.5 1.5 0 0 1 14.5 7V12A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12Z");
+  return HEAD + OPEN + body + CLOSE;
 }
 
 const all: ComonadIconDefinition[] = [...COMONAD_FILE_ICONS, ...COMONAD_FOLDER_ICONS];

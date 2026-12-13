@@ -27,6 +27,8 @@
       "change-deleted": "#b91c1c",
       "window": "#f4f4f5",
       "chrome": "#fafafa",
+      "primary-fill": "#343434",
+      "primary-fill-foreground": "#fbfbfb",
       "selection": "#b5b5b580",
       "caret": "#343434",
       "icon-code": "#5e5e5e",
