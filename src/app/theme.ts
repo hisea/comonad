@@ -358,7 +358,7 @@ const SOLARIZED_DARK: ThemeColors = {
   "secondary-foreground": "#eee8d5",
   muted: "#073642",
   "muted-foreground": "#93a1a1",
-  accent: "#073642",
+  accent: "#0b4a5a",
   "accent-foreground": "#eee8d5",
   destructive: "#dc322f",
   border: "#0b4a5a",

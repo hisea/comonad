@@ -26,6 +26,8 @@ import {
   type WheelEvent,
 } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
+import { activeThemeId } from "../app/settings";
+import { themeById } from "../app/theme";
 import { IconButton } from "../app/IconButton";
 import path from "path";
 import type { ImageZoom } from "../files/session";
@@ -65,9 +67,11 @@ function naturalPoints(info: ImageInfo, format: ImageFormat): { width: number; h
   };
 }
 
-/** What the checkerboard is drawn in: neutral, and a step apart in each appearance. */
+/** What the checkerboard is drawn in: two of the theme's surfaces, the editor's and its muted one. */
 function checkerColors(dark: boolean): [string, string] {
-  return dark ? ["#262626", "#303030"] : ["#f4f4f4", "#e6e6e6"];
+  const theme = themeById(activeThemeId());
+  const colors = dark ? theme.dark : theme.light;
+  return [colors.background, colors.muted];
 }
 
 /** The square's size in points. */

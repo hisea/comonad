@@ -806,9 +806,9 @@ export function DiffPane(props: {
                           testID="diff-add"
                           accessibilityLabel="Comment"
                           onPress={() => startDraft("comment", lines)}
-                          class="rounded-sm bg-sky-500 px-1 hover:bg-sky-600"
+                          class="rounded-sm bg-primary-fill px-1 hover:bg-primary-fill/90"
                         >
-                          <Text class="text-(length:--text-xs) leading-[1.3333] text-white">+</Text>
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground">+</Text>
                         </Button>
                       )}
                     />

@@ -1951,7 +1951,7 @@ function FolderView(props: {
             }
             class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
               browsing()
-                ? "border-slate-300 bg-slate-100/70 dark:border-slate-600 dark:bg-slate-800/60"
+                ? "border-border bg-accent"
                 : "border-border"
             }`}
             style={{ flexShrink: 1, maxWidth: 440 }}
@@ -1970,7 +1970,7 @@ function FolderView(props: {
             >
               {locationBranch()}
             </Text>
-            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">{`${b().short} · read-only`}</Text>}</If>
+            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-accent-foreground">{`${b().short} · read-only`}</Text>}</If>
             <Text
               testID="folder-path"
               class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"

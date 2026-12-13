@@ -1,4 +1,4 @@
-// The quiet slate line under the toolbar while a branch is browsed from git
+// The quiet line under the toolbar while a branch is browsed from git
 // objects. It is not a modal: the tree, the code and the annotations stay
 // usable, and nothing on disk changes.
 
@@ -19,12 +19,12 @@ export function BranchBanner(props: {
   onRefresh: () => void;
 }) {
   return (
-    <View testID="branch-banner" class="flex-row flex-wrap items-center gap-2 border-b border-slate-300/70 bg-slate-100/70 px-3 py-1.5 dark:border-slate-600/70 dark:bg-slate-800/60">
-      <Text class="text-(length:--text-xs) leading-[1.3333] text-slate-700 dark:text-slate-200">
+    <View testID="branch-banner" class="flex-row flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-1.5">
+      <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
         {"Browsing a branch from git: nothing on disk changes."}
       </Text>
       <If when={props.ahead !== null}>
-        <Text testID="branch-ahead" class="text-(length:--text-xs) leading-[1.3333] text-slate-600 dark:text-slate-300">
+        <Text testID="branch-ahead" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {`${props.ahead} ${props.ahead === 1 ? "commit" : "commits"} ahead of ${props.base}.`}
         </Text>
       </If>
