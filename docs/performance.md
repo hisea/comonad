@@ -306,8 +306,10 @@ files.
 Measured on 2026-12-13 with T-0076's fixes: `run.ts --check`, 120 Hz, 2x, screen
 unlocked and the window in front, load average under 4. Each row is the median
 of three runs (the run whose p95 work per turn is the median). Gaps between
-frames in ms; late is the share of frames over 1.5 refreshes; the longest turn is
-the median run's slowest main-thread turn.
+frames in ms; late is the share of frame gaps over one refresh interval; the
+longest turn is the median run's slowest main-thread turn. The diff and Changes
+rows were measured again after merging the redesigned Changes panel (load
+average 3.2); the others predate that merge.
 
 | View | Theme | Gap p50 / p95 / max | Late | Longest turn | Main CPU ms |
 | --- | --- | --- | --- | --- | --- |
@@ -322,24 +324,26 @@ the median run's slowest main-thread turn.
 | markdown | Night dark | 8.3 / 8.3 / 17.0 | 0.18% | 10.9 | 604 |
 | markdown-split | Paper light | 8.3 / 8.3 / 22.0 | 1.60% | 16.0 | 824 |
 | markdown-split | Night dark | 8.3 / 8.3 / 22.5 | 2.33% | 16.7 | 859 |
-| diff-unified | Paper light | 8.3 / 8.3 / 17.4 | 1.42% | 11.9 | 1217 |
-| diff-unified | Night dark | 8.3 / 8.3 / 18.3 | 0.88% | 12.9 | 1186 |
-| diff-side-by-side | Paper light | 8.3 / 8.3 / 20.7 | 2.32% | 15.5 | 1342 |
-| diff-side-by-side | Night dark | 8.3 / 8.3 / 18.6 | 1.77% | 13.6 | 1313 |
+| diff-unified | Paper light | 8.3 / 8.3 / 8.4 | 0.00% | 5.1 | 567 |
+| diff-unified | Night dark | 8.3 / 8.3 / 19.8 | 0.35% | 19.2 | 644 |
+| diff-side-by-side | Paper light | 8.3 / 8.3 / 8.4 | 0.00% | 7.4 | 814 |
+| diff-side-by-side | Night dark | 8.3 / 8.3 / 8.4 | 0.00% | 7.7 | 715 |
 | tree | Paper light | 8.3 / 8.3 / 8.3 | 0.00% | 9.5 | 1331 |
 | tree | Night dark | 8.3 / 8.3 / 8.3 | 0.00% | 7.9 | 1265 |
 | quick-open | Paper light | 8.3 / 8.3 / 16.7 | 0.17% | 9.5 | 718 |
 | quick-open | Night dark | 8.3 / 8.3 / 8.3 | 0.00% | 6.3 | 665 |
-| changes | Paper light | 8.3 / 8.3 / 8.4 | 0.00% | 5.1 | 314 |
+| changes | Paper light | 8.3 / 8.3 / 8.4 | 0.00% | 3.6 | 224 |
+| changes | Night dark | 8.3 / 8.3 / 8.4 | 0.00% | 5.4 | 297 |
 
-Changes in Night dark is missing: its runs were cut short twice because the
-window left the foreground.
+Over the budget of 1% late frames: the annotated view in Paper light (1.24%) and
+the source and preview split (1.60% and 2.33%). The dark unified diff's median
+run had one 19.2 ms turn.
 
 Against the run before these fixes (load average 19), the annotated view's
 longest turn fell from 123 ms to 13 ms and its late frames from 6.25% to 1.24%;
 rendered Markdown fell from 24 ms to 11 ms, and the dark Rust file from 21.5 ms
-to 12 ms. The source and preview split is the one view whose longest turns still
-reach the 16.7 ms budget (16-26 ms turns in single runs, 2.33% late in dark).
+to 12 ms. The source and preview split's longest turns still reach 16.7 ms
+(16-26 ms turns in single runs).
 
 ### What was wrong
 
@@ -385,7 +389,8 @@ goes inside the runner is not possible with nsh 0.9.0: see
   in a light run while the load rose), and the most main-thread CPU (1.3 to 1.6 s
   a scroll). Not fixed. Moving the gutters and separators by `translate` instead
   of `top` was tried and dropped: two gutter and find tests in
-  `src/diff/Diff.test.tsx` then failed.
+  `src/diff/Diff.test.tsx` then failed. On the quiet machine above, its longest
+  turn is under 8 ms.
 
 The 20-25 fps reading of the diff's `nsh test --fps` run above is not comparable:
 the test agent drove that scroll, at its own pace and not as a trackpad does (see
