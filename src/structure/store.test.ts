@@ -1,6 +1,7 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { signal } from "nsh";
 import { fileStructure } from "./store";
+import { expectWithinBudget, test } from "../testing/testing";
 
 async function until(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 5000 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -27,5 +28,5 @@ test("the outline follows an edit of a 26,000-line file within 100 ms", async ()
   }
   times.sort((a, b) => a - b);
   console.log(`outline of 26,000 lines after an edit: ${times.join(", ")} ms`);
-  expect(times[2]).toBeLessThan(100);
+  expectWithinBudget("outline of 26,000 lines after an edit, median", times[2], 100);
 });

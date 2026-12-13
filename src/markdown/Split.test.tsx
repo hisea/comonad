@@ -202,11 +202,17 @@ test("the source and the preview scroll together, both ways", async () => {
     // scroll event and keeps its first rows drawn: the source is then moved a
     // little further, which asks the preview again.
     const followed = () => !app.shows("id:markdown-list >> text:A long plan");
-    for (let nudge = 0; nudge < 5 && !followed(); nudge++) {
-      await app.wait(1000);
-      if (!followed()) await app.scroll("id:code-editor", 100);
-    }
-    await waitFor(followed, { app, what: "the preview following the source" });
+    let nudged = Date.now();
+    await waitFor(
+      async () => {
+        if (!followed() && Date.now() - nudged >= 1000) {
+          await app.scroll("id:code-editor", 100);
+          nudged = Date.now();
+        }
+        return followed();
+      },
+      { app, what: "the preview following the source" },
+    );
     const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
     const shown = sections.find((name) => name.startsWith("Section"));
     expect(shown).toBeTruthy();
