@@ -2153,7 +2153,7 @@ function FolderView(props: {
                 name={view().icon}
                 label={view().title}
                 shortcut={view().key}
-                dot={view().id === "changes" && activeChangeList().length > 0}
+                badge={view().id === "changes" ? activeChangeList().length || null : null}
                 pressed={sidebarView() === view().id}
                 onPress={() => toggleSidebarView(view().id)}
               />

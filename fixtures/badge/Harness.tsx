@@ -1,5 +1,5 @@
-// Icon buttons carrying count badges, for `IconButtonBadge.test.tsx`: no
-// button in the app passes a count today, so the test renders its own.
+// Icon buttons carrying count badges, for `IconButtonBadge.test.tsx`: each
+// count at once, without a repository that has that many changes.
 
 import { mount, View } from "nsh";
 import { Window } from "nsh/desktop";
