@@ -4,7 +4,8 @@
 //
 //   bun scripts/scroll-bench/run.ts                 package, measure every view in both themes
 //   bun scripts/scroll-bench/run.ts --check         the same, and fail a view over its frame budget
-//   --views ts,diff-unified   --themes light,dark   --runs 3
+//   --views ts,diff-unified   --themes light,dark   --runs 3 (the default)
+//   --max-wait <min>        how long to wait for a quiet machine before refusing (default 30)
 //   --no-package              reuse .nsh/out/Comonad.app
 //   --app <Comonad.app>       measure that build instead
 //   --sample                  also write a `sample` profile of each scroll
@@ -40,6 +41,26 @@ function inconclusive(reason: string): never {
 // Frames of a locked screen are never presented, so there is nothing to measure.
 if (/<key>IOConsoleLocked<\/key>\s*<true\/>/.test(execFileSync("ioreg", ["-n", "Root", "-d1", "-a"], { encoding: "utf8" }))) {
   inconclusive("the screen is locked: unlock it and run again");
+}
+
+// A busy machine drops frames whatever the app does, so a run only starts when
+// the 1-minute load average is under this.
+const MAX_LOAD = 4;
+const maxWaitMs = Number(option("max-wait", "30")) * 60_000;
+
+/** Waits for a quiet machine, for at most `--max-wait` in all; a run that cannot get one is refused. */
+let waitedMs = 0;
+async function quietMachine(): Promise<void> {
+  let warned = false;
+  while (loadavg()[0] >= MAX_LOAD) {
+    if (waitedMs >= maxWaitMs) {
+      inconclusive(`the load average stayed at ${loadavg()[0].toFixed(1)}, not under ${MAX_LOAD}: stop other builds and run again`);
+    }
+    if (!warned) console.warn(`scroll-bench: warning, the load average is ${loadavg()[0].toFixed(1)}; waiting until it is under ${MAX_LOAD}`);
+    warned = true;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    waitedMs += 5_000;
+  }
 }
 
 type Step = Record<string, unknown>;
@@ -98,7 +119,7 @@ const VIEWS: View[] = [
 
 const names = option("views", ["control", ...VIEWS.map((v) => v.name)].join(",")).split(",");
 const themes = option("themes", "light,dark").split(",");
-const runs = Number(option("runs", "1"));
+const runs = Number(option("runs", "3"));
 const views = VIEWS.filter((v) => names.includes(v.name));
 
 const work = mkdtempSync(path.join(tmpdir(), "comonad-scroll-bench-"));
@@ -253,6 +274,8 @@ for (const view of targets) {
   for (const theme of view ? themes : [themes[0]]) {
     const results: Result[] = [];
     for (let run = 0; run < runs; run++) {
+      // Packaging and the fixtures raise the load too.
+      await quietMachine();
       const result = await launch(view, theme, run);
       if (!result.foreground || !result.scrolls[0]?.foreground) {
         inconclusive(`${view?.name ?? "control"} ${theme}: the window was not in the foreground; leave the screen alone while it runs`);
