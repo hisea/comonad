@@ -157,8 +157,8 @@ and the theme for the dark one are settings of their own, as VS Code's preferred
 themes are; Paper is the light default and Night the dark one. Screenshots of the six
 variants are in `docs/screenshots/`. The palette's "Color theme"
 command previews the themes for the appearance now shown as the selection moves (Escape puts
-the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) lists the
-themes for each.
+the previous one back), "Toggle light/dark" switches appearance, and Settings (cmd+,) has a popup of the
+themes for each, each with its light and dark ground.
 
 File icons are Comonad's own set by default: one 16 px grid, a thin line, a folded-corner file silhouette with a
 small mark per type, a tabbed folder and a calm category palette tinted by the active theme. Settings' "File

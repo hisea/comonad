@@ -75,8 +75,10 @@ test("Settings switches the UI theme and appearance, and keeps them in settings.
   await app.press("id:settings-part:appearance");
   await app.waitFor("id:settings-appearance:system");
   expect(app.shows("id:settings-appearance:system")).toBe(true);
+  await app.press("id:settings-theme-light");
   await app.press("id:settings-theme-light:github");
   await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
+  await app.press("id:settings-theme-dark");
   await app.press("id:settings-theme-dark:github");
   await app.press("id:settings-appearance:dark");
   await app.waitUntil(() => foreground(app) === GITHUB_DARK);
@@ -249,15 +251,17 @@ test("light and dark themes are chosen separately, and the icon set follows the 
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-view");
     await app.press("id:settings-part:appearance");
-    await app.waitFor("id:settings-theme-light:paper");
+    await app.waitFor("id:settings-theme-light");
 
     // The light choice leaves the dark choice alone.
+    await app.press("id:settings-theme-light");
     await app.press("id:settings-theme-light:github");
     await app.waitUntil(() => foreground(app) === GITHUB_LIGHT);
     const lightOnly = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
     expect(lightOnly.themeLight).toBe("github");
     expect(lightOnly.themeDark).toBe("night");
 
+    await app.press("id:settings-theme-dark");
     await app.press("id:settings-theme-dark:paper");
     await app.press("id:settings-appearance:dark");
     await app.waitUntil(() => foreground(app) === "#2b2722ff".replace("2b2722", "e8e0d4"));

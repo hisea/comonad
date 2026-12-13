@@ -60,6 +60,8 @@ import icon56 from "./icons/file-text.svg?url";
 import icon57 from "./icons/whole-word.svg?url";
 import icon58 from "./icons/regex.svg?url";
 import icon59 from "./icons/wrap-text.svg?url";
+import icon60 from "./icons/plus.svg?url";
+import icon61 from "./icons/minus.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -123,6 +125,8 @@ export const iconUrls: Record<IconName, string> = {
   "whole-word": icon57,
   "regex": icon58,
   "wrap-text": icon59,
+  "plus": icon60,
+  "minus": icon61,
 };
 
 export const lucideVersion = "1.90.0";
