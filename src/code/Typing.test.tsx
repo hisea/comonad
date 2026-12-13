@@ -4,9 +4,12 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK, open, test } from "../testing/testing";
+import { afterInput, expectStays, removeCopy, WORK, open, test } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
+
+// The text color of the Night theme: what a row without token colors is drawn in.
+const PLAIN = "#e6e8ebff";
 
 async function temp(name: string, files: Record<string, string>): Promise<string> {
   const dir = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -100,19 +103,22 @@ for (const [file, vim] of [
       await app.waitFor("id:code-editor");
       await app.press("id:toggle-edit");
       await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
-      await app.wait(1_500);
       // The rows looked at are below the edited one, line 0.
       const rows = lines.slice(1, 30).filter((text, i) => colored(file, i + 1) && app.shows(`id:code-editor >> text:${text}`));
       expect(rows.length).toBeGreaterThan(8);
+      await app.waitUntil(() => !colors(app, rows).includes(PLAIN));
+      await afterInput(app, 300);
       const before = colors(app, rows);
       console.log(`${file}: colors ${[...new Set(before)].join(" ")}`);
 
       // Line 0: the start of a .ts or .rs file, the front matter fence of the note.
       await app.press(row(lines[0]));
-      await app.wait(100);
+      await afterInput(app);
       if (vim) await app.keyboard.press("shift+a");
       const value = () => app.value("id:code-editor") ?? "";
-      const start_ = value();
+      const typed = value();
+      const unchanged = () => colors(app, rows).every((color, i) => color === before[i]);
+      const stays = (ms: number) => expectStays(unchanged, { app, ms, what: "the colors of the rows not edited" });
       const work: { layouts: number; textMeasures: number }[] = [];
       for (let key = 0; key < 10; key++) {
         const count = app.workCounts();
@@ -121,10 +127,9 @@ for (const [file, vim] of [
         expect(colors(app, rows)).toEqual(before);
         const after = app.workCounts();
         work.push({ layouts: after.layouts - count.layouts, textMeasures: after.textMeasures - count.textMeasures });
-        await app.wait(key % 3 === 0 ? 0 : key % 3 === 1 ? 40 : 200);
-        expect(colors(app, rows)).toEqual(before);
+        await stays(key % 3 === 0 ? 0 : key % 3 === 1 ? 40 : 200);
       }
-      expect(value().length).toBe(start_.length + 10);
+      expect(value().length).toBe(typed.length + 10);
       console.log(`${file}${vim ? " (vim)" : ""} per key: ${work.map((w) => `${w.layouts}/${w.textMeasures}`).join(" ")} layouts/measures`);
       // The edited row's text is measured again, not every row on screen.
       for (const w of work) expect(w.textMeasures).toBeLessThan(rows.length);
@@ -133,8 +138,7 @@ for (const [file, vim] of [
       if (vim) await app.keyboard.press("escape");
       await app.keyboard.press(vim ? "shift+o" : "enter");
       expect(colors(app, rows)).toEqual(before);
-      await app.wait(300);
-      expect(colors(app, rows)).toEqual(before);
+      await stays(400);
     } finally {
       app.dispose();
       await removeCopy(folder);
