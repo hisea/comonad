@@ -1,7 +1,17 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Search, type SearchOptions } from "comonad-native";
-import { copyFixture, removeCopy, test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
+import {
+  copyFixture,
+  removeCopy,
+  test,
+  bestOf,
+  expectWithinBudget,
+  waitFor,
+  expectStays,
+  elapse,
+  tick,
+} from "../testing/testing";
 import { FileIndex } from "./fileIndex";
 import {
   folderSearchSource,
@@ -253,7 +263,7 @@ test("a git search streams matches before grep exits", async () => {
     const done = new Promise<GitOutput>((resolve) => {
       release = () => resolve({ code: 0, stdout: output, stderr: "" });
     });
-    setTimeout(() => handlers.stdout?.(output), 0);
+    void tick().then(() => handlers.stdout?.(output));
     return { done, kill: release };
   };
   const { hooks, updates } = hooksFor();
@@ -267,6 +277,7 @@ test("a git search streams matches before grep exits", async () => {
 
 test("a changed query kills a running git search and reports nothing more", async () => {
   let killed = false;
+  let running = false;
   let release: () => void = () => {};
   const git = ((args: readonly string[]) => {
     if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
@@ -283,6 +294,7 @@ test("a changed query kills a running git search and reports nothing more", asyn
     const done = new Promise<GitOutput>((resolve) => {
       release = () => resolve({ code: null, stdout: "", stderr: "" });
     });
+    running = true;
     return {
       done,
       kill: () => {
@@ -293,18 +305,18 @@ test("a changed query kills a running git search and reports nothing more", asyn
   };
   const { hooks, state, updates } = hooksFor();
   const search = searchFolder(sourceWith(git, ["small.txt"]), PLAIN_REQUEST, hooks);
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await waitFor(() => running, { what: "the search starting" });
   state.cancelled = true;
   const outcome = await search;
   expect(killed).toBe(true);
   expect(outcome.state).toBe("cancelled");
   const before = updates.length;
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(updates.length).toBe(before);
+  await expectStays(() => updates.length === before, { ms: 100, what: "no further report" });
 });
 
 test("a changed query kills a fuzzy prefilter too", async () => {
   let killed = false;
+  let running = false;
   let release: () => void = () => {};
   const git = ((args: readonly string[]) => {
     if (args[0] === "rev-parse") return Promise.resolve({ code: 0, stdout: "\n", stderr: "" });
@@ -314,6 +326,7 @@ test("a changed query kills a fuzzy prefilter too", async () => {
     const done = new Promise<GitOutput>((resolve) => {
       release = () => resolve({ code: null, stdout: "", stderr: "" });
     });
+    running = true;
     return {
       done,
       kill: () => {
@@ -328,7 +341,7 @@ test("a changed query kills a fuzzy prefilter too", async () => {
     { ...PLAIN_REQUEST, fuzzy: true, query: "ndl hre" },
     hooks,
   );
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await waitFor(() => running, { what: "the search starting" });
   state.cancelled = true;
   const outcome = await search;
   expect(killed).toBe(true);
@@ -357,7 +370,7 @@ test("streaming parses each complete record once and equals a one-shot parse", a
     let cancelled = false;
     const done = new Promise<GitOutput>((resolve) => {
       let i = 0;
-      const tick = () => {
+      const send = () => {
         if (cancelled) {
           resolve({ code: null, stdout: "", stderr: "" });
           return;
@@ -367,9 +380,9 @@ test("streaming parses each complete record once and equals a one-shot parse", a
           return;
         }
         handlers.stdout?.(chunks[i++]);
-        setTimeout(tick, 55);
+        void elapse(55).then(send);
       };
-      setTimeout(tick, 0);
+      void tick().then(send);
     });
     return {
       done,

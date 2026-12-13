@@ -15,6 +15,8 @@ import {
   bestOf,
   expectWithinBudget,
   refreshUntil,
+  timed,
+  elapse,
 } from "../testing/testing";
 
 function note(name: string): string {
@@ -28,9 +30,8 @@ async function refreshWithin(
   id: string,
   done: (change: VaultChange) => boolean,
 ): Promise<{ change: VaultChange; elapsed: number }> {
-  const started = performance.now();
-  const change = await refreshUntil(() => Vault.refresh(id), done);
-  return { change, elapsed: performance.now() - started };
+  const { ms, result } = await timed(() => refreshUntil(() => Vault.refresh(id), done));
+  return { change: result, elapsed: ms };
 }
 
 test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {
@@ -355,7 +356,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     expectWithinBudget(`backlinks index: ${count} notes, ${count * linksPerNote} links`, indexed.ms, 2000);
 
     // No change: an idle refresh makes no metadata call and reports nothing.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await elapse(20);
     // Drain the subscription's own startup events first.
     await Vault.refresh(index.id);
     Vault.resetMetadataCalls(index.id);

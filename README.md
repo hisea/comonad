@@ -85,8 +85,12 @@ from `nsh/test`: they give each test three minutes and each wait thirty seconds,
 
 Wait for the condition, not for a time: `app.waitFor`, `app.waitUntil`, `waitFor(condition)` for
 a file or anything else outside the app, and `refreshUntil` for the vault's watcher. A short
-timeout is not a timing assertion. A fixed `app.wait` is only for showing that something does
-*not* happen.
+timeout is not a timing assertion. To show that something does *not* happen, use
+`expectStays(condition, { app })`; where real time is itself the input (a new mtime, a slow
+fake), `elapse(ms)`.
+
+`src/testing/lint.test.ts` fails a test file that sleeps, reads a clock or compares a time by
+itself, or adds an `app.wait`. In Rust, time with the helpers of `ext/comonad-native/src/testing.rs`.
 
 A timing budget is a product requirement, stated for a quiet machine. Time only the code under
 test, with fixtures built outside it, and assert with `expectWithinBudget(label, ms, budgetMs)`:
@@ -94,7 +98,7 @@ test, with fixtures built outside it, and assert with `expectWithinBudget(label,
 - `bestOf(run, { reset })` warms up, then takes the fastest of five runs; `reset` puts things
   back before each run and is not timed.
 - `median(samples)` is for a cost paid on every keystroke, after a few untimed keystrokes.
-- `timed(run)` is for what can only be measured once.
+- `timed(run)` is for what can only be measured once; `stopwatch()` for laps inside one run.
 
 The limit is twice the budget by default. On a quiet machine, hold the code to the budgets
 themselves:

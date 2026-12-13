@@ -3,11 +3,10 @@
 //
 //     nsh test --target macos src/app/OpenFromTree.test.tsx
 
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
-
+import { expectStays, open, removeCopy, test, waitFor, WORK } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -57,7 +56,7 @@ async function fixture(): Promise<{ base: string; folder: string; linked: string
 
 /** Waits until the editor shows the line `text`. */
 async function shows(app: App, text: string): Promise<void> {
-  await app.waitUntil(() => app.texts().includes(text), { timeout: 10_000 });
+  await app.waitUntil(() => app.texts().includes(text));
 }
 
 /**
@@ -84,7 +83,7 @@ async function onScreen(folder: string, store: string): Promise<App | null> {
 
 async function switchTo(app: App, folder: string): Promise<void> {
   await app.keyboard.press("mod+shift+b");
-  await app.waitFor(`id:location-worktree:${folder}`, { timeout: 30_000 });
+  await app.waitFor(`id:location-worktree:${folder}`);
   await app.press(`id:location-worktree:${folder}`);
 }
 
@@ -97,7 +96,7 @@ test("on screen: a press in the tree shows the file, across a launch and worktre
   }
   try {
     // Right after launch, as soon as the row is there.
-    await app.waitFor("id:tree-row:a.txt", { timeout: 30_000 });
+    await app.waitFor("id:tree-row:a.txt");
     await app.press("id:tree-row:a.txt");
     await shows(app, "alpha in main");
     await app.press("id:tree-row:.gitignore");
@@ -107,11 +106,10 @@ test("on screen: a press in the tree shows the file, across a launch and worktre
 
     // After a switch, a press is newer than the restored file.
     await switchTo(app, linked);
-    await app.waitFor("id:tree-row:b.txt", { timeout: 30_000 });
+    await app.waitFor("id:tree-row:b.txt");
     await app.press("id:tree-row:b.txt");
     await shows(app, "bravo in linked");
-    await app.wait(1000);
-    expect(app.texts()).toContain("bravo in linked");
+    await expectStays(() => app.texts().includes("bravo in linked"), { app, ms: 1000, what: "the pressed file" });
 
     // And after switching back.
     await switchTo(app, folder);
@@ -123,9 +121,9 @@ test("on screen: a press in the tree shows the file, across a launch and worktre
     await app.keyboard.press("mod+[");
     await shows(app, "bravo in main");
     await app.keyboard.press("mod+p");
-    await app.waitFor("id:quick-input", { timeout: 10_000 });
+    await app.waitFor("id:quick-input");
     await app.type("id:quick-input", ".gitignore");
-    await app.waitFor("id:quick:.gitignore", { timeout: 10_000 });
+    await app.waitFor("id:quick:.gitignore");
     await app.keyboard.press("enter");
     await shows(app, "ignored-in-main");
   } finally {
@@ -145,18 +143,18 @@ test("on screen: a second press does not rename, and a drag still moves a file",
     return;
   }
   try {
-    await app.waitFor("id:tree-row:a.txt", { timeout: 30_000 });
+    await app.waitFor("id:tree-row:a.txt");
     await app.press("id:tree-row:a.txt");
     await app.press("id:tree-row:a.txt");
     await shows(app, "alpha");
-    await app.wait(500);
-    expect(app.shows("id:tree-name-input")).toBe(false);
+    await expectStays(() => !app.shows("id:tree-name-input"), { app, ms: 500, what: "no rename field" });
 
     const from = app.layout("id:tree-row:a.txt")!;
     const to = app.layout("id:tree-row:dir")!;
     await app.drag("id:tree-row:a.txt", { y: to.y - from.y });
-    await app.wait(1000);
-    expect((await fs.stat(path.join(folder, "dir/a.txt"))).isFile()).toBe(true);
+    const moved = () => fs.stat(path.join(folder, "dir/a.txt")).then((s) => s.isFile(), () => false);
+    await waitFor(moved, { app, what: "the file moving" });
+    expect(await moved()).toBe(true);
     await shows(app, "alpha");
   } finally {
     app.dispose();

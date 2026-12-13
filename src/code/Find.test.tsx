@@ -597,15 +597,16 @@ test("rendered: the 5,000-line Markdown file stays responsive while a query is t
   await app.waitFor("id:find-input");
   const times: number[] = [];
   for (const ch of "Section 160") {
-    const t = Date.now();
-    await app.type("id:find-input", ch);
-    await app.waitUntil(() => count(app) !== "");
-    times.push(Date.now() - t);
+    const typed = await timed(async () => {
+      await app.type("id:find-input", ch);
+      await app.waitUntil(() => count(app) !== "");
+    });
+    times.push(typed.ms);
   }
   await countIs(app, "1 of 1");
   await app.waitFor("text:Section 160: the parser work");
   // The first keystroke reads every block's text once; the next ones only search.
-  console.log(`big.md: keystrokes in the find field ${times.join(", ")} ms`);
+  console.log(`big.md: keystrokes in the find field ${times.map((t) => t.toFixed(0)).join(", ")} ms`);
   expectWithinBudget("big.md: first keystroke in the find field", times[0], 1500);
   expectWithinBudget("big.md: later keystrokes (median)", median(times.slice(1)), 500);
 });

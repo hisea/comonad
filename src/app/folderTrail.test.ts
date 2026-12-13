@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { folderTrail } from "./folderTrail";
+import { test } from "../testing/testing";
 
 test("a late restore applies only while nothing was chosen in the folder", () => {
   const trail = folderTrail();

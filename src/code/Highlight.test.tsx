@@ -72,7 +72,7 @@ test("a 26,000-line file highlights off the UI thread", async () => {
   console.log(`giallo: ${lines} lines, first ${first.info.parseMs.toFixed(1)} ms, ${first.info.runCount} runs`);
   // The parse is native and does not block the engine thread; this generous
   // budget catches an accidental synchronous parse in QuickJS, not a slow machine.
-  expect(first.info.parseMs).toBeLessThan(30_000);
+  expectWithinBudget("highlight: first parse", first.info.parseMs, 30_000);
   expect(first.slice.runs.length).toBeGreaterThan(100);
 });
 

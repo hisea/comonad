@@ -2,7 +2,17 @@ import { afterAll, beforeAll, expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
-import { removeCopy, WORK, open, test, bestOf, expectWithinBudget, PERF_HEADROOM, waitFor } from "../testing/testing";
+import {
+  removeCopy,
+  WORK,
+  open,
+  test,
+  bestOf,
+  expectWithinBudget,
+  PERF_HEADROOM,
+  waitFor,
+  stopwatch,
+} from "../testing/testing";
 
 // The worktree switch at the scale the owner reported it: a main worktree and
 // five linked ones (two beside the repository, three agent worktrees under
@@ -115,7 +125,7 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
   });
   expectWithinBudget("agent group collapsed and expanded", expanding.ms, PICKER_BUDGET_MS);
 
-  const clicked = Date.now();
+  const sinceClick = stopwatch();
   await app.press(`id:location-worktree:${agent(0)}`);
   // The picker is gone and the window shows the target's name in this step.
   expect(app.shows("id:location-picker")).toBe(false);
@@ -124,7 +134,7 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
   // folder in the background, so the tree arrives a step later at most.
   await app.waitFor("id:file-tree >> text:.obsidian");
   // The first visit of the folder, so there is one sample of it.
-  expectWithinBudget("switch to a worktree", Date.now() - clicked, SWITCH_BUDGET_MS);
+  expectWithinBudget("switch to a worktree", sinceClick(), SWITCH_BUDGET_MS);
   // The app holds the click handler to 16 ms and every main-thread task to
   // 50 ms during the switch (params' `switchBudgetMs`): it throws here when
   // one is over, which fails this step.

@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
 import { BranchFiles, readBranchTree } from "./branch";
-import { WORK, test, bestOf, expectWithinBudget } from "../testing/testing";
+import { WORK, test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
 
 /** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
 async function fixture(name: string): Promise<{ root: string; agent: string }> {
@@ -32,14 +32,15 @@ async function removeTree(dir: string): Promise<void> {
 }
 
 /** The dirty counts the picker reads in the background, until every path has one. */
-async function dirtyCounts(id: string, paths: readonly string[], timeout = 5000): Promise<Map<string, number>> {
+async function dirtyCounts(id: string, paths: readonly string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
-    for (const update of Picker.dirty(id)) counts.set(update.path, update.dirty);
-    if (paths.every((path) => counts.has(path))) break;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitFor(
+    () => {
+      for (const update of Picker.dirty(id)) counts.set(update.path, update.dirty);
+      return paths.every((path) => counts.has(path));
+    },
+    { what: "the dirty counts" },
+  );
   return counts;
 }
 

@@ -2,9 +2,8 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { Files } from "comonad-native";
 import { openFile } from "./openFile";
-import { copyFixture, removeCopy, test, waitFor } from "../testing/testing";
+import { copyFixture, removeCopy, test, waitFor, elapse } from "../testing/testing";
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Polls far apart, so each test moves the file on with `check()` itself. */
 const MANUAL = { pollMs: 1_000_000, noticeMs: 100 };
@@ -50,7 +49,7 @@ test("openFile clears the marks when a reload brings back the same text", async 
   expect(file.changedLines()).toEqual([{ from: 1, to: 2 }]);
 
   // Touched: the same text written again, a new mtime (nsh 0.9.0 has no `utimes`).
-  await sleep(20);
+  await elapse(20);
   await fs.writeFile(path, "Notes kept beside the code.\nA second line.\n");
   await file.check();
   expect(file.state()).toBe("inStep");
