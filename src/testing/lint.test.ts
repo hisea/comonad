@@ -52,18 +52,20 @@ const OLD_WAITS: Record<string, number> = {
   "src/search/SearchPanel.test.tsx": 2,
 };
 
+/** Reading a clock, or arithmetic on one. A stamp in a file's name is neither. */
+const CLOCK = /\bperformance\.now\b|\bDate\.now\(\)\s*-|-\s*Date\.now\(\)|\bhrtime\b/;
+
+/** What a time is called. A file's `mtimeMs` and its like are stamps, not timings. */
+const TIME_NAMES = /\bms\b|\b(?![amc]timeMs\b|birthtimeMs\b)\w+Ms\b|\belapsed\b|\btook\b|\btimes\b|\bduration\b/;
+
 const RULES: readonly { pattern: RegExp; instead: string }[] = [
   {
     pattern: /\bsetTimeout\b|\bsetInterval\b/,
     instead: "a bare sleep: wait with waitFor, or use expectStays, elapse or tick",
   },
   {
-    pattern: /\bperformance\.now\b|\bDate\.now\(\)\s*-|-\s*Date\.now\(\)|\bhrtime\b/,
+    pattern: CLOCK,
     instead: "a clock of its own: use timed, stopwatch or bestOf",
-  },
-  {
-    pattern: /\bexpect\(.*(\bms\b|\w+Ms\b|\belapsed\b|\btook\b|\btimes\b|\bduration\b).*\)\.(not\.)?toBe(LessThan|GreaterThan)/,
-    instead: "a timing expect: use expectWithinBudget",
   },
   {
     pattern: /import\s*\{[^}]*\b(test|open)\b[^}]*\}\s*from\s*"nsh\/test"/,
@@ -71,9 +73,79 @@ const RULES: readonly { pattern: RegExp; instead: string }[] = [
   },
 ];
 
+/** `source` with its comments and literals blanked, its lines kept. */
+function scriptCode(source: string): string {
+  return source.replace(
+    /`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (literal) => literal.replace(/[^\n]/g, " "),
+  );
+}
+
+/**
+ * The variables of `code` that hold a time or something made from one: from a
+ * clock, from a `stopwatch`, a `ms` renamed, or worked out from another such.
+ */
+function timeVariables(code: string): Set<string> {
+  const names = new Set<string>();
+  for (const [, name] of code.matchAll(/\bms:\s*([a-zA-Z_]\w*)\s*[,}]/g)) names.add(name);
+  const values = [
+    ...code.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;\n]+)?=(?!>)\s*([^;\n]+)/g),
+    ...code.matchAll(/\b(\w+)\.push\(([^;\n]+)/g),
+  ];
+  for (let found = -1; found !== names.size; ) {
+    found = names.size;
+    for (const [, name, value] of values) {
+      // What `timed` and `bestOf` give holds the time as `ms`, beside the result.
+      const clock = CLOCK.test(value) || /^(performance\.now|Date\.now|stopwatch)\(\)/.test(value);
+      if (clock || computesWithTime(value, names)) names.add(name);
+    }
+  }
+  return names;
+}
+
+/** The names in `expression` that are times, and where each is. */
+function timeWords(expression: string, variables: Set<string>): { at: number; end: number }[] {
+  return [...expression.matchAll(/[a-zA-Z_]\w*/g)]
+    .filter(([word]) => TIME_NAMES.test(word) || variables.has(word))
+    .map((match) => ({ at: match.index, end: match.index + match[0].length }));
+}
+
+/** Whether `value` works something out from a time, rather than only passing one on. */
+function computesWithTime(value: string, variables: Set<string>): boolean {
+  return timeWords(value, variables).some(
+    ({ at, end }) =>
+      /([-+*/<]|(?<!=)>|[<>=!]=)\s*(\w+\.)*$/.test(value.slice(0, at)) ||
+      /^(\(\))?\s*([-+*/<>]|[=!]==?)/.test(value.slice(end)) ||
+      /\bMath\.\w+\([^)]*$/.test(value.slice(0, at)),
+  );
+}
+
+/**
+ * The `expect`s on a time, whatever their matcher: `toBeLessThan`, a comparison
+ * held `toBe(true)`, an exact `toEqual`.
+ */
+function timingExpects(file: string, source: string): string[] {
+  const code = scriptCode(source);
+  const variables = timeVariables(code);
+  const out: string[] = [];
+  for (const match of code.matchAll(/\bexpect(\.soft)?\(/g)) {
+    const start = match.index + match[0].length;
+    let end = start;
+    for (let depth = 1; end < code.length; end++) {
+      if (code[end] === "(") depth++;
+      else if (code[end] === ")" && --depth === 0) break;
+    }
+    const argument = code.slice(start, end);
+    if (!CLOCK.test(argument) && timeWords(argument, variables).length === 0) continue;
+    const line = code.slice(0, match.index).split("\n").length;
+    out.push(`${file}:${line}: a timing expect: use expectWithinBudget`);
+  }
+  return out;
+}
+
 /** What a test file's `source` does that it must not, one line each. */
 function problems(file: string, source: string): string[] {
-  const out: string[] = [];
+  const out = timingExpects(file, source);
   let waits = 0;
   source.split("\n").forEach((line, i) => {
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
@@ -167,6 +239,33 @@ test("the check sees a bare sleep, a clock, a timing expect and a new fixed wait
     'await app.waitFor("id:file-tree");',
   ];
   for (const line of good) expect(problems("src/new.test.ts", line)).toEqual([]);
+  // A time asserted as a boolean or an exact value, however it was come by.
+  const asserted = [
+    "expect(took < 100).toBe(true);",
+    "expect(elapsed <= budget).toBeTruthy();",
+    "expect(elapsed > budget).toBeFalsy();",
+    "expect(ms).toEqual(99);",
+    "expect(elapsed).toEqual(99);",
+    "expect(info.parseMs).toBe(3);",
+    "expect(\n  took < 100,\n).toBe(true);",
+    "const spent = performance.now() - from;\nexpect(spent < 100).toBe(true);",
+    "const from = Date.now();\nconst spent = Date.now() - from;\nexpect(spent).toEqual(99);",
+    "const clock = stopwatch();\nexpect(clock() < 100).toBe(true);",
+    "const { ms: spent } = await timed(run);\nexpect(spent <= budget).toBeTruthy();",
+    "const fast = ms < 100;\nexpect(fast).toBe(true);",
+    "laps.push(Date.now() - from);\nexpect(Math.max(...laps)).toEqual(99);",
+  ];
+  const timingExpect = (source: string) =>
+    problems("src/new.test.ts", source).filter((problem) => problem.endsWith("use expectWithinBudget"));
+  for (const source of asserted) expect([source, timingExpect(source).length]).toEqual([source, 1]);
+  const untimed = [
+    "expect(rows.length === 3).toBe(true);",
+    "expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs);",
+    "const opened = await bestOf(open);\nexpect(opened.result).toEqual(rows);",
+    'expect(label).toBe("took 3 ms");',
+    "const run = await scroll(app, times);\nexpect(run.steps).toBe(3);",
+  ];
+  for (const source of untimed) expect(problems("src/new.test.ts", source)).toEqual([]);
   expect(rustProblems("x.rs", "assert!(\n    took < Duration::from_millis(5),\n);").length).toBe(1);
   expect(rustProblems("x.rs", "assert!(rows.len() < 5);")).toEqual([]);
   const sleep = "std::thread::sleep(Duration::from_millis(5));";
