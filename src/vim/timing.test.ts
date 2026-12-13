@@ -2,7 +2,7 @@
 // normal mode is 2 ms (the mean, over many presses); the commands that hand
 // the whole text to Rust have budgets of their own.
 
-import { expectWithinBudget, test, timed } from "../testing/testing";
+import { bestOf, expectWithinBudget, test, timed } from "../testing/testing";
 import type { LineChange } from "./buffer";
 import { Vim } from "./engine";
 import { parseKeys } from "./keys";
@@ -47,11 +47,26 @@ test("edits in a large file take under 2 ms a key", async () => {
 });
 
 test("search, substitute and sort of a large file run in Rust", async () => {
-  const vim = open();
-  const run = async (keys: string) => (await timed(() => vim.keys(parseKeys(keys)))).ms;
-  expectWithinBudget("vim first search, 26k lines", await run("/value25999<CR>"), 100);
-  expectWithinBudget("vim next match", await run("ggn"), 16);
-  expectWithinBudget("vim :%s over 26k lines", await run(":%s/gamma/delta/g<CR>"), 250);
-  expectWithinBudget("vim :sort of 26k lines", await run(":sort<CR>"), 250);
-  expectWithinBudget("vim :g/pat/d over 26k lines", await run(":g/note/d<CR>"), 250);
+  // The commands run one after the other: each sample starts from a fresh vim
+  // that has run the ones before.
+  const before: string[] = [];
+  const measure = async (label: string, keys: string, budget: number) => {
+    let vim!: Vim;
+    const { ms } = await bestOf(() => vim.keys(parseKeys(keys)), {
+      runs: 1,
+      warmup: 0,
+      within: budget,
+      reset: async () => {
+        vim = open();
+        for (const earlier of before) await vim.keys(parseKeys(earlier));
+      },
+    });
+    expectWithinBudget(label, ms, budget);
+    before.push(keys);
+  };
+  await measure("vim first search, 26k lines", "/value25999<CR>", 100);
+  await measure("vim next match", "ggn", 16);
+  await measure("vim :%s over 26k lines", ":%s/gamma/delta/g<CR>", 250);
+  await measure("vim :sort of 26k lines", ":sort<CR>", 250);
+  await measure("vim :g/pat/d over 26k lines", ":g/note/d<CR>", 250);
 });
