@@ -20,7 +20,7 @@ import {
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
-import { GitRepo, Vault } from "comonad-native";
+import { GitParse, GitRepo, Vault } from "comonad-native";
 import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
 import { About, aboutOpen, openAbout } from "./app/AboutView";
 import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
@@ -45,6 +45,7 @@ import { themeFor } from "./app/theme";
 import { TITLE_BAR } from "./app/titleBar";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
+import { type ChangeStats, readStats, statsOf } from "./diff/changeStats";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
 import { folderAnnotations } from "./annotations/folder";
 import { branchScope, resolveScope, scopeKey } from "./annotations/scope";
@@ -822,6 +823,18 @@ function FolderView(props: {
     else if (overview) lines.push(`Commit: ${overview.short}`);
     return lines.join("\n");
   };
+  /** The lines each listed file gained and lost, from the working tree or the browsed branch. */
+  const changeStats = async (list: readonly Change[]): Promise<ChangeStats | null> => {
+    const b = untracked(browsing);
+    if (!b) return readStats(git, props.path, untracked(changes.base), list);
+    const sha = untracked(branchBaseSha);
+    if (!sha) return null;
+    const of = gitIn(b.folder);
+    const [prefix, numstat] = await Promise.all([of(["rev-parse", "--show-prefix"]), of(["diff", "--numstat", "-z", "-M", sha, b.sha])]);
+    if (prefix.code !== 0 || numstat.code !== 0) return null;
+    return statsOf(await GitParse.numstat(numstat.stdout, prefix.stdout.replace(/\n$/, "")), sha, untracked(branchAhead));
+  };
+
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
   const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
@@ -2260,6 +2273,7 @@ function FolderView(props: {
                   changes={browsing() ? branchChanges : changes}
                   git={git}
                   current={diffPath()}
+                  stats={(list) => changeStats(list)}
                   onOpen={(p) => void showDiff(p)}
                   onClose={closeSidebar}
                 />

@@ -94,8 +94,7 @@ test("a comment is drawn under its range, and the file on disk does not change",
   const nameFrame = app.layout("id:name:main.rs")!;
   const markFrame = app.layout("id:annotated:main.rs")!;
   expect(Math.abs(nameFrame.y + nameFrame.height / 2 - (markFrame.y + markFrame.height / 2))).toBeLessThanOrEqual(1);
-  expect(app.shows("id:toggle-annotations-badge")).toBe(true);
-  expect(app.texts()).toContain("1");
+  expect(app.shows("id:toggle-annotations-badge")).toBe(false);
 
   await app.wait(600); // a few polls of the file
   expect(await fs.readFile(file)).toEqual(bytes);
