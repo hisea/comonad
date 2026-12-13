@@ -1,5 +1,5 @@
 import { batch, Clipboard, cleanup, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
-import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
+import { AlertDialog, Button, Scrollbar, TitleBar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
 import { Sidebar } from "./app/SidebarFrame";
@@ -42,6 +42,7 @@ import { loadInstalledFonts } from "./app/fonts";
 import { customVerticalScrollbarSuppressed, themedScrollbar } from "./app/scrollbars";
 import "./app/readingFonts";
 import { themeFor } from "./app/theme";
+import { TITLE_BAR } from "./app/titleBar";
 import { AnnotationsPanel } from "./annotations/Annotate";
 import { ChangesPanel } from "./diff/ChangesPanel";
 import { type Base, type Change, changedFolders, changesByPath, HEAD_BASE, readChanges, sameBase, type ChangesResult } from "./diff/changes";
@@ -384,15 +385,18 @@ async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
 
 function EmptyState() {
   return (
-    <View class="flex-1 items-center justify-center gap-4 bg-background">
-      <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
-      <Button
-        testID="open-folder"
-        onPress={() => void chooseFolder()}
-        class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
-      >
-        <Text class="text-primary-fill-foreground">Open Folder</Text>
-      </Button>
+    <View class="flex-1 bg-background">
+      <TitleBar testID="empty-title-bar" />
+      <View class="flex-1 items-center justify-center gap-4">
+        <Text class="text-(length:--text-lg) leading-[1.5556] text-muted-foreground">No folder open</Text>
+        <Button
+          testID="open-folder"
+          onPress={() => void chooseFolder()}
+          class="rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
+        >
+          <Text class="text-primary-fill-foreground">Open Folder</Text>
+        </Button>
+      </View>
     </View>
   );
 }
@@ -1923,7 +1927,7 @@ function FolderView(props: {
       }}
     >
       <If when={!layout.focusMode() || toolbarRevealed()}>
-        <View
+        <TitleBar
           testID="toolbar"
           class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
             layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
@@ -2020,7 +2024,11 @@ function FolderView(props: {
             pressed={layout.focusMode()}
             onPress={() => layout.focusMode.update((on) => !on)}
           />
-        </View>
+        </TitleBar>
+      </If>
+      <If when={layout.focusMode()}>
+        {/* Keeps the text clear of the window's controls; no height where the system draws the title bar. */}
+        <TitleBar testID="focus-title-bar" />
       </If>
       <If when={layout.focusMode() && !toolbarRevealed()}>
         <View
@@ -2507,7 +2515,7 @@ function title(): string {
 // diagrams, once one is shown.
 mount(() => (
   <View class="flex-1">
-    <Window id="main" title={title()} closeOnPress={false} onClosePress={() => void closeWindow()}>
+    <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false} onClosePress={() => void closeWindow()}>
       <View class="flex-1 text-(length:--text-base)">
         <DiagramEngineView />
         <App />
@@ -2518,6 +2526,7 @@ mount(() => (
         <Window
           id={window().id}
           title={window().readOnlyTitle() ?? "Comonad"}
+          titleBar={TITLE_BAR}
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {
