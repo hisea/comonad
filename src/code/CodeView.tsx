@@ -44,6 +44,7 @@ import {
   highlightTooLarge,
   openHighlight,
   type HighlightSession,
+  withoutTokenStyles,
 } from "./highlight";
 import { colorWindow } from "./highlightWindow";
 import type { FileSession } from "../files/session";
@@ -121,25 +122,6 @@ function findScopeDecorations(find: FindSession, lines: readonly string[]): Edit
     range = { start: { line, column: 0 }, end: { line, column: (lines[line] ?? "").length } };
   }
   return [{ range, class: "bg-sky-400/10" }];
-}
-
-/** `range` without `cut`, as the parts before and after it. */
-function subtractRange(range: Range, cut: Range): Range[] {
-  if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
-  const out: Range[] = [];
-  if (comparePositions(range.start, cut.start) < 0) out.push({ start: range.start, end: cut.start });
-  if (comparePositions(cut.end, range.end) < 0) out.push({ start: cut.end, end: range.end });
-  return out;
-}
-
-/** `decorations` without their text styles over `ranges`: an annotation's text color and strike win. */
-function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
-  if (ranges.length === 0) return [...decorations];
-  return decorations.flatMap((decoration) => {
-    let parts = [decoration.range];
-    for (const range of ranges) parts = parts.flatMap((part) => subtractRange(part, range));
-    return parts.map((range) => ({ ...decoration, range }));
-  });
 }
 
 /** Asks the code view to scroll to an annotation (`n` tells two asks for the same one apart). */

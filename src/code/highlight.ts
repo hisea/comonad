@@ -5,6 +5,7 @@
 
 import { colorScheme } from "nsh";
 import type { EditorDecoration } from "nsh/base";
+import { comparePositions, type Range } from "../annotations/model";
 import { Highlight } from "comonad-native";
 import type { SyntaxTheme } from "../app/theme";
 
@@ -126,6 +127,41 @@ export function highlightDecorations(
       },
       style,
     });
+  }
+  return out;
+}
+
+/** `range` without `cut`, which overlaps it, as the parts before and after it. */
+function subtractRange(range: Range, cut: Range): Range[] {
+  if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
+  const out: Range[] = [];
+  if (comparePositions(range.start, cut.start) < 0) out.push({ start: range.start, end: cut.start });
+  if (comparePositions(cut.end, range.end) < 0) out.push({ start: cut.end, end: range.end });
+  return out;
+}
+
+/** `decorations` without their text styles over `ranges`: an annotation's text color and strike win. */
+export function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
+  if (ranges.length === 0) return [...decorations];
+  // Nearly every run is on a line no range is on: it stays the object it is.
+  // This runs over thousands of runs at each new window of a scroll.
+  const touched = new Set<number>();
+  for (const range of ranges) for (let line = range.start.line; line <= range.end.line; line++) touched.add(line);
+  const out: EditorDecoration[] = [];
+  for (const decoration of decorations) {
+    const { start, end } = decoration.range;
+    let line = start.line;
+    while (line <= end.line && !touched.has(line)) line++;
+    if (line > end.line) {
+      out.push(decoration);
+      continue;
+    }
+    let parts = [decoration.range];
+    for (const range of ranges) {
+      if (range.end.line < start.line || range.start.line > end.line) continue;
+      parts = parts.flatMap((part) => subtractRange(part, range));
+    }
+    for (const range of parts) out.push({ ...decoration, range });
   }
   return out;
 }
