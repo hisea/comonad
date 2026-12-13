@@ -68,6 +68,9 @@ export interface FileSession {
   /** Takes one edit back, or does it again; says whether it did. */
   undo(): boolean;
   redo(): boolean;
+  /** Edits until `endGroup` are one step of undo. */
+  beginGroup(): void;
+  endGroup(): void;
   /** Saves the edits; says whether it did. */
   save(): Promise<boolean>;
   /** Writes the edits over the disk's version (Keep mine), or creates the file again; after the user confirms. */
@@ -111,7 +114,11 @@ export function fileSession(initialFile: string): FileSession {
   // back after a switch starts with an empty history of its own.
   let undoValues: string[] = [];
   let undoIndex = -1;
+  // A group of edits is one step: its first edit adds it, the rest replace it.
+  let grouping = false;
+  let grouped = false;
   const resetHistory = (value: string) => {
+    grouped = false;
     undoValues = [value];
     undoIndex = 0;
   };
@@ -121,7 +128,12 @@ export function fileSession(initialFile: string): FileSession {
       undoIndex = 0;
       return;
     }
+    if (grouping && grouped) {
+      undoValues[undoIndex] = next;
+      return;
+    }
     if (undoValues[undoIndex] === next) return;
+    grouped = grouping;
     undoValues = undoValues.slice(0, undoIndex + 1);
     undoValues.push(next);
     if (undoValues.length > UNDO_STEPS) undoValues.splice(0, undoValues.length - UNDO_STEPS);
@@ -152,6 +164,8 @@ export function fileSession(initialFile: string): FileSession {
     // A file that is not text (binary, too large) is not what the retained text would return to.
     if (disk !== null && next === disk) {
       if (undoIndex < 0) resetHistory(next);
+      // A group's step is what it ends with, the disk's text included.
+      else if (grouping) remember(next);
       return buffer.set(null);
     }
     if (undoIndex < 0) resetHistory(current);
@@ -162,12 +176,14 @@ export function fileSession(initialFile: string): FileSession {
 
   const undo = (): boolean => {
     if (undoIndex <= 0) return false;
+    grouped = false;
     undoIndex--;
     showHistory(undoValues[undoIndex]);
     return true;
   };
   const redo = (): boolean => {
     if (undoIndex < 0 || undoIndex >= undoValues.length - 1) return false;
+    grouped = false;
     undoIndex++;
     showHistory(undoValues[undoIndex]);
     return true;
@@ -298,6 +314,13 @@ export function fileSession(initialFile: string): FileSession {
     },
     undo,
     redo,
+    beginGroup() {
+      grouping = true;
+      grouped = false;
+    },
+    endGroup() {
+      grouping = false;
+    },
     save,
     write: (how) => write(how),
     discard,

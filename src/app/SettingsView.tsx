@@ -27,6 +27,8 @@ import {
   highlighter,
   setAppearance,
   setAutoClose,
+  setVimClipboard,
+  vimClipboard,
   setAutoIndent,
   setBaseKeymap,
   setCodeFont,
@@ -535,6 +537,15 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
           options={KEYMAP_OPTIONS}
           value={baseKeymap()}
           onChange={(value) => setBaseKeymap(value as BaseKeymap)}
+        />
+      );
+    case "vimClipboard":
+      return (
+        <SwitchField
+          testID="settings-vim-clipboard"
+          label="Vim uses the system clipboard"
+          value={vimClipboard()}
+          onChange={(on) => setVimClipboard(on)}
         />
       );
     case "keybindings.list":

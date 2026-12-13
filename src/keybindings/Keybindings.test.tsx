@@ -157,7 +157,7 @@ test("keybindings.json is followed while the app runs, and invalid JSON shows a 
   }
 });
 
-test("the base keymap setting offers vim, which says it is coming and keeps VS Code's keys", async () => {
+test("the base keymap setting offers vim, and the code view follows it", async () => {
   const folder = await copyFixture("keys-keymap");
   const data = await tempData("keys-keymap-data");
   const app = await start(folder, data);
@@ -168,7 +168,7 @@ test("the base keymap setting offers vim, which says it is coming and keeps VS C
     await app.waitFor("id:settings-view");
     await app.press("id:settings-part:code");
     await app.waitFor("id:settings-keymap:vim");
-    expect(app.texts()).toContain("Coming soon; the code view uses VS Code's keys");
+    expect(app.texts()).toContain("Modes, motions, operators and the : line");
     await app.press("id:settings-keymap:vim");
     await app.wait(100);
     await app.keyboard.press("escape");
@@ -177,7 +177,8 @@ test("the base keymap setting offers vim, which says it is coming and keeps VS C
     await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
     const saved = JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8"));
     expect(saved.keymap).toBe("vim");
-    // The code view still takes VS Code's keys until the vim task lands.
+    await app.waitFor("id:vim-status");
+    // The app's commands keep their keys under vim.
     await app.keyboard.press("mod+shift+e");
     await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "false");
   } finally {

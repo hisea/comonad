@@ -35,6 +35,9 @@ import {
   type HighlightSession,
 } from "../code/highlight";
 import { colorWindow, type LineWindow } from "../code/highlightWindow";
+import type { FindQuery } from "../code/find";
+import { VimStatusLine } from "../vim/StatusLine";
+import { useVim } from "../vim/useVim";
 import { lineFate, unifiedReveal } from "./diffAnnotations";
 import {
   blockAt,
@@ -416,7 +419,12 @@ function DiffTextEditor(props: {
     size: { width: number; height: number };
   }) => void;
   testID: string;
+  /** The window whose vim keys this editor takes, when it can. */
+  vimScope?: string;
 }) {
+  // The lines in view, for vim.
+  const top = signal(0);
+  const bottom = signal(80);
   const colors = colorWindow(() => editor?.visibleRange());
   const highlight = useTextHighlight({ text: () => props.text, file: () => props.file, lines: colors.lines });
   let editor: EditorRef | undefined;
@@ -439,7 +447,35 @@ function DiffTextEditor(props: {
     return () => clearTimeout(later);
   });
 
-  const decorations = computed(() => [...highlight.decorations(), ...props.decorations()]);
+  // Vim in a diff: motions, search and yank; the text is read-only.
+  const vimSearch = signal<FindQuery | null>(null);
+  const vim = useVim({
+    scope: untracked(() => props.vimScope ?? ""),
+    get file() {
+      return untracked(() => props.file);
+    },
+    text: () => untracked(() => props.text).replace(/\r\n/g, "\n"),
+    editable: () => false,
+    show: () => {},
+    history: null,
+    tracksJumps: false,
+    visibleLines: () => ({ top: untracked(top), bottom: untracked(bottom) }),
+    lineHeight: () => untracked(() => props.lineHeight),
+    highlight: (query) => vimSearch.set(query),
+    findQuery: () => null,
+    definition: () => {},
+    textObject: async () => null,
+  });
+  effect(() => {
+    props.text;
+    untracked(vim.controller)?.replaced();
+  });
+  const search = () => {
+    const q = vimSearch();
+    return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex, inSelection: false } : null;
+  };
+
+  const decorations = computed(() => [...highlight.decorations(), ...props.decorations(), ...vim.cursor()]);
 
   return (
     <View class="flex-1">
@@ -448,7 +484,12 @@ function DiffTextEditor(props: {
         ref={(at) => {
           editor = at;
           props.onEditor(at);
+          if (props.vimScope !== undefined) vim.attach(at);
         }}
+        search={search()}
+        onFocus={() => vim.focus(true)}
+        onBlur={() => vim.focus(false)}
+        onSelectionChange={() => untracked(vim.controller)?.selectionChanged()}
         class="flex-1"
         value={props.text}
         language={props.file}
@@ -485,6 +526,8 @@ function DiffTextEditor(props: {
             void at
               .visibleRange()
               .then((range) => {
+                top.set(range.start.line);
+                bottom.set(range.end.line);
                 colors.seen(range.start.line, range.end.line);
                 props.onTopLine(range.start.line);
               })
@@ -492,6 +535,7 @@ function DiffTextEditor(props: {
           }, 40);
         }}
       />
+      <If when={vim.status()}>{(status) => <VimStatusLine status={status()} />}</If>
     </View>
   );
 }
@@ -737,6 +781,8 @@ function DiffSeparators(props: {
 
 /** The app's diff view. */
 export function DiffText(props: {
+  /** The window whose vim keys the diff's editors take. */
+  vimScope?: string;
   testID?: string;
   oldValue: string;
   newValue: string;
@@ -1255,6 +1301,7 @@ export function DiffText(props: {
         <View class="flex-1 flex-row">
           <View class="relative flex-1 border-r border-border">
             <DiffTextEditor
+              vimScope={props.vimScope}
               file={props.path}
               text={props.oldValue}
               side="old"
@@ -1292,6 +1339,7 @@ export function DiffText(props: {
           </View>
           <View class="relative flex-1">
             <DiffTextEditor
+              vimScope={props.vimScope}
               file={props.path}
               text={props.newValue}
               side="new"
@@ -1332,6 +1380,7 @@ export function DiffText(props: {
       <If when={props.layout === "unified"}>
         <View class="relative flex-1">
           <DiffTextEditor
+            vimScope={props.vimScope}
             file={props.path}
             text={props.newValue}
             side="new"
