@@ -217,3 +217,15 @@ test("a commit that is not one is reported in the panel", async () => {
   await app.keyboard.press("enter");
   await app.waitFor("text:Not a commit: nope");
 });
+
+test("a long list of changes mounts only the rows in view", async () => {
+  // 2,000 changes, as a large agent run leaves; all rows at once would be 2,000 icons and texts to move.
+  const status = Array.from({ length: 2000 }, (_, i) => `? src/file-${String(i).padStart(4, "0")}.ts\x00`).join("");
+  const git = fakeGit(FIXTURE, { "rev-parse --show-prefix": { stdout: "\n" }, [STATUS]: { stdout: status } });
+  const app = await openWith(git);
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:change:src/file-0000.ts");
+  expect(app.texts()).toContain("2000 files");
+  expect(app.shows("id:change:src/file-1999.ts")).toBe(false);
+  expect(app.count("id:change:src/file-0500.ts")).toBe(0);
+});

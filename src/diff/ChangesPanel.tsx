@@ -1,7 +1,7 @@
 // The Changes panel: the files changed in the open folder against a base,
 // and the choice of that base. Text colors are set on every Text (see App.tsx).
 
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, List, Scroll, signal, Text, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { Icon, iconSize } from "../app/Icon";
@@ -192,11 +192,17 @@ export function ChangesPanel(props: {
               when={list().length > 0}
               else={<Text testID="no-changes" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">No changes</Text>}
             >
-              <Scroll scrollbar={themedScrollbar()} class="flex-1 py-1">
-                <Each of={list()}>
-                  {(c) => <ChangeRow change={c()} current={c().path === props.current} onOpen={props.onOpen} />}
-                </Each>
-              </Scroll>
+              {/* Virtualized: a change can touch thousands of files. */}
+              <List
+                testID="changes-list"
+                scrollbar={themedScrollbar()}
+                each={list()}
+                keyExtractor={(c) => c.path}
+                class="flex-1"
+                contentClass="py-1"
+              >
+                {(c) => <ChangeRow change={c()} current={c().path === props.current} onOpen={props.onOpen} />}
+              </List>
             </If>
           </If>
         )}
