@@ -21,7 +21,6 @@ const OLD_WAITS: Record<string, number> = {
   "src/annotations/Copy.test.tsx": 2,
   "src/annotations/SidebarLayout.test.tsx": 1,
   "src/app/Fonts.test.tsx": 2,
-  "src/app/MenuScope.test.tsx": 2,
   "src/app/Navigation.test.tsx": 4,
   "src/app/ReadingFirst.test.tsx": 6,
   "src/app/SidebarScreenshots.test.tsx": 1,
