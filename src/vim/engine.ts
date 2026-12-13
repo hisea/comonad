@@ -259,9 +259,11 @@ export class Vim {
 
   /** `p` kept inside the text, on a character in normal mode. */
   clamp(p: Pos, mode: Mode = this.mode): Pos {
-    const line = Math.max(0, Math.min(p.line, this.buffer.lastLine));
+    const typing = mode === "insert" || mode === "replace";
+    // Typing may stand on the empty line after the last newline; a command may not.
+    const line = Math.max(0, Math.min(p.line, typing ? this.buffer.count - 1 : this.buffer.lastLine));
     const text = this.buffer.line(line);
-    const limit = mode === "insert" || mode === "replace" ? text.length : lastColumn(text);
+    const limit = typing ? text.length : lastColumn(text);
     return pos(line, Math.max(0, Math.min(p.column, limit)));
   }
 
@@ -331,15 +333,13 @@ export class Vim {
    * brought inside the new one.
    */
   reload(text: string): void {
-    this.buffer.reset(text, true);
+    this.buffer.reset(text);
     const typing = this.mode === "insert" || this.mode === "replace";
-    // Typing may stand on the empty line after the last newline; a command may not.
     const inside = (p: Pos) => {
       const line = Math.min(p.line, this.buffer.count - 1);
       return pos(line, Math.min(p.column, this.buffer.line(line).length));
     };
-    const keep = typing ? inside : (p: Pos) => this.clamp(p);
-    this.cursors = this.cursors.map(({ head, anchor }) => ({ head: keep(head), anchor: keep(anchor), goal: null }));
+    this.cursors = this.cursors.map(({ head, anchor }) => ({ head: this.clamp(head), anchor: this.clamp(anchor), goal: null }));
     for (const [name, at] of this.marks) this.marks.set(name, inside(at));
     if (this.lastVisual) {
       const { mode, anchor, head } = this.lastVisual;

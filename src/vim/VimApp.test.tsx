@@ -500,3 +500,21 @@ test("a linewise visual selection and a pending operator act on the text taken f
     await done();
   }
 });
+
+test("a final newline typed or undone in the editor is not a line of its own", async () => {
+  const { app, done } = await start({ "a.txt": "one\ntwo" });
+  try {
+    await show(app, "a.txt");
+    await keys(app, "GA<CR>");
+    await app.waitUntil(() => editor(app) === "one\ntwo\n");
+    await keys(app, "<Esc>Gdd");
+    await app.waitUntil(() => editor(app) === "one\n");
+    // Back without the newline: the last line is the last line again.
+    await keys(app, "uu");
+    await app.waitUntil(() => editor(app) === "one\ntwo");
+    await keys(app, "Gdd");
+    await app.waitUntil(() => editor(app) === "one");
+  } finally {
+    await done();
+  }
+});

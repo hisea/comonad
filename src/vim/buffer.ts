@@ -60,9 +60,13 @@ export class Buffer {
     return this.lines.join("\n");
   }
 
-  /** Takes `text` as the new content, as read from the editor; a `replaced` text ends as it ends. */
-  reset(text: string, replaced = false): void {
-    if (replaced) this.finalNewline = text.endsWith("\n");
+  /**
+   * Takes `text` as the new content, as read from the editor. Whether it ends
+   * with a newline is read again; only vim's own edits leave that as it was
+   * (`o` below a last line without one adds a line, not a final newline).
+   */
+  reset(text: string): void {
+    this.finalNewline = text.endsWith("\n");
     this.lines = text.split("\n");
     this.version++;
     this.from = -1;
