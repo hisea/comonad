@@ -83,6 +83,8 @@ for (const theme of COLOR_THEMES) {
         await app.keyboard.press("mod+p");
         await app.waitFor("id:quick-input");
         await app.type("id:quick-input", "showcase.rs");
+        // Enter before the results are in would open nothing.
+        await app.waitFor("id:quick:src/showcase.rs");
         await app.keyboard.press("enter");
         await app.waitFor("id:code-editor");
         // Expand to the open file, so the tree's selected row is in the shot.
