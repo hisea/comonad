@@ -6,7 +6,7 @@ import { type Annotation, type Status, createAnnotation } from "./model";
 import { copyForAgent } from "./copy";
 import { type Scope } from "./scope";
 import { saveAnnotations } from "./store";
-import { FIXTURE, test, waitFor } from "../testing/testing";
+import { FIXTURE, test, waitFor, tick } from "../testing/testing";
 
 const note = (id: string): Annotation =>
   createAnnotation({
@@ -56,7 +56,7 @@ test("copy waits for the new anchoring before it reads stale status", async () =
     all: () => [a],
     stale: () => new Set(anchored ? [a.id] : []),
     anchorFile: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await tick();
       anchored = true;
     },
     setStatus: () => {},

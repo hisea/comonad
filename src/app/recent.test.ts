@@ -3,11 +3,22 @@ import fs from "fs/promises";
 import path from "path";
 import { navigationFor, prepareFolderNavigation } from "./recent";
 import { JUMP_LINES, pushLocation, scrolled, setLocationLine, stepHistory, touchRecent } from "./recent";
-import { removeCopy, WORK, test } from "../testing/testing";
+import { removeCopy, WORK, test, waitFor, expectStays } from "../testing/testing";
 
 const A = { file: "/a", line: 0 };
 const B = { file: "/b", line: 10 };
 const C = { file: "/c", line: 20 };
+
+/** The navigation store written under `data`; `null` while there is none to read. */
+async function storedNavigation(data: string) {
+  const file = (await fs.readdir(data)).find((name) => name.startsWith("nav-"));
+  if (!file) return null;
+  try {
+    return JSON.parse(await fs.readFile(path.join(data, file), "utf8"));
+  } catch {
+    return null;
+  }
+}
 
 test("recent files are in most-recently-used order, each once, with a limit", () => {
   expect(touchRecent([], "/a")).toEqual(["/a"]);
@@ -85,10 +96,9 @@ test("rapid navigation writes leave the newest recent files and history on disk"
   memory.visit(a, 3);
   memory.visit(b, 9);
   memory.dispose();
-  await new Promise((resolve) => setTimeout(resolve, 400));
-
-  const file = (await fs.readdir(data)).find((name) => name.startsWith("nav-"))!;
-  const stored = JSON.parse(await fs.readFile(path.join(data, file), "utf8"));
+  // The writes go on in the background: the last one holds all five visits.
+  let stored = await storedNavigation(data);
+  await waitFor(async () => (stored = await storedNavigation(data))?.history.length === 5, { what: "the last write" });
   expect(stored.recent).toEqual(["b.txt", "a.txt", "c.txt"]);
   expect(stored.history.map((h: { file: string }) => h.file)).toEqual(["a.txt", "b.txt", "c.txt", "a.txt", "b.txt"]);
   expect(stored.history[stored.index]).toEqual({ file: "b.txt", line: 9 });
@@ -109,7 +119,7 @@ test("a view that leaves before the store is read leaves the stored lists in pla
   before.visit(path.join(root, "a.txt"), 3);
   before.visit(path.join(root, "b.txt"), 7);
   before.dispose();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await waitFor(async () => (await storedNavigation(data))?.history.length === 2, { what: "the visits' write" });
 
   const file = (await fs.readdir(data)).find((name) => name.startsWith("nav-"))!;
   const stored = await fs.readFile(path.join(data, file), "utf8");
@@ -118,8 +128,7 @@ test("a view that leaves before the store is read leaves the stored lists in pla
   const memory = navigationFor(root, data);
   memory.save();
   memory.dispose();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(await fs.readFile(path.join(data, file), "utf8")).toBe(stored);
+  await expectStays(async () => (await fs.readFile(path.join(data, file), "utf8")) === stored, { what: "the stored lists" });
 
   await removeCopy(root);
   await removeCopy(data);

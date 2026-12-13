@@ -10,6 +10,7 @@ import {
   test,
   median,
   expectWithinBudget,
+  timed,
 } from "../testing/testing";
 
 // Each test works on a copy of the fixture and a data directory of its own:
@@ -349,10 +350,11 @@ test("switching files stays at about today's speed", async () => {
   for (let i = 0; i < 7; i++) {
     const name = i % 2 === 0 ? "notes.txt" : "Zeta.toml";
     const expectText = i % 2 === 0 ? NOTES : "zeta";
-    const start = performance.now();
-    await app.press(`text:${name}`);
-    await app.waitUntil(() => editor(app).includes(expectText));
-    if (i >= 2) times.push(performance.now() - start);
+    const switched = await timed(async () => {
+      await app.press(`text:${name}`);
+      await app.waitUntil(() => editor(app).includes(expectText));
+    });
+    if (i >= 2) times.push(switched.ms);
   }
   // About 0.1-0.2 s headless (docs/performance.md): 250 ms is the budget.
   expectWithinBudget("file switch (median)", median(times), 250);

@@ -295,6 +295,7 @@ test("a 5,000-line Markdown file opens fast and scrolls to its end", async () =>
       await app.waitFor("text:Overview");
     },
     {
+      within: 1500,
       reset: async () => {
         if (launched) app.dispose();
         app = await openFolder(MARKDOWN_FIXTURE);

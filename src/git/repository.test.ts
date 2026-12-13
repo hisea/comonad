@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
 import { BranchFiles, readBranchTree } from "./branch";
-import { WORK, test, bestOf, expectWithinBudget } from "../testing/testing";
+import { WORK, test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
 
 /** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
 async function fixture(name: string): Promise<{ root: string; agent: string }> {
@@ -32,14 +32,15 @@ async function removeTree(dir: string): Promise<void> {
 }
 
 /** The dirty counts the picker reads in the background, until every path has one. */
-async function dirtyCounts(id: string, paths: readonly string[], timeout = 5000): Promise<Map<string, number>> {
+async function dirtyCounts(id: string, paths: readonly string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
-    for (const update of Picker.dirty(id)) counts.set(update.path, update.dirty);
-    if (paths.every((path) => counts.has(path))) break;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitFor(
+    () => {
+      for (const update of Picker.dirty(id)) counts.set(update.path, update.dirty);
+      return paths.every((path) => counts.has(path));
+    },
+    { what: "the dirty counts" },
+  );
   return counts;
 }
 
@@ -88,7 +89,7 @@ test("overview: worktrees, branches and remote-less repository, in the picker's 
 
 test("branch tree and files come from git objects, not the working tree", async () => {
   const { root, agent } = await fixture("git-branch");
-  const read = await bestOf(() => readBranchTree(root, root, "agent"));
+  const read = await bestOf(() => readBranchTree(root, root, "agent"), { within: 1000 });
   const tree = read.result;
   expectWithinBudget("a small branch's tree read", read.ms, 1000);
   expect(tree.short.length).toBeGreaterThan(0);
@@ -135,6 +136,7 @@ test("the picker reads and ranks 2,000 branches off the UI thread in under 500 m
       return { listing, rows: await Picker.query(id, "ref-09", true, 50) };
     },
     {
+      within: 500,
       reset: () => {
         if (id) Picker.finish(id);
         id = `picker-timing-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -214,7 +216,7 @@ test("a branch with 100,000 files lists in under a second, off the UI thread", a
   const o = (await readRepository(root)).overview!;
   const real = o.root;
   // The budget is the owner's 1 s.
-  const read = await bestOf(() => readBranchTree(real, real, "many"));
+  const read = await bestOf(() => readBranchTree(real, real, "many"), { within: 1000 });
   expect(read.result.files.length).toBe(100_000);
   expectWithinBudget("a branch with 100,000 files listed", read.ms, 1000);
   const rootListing = await GitRepo.listDir(real, "many", "");

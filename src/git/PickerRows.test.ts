@@ -1,6 +1,6 @@
 import { expect } from "nsh/test";
 import { Picker } from "comonad-native";
-import { test, bestOf, expectWithinBudget } from "../testing/testing";
+import { test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
 
 // Rows must never wait for a `git status`: the popover's rows come back at
 // once with the counts already read, and the ones still being read reach it
@@ -19,7 +19,7 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
   Picker.fixtureSlow(id, 2, 2, DIRTY_MS);
   try {
     // A query that waited for the count read would take it in every run.
-    const sample = (query: string) => bestOf(() => Picker.query(id, query, true, 50));
+    const sample = (query: string) => bestOf(() => Picker.query(id, query, true, 50), { within: ROWS_BUDGET_MS });
 
     const expanded = await sample("");
     expectWithinBudget("expanded group rows", expanded.ms, ROWS_BUDGET_MS);
@@ -37,8 +37,14 @@ test("picker rows come back at once, and the dirty counts arrive later", async (
 
     // The counts come when they are done: two worktrees at a time, so four
     // counts take two reads.
-    await new Promise((resolve) => setTimeout(resolve, DIRTY_MS * 2 + 400));
-    const updates = Picker.dirty(id);
+    const updates: ReturnType<typeof Picker.dirty> = [];
+    await waitFor(
+      () => {
+        updates.push(...Picker.dirty(id));
+        return updates.some((update) => update.dirty > 0);
+      },
+      { what: "the dirty counts" },
+    );
     console.log(`dirty counts that arrived: ${updates.length}`);
     expect(updates.length).toBeGreaterThan(0);
     expect(updates.some((update) => update.dirty > 0)).toBe(true);

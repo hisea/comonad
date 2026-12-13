@@ -123,7 +123,7 @@ test("10,000 file names resolve within the icon lookup budget", async () => {
       if (comonadFileIcon(name).id !== "file") count += 1;
     }
     return count;
-  });
+  }, { within: 100 });
   expect(found).toBeGreaterThan(9_000);
   // As the Material icon set's lookup test: a few map reads per row, against
   // the icon lookup budget (docs/performance.md, under 100 ms).
