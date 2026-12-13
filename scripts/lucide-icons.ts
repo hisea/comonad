@@ -41,6 +41,7 @@ export const ICON_NAMES = [
   "plug",
   "refresh-cw",
   "replace",
+  "text-align-start",
   "replace-all",
   "save",
   "search",

@@ -3,18 +3,24 @@
 // commands by the same fuzzy matcher; typing `>` switches to commands and
 // deleting it switches back, as in VS Code.
 
-import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
-import { commands, type CommandMatch, matchingCommands } from "../app/commands";
+import { type AppCommand, commands, matchingCommands } from "../app/commands";
 import { keybindings } from "../keybindings/store";
 import { effectiveKey } from "../keybindings/model";
 import { parseGoToLine } from "../editor/goToLine";
-import { activeThemeId, setThemeId } from "../app/settings";
+import { activeThemeId, appearance, baseKeymap, fileIconTheme, setAppearance, setFileIconTheme, setThemeId } from "../app/settings";
+import { shortAge } from "../app/age";
+import { CARD_CLASS, PALETTE_ROW_CLASS, PaletteFooter, SectionCaption } from "../app/PaletteParts";
+import { KeyCap } from "../app/KeyCap";
+import { KIND_MARK } from "../diff/ChangesPanel";
+import type { Change, ChangeKind } from "../diff/changes";
+import { absoluteIn } from "../annotations/paths";
 import { FileIcon } from "../files/FileIcon";
 import { Icon } from "../app/Icon";
-import { themes } from "../app/theme";
+import { themeById, themes } from "../app/theme";
 import { RESULT_LIMIT, type RankedPath } from "./fuzzy";
 import { openPathRanker, type PathRanker } from "./pathRank";
 import { type FileIndex, parseQuickQuery } from "./fileIndex";
@@ -22,17 +28,29 @@ import type { PaletteRequest } from "../app/palette";
 
 /** How often an open palette reads the git file list again. */
 const REFRESH_MS = 5_000;
+/** The most recent files listed under a query's matches. */
+const RECENT_SHOWN = 2;
+/** The most recently run commands listed under a query's matches. */
+const RECENT_COMMANDS_SHOWN = 3;
+/** The themes the palette offers by name; the rest are behind "Color theme". */
+const DESIGNED_THEMES = ["paper", "night", "instrument"];
+/** The commands that only open the palette: not worth listing as recently used. */
+const OPENERS = new Set(["quick-open", "palette.commands", "palette.commands.alias"]);
 
 interface Segment {
   text: string;
   match: boolean;
   index: number;
+  /** Where the run starts in the path. */
+  at: number;
 }
 
 /** `path` cut into plain and matched runs, for highlighting. */
 function segmentsOf(path: string, positions: readonly number[]): Segment[] {
-  if (positions.length === 0) return [{ text: path, match: false, index: 0 }];
+  if (positions.length === 0) return [{ text: path, match: false, index: 0, at: 0 }];
   const segments: Segment[] = [];
+  const add = (from: number, to: number, match: boolean) =>
+    segments.push({ text: path.slice(from, to), match, index: segments.length, at: from });
   let at = 0;
   let i = 0;
   while (i < positions.length) {
@@ -42,25 +60,33 @@ function segmentsOf(path: string, positions: readonly number[]): Segment[] {
       i++;
       end = positions[i];
     }
-    if (start > at) segments.push({ text: path.slice(at, start), match: false, index: segments.length });
-    segments.push({ text: path.slice(start, end + 1), match: true, index: segments.length });
+    if (start > at) add(at, start, false);
+    add(start, end + 1, true);
     at = end + 1;
     i++;
   }
-  if (at < path.length) segments.push({ text: path.slice(at), match: false, index: segments.length });
+  if (at < path.length) add(at, path.length, false);
   return segments;
 }
 
-function MatchedText(props: { text: string; positions: readonly number[]; testIDPrefix?: string; class?: string }) {
+/** The part of the runs between `from` and `to`, keeping each run's number. */
+function within(segments: readonly Segment[], from: number, to: number): Segment[] {
+  const parts: Segment[] = [];
+  for (const segment of segments) {
+    const start = Math.max(from, segment.at);
+    const end = Math.min(to, segment.at + segment.text.length);
+    if (start < end) parts.push({ ...segment, at: start, text: segment.text.slice(start - segment.at, end - segment.at) });
+  }
+  return parts;
+}
+
+function MatchedRuns(props: { segments: readonly Segment[]; testIDPrefix: string; class: string }) {
   return (
     <Text class={props.class}>
-      <Each of={segmentsOf(props.text, props.positions)}>
+      <Each of={props.segments}>
         {(segment) =>
           segment().match ? (
-            <Text
-              testID={props.testIDPrefix ? `${props.testIDPrefix}:${segment().index}` : undefined}
-              class="rounded-sm bg-find text-foreground"
-            >
+            <Text testID={`${props.testIDPrefix}:${segment().index}`} class="font-semibold text-primary">
               {segment().text}
             </Text>
           ) : (
@@ -72,62 +98,128 @@ function MatchedText(props: { text: string; positions: readonly number[]; testID
   );
 }
 
-function Row(props: { entry: RankedPath; selected: boolean; onPress: () => void }) {
-  const name = props.entry.path.slice(props.entry.path.lastIndexOf("/") + 1);
+/** A file: its name, the folder it is in as quiet text, then what the reader may want to know. */
+function Row(props: {
+  entry: RankedPath;
+  selected: boolean;
+  testID: string;
+  change?: ChangeKind;
+  age?: string;
+  onPress: () => void;
+}) {
+  const slash = () => props.entry.path.lastIndexOf("/");
+  const name = () => props.entry.path.slice(slash() + 1);
+  const segments = () => segmentsOf(props.entry.path, props.entry.positions);
   return (
     <Button
-      testID={`quick:${props.entry.path}`}
+      testID={props.testID}
       accessibilityLabel={props.entry.path}
       accessibilityState={{ selected: props.selected }}
       focusable={false}
       onPress={props.onPress}
-      class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left transition-colors duration-150 ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
-        props.selected ? "bg-accent" : ""
-      }`}
+      class={`h-[34px] ${PALETTE_ROW_CLASS} ${props.selected ? "bg-accent" : ""}`}
     >
-      <FileIcon testID={`quick-icon:${props.entry.path}`} name={name} />
-      <MatchedText
-        text={props.entry.path}
-        positions={props.entry.positions}
+      <FileIcon testID={`quick-icon:${props.entry.path}`} name={name()} />
+      <MatchedRuns
+        segments={within(segments(), slash() + 1, props.entry.path.length)}
         testIDPrefix={`quick-match:${props.entry.path}`}
-        class="line-clamp-1 flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+        class="max-w-[320px] flex-none line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
       />
+      <View class="min-w-0 flex-1">
+        <If when={slash() > 0}>
+          <MatchedRuns
+            segments={within(segments(), 0, slash())}
+            testIDPrefix={`quick-match:${props.entry.path}`}
+            class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
+          />
+        </If>
+      </View>
+      <If when={props.change}>
+        {(kind) => (
+          <Text
+            testID={`quick-change:${props.entry.path}`}
+            accessibilityLabel={KIND_MARK[kind()].label}
+            class={`flex-none text-[11px] leading-[14px] font-semibold ${KIND_MARK[kind()].class}`}
+          >
+            {KIND_MARK[kind()].letter}
+          </Text>
+        )}
+      </If>
+      <If when={props.age}>
+        <Text testID={`quick-age:${props.entry.path}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          {props.age}
+        </Text>
+      </If>
+      <If when={props.selected}>
+        <KeyCap label="↵" filled />
+      </If>
     </Button>
   );
 }
 
-function CommandRow(props: { entry: CommandMatch; selected: boolean; onPress: () => void }) {
+/** A command the palette lists: a registered one, or one of the palette's own with a word on its state. */
+type PaletteCommand = AppCommand & { detail?: string };
+
+/** The settings the palette changes in one step, listed once something is typed. */
+function settingCommands(): PaletteCommand[] {
+  const chosen = DESIGNED_THEMES.map((id) => themeById(id)).map((theme) => ({
+    id: `theme.use.${theme.id}`,
+    title: `Theme: ${theme.name}`,
+    category: "View",
+    detail: theme.id === activeThemeId() ? "current" : "",
+    run: () => setThemeId(theme.id, { force: true }),
+  }));
+  return [
+    ...chosen,
+    {
+      id: "appearance.system",
+      title: "Theme: Follow the system's light and dark",
+      category: "View",
+      detail: appearance() === "system" ? "on" : "",
+      run: () => setAppearance(appearance() === "system" ? (colorScheme() === "dark" ? "dark" : "light") : "system"),
+    },
+    {
+      id: "fileIcons.toggle",
+      title: "File icons: Comonad / Material",
+      category: "View",
+      keywords: ["theme"],
+      run: () => setFileIconTheme(fileIconTheme() === "comonad" ? "material" : "comonad"),
+    },
+  ];
+}
+
+function keyLabel(command: AppCommand): string {
+  const key = effectiveKey(command, keybindings());
+  if (!key) return command.displayKey ?? "";
+  try {
+    return keymap.label(key);
+  } catch {
+    return key;
+  }
+}
+
+function CommandRow(props: { entry: PaletteCommand; selected: boolean; testID: string; onPress: () => void }) {
   return (
     <Button
-      testID={`command:${props.entry.id}`}
+      testID={props.testID}
       accessibilityLabel={props.entry.title}
       accessibilityState={{ selected: props.selected }}
       focusable={false}
       onPress={props.onPress}
-      class={`w-full flex-row items-center gap-3 rounded-sm px-3 py-1.5 text-left hover:bg-accent ${
-        props.selected ? "bg-accent" : ""
-      }`}
+      class={`h-[34px] ${PALETTE_ROW_CLASS} ${props.selected ? "bg-accent" : ""}`}
     >
-      <MatchedText
-        text={props.entry.title}
-        positions={props.entry.positions}
-        testIDPrefix={`command-match:${props.entry.id}`}
-        class="line-clamp-1 flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-      />
-      <Text testID={`command-category:${props.entry.id}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {props.entry.category}
-      </Text>
-      <Text testID={`command-key:${props.entry.id}`} class="w-20 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {(() => {
-          const key = effectiveKey(props.entry, keybindings());
-          if (!key) return props.entry.displayKey ?? "";
-          try {
-            return keymap.label(key);
-          } catch {
-            return key;
-          }
-        })()}
-      </Text>
+      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{props.entry.title}</Text>
+      <If when={props.entry.detail === "on"}>
+        <KeyCap testID={`command-detail:${props.entry.id}`} label="on" filled />
+      </If>
+      <If when={props.entry.detail && props.entry.detail !== "on"}>
+        <Text testID={`command-detail:${props.entry.id}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+          {props.entry.detail}
+        </Text>
+      </If>
+      <If when={keyLabel(props.entry)}>
+        <KeyCap testID={`command-key:${props.entry.id}`} label={keyLabel(props.entry)} filled />
+      </If>
     </Button>
   );
 }
@@ -143,6 +235,10 @@ export function QuickOpen(props: {
   root?: string | null;
   files?: FileIndex | null;
   recent?: readonly string[];
+  /** The files changed against the base, relative: their rows carry the change's letter. */
+  changes?: () => readonly Change[];
+  /** When the recent file at an absolute path was last opened. */
+  openedAt?: (file: string) => number | undefined;
   onOpen?: (file: string, line: number | null) => void;
   onGoToLine?: (line: number, column: number | null) => void;
   onClose: () => void;
@@ -169,15 +265,72 @@ export function QuickOpen(props: {
   const recent = computed<RankedPath[]>(() =>
     (props.recent ?? []).map((file) => ({ path: relativePath(props.root ?? null, file), score: 0, positions: [] })),
   );
-  const recentFiles = computed<readonly RankedPath[]>(() => (parsed().text.length === 0 ? recent() : results()));
-  const shownCommands = computed<readonly CommandMatch[]>(() =>
-    commandMode() ? matchingCommands(commandQuery(), commands.visible(props.windowId), commands.recentIds()) : [],
-  );
+  // With a query, the ranked files and then a few recent ones it did not find;
+  // without one, the recent files.
+  const found = computed<readonly RankedPath[]>(() => (parsed().text.length === 0 ? [] : results()));
+  const recentShown = computed<readonly RankedPath[]>(() => {
+    if (parsed().text.length === 0) return recent();
+    if (found().length === 0) return [];
+    const listed = new Set(found().map((entry) => entry.path));
+    return recent()
+      .filter((entry) => !listed.has(entry.path))
+      .slice(0, RECENT_SHOWN);
+  });
+  const fileRows = computed<readonly RankedPath[]>(() => [...found(), ...recentShown()]);
+  const kinds = computed(() => new Map((props.changes?.() ?? []).map((change) => [change.path, change.kind])));
+  const ageOf = (path: string) => {
+    const at = props.openedAt?.(absoluteIn(props.root ?? "", path));
+    return at === undefined ? "" : shortAge(Date.now() - at);
+  };
+
+  // The commands the query matches, and the ones run lately: first without a
+  // query, else after the matches.
+  const commandList = computed(() => {
+    const none = { matched: [] as PaletteCommand[], lately: [] as PaletteCommand[] };
+    if (!commandMode()) return none;
+    const typed = commandQuery().length > 0;
+    const registered: PaletteCommand[] = commands.visible(props.windowId);
+    const ids = commands.recentIds().filter((id) => !OPENERS.has(id));
+    // The settings lead, in their own order, when the query is in their words.
+    const wanted = commandQuery().toLowerCase();
+    const offered = typed
+      ? settingCommands().filter((command) =>
+          [command.title, ...(command.keywords ?? [])].some((word) => word.toLowerCase().includes(wanted)),
+        )
+      : [];
+    const matched: PaletteCommand[] = [
+      ...offered.map((command) => ({ ...command, score: 0, positions: [] })),
+      ...matchingCommands(commandQuery(), registered, ids),
+    ];
+    if (!typed) {
+      const lately = matched.filter((command) => ids.includes(command.id));
+      return { matched: matched.slice(lately.length), lately };
+    }
+    if (matched.length === 0) return none;
+    const listed = new Set(matched.map((command) => command.id));
+    const lately = ids
+      .filter((id) => !listed.has(id))
+      .map((id) => registered.find((command) => command.id === id))
+      .filter((command): command is PaletteCommand => command !== undefined)
+      .slice(0, RECENT_COMMANDS_SHOWN);
+    return { matched, lately };
+  });
+  /** The command rows in the order they are drawn, which is the order the keys move in. */
+  const commandRows = computed<readonly PaletteCommand[]>(() => {
+    const { matched, lately } = commandList();
+    return commandQuery().length === 0 ? [...lately, ...matched] : [...matched, ...lately];
+  });
   const count = computed(() =>
-    lineMode() ? 0 : themeMode() ? themes().length : commandMode() ? shownCommands().length : recentFiles().length,
+    lineMode() ? 0 : themeMode() ? themes().length : commandMode() ? commandRows().length : fileRows().length,
   );
   const at = computed(() => (count() === 0 ? 0 : Math.min(selected(), count() - 1)));
   const showFileSearch = computed(() => !commandMode() && !lineMode() && parsed().text.length > 0);
+  const fileCount = computed(() => {
+    results();
+    if (!loaded() || !props.files) return "";
+    const n = props.files.files().length;
+    return `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"}`;
+  });
 
   let disposed = false;
   let generation = 0;
@@ -347,13 +500,19 @@ export function QuickOpen(props: {
       return;
     }
     if (commandMode()) {
-      const command = shownCommands()[index];
+      const command = commandRows()[index];
       if (!command) return;
       props.onClose();
-      commands.run(command.id, props.windowId);
+      if (commands.unique(props.windowId).some((other) => other.id === command.id)) {
+        commands.run(command.id, props.windowId);
+        return;
+      }
+      // One of the palette's own, which the registry does not hold.
+      commands.remember(command.id);
+      void command.run(props.windowId ?? "main");
       return;
     }
-    const entry = recentFiles()[index];
+    const entry = fileRows()[index];
     if (!entry || !props.onOpen) return;
     props.onOpen(entry.path, parsed().line);
   };
@@ -375,18 +534,67 @@ export function QuickOpen(props: {
     },
     { when: "always", overFocused: true },
   );
+  // The `>` of command mode is drawn beside the field, not in it: Backspace on
+  // the empty field goes back to the files.
+  keymap.bind(
+    "backspace",
+    () => {
+      if (!commandMode() || query() !== ">") return;
+      query.set("");
+      selected.set(0);
+      startSearch("");
+    },
+    { when: "always", overFocused: true, passThrough: true, repeat: true },
+  );
+
+  const type = (value: string) => {
+    // The field leaves out the `>` of command mode; one typed there again is the same one.
+    const next = commandMode() ? `>${value.replace(/^>/, "")}` : value;
+    // A leading `@` asks for the open file's symbols, as in VS Code.
+    if (next === "@" && !lineMode() && commands.run("go.symbolInFile", props.windowId)) return;
+    query.set(next);
+    selected.set(0);
+    startSearch(next);
+  };
+  const fileRow = (entry: () => RankedPath, index: () => number, testID: () => string, recentRow: boolean) => (
+    <Row
+      entry={entry()}
+      testID={testID()}
+      selected={index() === at()}
+      change={kinds().get(entry().path)}
+      age={recentRow ? ageOf(entry().path) : ""}
+      onPress={() => choose(index())}
+    />
+  );
+  const commandRow = (entry: () => PaletteCommand, index: () => number, testID: () => string) => (
+    <CommandRow entry={entry()} testID={testID()} selected={index() === at()} onPress={() => choose(index())} />
+  );
+  // "Recently used" comes before the other commands without a query, and after
+  // the matches with one.
+  const lately = () => (
+    <If when={commandList().lately.length > 0}>
+      <SectionCaption title="Recently used" />
+      <Each of={commandList().lately}>
+        {(entry, i) =>
+          commandRow(
+            entry,
+            () => (commandQuery().length === 0 ? i() : commandList().matched.length + i()),
+            () => (commandQuery().length === 0 ? `command:${entry().id}` : `command-recent:${entry().id}`),
+          )
+        }
+      </Each>
+    </If>
+  );
 
   return (
     <View
       testID={lineMode() ? "go-to-line" : themeMode() ? "theme-palette" : commandMode() ? "command-palette" : "quick-open"}
-      class="absolute inset-0 items-center bg-black/20 pt-14"
+      class="absolute inset-0 items-center bg-black/20 pt-[76px]"
     >
-      <View class="w-[560px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
+      <View class={`w-[540px] ${CARD_CLASS}`}>
         <If when={themeMode()}>
-          <View testID="theme-results" class="py-1">
-            <View class="border-b border-border px-3 py-2">
-              <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">Color theme</Text>
-            </View>
+          <View testID="theme-results">
+            <SectionCaption title="Color theme" />
             <Each of={themes()}>
               {(theme, i) => (
                 <Button
@@ -394,9 +602,7 @@ export function QuickOpen(props: {
                   accessibilityLabel={theme().name}
                   accessibilityState={{ selected: i() === at() }}
                   onPress={() => chooseTheme(i())}
-                  class={`w-full flex-row items-center gap-2 rounded-sm px-3 py-1.5 text-left transition-colors duration-150 ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
-                    i() === at() ? "bg-accent" : ""
-                  }`}
+                  class={`h-[34px] ${PALETTE_ROW_CLASS} ${i() === at() ? "bg-accent" : ""}`}
                 >
                   <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().light.background }} />
                   <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }} />
@@ -408,42 +614,54 @@ export function QuickOpen(props: {
           </View>
         </If>
         <If when={!themeMode()}>
-          <View class="border-b border-border px-3 py-2">
+          <View class="h-12 flex-row items-center gap-2.5 border-b border-border px-3.5">
+            <If when={commandMode()} else={<Icon name="search" tone="muted" class="flex-none" />}>
+              <Text testID="command-prompt" class="flex-none font-mono text-[15px] leading-[20px] text-primary">{">"}</Text>
+            </If>
             <Input
-            testID="quick-input"
-            accessibilityLabel={lineMode() ? "Go to line" : commandMode() ? "Commands" : "Go to file"}
-            class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-            placeholder={lineMode() ? "Go to line or line:column" : commandMode() ? "Type a command…" : "Go to file (path:line) · > commands"}
-            value={query()}
-            autoFocus
-            selectTextOnFocus={!commandMode() && !lineMode()}
-            selectedRange={commandMode() ? { start: query().length } : undefined}
-            autoCapitalize="none"
-            autoCorrect={false}
-            submitBehavior="submit"
-            onChange={(e) => {
-              query.set(e.value);
-              selected.set(0);
-              startSearch(e.value);
-            }}
-            onSubmit={() => choose(at())}
-          />
+              testID="quick-input"
+              accessibilityLabel={lineMode() ? "Go to line" : commandMode() ? "Commands" : "Go to file"}
+              class="min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-1 text-[15px] leading-[20px] text-foreground focus:ring-0 focus-visible:ring-0"
+              placeholder={lineMode() ? "Go to line or line:column" : commandMode() ? "Type a command…" : "Go to file"}
+              value={commandMode() ? query().slice(1) : query()}
+              autoFocus
+              selectTextOnFocus={!commandMode() && !lineMode()}
+              selectedRange={commandMode() ? { start: query().length - 1 } : undefined}
+              autoCapitalize="none"
+              autoCorrect={false}
+              submitBehavior="submit"
+              onChange={(e) => type(e.value)}
+              onSubmit={() => choose(at())}
+            />
+            <If when={!commandMode() && !lineMode()}>
+              <KeyCap label=":line" filled />
+              <KeyCap label="@symbol" filled />
+            </If>
           </View>
         </If>
         <If when={commandMode()}>
-          <If when={shownCommands().length > 0}>
-            <Scroll scrollbar={themedScrollbar()} class="max-h-80">
-              <View testID="command-results" class="py-1">
-                <Each of={shownCommands()}>
-                  {(entry, i) => (
-                    <CommandRow entry={entry()} selected={i() === at()} onPress={() => choose(i())} />
-                  )}
-                </Each>
+          <If when={commandRows().length > 0}>
+            <Scroll scrollbar={themedScrollbar()} class="max-h-[420px]">
+              <View testID="command-results">
+                <If when={commandQuery().length === 0}>{lately()}</If>
+                <If when={commandList().matched.length > 0}>
+                  <SectionCaption title="Commands" />
+                  <Each of={commandList().matched}>
+                    {(entry, i) =>
+                      commandRow(
+                        entry,
+                        () => (commandQuery().length === 0 ? commandList().lately.length + i() : i()),
+                        () => `command:${entry().id}`,
+                      )
+                    }
+                  </Each>
+                </If>
+                <If when={commandQuery().length > 0}>{lately()}</If>
               </View>
             </Scroll>
           </If>
-          <If when={shownCommands().length === 0}>
-            <View class="flex-row items-center gap-2 px-3 py-4">
+          <If when={commandRows().length === 0}>
+            <View class="flex-row items-center gap-2 px-3.5 py-4">
               <Icon name="search" tone="muted" />
               <Text testID="command-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 {commandQuery().length > 0 ? "No matching commands" : "No commands available"}
@@ -452,19 +670,31 @@ export function QuickOpen(props: {
           </If>
         </If>
         <If when={!themeMode() && !commandMode() && !lineMode()}>
-          <If when={recentFiles().length > 0}>
-            <Scroll scrollbar={themedScrollbar()} class="max-h-80">
-              <View testID="quick-results" class="py-1">
-                <Each of={recentFiles()}>
-                  {(entry, i) => (
-                    <Row entry={entry()} selected={i() === at()} onPress={() => choose(i())} />
-                  )}
-                </Each>
+          <If when={fileRows().length > 0}>
+            <Scroll scrollbar={themedScrollbar()} class="max-h-[420px]">
+              <View testID="quick-results">
+                <If when={found().length > 0}>
+                  <SectionCaption title="Files" />
+                  <Each of={found()}>{(entry, i) => fileRow(entry, i, () => `quick:${entry().path}`, false)}</Each>
+                </If>
+                <If when={recentShown().length > 0}>
+                  <SectionCaption title="Recent" />
+                  <Each of={recentShown()}>
+                    {(entry, i) =>
+                      fileRow(
+                        entry,
+                        () => found().length + i(),
+                        () => (parsed().text.length === 0 ? `quick:${entry().path}` : `quick-recent:${entry().path}`),
+                        true,
+                      )
+                    }
+                  </Each>
+                </If>
               </View>
             </Scroll>
           </If>
-          <If when={loaded() && showFileSearch() && recentFiles().length === 0}>
-            <View class="flex-row items-center gap-2 px-3 py-4">
+          <If when={loaded() && showFileSearch() && fileRows().length === 0}>
+            <View class="flex-row items-center gap-2 px-3.5 py-4">
               <Icon name="search" tone="muted" />
               <Text testID="quick-empty" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                 No matching files
@@ -472,17 +702,25 @@ export function QuickOpen(props: {
             </View>
           </If>
         </If>
-        <View class="border-t border-border px-3 py-1.5">
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {lineMode()
-              ? "Enter go · Esc close"
+        <PaletteFooter
+          testID="palette-footer"
+          hints={
+            lineMode()
+              ? [{ key: "↵", label: "go" }, { key: "esc", label: "close" }]
               : themeMode()
-                ? "↑↓ preview · Enter keep · Esc restore"
+                ? [{ key: "↑↓", label: "preview" }, { key: "↵", label: "keep" }, { key: "esc", label: "restore" }]
                 : commandMode()
-                  ? "↑↓ move · Enter run · Esc close"
-                  : "↑↓ move · Enter open · Esc close"}
-          </Text>
-        </View>
+                  ? [{ key: "↵", label: "run" }, { key: "⌫", label: "back to files" }]
+                  : [{ key: "↵", label: "open" }, { key: ">", label: "commands" }]
+          }
+          note={
+            lineMode() || themeMode()
+              ? ""
+              : commandMode()
+                ? `Keys follow the ${baseKeymap() === "vim" ? "Vim" : "VS Code"} keymap`
+                : fileCount()
+          }
+        />
       </View>
     </View>
   );

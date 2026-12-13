@@ -108,7 +108,7 @@ test("fuzzy search finds subsequences and selects the whole match", async () => 
   expect(String(app.accessibility("id:search-toggle-fuzzy")?.checked)).toBe("true");
   await app.type("id:search-files-input", "ndl hre");
   await app.waitFor("id:search-result:search.txt:0");
-  await app.waitFor("text:1 result in 6 files");
+  await app.waitFor("text:1 in 1 file");
   expect(app.shows("id:search-result:search.txt:1")).toBe(false);
 
   await app.press("id:search-result:search.txt:0");
@@ -137,7 +137,7 @@ test("outside git the walk honors match case and include/exclude globs", async (
   expect(app.shows("id:search-result:src/a.ts:1")).toBe(false);
   expect(app.shows("id:search-result:src/a.test.ts:0")).toBe(false);
   expect(app.shows("id:search-result:README.md:0")).toBe(false);
-  await app.waitFor("text:1 result in 1 files");
+  await app.waitFor("text:1 in 1 file");
   await removeCopy(dir);
 });
 
@@ -152,8 +152,31 @@ test("more than 2,000 matches are capped, with a note", async () => {
   await app.press("id:search-toggle-fuzzy");
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-files-capped");
-  expect(app.texts().some((text) => text.startsWith("2000+ results in"))).toBe(true);
+  expect(app.texts().some((text) => text.startsWith("2000+ in"))).toBe(true);
   expect(app.texts()).toContain("Showing the first 2,000 matches; narrow the search.");
+  await removeCopy(dir);
+});
+
+test("results are grouped by file with a count, and a file folds its matches away", async () => {
+  const dir = await copyFixture("search-fold");
+  await fs.writeFile(`${dir}/a.txt`, "needle\nneedle\n");
+  await fs.writeFile(`${dir}/b.txt`, "needle\n");
+  const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
+  const app = await start(dir, git.run);
+  await openSearch(app);
+  await app.type("id:search-files-input", "needle");
+  await app.waitFor("text:3 in 2 files");
+  expect(app.accessibility("id:search-file-count:a.txt")?.name).toBe("2");
+  await app.press("id:search-file:a.txt");
+  await app.waitFor("id:search-result:a.txt:0", { state: "gone" });
+  expect(app.shows("id:search-result:b.txt:0")).toBe(true);
+  await app.press("id:search-file:a.txt");
+  await app.waitFor("id:search-result:a.txt:0");
+
+  // The Exclude field leaves files out without a "!".
+  await app.type("id:search-exclude-input", "a.txt");
+  await app.waitFor("text:1 in 1 file");
+  expect(app.shows("id:search-file:a.txt")).toBe(false);
   await removeCopy(dir);
 });
 
@@ -167,7 +190,7 @@ test("every match on a line is a result of its own", async () => {
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-result:search.txt:0");
   expect(app.count("id:search-result:search.txt:0")).toBe(2);
-  expect(app.texts()).toContain("2 results in 6 files");
+  expect(app.texts()).toContain("2 in 1 file");
   await app.press("id:search-result:search.txt:0 >> nth=1");
   await app.waitFor("id:code-editor");
   await removeCopy(dir);

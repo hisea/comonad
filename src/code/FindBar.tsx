@@ -1,4 +1,4 @@
-// Find in the open file (cmd+F), one bar for every view of a file: the code
+// Find in the open file (cmd+F), one card for every view of a file: the code
 // view, the rendered Markdown and the diff. A view that shows the file
 // attaches itself to the file's find session as its target: it finds the
 // query, counts and highlights the matches, and goes to the next or the
@@ -9,9 +9,13 @@ import { cleanup, computed, effect, type InputRef, type JSX, keymap, platform, s
 import { Button, Input } from "nsh/base";
 import { EMPTY_QUERY, escapeRegex, type FindQuery, type FindResult, matchCount, selectionQuery } from "./find";
 import { codeInputStyle } from "../app/fonts";
-import { IconButton } from "../app/IconButton";
+import { Icon, iconSize } from "../app/Icon";
+import type { IconName } from "../app/iconNames";
 import { reserveKeys } from "../keybindings/reserved";
 import type { Range } from "../annotations/model";
+
+/** How far below the top of its view the floating card is (points). */
+const CARD_TOP = 10;
 
 /** The find keys. Next, previous and the toggles are bound while the bar is open. */
 export const FIND_KEYS = {
@@ -76,6 +80,9 @@ export interface FindSession {
   focusRequests(): number;
   /** Counts the times the replace field asked to be focused. */
   replaceFocusRequests(): number;
+  /** How far down from the top of its view the floating card reaches (reactive); 0 without one. */
+  clearance(): number;
+  setClearance(points: number): void;
 }
 
 export function findSession(): FindSession {
@@ -92,6 +99,7 @@ export function findSession(): FindSession {
   // The view's selection when Find opened, before its own find moved it: the
   // range Find in selection uses, and the multi-line selection it turns on for.
   const candidate = signal<Range | null>(null);
+  const clearance = signal(0);
   const active = computed(() => (open() && query().text ? query() : null));
 
   /** `range` from its start to its end, whichever way it was made. */
@@ -175,6 +183,7 @@ export function findSession(): FindSession {
     toggleReplace() {
       replaceOpen.update((on) => !on);
       if (replaceOpen()) replaceFocusN.update((n) => n + 1);
+      else focusN.update((n) => n + 1);
     },
     replacement,
     setReplacement: (text) => replacement.set(text),
@@ -201,6 +210,8 @@ export function findSession(): FindSession {
     target,
     focusRequests: focusN,
     replaceFocusRequests: replaceFocusN,
+    clearance,
+    setClearance: (points) => clearance.set(points),
   };
 }
 
@@ -215,10 +226,10 @@ export function FindToggle(props: { testID: string; label: string; text: string;
       accessibilityState={{ pressed: props.on }}
       tooltip={props.label}
       onPress={props.onPress}
-      class={`rounded-sm px-1.5 py-0.5 hover:bg-accent ${props.on ? "bg-accent ring-1 ring-border" : ""}`}
+      class={`h-[22px] min-w-6 flex-none items-center justify-center rounded px-1 hover:bg-accent ${props.on ? "bg-accent" : ""}`}
     >
       <Text
-        class={`font-mono text-(length:--text-xs) leading-[1.3333] ${props.on ? "text-foreground" : "text-muted-foreground"}`}
+        class={`font-mono text-[11px] leading-[14px] ${props.on ? "font-semibold text-foreground" : "text-muted-foreground"}`}
         style={codeInputStyle()}
       >
         {props.text}
@@ -226,6 +237,61 @@ export function FindToggle(props: { testID: string; label: string; text: string;
     </Button>
   );
 }
+
+/** A toggle that shows an icon instead of letters. */
+function IconToggle(props: { testID: string; label: string; icon: IconName; on: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      focusable={false}
+      accessibilityLabel={props.label}
+      accessibilityState={{ pressed: props.on }}
+      tooltip={props.label}
+      onPress={props.onPress}
+      class={`h-[22px] w-6 flex-none items-center justify-center rounded hover:bg-accent ${props.on ? "bg-accent" : ""}`}
+    >
+      <Icon name={props.icon} tone={props.on ? "foreground" : "muted"} size={iconSize() * 0.8125} />
+    </Button>
+  );
+}
+
+/** The card's arrows and close. */
+function CardButton(props: { testID: string; label: string; icon: IconName; focusable?: boolean; pressed?: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      focusable={props.focusable ?? false}
+      accessibilityLabel={props.label}
+      accessibilityState={props.pressed === undefined ? undefined : { pressed: props.pressed }}
+      tooltip={props.label}
+      onPress={props.onPress}
+      class={`h-6 w-6 flex-none items-center justify-center rounded-md hover:bg-accent ${props.pressed ? "bg-accent" : ""}`}
+    >
+      <Icon name={props.icon} tone="muted" size={iconSize() * 0.875} />
+    </Button>
+  );
+}
+
+/** The replace row's two buttons. */
+function ActionButton(props: { testID: string; text: string; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      accessibilityState={{ disabled: props.disabled }}
+      disabled={props.disabled}
+      tooltip={props.label}
+      onPress={props.onPress}
+      class={`h-[26px] flex-none items-center justify-center rounded-md border border-border px-[9px] hover:bg-accent ${props.disabled ? "opacity-50" : ""}`}
+    >
+      <Text class="text-(length:--text-xs) leading-[16px] text-foreground">{props.text}</Text>
+    </Button>
+  );
+}
+
+const FIELD_CLASS = "h-7 min-w-0 flex-1 flex-row items-center gap-1 rounded-md border bg-background pl-2 pr-1";
+const INPUT_CLASS =
+  "h-[26px] min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-0 text-(length:--text-sm) leading-[18px] text-foreground focus:ring-0 focus-visible:ring-0";
 
 const hint = (keys: string) => {
   try {
@@ -236,12 +302,13 @@ const hint = (keys: string) => {
 };
 
 /**
- * The find bar of a file's session: the query, Match case, Whole word and
- * Regex, the count, next and previous. With `editable`, a replace row
- * (replace, replace all, Preserve case, Find in selection) and its toggle.
- * Enter and cmd+G go to the next match, shift+Enter and cmd+shift+G to the
- * previous one; Escape closes it. `children` go after the toggles (the
- * diff's side).
+ * The find card of a file's session: the query with Match case, Whole word,
+ * Regex and Find in selection inside it, the count, previous, next and close.
+ * With `editable`, a replace row (Preserve case, replace, replace all). Enter
+ * and cmd+G go to the next match, shift+Enter and cmd+shift+G to the previous
+ * one; Escape closes it. With `width`, it floats at the top right of its view,
+ * and says how far down it reaches so the view keeps the match clear of it.
+ * `children` go in a row of their own (the diff's side).
  */
 export function FindBar(props: {
   find: FindSession;
@@ -251,6 +318,10 @@ export function FindBar(props: {
   onReplace?: () => void;
   /** Replaces every match with the replacement, as one undo step. */
   onReplaceAll?: () => void;
+  /** The floating card's width; without it the card is laid out where it is put. */
+  width?: number;
+  /** Whether it floats over the left half only (the source of a split view). */
+  left?: boolean;
   children?: JSX.Element;
 }) {
   const find = props.find;
@@ -263,6 +334,13 @@ export function FindBar(props: {
   const toggle = (key: "caseSensitive" | "wholeWord" | "regex") => find.setQuery({ ...q(), [key]: !q()[key] });
   const next = () => find.target()?.next();
   const previous = () => find.target()?.previous();
+  const queryFocus = signal(false);
+  const replaceShown = () => editable() && find.replaceOpen();
+  // The room the card takes at the top of the view, with a little to spare.
+  const reaches = (height: number) => {
+    if (props.width !== undefined) find.setClearance(Math.ceil(height) + CARD_TOP + 6);
+  };
+  cleanup(() => find.setClearance(0));
   const replaceOne = () => {
     if (!editable() || !q().text) return;
     props.onReplace?.();
@@ -305,6 +383,7 @@ export function FindBar(props: {
   // Shift+Enter only while the field has the focus: elsewhere it is the editor's.
   let unbindShiftEnter: (() => void) | null = null;
   const focused = (on: boolean) => {
+    queryFocus.set(on);
     unbindShiftEnter?.();
     unbindShiftEnter = on ? keymap.bind("shift+enter", previous, { when: "always", forFocus: true }) : null;
   };
@@ -330,106 +409,86 @@ export function FindBar(props: {
   });
 
   return (
-    <View testID="find-bar" class="flex-col border-b border-border bg-background">
-      <View class="flex-row items-center gap-1.5 px-3 py-1.5">
-        <Input
-          testID="find-input"
-          ref={(r) => (input = r)}
-          accessibilityLabel="Find"
-          class={`w-64 rounded-sm border px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground ${error() ? "border-red-500/60" : "border-input"}`}
-          style={codeInputStyle()}
-          placeholder="Find"
-          value={q().text}
-          autoFocus
-          selectTextOnFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          submitBehavior="submit"
-          onFocus={() => focused(true)}
-          onBlur={() => focused(false)}
-          onChange={(e) => find.setQuery({ ...q(), text: e.value })}
-          onSubmit={next}
-        />
-        <FindToggle testID="find-case" label={`Match case (${hint(FIND_KEYS.caseSensitive)})`} text="Aa" on={q().caseSensitive} onPress={() => toggle("caseSensitive")} />
-        <FindToggle testID="find-word" label={`Whole word (${hint(FIND_KEYS.wholeWord)})`} text="ab|" on={q().wholeWord} onPress={() => toggle("wholeWord")} />
-        <FindToggle testID="find-regex" label={`Regex (${hint(FIND_KEYS.regex)})`} text=".*" on={q().regex} onPress={() => toggle("regex")} />
-        {props.children}
-        <Text
-          testID="find-count"
-          accessibilityLabel={error() ?? undefined}
-          class={`ml-1 min-w-20 text-(length:--text-xs) leading-[1.3333] ${error() ? "text-red-600/80 dark:text-red-400/80" : "text-muted-foreground"}`}
-        >
-          {matchCount(result(), q().text)}
-        </Text>
-        <Button focusable={false} testID="find-previous" accessibilityLabel={`Previous match (${hint(FIND_KEYS.previous)})`} onPress={previous} class="rounded-sm px-2 py-1 hover:bg-accent">
-          <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">↑</Text>
-        </Button>
-        <Button focusable={false} testID="find-next" accessibilityLabel={`Next match (${hint(FIND_KEYS.next)})`} onPress={next} class="rounded-sm px-2 py-1 hover:bg-accent">
-          <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">↓</Text>
-        </Button>
-        <If when={editable()}>
-          <IconButton
-            testID="find-replace-toggle"
-            name="replace"
-            label="Replace"
-            shortcut={FIND_KEYS.replace}
-            pressed={find.replaceOpen()}
-            focusable={false}
-            onPress={() => find.toggleReplace()}
-          />
-        </If>
-        <View class="flex-1" />
-        <Button testID="find-close" accessibilityLabel="Close find" onPress={() => find.close()} class="rounded-sm px-2 py-1 hover:bg-accent">
-          <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">×</Text>
-        </Button>
-      </View>
-      <If when={editable() && find.replaceOpen()}>
-        <View testID="find-replace-row" class="flex-row items-center gap-1.5 px-3 pb-1.5">
+    <View
+      testID="find-bar"
+      class={`gap-1.5 rounded-[9px] border border-input bg-popover p-2 shadow-lg ${
+        props.width === undefined ? "w-[420px]" : `absolute top-2.5 ${props.left ? "right-1/2 mr-3.5" : "right-3.5"}`
+      }`}
+      style={props.width === undefined ? undefined : { width: props.width }}
+      onLayout={(e) => reaches(e.bounds.size.height)}
+    >
+      <View class="flex-row items-center gap-1.5">
+        <View class={`${FIELD_CLASS} ${error() ? "border-red-500/60" : queryFocus() ? "border-primary" : "border-input"}`}>
           <Input
-            testID="replace-input"
-            ref={(r) => (replaceInput = r)}
-            accessibilityLabel="Replace with"
-            class="w-64 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+            testID="find-input"
+            ref={(r) => (input = r)}
+            accessibilityLabel="Find"
+            class={INPUT_CLASS}
             style={codeInputStyle()}
-            placeholder="Replace"
-            value={find.replacement()}
+            placeholder="Find"
+            value={q().text}
+            autoFocus
+            selectTextOnFocus
             autoCapitalize="none"
             autoCorrect={false}
             submitBehavior="submit"
-            onChange={(e) => find.setReplacement(e.value)}
-            onSubmit={replaceOne}
+            onFocus={() => focused(true)}
+            onBlur={() => focused(false)}
+            onChange={(e) => find.setQuery({ ...q(), text: e.value })}
+            onSubmit={next}
           />
-          <IconButton
-            testID="replace-preserve-case"
-            name="case-sensitive"
-            label="Preserve case"
-            pressed={find.preserveCase()}
-            focusable={false}
-            onPress={() => find.togglePreserveCase()}
-          />
-          <IconButton
-            testID="replace-in-selection"
-            name="text-selection"
-            label="Find in selection"
-            pressed={find.inSelection()}
-            focusable={false}
-            onPress={() => find.toggleInSelection()}
-          />
-          <IconButton
-            testID="replace-one"
-            name="replace"
-            label="Replace"
-            disabled={!q().text}
-            onPress={replaceOne}
-          />
-          <IconButton
-            testID="replace-all"
-            name="replace-all"
-            label="Replace All"
-            disabled={!q().text}
-            onPress={replaceAll}
-          />
+          <FindToggle testID="find-case" label={`Match case (${hint(FIND_KEYS.caseSensitive)})`} text="Aa" on={q().caseSensitive} onPress={() => toggle("caseSensitive")} />
+          <FindToggle testID="find-word" label={`Whole word (${hint(FIND_KEYS.wholeWord)})`} text="ab" on={q().wholeWord} onPress={() => toggle("wholeWord")} />
+          <FindToggle testID="find-regex" label={`Regex (${hint(FIND_KEYS.regex)})`} text=".*" on={q().regex} onPress={() => toggle("regex")} />
+          <If when={editable()}>
+            <IconToggle
+              testID="replace-in-selection"
+              label="Find in selection"
+              icon="text-align-start"
+              on={find.inSelection()}
+              onPress={() => find.toggleInSelection()}
+            />
+          </If>
         </View>
+        <Text
+          testID="find-count"
+          accessibilityLabel={error() ?? undefined}
+          class={`min-w-11 flex-none text-center text-(length:--text-xs) leading-[16px] tabular-nums ${error() ? "text-red-600/80 dark:text-red-400/80" : "text-muted-foreground"}`}
+        >
+          {matchCount(result(), q().text)}
+        </Text>
+        <CardButton testID="find-previous" label={`Previous match (${hint(FIND_KEYS.previous)})`} icon="chevron-up" onPress={previous} />
+        <CardButton testID="find-next" label={`Next match (${hint(FIND_KEYS.next)})`} icon="chevron-down" onPress={next} />
+        <If when={editable()}>
+          <CardButton testID="find-replace-toggle" label={`Replace (${hint(FIND_KEYS.replace)})`} icon="replace" pressed={find.replaceOpen()} onPress={() => find.toggleReplace()} />
+        </If>
+        <CardButton testID="find-close" label="Close find" icon="x" focusable onPress={() => find.close()} />
+      </View>
+      <If when={replaceShown()}>
+        <View testID="find-replace-row" class="flex-row items-center gap-1.5">
+          <View class={`${FIELD_CLASS} border-border`}>
+            <Input
+              testID="replace-input"
+              ref={(r) => (replaceInput = r)}
+              accessibilityLabel="Replace with"
+              class={INPUT_CLASS}
+              style={codeInputStyle()}
+              placeholder="Replace"
+              value={find.replacement()}
+              autoCapitalize="none"
+              autoCorrect={false}
+              submitBehavior="submit"
+              onChange={(e) => find.setReplacement(e.value)}
+              onSubmit={replaceOne}
+            />
+            <FindToggle testID="replace-preserve-case" label="Preserve case" text="AB" on={find.preserveCase()} onPress={() => find.togglePreserveCase()} />
+          </View>
+          <ActionButton testID="replace-one" text="Replace" label="Replace" disabled={!q().text} onPress={replaceOne} />
+          <ActionButton testID="replace-all" text="All in file" label="Replace All" disabled={!q().text} onPress={replaceAll} />
+        </View>
+      </If>
+      <If when={props.children}>
+        <View class="flex-row flex-wrap items-center gap-1.5">{props.children}</View>
       </If>
     </View>
   );

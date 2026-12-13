@@ -58,7 +58,7 @@ import type { MarkdownSplitter } from "./split";
 import { taskLineOf } from "./tasks";
 import { highlighter } from "../app/settings";
 import { zoomLevel } from "../app/zoom";
-import { codeFontLine, readingColumnWidth, readingFontLine, readingTextStyles } from "../app/fonts";
+import { codeFontLine, codeFontSize, readingColumnWidth, readingFontLine, readingFontSize, readingTextStyles } from "../app/fonts";
 
 /**
  * The event a test sends (`app.send`) to select text in the rendered view, as
@@ -130,6 +130,8 @@ interface FoundMatch extends Match {
 
 /** How far below the top of the view a match is put as it is gone to (points). */
 const FOUND_MARGIN = 120;
+/** The least room between the find card and the match gone to (points). */
+const CARD_GAP = 24;
 
 export function MarkdownView(props: {
   /** The window this view belongs to. */
@@ -418,6 +420,7 @@ export function MarkdownView(props: {
   // of either is that scroll, however late it arrives, and not the reader.
   let synced: readonly number[] = [];
   const measure = () => {
+    void noteAway();
     const at = untracked(blocks);
     void list?.measureScrollPosition().then((p) => {
       if (!p || untracked(blocks) !== at) return;
@@ -446,6 +449,11 @@ export function MarkdownView(props: {
     setTimeout(() => list?.scrollToIndex({ index, viewOffset: -t.offset }), 0);
   });
 
+  // The height the find card takes at the top of this view (0: it is not over it).
+  const covered = () => (props.activeFind !== false ? (props.find?.clearance() ?? 0) : 0);
+  // The rows' columns, to see where a block is on screen.
+  const columns = new Set<{ view: ViewRef; key: () => string }>();
+
   // Find: going to a match scrolls its block into view, the match near the top of the view.
   let revealed: { block: number; line: number } | null = null;
   const goToMatch = (i: number, force: boolean) => {
@@ -459,9 +467,80 @@ export function MarkdownView(props: {
     // Typed on, the match stays on the line in view: the view stays.
     if (!force && revealed?.block === m.block && revealed.line === line) return;
     revealed = { block: m.block, line };
-    const lineHeight = Math.round(b.kind === "code" ? codeFontLine() : readingFontLine());
-    list?.scrollToIndex({ index: m.block, viewOffset: FOUND_MARGIN * zoomLevel() - line * lineHeight, animated: false });
+    away = false;
+    placeMatch(m.block, line);
+    settle(3);
   };
+  const lineHeightOf = (block: number) =>
+    Math.round(untracked(blocks)[block]?.kind === "code" ? codeFontLine() : readingFontLine());
+  /** How far down the view the match gone to is put: below the card, however far the view is zoomed out. */
+  const margin = () => Math.max(FOUND_MARGIN * untracked(zoomLevel), untracked(covered) + CARD_GAP);
+  const placeMatch = (block: number, line: number) =>
+    list?.scrollToIndex({ index: block, viewOffset: margin() - line * lineHeightOf(block), animated: false });
+  /** How far down the view the match's line is now, and the view's height; `null` while its block is not shown. */
+  const matchTop = async (at: { block: number; line: number }) => {
+    const key = untracked(blocks)[at.block]?.key;
+    const column = [...columns].find((c) => untracked(c.key) === key);
+    if (!column || !list) return null;
+    const [row, view] = await Promise.all([column.view.measure(), list.measure()]);
+    if (!row || !view) return null;
+    return { y: row.pagePosition.y - view.pagePosition.y + at.line * lineHeightOf(at.block), height: view.bounds.size.height };
+  };
+  // The list places a block it has not measured yet by a guess at its height
+  // (a long code block lands far off): once it is shown, it is placed again.
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(settling));
+  const settle = (tries: number) => {
+    clearTimeout(settling);
+    const at = revealed;
+    settling = setTimeout(async () => {
+      const shown = at ? await matchTop(at) : null;
+      if (at && revealed === at && !(shown && Math.abs(shown.y - margin()) <= lineHeightOf(at.block))) {
+        placeMatch(at.block, at.line);
+        if (tries > 1) return settle(tries - 1);
+      }
+      settling = undefined;
+    }, 50);
+  };
+  // Whether the reader scrolled the match gone to out of view: it is then left
+  // where it is. Scrolls of the view's own (placing it, a zoom or font change
+  // laying the view out again) say nothing about the reader.
+  let away = false;
+  let relaying = false;
+  const noteAway = async () => {
+    const at = revealed;
+    if (!at) return;
+    const shown = await matchTop(at);
+    if (revealed !== at || relaying || settling !== undefined) return;
+    away = !shown || shown.y < -lineHeightOf(at.block) || shown.y > shown.height;
+  };
+  /** Goes to the current match again if the card is over it, or a relayout took it out of view. */
+  const keepClear = async () => {
+    const i = untracked(current);
+    const clear = untracked(covered);
+    const at = revealed;
+    if (i === null || !at || !clear || away) return;
+    const shown = await matchTop(at);
+    if (revealed !== at) return;
+    if (!shown || shown.y < clear || shown.y > shown.height - lineHeightOf(at.block)) goToMatch(i, true);
+  };
+  // The card changes height, or the zoom or fonts change under it.
+  let relayout: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(relayout));
+  effect(() => {
+    covered();
+    zoomLevel();
+    codeFontSize();
+    codeFontLine();
+    readingFontSize();
+    readingFontLine();
+    relaying = true;
+    clearTimeout(relayout);
+    relayout = setTimeout(() => {
+      relaying = false;
+      void keepClear();
+    }, 50);
+  });
   const step = (dir: 1 | -1) => {
     const n = untracked(found)?.matches.length ?? 0;
     if (n === 0) return;
@@ -691,7 +770,9 @@ export function MarkdownView(props: {
           // Only when needed: scrolling to item 0 would hide the header's room above it.
           initialScrollIndex={startIndex > 0 ? startIndex : undefined}
           class="flex-1"
-          header={<View class="h-10" />}
+          // Room for the find card while it floats over this view: a match in
+          // the first lines must not be under it.
+          header={<View class="h-10" style={covered() > 40 ? { height: covered() } : undefined} />}
           footer={<View class="h-16" />}
           scrollEventThrottle={100}
           onScroll={measure}
@@ -699,6 +780,11 @@ export function MarkdownView(props: {
           {(b, i) => (
             <View class="w-full items-center px-10">
               <View
+                ref={(r) => {
+                  const column = { view: r, key: () => b().key };
+                  columns.add(column);
+                  cleanup(() => columns.delete(column));
+                }}
                 testID="markdown-column"
                 class={`w-full ${rowClass(b(), i() === 0)}`}
                 style={{ maxWidth: readingColumnWidth() }}
