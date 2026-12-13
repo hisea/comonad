@@ -2293,6 +2293,7 @@ function FolderView(props: {
               onShowOutline={() => openSidebarView("outline")}
               onDefinition={goToDefinition}
               compare={compare}
+              inline={sidebarView() === "changes"}
               onOpenMark={openMark}
               recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {

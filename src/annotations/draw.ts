@@ -10,8 +10,9 @@ import { type Annotation, type Insertion, type Kind, type Position, type Range, 
 // text and a text color for each scheme.
 export const COLORS = {
   comment: {
-    range: "bg-yellow-300/40 dark:bg-yellow-400/25",
-    mark: "bg-yellow-500",
+    range: "bg-primary/15",
+    row: "bg-accent/70",
+    mark: "bg-primary",
   },
   deletion: {
     range: "line-through text-red-700 bg-red-500/15 dark:text-red-300 dark:bg-red-500/25",
@@ -28,8 +29,9 @@ export const COLORS = {
   /** An annotation sent to the agent: the same colors, calmer. */
   sent: {
     comment: {
-      range: "bg-yellow-300/15 dark:bg-yellow-400/10",
-      mark: "bg-yellow-500/40",
+      range: "bg-primary/10",
+      row: "bg-accent/40",
+      mark: "bg-primary/40",
     },
     deletion: {
       range: "line-through text-red-700/60 bg-red-500/5 dark:text-red-300/60 dark:bg-red-500/10",
@@ -43,7 +45,8 @@ export const COLORS = {
   /** A handled annotation: hardly there, its gutter mark gray. */
   handled: {
     comment: {
-      range: "bg-yellow-300/10 dark:bg-yellow-400/5",
+      range: "bg-primary/5",
+      row: "",
       mark: "bg-muted-foreground/30",
     },
     deletion: {
@@ -129,6 +132,14 @@ export function insertedLines(a: Insertion): string {
   return a.text.startsWith("\n") ? a.text.slice(1) : a.text;
 }
 
+/** Whether `range` covers its lines' text, indentation and trailing blanks aside. */
+function wholeLines(range: Range, lines: readonly string[]): boolean {
+  const { start, end } = ordered(range);
+  const first = lines[start.line] ?? "";
+  const last = lines[end.line] ?? "";
+  return first.slice(0, start.column).trim() === "" && (end.column === 0 ? end.line > start.line : last.slice(end.column).trim() === "");
+}
+
 /** The decorations of `live`, the annotations found in the text, and of the draft's range. */
 export function annotationDecorations(
   live: readonly Annotation[],
@@ -146,7 +157,15 @@ export function annotationDecorations(
           // Nothing of it is in the text: a mark on the line its block stands under.
           const at = { line: annotationLine(a), column: 0 };
           out.push({ range: { start: at, end: at }, ...marks(colors.comment.mark) });
-        } else out.push({ range: a.range, class: colors.comment.range, ...marks(colors.comment.mark) });
+        } else {
+          // Its rows are tinted; a part of a line is also marked in the text.
+          out.push({
+            range: a.range,
+            ...(wholeLines(a.range, lines) ? {} : { class: colors.comment.range }),
+            ...(colors.comment.row ? { lineClass: colors.comment.row } : {}),
+            ...marks(colors.comment.mark),
+          });
+        }
         break;
       case "deletion":
         out.push({ range: a.range, class: colors.deletion.range, ...marks(colors.deletion.mark) });

@@ -26,7 +26,7 @@ import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { DiffText } from "../diff/DiffText";
 import { type Compare, followGutterMarks, type MarkHunk } from "../diff/gutterMarks";
-import { GutterMarkTargets, markDecorations } from "./GutterMarks";
+import { GutterMarkTargets, markDecorations, REMOVED, removedBlocks, RemovedLines } from "./GutterMarks";
 import { editorText } from "../files/edit";
 import type { VimFile } from "../vim/controller";
 import { VimGutter } from "../vim/Gutter";
@@ -147,6 +147,12 @@ export interface GoTo {
 }
 
 /** The keys that make the open file editable, or read-only again. */
+/** The gutter's width beside which a removed row's minus sign stands. */
+const GUTTER_WIDTH = 64;
+
+/** Room above the first line, as the screen mocks leave. */
+const TOP_PADDING = 14;
+
 export const EDIT_KEY = "mod+shift+e";
 /** The keys that save the open file. */
 export const SAVE_KEY = "mod+s";
@@ -173,6 +179,9 @@ function TextView(props: {
   marks: MarkHunk[];
   markBase: string;
   onOpenMark: (mark: MarkHunk) => void;
+  /** The changes are being reviewed: they show in the text, removed lines too. */
+  inline: boolean;
+  removedLines: (mark: MarkHunk) => string[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
   /** Which annotations are drawn. */
@@ -364,7 +373,7 @@ function TextView(props: {
     return [
       ...withoutTokenStyles(colored(), deletions),
       ...props.decorations,
-      ...markDecorations(props.marks, lines()),
+      ...markDecorations(props.marks, lines(), props.inline),
       ...findScopeDecorations(props.find, lines()),
       ...annotationDecorations(live(), lines(), draftRange()),
     ];
@@ -372,7 +381,10 @@ function TextView(props: {
   const blocks = computed(() => {
     const d = draft();
     const r = draftRange();
-    return annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
+    const annotated = annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
+    if (!props.inline) return annotated;
+    // Removed lines first: what is said under a line stays under it.
+    return [...removedBlocks(props.marks, lines().length, editorLine()), ...annotated];
   });
 
   // A Markdown file's source: Return continues its list, Tab indents an item,
@@ -873,6 +885,22 @@ function TextView(props: {
 
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
+    if (block.id.startsWith(REMOVED)) {
+      const from = Number(block.id.slice(REMOVED.length));
+      return (
+        <If when={props.marks.find((mark) => mark.from === from && mark.oldLines > 0)}>
+          {(mark) => (
+            <RemovedLines
+              lines={props.removedLines(mark())}
+              lineHeight={editorLine()}
+              fontFamily={codeFontFamily()}
+              fontSize={editorFont()}
+              gutter={GUTTER_WIDTH}
+            />
+          )}
+        </If>
+      );
+    }
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
   };
 
@@ -941,6 +969,7 @@ function TextView(props: {
             }, 0);
           }}
           class="flex-1"
+          indentGuides={false}
           lineNumbers={vimOptionsNow() === null || (vimOptionsNow()!.number && !vimOptionsNow()!.relativenumber)}
           softWrap={vimOptionsNow()?.wrap === true}
           fontFamily={codeFontFamily()}
@@ -961,7 +990,7 @@ function TextView(props: {
             content: {
               ...codeEditorStyles().content,
               ...(highlight.info() ? { color: highlightTextColor(highlight.info()!, colorScheme() === "dark") } : {}),
-              ...(headroom() > 0 ? { paddingTop: headroom() } : {}),
+              paddingTop: TOP_PADDING + headroom(),
             },
           }}
           readOnly={!props.editable}
@@ -1426,6 +1455,7 @@ function FileView(props: {
   onDefinition?: (at: Place) => void;
   compare: Compare | null;
   onOpenMark?: (session: FileSession, oldStart: number) => void;
+  inline?: boolean;
 }) {
   const s = props.session;
   const file = s.file;
@@ -1826,6 +1856,8 @@ function FileView(props: {
                       onEdit={(next) => s.edit(next)}
                       decorations={decorations()}
                       marks={marks.marks()}
+                      inline={props.inline === true}
+                      removedLines={marks.removed}
                       markBase={props.compare?.label() ?? ""}
                       onOpenMark={(mark) => props.onOpenMark?.(s, mark.oldStart)}
                       notes={props.notes}
@@ -1982,6 +2014,8 @@ export function CodeView(props: {
   recent?: readonly string[];
   /** A name's definition was asked for in the code (mod+click, F12). */
   onDefinition?: (at: Place) => void;
+  /** The changes are being reviewed (the Changes sidebar is open): they show inline. */
+  inline?: boolean;
   /** The base the changed lines are marked against; none, no marks. */
   compare?: Compare | null;
   /** A change mark was pressed: show the file's diff at the change starting at this line of the base. */
@@ -2017,6 +2051,7 @@ export function CodeView(props: {
                 recent={props.recent}
                 onDefinition={props.onDefinition}
                 compare={props.compare ?? null}
+                inline={props.inline}
                 onOpenMark={props.onOpenMark}
               />
             )}
