@@ -41,6 +41,7 @@ import {
 } from "./settings";
 import { hasKeybindingChanges, resetAllKeybindings } from "../keybindings/store";
 import { themeById } from "./theme";
+import type { IconName } from "./iconNames";
 import { resetZoom, zoomLevel } from "./zoom";
 import { RECENT_LIMIT } from "./recent";
 
@@ -50,18 +51,18 @@ export type SettingsPart = "general" | "appearance" | "fonts" | "code" | "keybin
 export interface SettingsPartDef {
   id: SettingsPart;
   title: string;
-  /** A small glyph before the name. */
-  icon: string;
+  /** The Lucide icon before the name. */
+  icon: IconName;
 }
 
 /** The parts, in order. */
 export const SETTINGS_PARTS: readonly SettingsPartDef[] = [
-  { id: "general", title: "General", icon: "⚙" },
-  { id: "appearance", title: "Appearance", icon: "◐" },
-  { id: "fonts", title: "Fonts", icon: "Aa" },
-  { id: "code", title: "Code", icon: "</>" },
-  { id: "keybindings", title: "Keyboard Shortcuts", icon: "⌨" },
-  { id: "about", title: "About", icon: "ⓘ" },
+  { id: "general", title: "General", icon: "settings" },
+  { id: "appearance", title: "Appearance", icon: "sun-moon" },
+  { id: "fonts", title: "Fonts", icon: "type" },
+  { id: "code", title: "Code", icon: "code" },
+  { id: "keybindings", title: "Keyboard Shortcuts", icon: "keyboard" },
+  { id: "about", title: "About", icon: "info" },
 ];
 
 /** How a row's value is edited. */

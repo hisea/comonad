@@ -59,6 +59,10 @@ export const ICON_NAMES = [
   "tag",
   "workflow",
   "x",
+  "settings",
+  "sun-moon",
+  "keyboard",
+  "info",
 ] as const;
 
 const root = resolve(import.meta.dir, "..");
