@@ -16,7 +16,7 @@ import fs from "fs/promises";
 import path from "path";
 import { GitRepo } from "comonad-native";
 import { COLOR_THEMES } from "./theme";
-import { removeCopy, WORK, open, test, waitFor } from "../testing/testing";
+import { removeCopy, settleForScreenshot, WORK, open, test, waitFor } from "../testing/testing";
 
 const SHOTS = "docs/screenshots/themes";
 
@@ -90,7 +90,7 @@ for (const theme of COLOR_THEMES) {
         await app.press("id:tree-row:showcase.rs");
         await app.press("id:toggle-changes");
         await app.waitFor("id:change:src/main.txt");
-        await app.wait(900);
+        await settleForScreenshot(app);
         try {
           await app.screenshot(`${SHOTS}/${theme.id}-${scheme}.png`);
         } catch (e) {
