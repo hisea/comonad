@@ -1,10 +1,13 @@
 // Settings' Keyboard Shortcuts part: every command with its key, a search
 // over titles, ids and keys, recording by pressing a key, conflicts, reset,
-// the Modified filter and keybindings.json. The page's row draws it there.
+// the Modified filter and keybindings.json. It takes the page's full width: a
+// header, then one line for each command under its category's name.
 
-import { computed, effect, keymap, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, effect, keymap, signal, Text, View, type PressEvent } from "nsh";
+import { Button, Input, Tooltip } from "nsh/base";
 import { commands } from "../app/commands";
+import { KeyCap } from "../app/KeyCap";
+import type { SettingRow } from "../app/settingsSchema";
 import { keybindingsFile, keybindings, resetKeybinding, setKeybinding, isKeybindingModified } from "./store";
 import { effectiveKey, hasEntry, keyConflicts, normalizeKeystroke, type KeyedCommand } from "./model";
 
@@ -16,6 +19,18 @@ export function keyLabel(key: string | null): string {
   } catch {
     return key;
   }
+}
+
+/** A keystroke's label as one string for each cap: "⇧⌘A" and "Ctrl+Shift+A" both make three. */
+export function keyCaps(label: string): string[] {
+  const caps: string[] = [];
+  let rest = label;
+  while (rest.length > 1 && "⌃⌥⇧⌘".includes(rest[0])) {
+    caps.push(rest[0]);
+    rest = rest.slice(1);
+  }
+  // A "+" at the end is the plus key itself, not a separator.
+  return rest.length === 0 ? caps : [...caps, ...rest.split(/\+(?=.)/)];
 }
 
 /** Every registered command once, sorted by category and title. */
@@ -76,8 +91,8 @@ const RECORDABLE_KEYS: readonly string[] = (() => {
   );
 })();
 
-/** The part's list, inside the Keyboard Shortcuts row. */
-export function KeybindingsSettings(props: { onOpenFile: (file: string) => void }) {
+/** The whole part; `row` is its entry in the settings schema, which names it and resets every key. */
+export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file: string) => void }) {
   const query = signal("");
   const modifiedOnly = signal(false);
   const recording = signal<string | null>(null);
@@ -152,44 +167,85 @@ export function KeybindingsSettings(props: { onOpenFile: (file: string) => void 
     else recordError.set("No keybindings file in this build.");
   };
 
+  // The rows under their category's name; `shownRows` already sorts them so.
+  const groups = computed(() => {
+    const list: { category: string; rows: ReturnType<typeof shownRows> }[] = [];
+    for (const row of rows()) {
+      const last = list[list.length - 1];
+      if (last && last.category === row.command.category) last.rows.push(row);
+      else list.push({ category: row.command.category, rows: [row] });
+    }
+    return list;
+  });
+  const titleOf = (id: string) => commandsNow().find((command) => command.id === id)?.title ?? id;
+  const changed = () => props.row.changed?.() ?? false;
+
   return (
-    <View testID="keybindings-settings" class="w-[460px] gap-2">
-      <View class="h-7 flex-row items-center gap-1.5">
-        <Input
-          testID="keybindings-search"
-          accessibilityLabel="Search shortcuts"
-          class="flex-1 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-          value={query()}
-          placeholder="Search by name, id or key"
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChange={(e) => query.set(e.value)}
-        />
-        <Button
-          testID="keybindings-modified"
-          accessibilityLabel="Modified shortcuts"
-          accessibilityState={{ selected: modifiedOnly() }}
-          onPress={() => modifiedOnly.update((on) => !on)}
-          class={`rounded-sm border px-2 py-1 hover:bg-accent ${
-            modifiedOnly() ? "border-primary bg-accent" : "border-border"
-          }`}
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Modified</Text>
-        </Button>
-        <Button
-          testID="keybindings-open-file"
-          accessibilityLabel="Open keybindings.json"
-          onPress={openFile}
-          class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-        >
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open keybindings.json</Text>
-        </Button>
+    <View testID={`settings-row:${props.row.key}`} class="w-full gap-2">
+      <View testID="keybindings-header" class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+        <View class="min-w-52 flex-1 gap-0.5">
+          <View class="flex-row items-center gap-2">
+            <Text testID={`settings-name:${props.row.key}`} class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">
+              {props.row.title}
+            </Text>
+            <If when={changed()}>
+              <Text
+                testID={`settings-modified:${props.row.key}`}
+                class="rounded-sm bg-accent px-1.5 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground"
+              >
+                Modified
+              </Text>
+            </If>
+          </View>
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.row.description}</Text>
+        </View>
+        <View testID={`settings-control:${props.row.key}`} class="flex-row items-center gap-1.5">
+          <Input
+            testID="keybindings-search"
+            accessibilityLabel="Search shortcuts"
+            class="h-7 w-56 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+            value={query()}
+            placeholder="Search by name, id or key"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChange={(e) => query.set(e.value)}
+          />
+          <Button
+            testID="keybindings-modified"
+            accessibilityLabel="Modified shortcuts"
+            accessibilityState={{ selected: modifiedOnly() }}
+            onPress={() => modifiedOnly.update((on) => !on)}
+            class={`h-7 items-center justify-center rounded-sm border px-2 hover:bg-accent ${
+              modifiedOnly() ? "border-primary bg-accent" : "border-border"
+            }`}
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Modified</Text>
+          </Button>
+          <Button
+            testID="keybindings-open-file"
+            accessibilityLabel="Open keybindings.json"
+            onPress={openFile}
+            class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
+          >
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open keybindings.json</Text>
+          </Button>
+          <If when={changed()}>
+            <Button
+              testID={`settings-reset:${props.row.key}`}
+              accessibilityLabel={`Reset ${props.row.title} to default`}
+              onPress={() => props.row.reset?.()}
+              class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
+            >
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset to default</Text>
+            </Button>
+          </If>
+        </View>
       </View>
       <If when={recording()}>
         {(id) => (
           <View testID="keybindings-recording" class="rounded-sm border border-primary bg-accent px-2 py-1.5">
             <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">
-              {`Press a key for ${commandsNow().find((command) => command.id === id())?.title ?? id()}. Escape cancels.`}
+              {`Press a key for ${titleOf(id())}. Escape cancels.`}
             </Text>
           </View>
         )}
@@ -206,71 +262,132 @@ export function KeybindingsSettings(props: { onOpenFile: (file: string) => void 
           {`${conflictPairs()} key${conflictPairs() === 1 ? "" : "s"} used by more than one command.`}
         </Text>
       </If>
-      <View class="gap-1">
-        <Each of={rows()}>
-          {(row) => {
-            const command = () => row().command;
-            const key = () => row().key;
-            const conflictsFor = () => conflicts().get(command().id) ?? [];
-            return (
-              <View
-                testID={`keybinding:${command().id}`}
-                class="flex-row items-center gap-2 rounded-sm border border-border px-2 py-1"
+      <View testID="keybindings-settings" class="gap-3">
+        <Each of={groups()}>
+          {(group) => (
+            <View>
+              <Text
+                testID={`keybindings-group:${group().category}`}
+                class="px-2 py-1 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground"
               >
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">{command().title}</Text>
-                  <Text testID={`keybinding-id:${command().id}`} class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-                    {`${command().category} · ${command().id}`}
-                  </Text>
-                  <If when={conflictsFor().length > 0}>
-                    <Text
-                      testID={`keybinding-conflict:${command().id}`}
-                      class="text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300"
+                {group().category}
+              </Text>
+              <Each of={group().rows}>
+                {(row) => {
+                  const command = () => row().command;
+                  const key = () => row().key;
+                  const recordingThis = () => recording() === command().id;
+                  const conflictText = () => {
+                    const others = conflicts().get(command().id) ?? [];
+                    return others.length === 0 ? "" : `Conflicts with ${others.map(titleOf).join(", ")}`;
+                  };
+                  // Enter (no clicks) or a double click records; one click only focuses.
+                  const press = (e?: PressEvent) => {
+                    if (e?.clickCount === 0 || e?.clickCount === 2) startRecording(command().id);
+                  };
+                  return (
+                    <View
+                      testID={`keybinding:${command().id}`}
+                      accessibilityLabel={command().title}
+                      focusable
+                      onPress={press}
+                      tooltip={
+                        <Tooltip delay={600}>
+                          <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                            <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">{command().id}</Text>
+                            <If when={conflictText()}>
+                              <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">{conflictText()}</Text>
+                            </If>
+                          </View>
+                        </Tooltip>
+                      }
+                      class={`group h-8 flex-row items-center gap-2 rounded-sm px-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                        recordingThis() ? "bg-accent" : ""
+                      }`}
                     >
-                      {`Conflicts with ${conflictsFor()
-                        .map((id) => commandsNow().find((c) => c.id === id)?.title ?? id)
-                        .join(", ")}`}
-                    </Text>
-                  </If>
-                </View>
-                <Text
-                  testID={`keybinding-key:${command().id}`}
-                  accessibilityLabel={key() ?? "No key"}
-                  class="w-32 text-right font-mono text-(length:--text-xs) leading-[1.3333] text-foreground"
-                >
-                  {key() === null ? "—" : keyLabel(key())}
-                </Text>
-                <Button
-                  testID={`keybinding-record:${command().id}`}
-                  accessibilityLabel={`Record a key for ${command().title}`}
-                  onPress={() => startRecording(command().id)}
-                  class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
-                >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Record</Text>
-                </Button>
-                <If when={row().modified}>
-                  <Button
-                    testID={`keybinding-reset:${command().id}`}
-                    accessibilityLabel={`Reset ${command().title} to its default key`}
-                    onPress={() => resetKeybinding(command().id)}
-                    class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
-                  >
-                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset</Text>
-                  </Button>
-                </If>
-                <If when={key() !== null && !row().modified}>
-                  <Button
-                    testID={`keybinding-remove:${command().id}`}
-                    accessibilityLabel={`Remove the key of ${command().title}`}
-                    onPress={() => setKeybinding(command().id, null)}
-                    class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
-                  >
-                    <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Remove</Text>
-                  </Button>
-                </If>
-              </View>
-            );
-          }}
+                      <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{command().title}</Text>
+                        <If when={row().modified}>
+                          <Text
+                            testID={`keybinding-modified:${command().id}`}
+                            class="flex-none rounded-sm bg-accent px-1.5 text-(length:--text-xs) leading-[1.3333] text-foreground"
+                          >
+                            Modified
+                          </Text>
+                        </If>
+                        <If when={conflictText()}>
+                          <Text
+                            testID={`keybinding-conflict:${command().id}`}
+                            class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300"
+                          >
+                            {conflictText()}
+                          </Text>
+                        </If>
+                        <Text
+                          testID={`keybinding-id:${command().id}`}
+                          class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
+                        >
+                          {command().id}
+                        </Text>
+                      </View>
+                      <View
+                        testID={`keybinding-actions:${command().id}`}
+                        class={`flex-none flex-row items-center gap-1 ${
+                          recordingThis()
+                            ? ""
+                            : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 focus-within:opacity-100"
+                        }`}
+                      >
+                        <Button
+                          testID={`keybinding-record:${command().id}`}
+                          accessibilityLabel={`Record a key for ${command().title}`}
+                          onPress={() => startRecording(command().id)}
+                          class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
+                        >
+                          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Record</Text>
+                        </Button>
+                        <If when={key() !== null && !row().modified}>
+                          <Button
+                            testID={`keybinding-remove:${command().id}`}
+                            accessibilityLabel={`Remove the key of ${command().title}`}
+                            onPress={() => setKeybinding(command().id, null)}
+                            class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
+                          >
+                            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Remove</Text>
+                          </Button>
+                        </If>
+                      </View>
+                      <View
+                        testID={`keybinding-key:${command().id}`}
+                        accessibilityLabel={key() ?? "No key"}
+                        class="w-32 flex-none flex-row items-center justify-end gap-1"
+                      >
+                        <If
+                          when={key() !== null}
+                          else={<Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Unbound</Text>}
+                        >
+                          <Each of={keyCaps(keyLabel(key()))}>{(cap) => <KeyCap label={cap()} />}</Each>
+                        </If>
+                      </View>
+                      {/* Where every setting's reset is: the row's end. Its room is kept, so the keys stay in one column. */}
+                      <View class="w-14 flex-none items-end">
+                        <If when={row().modified}>
+                          <Button
+                            testID={`keybinding-reset:${command().id}`}
+                            accessibilityLabel={`Reset ${command().title} to its default key`}
+                            onPress={() => resetKeybinding(command().id)}
+                            class="h-6 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
+                          >
+                            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset</Text>
+                          </Button>
+                        </If>
+                      </View>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          )}
         </Each>
       </View>
       <If when={rows().length === 0}>
