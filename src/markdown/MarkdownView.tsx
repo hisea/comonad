@@ -47,7 +47,7 @@ import { imagePath, linkTarget } from "./links";
 import { headingSlug, MISSING_SCHEME, NOTE_SCHEME, stripObsidian, TAG_SCHEME } from "./obsidian";
 import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
 import { Properties } from "./Properties";
-import { TableScroll, tableStyles } from "./TableScroll";
+import { boxTables, TableScroll, tableStyles } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
@@ -644,19 +644,19 @@ export function MarkdownView(props: {
    * One block's text. It is keyed by the highlighter: its `renderCodeBlock` is
    * read when the view is made, so a setting changed after the first frame
    * makes a new one. A top-level table scrolls in `TableScroll`, so its own
-   * bar is off; a table nested in another block keeps it.
+   * bar is off; a table nested in another block is boxed (`boxTables`).
    */
   const blockText = (b: () => MdBlock) => (
     <Each of={[highlighter()]}>
       {() => (
         <TextView
           testID={`md-block:${b().startLine}`}
-          document={documentOf(b())}
+          document={b().kind === "table" ? documentOf(b()) : boxTables(documentOf(b()))}
           renderCustom={customBlock}
           renderCodeBlock={ui.renderCodeBlock}
           classes={CLASSES}
           styles={b().kind === "table" ? tableStyles(docs.document(b()), readingTextStyles()) : readingTextStyles()}
-          tableScrollbar={b().kind !== "table"}
+          tableScrollbar={false}
           onLinkPress={(e) => void openLink(e.url)}
           onImagePress={(e) => ui.onImagePress(e.image)}
           onTaskPress={(e) => {

@@ -232,6 +232,25 @@ test("in a vault, a table in a list and code in a callout stay in the column", a
   });
 });
 
+test("in a vault, a table in a list, a quote, a callout or an embed has the same columns and scroll", async () => {
+  await withCopy("inside", async (dir) => {
+    await fs.mkdir(`${dir}/.obsidian`, { recursive: true });
+    const app = await openFile(dir, "inside.md");
+    for (const [place, block] of [["list", 2], ["quote", 8], ["callout", 14], ["embed", 19]] as const) {
+      await app.waitFor(`id:md-block:${block}`);
+      const scroll = `id:md-block:${block} >> id:md-nested-table-scroll`;
+      await app.waitFor(scroll);
+      const cell = box(app, `text:${place} A: a sentence long enough to need a second line in its column`);
+      expect(cell.width).toBeLessThanOrEqual(40 * 0.5 * 16 + 0.5);
+      // Six long columns: six times 40 characters and their padding, past the column of text.
+      expectWithin(app, scroll, box(app, `id:md-block:${block}`));
+      expect(box(app, `id:md-block:${block}`).width).toBeLessThanOrEqual(760);
+      expect(box(app, `${scroll} >> id:md-nested-table`).width).toBeGreaterThanOrEqual(6 * 344);
+      await expectScrolls(app, scroll, `${scroll} >> id:md-nested-table`);
+    }
+  });
+});
+
 test("with nsh's highlighter a code block scrolls, wraps and copies the same", async () => {
   await withCopy("nsh", async (dir) => {
     const app = await openFile(dir, "overflow.md", { highlighter: "nsh" });
