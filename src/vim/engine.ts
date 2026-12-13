@@ -256,16 +256,36 @@ export class Vim {
    * Whether the text can be changed, turning editing on for the command that
    * is about to change it; says why when it cannot.
    */
-  writable(): boolean {
+  async writable(): Promise<boolean> {
+    // A command begun before editing was turned off does not turn it on again.
+    if (this.buffer.frozen) return false;
     if (this.host.editable()) return true;
-    const why = this.host.unlock();
+    const why = await this.host.unlock();
     if (why === null) return true;
     this.fail(why);
     return false;
   }
 
-  /** Editing was turned off: back to normal mode, the text left as it is. */
-  stop(): void {
+  /** Editing is being turned off: the commands under way change nothing more. */
+  cancel(): void {
+    this.buffer.frozen = true;
+  }
+
+  /**
+   * Editing was turned off: back to normal mode. `text` is the editor's, which
+   * stays; what a cancelled command changed and never handed over is dropped.
+   */
+  stop(text: string): void {
+    this.buffer.frozen = false;
+    if (this.buffer.text() !== text) {
+      this.buffer.reset(text);
+      this.cursors = this.cursors.map((c) => {
+        const head = this.clamp(c.head);
+        return { head, anchor: this.clamp(c.anchor), goal: null };
+      });
+      this.rendered = "";
+      this.flush();
+    }
     if (this.insert || this.insertOnce || this.mode === "insert" || this.mode === "replace") {
       // No count typed again, no blank line cleared: nothing changes a read-only text.
       if (this.insert) this.insert = { ...this.insert, count: 1, opened: false };
@@ -512,13 +532,16 @@ export class Vim {
 
   /** Hands what changed to the host. */
   flush(): void {
-    const change = this.buffer.takeChange();
-    if (change) this.host.edit(change);
-    const selections = this.selections();
-    const rendered = this.key_(selections);
-    if (change || rendered !== this.rendered) {
-      this.rendered = rendered;
-      this.host.select(selections);
+    // A cancelled command's changes and selections are not the editor's: see `stop`.
+    if (!this.buffer.frozen) {
+      const change = this.buffer.takeChange();
+      if (change) this.host.edit(change);
+      const selections = this.selections();
+      const rendered = this.key_(selections);
+      if (change || rendered !== this.rendered) {
+        this.rendered = rendered;
+        this.host.select(selections);
+      }
     }
     if (this.grouped && this.queue.length === 0 && this.mode !== "insert" && this.mode !== "replace" && !this.insertOnce) {
       this.grouped = false;

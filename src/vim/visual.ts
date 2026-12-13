@@ -128,7 +128,7 @@ function insertAtSides(vim: Vim, append: boolean, change: Change): void {
 }
 
 async function runOperator(vim: Vim, op: Operator, register: string, change: () => Change, levels = 1): Promise<void> {
-  if (EDITING.has(op) && !vim.writable()) return;
+  if (EDITING.has(op) && !(await vim.writable())) return;
   const shape = visualShape(vim);
   const block = vim.mode === "vblock";
   const { from: blockFrom } = block ? vim.blockColumns() : { from: 0 };
@@ -258,7 +258,7 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
     case "S": {
       // Surround: `S)`, `S"`, `S<p>`.
       const pair = await readSurrounding(vim, await vim.next());
-      if (!pair || !vim.writable()) return;
+      if (!pair || !(await vim.writable())) return;
       const ranges = visualRanges(vim);
       vim.lastVisual = { mode: vim.mode, anchor: vim.cursor.anchor, head: vim.cursor.head };
       vim.mode = "normal";
@@ -268,7 +268,7 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
     }
     case ">":
     case "<": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const ranges = visualRanges(vim);
       if (!ranges.length) return;
       const first = Math.min(...ranges.map((r) => r.start.line));
@@ -298,7 +298,7 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
       return operator("gc");
     case "J":
     case "gJ": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const { start, end } = vim.selected();
       vim.mode = "normal";
       join(vim, start.line, end.line - start.line + 1, key === "J");
@@ -306,7 +306,7 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
     }
     case "r": {
       const char = charOf(await vim.next());
-      if (char === null || !vim.writable()) return;
+      if (char === null || !(await vim.writable())) return;
       const ranges = visualRanges(vim);
       const shape = visualShape(vim);
       for (const range of [...ranges].sort((a, b) => compare(b.start, a.start))) {
@@ -319,7 +319,7 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
     }
     case "p":
     case "P": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const found = await vim.registers.get(register);
       if (!found) return vim.fail("Nothing to paste");
       const ranges = visualRanges(vim);
@@ -351,14 +351,14 @@ export async function runVisual(vim: Vim, key: string, register: string, count: 
     }
     case "I":
     case "A":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       return insertAtSides(vim, key === "A", change());
     case "gl":
     case "gL":
       return addMatch(vim, key === "gl" ? 1 : -1);
     case "<C-a>":
     case "<C-x>": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const { start, end } = vim.selected();
       vim.mode = "normal";
       for (let line = start.line; line <= end.line; line++) addToNumber(vim, pos(line, 0), key === "<C-a>" ? n : -n);

@@ -1,5 +1,5 @@
 import { batch, cleanup, Clipboard, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
-import { Replace } from "comonad-native";
+import { Files, Replace } from "comonad-native";
 import {
   AlertDialog,
   Button,
@@ -168,7 +168,7 @@ function TextView(props: {
   text: string;
   editable: boolean;
   /** Turns editing on, as the Edit key does; why not, when it is not allowed. */
-  onUnlock: () => string | null;
+  onUnlock: () => Promise<string | null>;
   onEdit: (value: string) => void;
   decorations: EditorDecoration[];
   /** The lines that differ from the comparison base, how it is named, and a press on a mark. */
@@ -1541,9 +1541,12 @@ function FileView(props: {
     s.setEditable(!s.editable());
   };
   // Vim's commands that change the text turn editing on the same way.
-  const unlock = (): string | null => {
+  const unlock = async (): Promise<string | null> => {
     if (props.branch) return `editing is off: at ${props.short ?? ""}`;
     if (!s.canEdit()) return "This view is read-only";
+    if (s.editable()) return null;
+    if (!(await Files.writable(s.file))) return "editing is off: no write permission";
+    // The Edit key may have been pressed meanwhile.
     if (!s.editable()) toggle();
     return null;
   };

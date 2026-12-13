@@ -55,7 +55,7 @@ export interface VimHost {
   /** The text can be changed now. */
   editable(): boolean;
   /** Turns editing on, as the Edit key does; why not, when this text cannot be edited. */
-  unlock(): string | null;
+  unlock(): Promise<string | null>;
   /** The indentation of one level. */
   indentUnit(): string;
   tabSize(): number;

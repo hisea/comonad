@@ -120,7 +120,7 @@ async function substitute(vim: Vim, range: Lines, text: string): Promise<void> {
     const result = await Native.substitute(session, source, "", ignoreCase, global, range.from, range.to);
     return vim.say(`${result.count} matches on ${result.lines} lines`);
   }
-  if (!vim.writable()) return;
+  if (!(await vim.writable())) return;
   if (flags.includes("c")) {
     const list = await Native.replacements(session, source, replacement, ignoreCase, global, range.from, range.to);
     if (!list.length) return missing();
@@ -185,7 +185,7 @@ async function global(vim: Vim, range: Lines, text: string, invert: boolean): Pr
   const normal = /^norm(a(l)?)?!?\s(.*)$/s.exec(command);
   if (!remove && !normal) throw new Error("Only d and normal can follow :g");
   // The keys of `normal` ask for themselves: not all of them change the text.
-  if (remove && !vim.writable()) return;
+  if (remove && !(await vim.writable())) return;
   const found = caseOf(vim, pattern);
   const session = await vim.native();
   const matching: number[] = await Native.matchingLines(session, found.pattern, found.ignoreCase, range.from, range.to, invert);
@@ -219,7 +219,7 @@ async function global(vim: Vim, range: Lines, text: string, invert: boolean): Pr
 async function sort(vim: Vim, range: Lines, args: string, reverse: boolean): Promise<void> {
   const flags = args.replace(/\s/g, "");
   if (!/^[inu]*$/.test(flags)) throw new Error(`Invalid argument: ${args}`);
-  if (!vim.writable()) return;
+  if (!(await vim.writable())) return;
   const text = vim.buffer.lines.slice(range.from, range.to + 1).join("\n");
   const sorted = await Native.sort(text, flags, reverse);
   vim.buffer.splice(range.from, range.to - range.from + 1, sorted.split("\n"));
@@ -325,7 +325,7 @@ export async function runCommandLine(vim: Vim, text: string): Promise<void> {
   if (is("se", "set")) return set(vim, args);
   if (is("d", "delete") || is("y", "yank")) {
     const yank = name.startsWith("y");
-    if (!yank && !vim.writable()) return;
+    if (!yank && !(await vim.writable())) return;
     const [register, count] = (() => {
       const found = /^\s*([a-zA-Z"+*_])?\s*(\d+)?\s*$/.exec(args);
       if (!found) throw new Error(`Trailing characters: ${args}`);
@@ -341,11 +341,11 @@ export async function runCommandLine(vim: Vim, text: string): Promise<void> {
     return;
   }
   if (is("j", "join")) {
-    if (!vim.writable()) return;
+    if (!(await vim.writable())) return;
     return join(vim, here.from, here.to - here.from + 1, bang !== "!");
   }
   if (name === ">" || name === "<") {
-    if (!vim.writable()) return;
+    if (!(await vim.writable())) return;
     indentLines(vim, here.from, here.to, name === ">" ? 1 : -1);
     return toCursor(vim, here.from);
   }

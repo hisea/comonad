@@ -37,7 +37,7 @@ export interface VimSurface {
   text(): string;
   editable(): boolean;
   /** Turns editing on, as the Edit key does; why not, when it is not allowed here. */
-  unlock(): string | null;
+  unlock(): Promise<string | null>;
   /** Puts `value` into the editor. */
   show(value: string): void;
   history: VimFile | null;
@@ -170,9 +170,11 @@ export class VimController implements VimHost {
 
   /** Editing was turned off (the pencil, the Edit key): vim is in normal mode again. */
   lock(): Promise<void> {
+    // At once: a command still running (a search in Rust) changes nothing more.
+    this.vim.cancel();
     return this.enqueue(async () => {
       await this.follow();
-      this.vim.stop();
+      this.vim.stop(this.surface.text());
       await this.closeGroup();
       remember(this.vim, this.surface.file);
     });
@@ -253,7 +255,7 @@ export class VimController implements VimHost {
     return this.surface.history !== null && this.surface.editable();
   }
 
-  unlock(): string | null {
+  unlock(): Promise<string | null> {
     return this.surface.unlock();
   }
 
@@ -349,7 +351,7 @@ export class VimController implements VimHost {
   async save(): Promise<string | null> {
     // A diff and a branch have no file to write, and never become editable.
     const history = this.surface.history;
-    if (!history) return this.surface.unlock() ?? "This view is read-only";
+    if (!history) return (await this.surface.unlock()) ?? "This view is read-only";
     // With editing off, edits not yet saved still are, as with the Save key.
     return (await history.save()) ? null : "Not saved";
   }

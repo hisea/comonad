@@ -222,6 +222,15 @@ impl Files {
         })
     }
 
+    /// Whether the user may write the file at `path`: it is opened for
+    /// writing, which changes nothing in it. `true` for a missing path, which
+    /// a save creates.
+    pub fn writable(path: String) -> Later<bool> {
+        Later::new(async move {
+            blocking(move || writable(&path)).await.map_err(|e| e.to_string())
+        })
+    }
+
     /// Creates the file at `path` with `text` (UTF-8), as the user's save of
     /// a file that was deleted: the text goes to a temporary file in the
     /// directory, which is then hard-linked at the path, so no partial file
@@ -254,6 +263,14 @@ fn readable(path: &str) -> bool {
         Ok(meta) if meta.is_dir() => std::fs::read_dir(path).is_ok(),
         Ok(meta) if meta.is_file() => std::fs::File::open(path).is_ok(),
         _ => false,
+    }
+}
+
+/// `Files.writable`.
+fn writable(path: &str) -> bool {
+    match std::fs::OpenOptions::new().write(true).open(path) {
+        Ok(_) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 

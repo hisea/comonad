@@ -191,7 +191,7 @@ export async function operate(
     }
     return;
   }
-  if (!vim.writable()) return;
+  if (!(await vim.writable())) return;
   if (op === "d" || op === "c") await vim.registers.remove(register, joined(order.map((r) => textOf(vim, r))));
   if (op === "c") vim.group();
   // Where each cursor lands, kept as lines from the end and columns from the

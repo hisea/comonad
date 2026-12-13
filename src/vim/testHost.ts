@@ -46,7 +46,7 @@ export class TestHost implements VimHost {
   }
 
   editable = () => !this.readOnly;
-  unlock = () => (this.readOnly ? "This view is read-only" : null);
+  unlock = async () => (this.readOnly ? "This view is read-only" : null);
   indentUnit = () => this.unit;
   tabSize = () => 4;
   comments = () => this.language;

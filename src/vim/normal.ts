@@ -127,9 +127,9 @@ function openLines(vim: Vim, above: boolean): void {
 }
 
 /** The commands that enter insert mode. */
-function enterInsert(vim: Vim, key: string, count: number, change: () => Change): boolean {
+async function enterInsert(vim: Vim, key: string, count: number, change: () => Change): Promise<boolean> {
   if (!"iaIAoO".includes(key) && key !== "gI" && key !== "gi") return false;
-  if (!vim.writable()) return true;
+  if (!(await vim.writable())) return true;
   const buffer = vim.buffer;
   const place = (at: (head: Pos) => Pos) => {
     for (const c of vim.cursors) c.head = c.anchor = at(c.head);
@@ -177,7 +177,7 @@ export async function applyOperator(
   change: () => Change,
   levels = 1,
 ): Promise<void> {
-  if (EDITING.has(op) && !vim.writable()) return;
+  if (EDITING.has(op) && !(await vim.writable())) return;
   const linewise = ranges.some((r) => r.linewise);
   await operate(vim, op, ranges, register, levels);
   if (op === "c") vim.startInsert({ change: change(), opened: linewise });
@@ -214,7 +214,7 @@ async function operatorPending(
       next = await readSurrounding(vim, typed);
       if (!next) return;
     }
-    if (!vim.writable()) return;
+    if (!(await vim.writable())) return;
     if (!changeSurround(vim, old, next)) return;
     vim.lastChange = change();
     return;
@@ -278,7 +278,7 @@ async function surroundMotion(vim: Vim, change: () => Change): Promise<void> {
   }
   if (!range) return;
   const pair = await readSurrounding(vim, await vim.next());
-  if (!pair || !vim.writable()) return;
+  if (!pair || !(await vim.writable())) return;
   surround(vim, range, pair);
   vim.lastChange = change();
 }
@@ -306,7 +306,7 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     const next = await vim.next();
     key = "g" + next;
   }
-  if (enterInsert(vim, key, n, change)) return;
+  if (await enterInsert(vim, key, n, change)) return;
 
   switch (key) {
     case "<Esc>":
@@ -359,7 +359,7 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     case "<Del>":
     case "X":
     case "s": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const ranges = vim.cursors.map(({ head }) => {
         const line = buffer.line(head.line);
         let start = head.column;
@@ -376,11 +376,11 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
       return;
     }
     case "S":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       return applyOperator(vim, "c", lineRanges(vim, n), register, change);
     case "C":
     case "D": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const ranges = vim.cursors.map(({ head }) => {
         const line = Math.min(buffer.lastLine, head.line + n - 1);
         return { start: head, end: pos(line, buffer.line(line).length) };
@@ -392,7 +392,7 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     case "r": {
       const char = await vim.next();
       const text = char === "<CR>" ? "\n" : charOf(char);
-      if (text === null || !vim.writable()) return;
+      if (text === null || !(await vim.writable())) return;
       vim.atCursors((head) => {
         const line = buffer.line(head.line);
         let end = head.column;
@@ -407,11 +407,11 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
       return;
     }
     case "R":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       vim.cursors = [vim.cursor];
       return vim.startReplace(n);
     case "~": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       vim.atCursors((head) => {
         const line = buffer.line(head.line);
         let end = head.column;
@@ -427,13 +427,13 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     }
     case "J":
     case "gJ":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       join(vim, vim.head.line, n, key === "J");
       vim.lastChange = change();
       return;
     case "p":
     case "P": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       const found = await vim.registers.get(register);
       if (!found) return vim.fail("Nothing to paste");
       put(vim, found, key === "P", n);
@@ -442,7 +442,7 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     }
     case "<C-a>":
     case "<C-x>": {
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       let changed = false;
       vim.atCursors((head) => {
         const at = addToNumber(vim, head, key === "<C-a>" ? n : -n);
@@ -454,11 +454,11 @@ export async function runNormal(vim: Vim, first: string): Promise<void> {
     }
     case "u":
     case "<C-r>":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       vim.done();
       return vim.undo(key === "<C-r>", n);
     case ".":
-      if (!vim.writable()) return;
+      if (!(await vim.writable())) return;
       return vim.repeat(count);
     case "m": {
       const name = charOf(await vim.next());
