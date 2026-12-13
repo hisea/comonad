@@ -9,6 +9,7 @@
 
 import { appInfo, computed, effect, type JSX, keymap, platform, reduceMotion, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 import { Themes } from "comonad-native";
 import path from "path";
 import { installCli, type InstallResult } from "../open/cli";
@@ -738,8 +739,14 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
   });
   return (
     <View testID="settings-view" class="absolute inset-0 bg-background">
-      <View class="flex-row items-center gap-2 border-b border-border px-4 py-2">
-        <Text class="text-(length:--text-lg) leading-[1.5556] font-semibold text-foreground">Settings</Text>
+      {/* The window's title bar too, as the toolbar is: it drags the window and clears its controls. */}
+      <View
+        testID="settings-header"
+        desktop={{ windowDrag: true }}
+        style={{ paddingLeft: titleBar().left ? titleBar().left + 6 : 14 }}
+        class="h-10 flex-none flex-row items-center gap-2 border-b border-border bg-chrome pr-3.5"
+      >
+        <Text testID="settings-title" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">Settings</Text>
         <View class="flex-1" />
         <Input
           testID="settings-search"
