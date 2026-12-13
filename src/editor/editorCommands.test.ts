@@ -59,8 +59,9 @@ test("default keys are valid VS Code keys on macOS, Windows and Linux", () => {
     for (const [id, key] of keys) {
       expect(`${id}:${key}:${isValidKeystroke(key)}`).toBe(`${id}:${key}:true`);
     }
-    // Within the editor's own commands no two defaults share a key.
-    const values = [...keys.values()];
+    // Within the editor's own commands no two defaults share a key; off
+    // macOS, `mod` is read as the Control it is there.
+    const values = [...keys.values()].map((key) => (os === "macos" ? key : key.replace(/\bmod\b/, "ctrl")));
     expect(new Set(values).size).toBe(values.length);
   }
   // Platform-specific keys, as VS Code writes them.
@@ -68,6 +69,10 @@ test("default keys are valid VS Code keys on macOS, Windows and Linux", () => {
   expect(editorDefaultKeys("windows").get("editor.moveWordLeft")).toBe("ctrl+left");
   expect(editorDefaultKeys("macos").get("editor.fold")).toBe("mod+alt+[");
   expect(editorDefaultKeys("linux").get("editor.fold")).toBe("ctrl+shift+[");
+  // Elsewhere mod+backspace is Delete Word Left's ctrl+backspace.
+  expect(editorDefaultKeys("macos").get("editor.deleteToLineStart")).toBe("mod+backspace");
+  expect(editorDefaultKeys("windows").has("editor.deleteToLineStart")).toBe(false);
+  expect(editorDefaultKeys("linux").has("editor.deleteToLineStart")).toBe(false);
 });
 
 test("comments come from the language the highlighter detected", () => {

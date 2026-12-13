@@ -414,7 +414,8 @@ fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String
     Ok(records
         .into_iter()
         .filter(|r| {
-            r.size <= MAX_FILE_BYTES
+            r.regular
+                && r.size <= MAX_FILE_BYTES
                 && r.path.starts_with(&prefix)
                 && lang::for_path(&r.path).is_some()
                 && !excluded.file(&prefix, &r.path)
@@ -1157,6 +1158,9 @@ mod tests {
                 ("sub/local.rs", "fn excluded() {}\n"),
             ],
         );
+        // A symbolic link's blob is its target, here text that would parse.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("fn linked() {}", folder.0.join("link.rs")).unwrap();
         folder.git(&["init", "-q"]);
         folder.write(".git/info/exclude", "local.rs\n");
         // Committed in spite of the rules.

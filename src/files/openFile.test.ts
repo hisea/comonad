@@ -344,3 +344,23 @@ test("openFile refuses a save after a move when another program changed the dest
   file.close();
   await removeCopy(dir);
 });
+
+test("openFile keeps following a moved file when a poll of its old path is still under way", async () => {
+  const dir = await copyFixture("open-move-race");
+  const from = `${dir}/docs/notes.txt`;
+  const to = `${dir}/docs/moved.txt`;
+  const file = openFile(from, MANUAL);
+  await waitFor(() => file.content() !== null);
+  await file.check();
+
+  await fs.rename(from, to);
+  const poll = file.check();
+  // Let the poll start: its stat of the old path is now out.
+  for (let i = 0; i < 3; i++) await null;
+  file.relocate(to);
+  await poll;
+  expect(file.state()).toBe("inStep");
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  file.close();
+  await removeCopy(dir);
+});
