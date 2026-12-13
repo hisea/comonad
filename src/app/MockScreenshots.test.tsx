@@ -171,8 +171,11 @@ test("Panels: search, annotations, links", async () => {
     await app.press("id:toggle-annotations");
     await shot("Panels-annotations");
     await app.press("id:toggle-search");
+    // The mock's state: whole word, not fuzzy.
+    await app.press("id:search-toggle-word");
     await app.type("id:search-files-input", "rankPaths");
-    await app.waitFor("text:3 results in 2 files");
+    await app.waitFor("id:search-file:src/App.tsx");
+    await app.wait(400);
     await shot("Panels-search");
     await app.press("id:toggle-backlinks");
     await shot("Panels-links");

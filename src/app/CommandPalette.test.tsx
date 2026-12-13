@@ -136,7 +136,7 @@ test("Search in Files opens from the palette and opens a result at its line", as
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-result:needle.txt:1");
   // The search streams: press only once it is done, so the row is final.
-  await app.waitFor("text:1 result in 6 files");
+  await app.waitFor("text:1 in 1 file");
   await app.press("id:search-result:needle.txt:1");
   await app.waitUntil(() => (app.value("id:code-editor") ?? "").includes("needle here"));
   await removeCopy(dir);
