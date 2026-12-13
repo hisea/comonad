@@ -305,8 +305,8 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
                         recordingThis() ? "bg-accent" : ""
                       }`}
                     >
-                      <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                        <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{command().title}</Text>
+                      <View class="relative h-8 min-w-0 flex-1 flex-row items-center gap-2">
+                        <Text class="min-w-0 shrink line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{command().title}</Text>
                         <If when={row().modified}>
                           <Text
                             testID={`keybinding-modified:${command().id}`}
@@ -318,49 +318,50 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
                         <If when={conflictText()}>
                           <Text
                             testID={`keybinding-conflict:${command().id}`}
-                            class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300"
+                            class="min-w-0 shrink line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-amber-700 dark:text-amber-300"
                           >
                             {conflictText()}
                           </Text>
                         </If>
                         <Text
                           testID={`keybinding-id:${command().id}`}
-                          class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
+                          class="min-w-16 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
                         >
                           {command().id}
                         </Text>
-                      </View>
-                      <View
-                        testID={`keybinding-actions:${command().id}`}
-                        class={`flex-none flex-row items-center gap-1 ${
-                          recordingThis()
-                            ? ""
-                            : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 focus-within:opacity-100"
-                        }`}
-                      >
-                        <Button
-                          testID={`keybinding-record:${command().id}`}
-                          accessibilityLabel={`Record a key for ${command().title}`}
-                          onPress={() => startRecording(command().id)}
-                          class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
+                        {/* Over the end of the text, so that hidden buttons take no room from it. */}
+                        <View
+                          testID={`keybinding-actions:${command().id}`}
+                          class={`absolute right-0 top-1 h-6 flex-row items-center gap-1 pl-2 ${
+                            recordingThis()
+                              ? "bg-accent"
+                              : "opacity-0 group-hover:bg-accent group-hover:opacity-100 group-focus-visible:opacity-100 focus-within:opacity-100"
+                          }`}
                         >
-                          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Record</Text>
-                        </Button>
-                        <If when={key() !== null && !row().modified}>
                           <Button
-                            testID={`keybinding-remove:${command().id}`}
-                            accessibilityLabel={`Remove the key of ${command().title}`}
-                            onPress={() => setKeybinding(command().id, null)}
+                            testID={`keybinding-record:${command().id}`}
+                            accessibilityLabel={`Record a key for ${command().title}`}
+                            onPress={() => startRecording(command().id)}
                             class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
                           >
-                            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Remove</Text>
+                            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Record</Text>
                           </Button>
-                        </If>
+                          <If when={key() !== null && !row().modified}>
+                            <Button
+                              testID={`keybinding-remove:${command().id}`}
+                              accessibilityLabel={`Remove the key of ${command().title}`}
+                              onPress={() => setKeybinding(command().id, null)}
+                              class="h-6 items-center justify-center rounded-sm border border-border bg-background px-2 hover:bg-accent"
+                            >
+                              <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Remove</Text>
+                            </Button>
+                          </If>
+                        </View>
                       </View>
                       <View
                         testID={`keybinding-key:${command().id}`}
                         accessibilityLabel={key() ?? "No key"}
-                        class="w-32 flex-none flex-row items-center justify-end gap-1"
+                        class="min-w-24 flex-none flex-row items-center justify-end gap-1"
                       >
                         <If
                           when={key() !== null}

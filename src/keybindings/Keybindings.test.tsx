@@ -344,3 +344,69 @@ test("default keys follow the platform, and every editor default resolves", asyn
     await removeCopy(data);
   }
 });
+
+test("a row is one line high with a long id, in a narrow window, with a conflict and a changed key", async () => {
+  const folder = await copyFixture("keys-rows");
+  const data = await tempData("keys-rows-data");
+  const id = "editor.selectPreviousOccurrence";
+  await fs.writeFile(`${data}/keybindings.json`, JSON.stringify([{ key: "mod+shift+a", command: id }]) + "\n");
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.setViewport(760, 700);
+    await app.type("id:keybindings-search", "mod+shift+a");
+    await app.waitFor(`id:keybinding-conflict:${id}`);
+    for (const row of [id, "annotations.show"]) {
+      expect(app.layout(`id:keybinding:${row}`)!.height).toBe(32);
+      expect(app.layout(`id:keybinding-id:${row}`)!.height).toBeLessThanOrEqual(17);
+    }
+    // One cap for each key.
+    expect(app.texts().join(" ")).toContain("⇧ ⌘ A");
+    // Each category is a heading, and the rows do not repeat it.
+    expect(app.shows("id:keybindings-group:Annotations")).toBe(true);
+    expect(app.texts().filter((text) => text === "Annotations").length).toBe(1);
+    // The hidden Record and Remove take no room from the text.
+    await app.clear("id:keybindings-search");
+    await app.type("id:keybindings-search", "annotations.connect");
+    await app.waitFor("id:keybinding-id:annotations.connect");
+    expect(app.layout("id:keybinding-id:annotations.connect")!.width).toBeGreaterThan(100);
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("Record and Remove show for the row under the pointer or the keyboard, and a double click or Enter records", async () => {
+  const folder = await copyFixture("keys-row-actions");
+  const data = await tempData("keys-row-actions-data");
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.type("id:keybindings-search", "annotations show");
+    const row = "id:keybinding:annotations.show";
+    const shown = () => app.viewStyle("id:keybinding-actions:annotations.show")!.opacity;
+    await app.waitFor(row);
+    expect(shown()).toBe(0);
+    await app.hover(row);
+    await app.waitUntil(() => shown() === 1);
+
+    // One click records nothing; the second of a double click does.
+    await app.press(row);
+    expect(app.shows("id:keybindings-recording")).toBe(false);
+    await app.press(row);
+    await app.waitFor("id:keybindings-recording");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:keybindings-recording", { state: "gone" });
+
+    // Tab from the search reaches the row, which shows its actions; Enter records.
+    await app.hover("id:keybindings-header");
+    await app.type("id:keybindings-search", "");
+    for (let i = 0; i < 6 && shown() !== 1; i++) await app.keyboard.press("tab");
+    expect(shown()).toBe(1);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:keybindings-recording");
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
