@@ -77,6 +77,19 @@ function previewTexts(app: App): string[] {
   return accessibleTexts(app, "id:markdown-list");
 }
 
+/** Whether `selector`'s view is laid out and not scrolled out of sight. */
+function inView(app: App, selector: string): boolean {
+  const layout = app.layout(selector);
+  return layout !== null && !layout.clipped;
+}
+
+/** A section heading the preview has in view. */
+function sectionInView(app: App): string | undefined {
+  return (app.accessibility("id:markdown-list")?.children ?? [])
+    .flatMap((c) => (c.role === "header" && c.name?.startsWith("Section") ? [c.name] : []))
+    .find((name) => inView(app, `id:markdown-list >> text:${name}`));
+}
+
 /** The selection of `selected` in the rendered block that shows it, as the platform reports it. */
 function selectionOf(source: string, selected: string): RenderedSelection {
   for (const b of splitMarkdown(source)) {
@@ -196,33 +209,27 @@ test("the source and the preview scroll together, both ways", async () => {
     expect(app.shows("id:markdown-list >> text:A long plan")).toBe(true);
 
     // Source to preview: the preview's first block follows the source's line.
-    await app.scroll("id:code-editor", 6000);
-    // The preview follows a frame or so later; a loaded machine may take
-    // longer than a fixed wait. Headless, the list sometimes moves without a
-    // scroll event and keeps its first rows drawn: the source is then moved a
-    // little further, which asks the preview again.
-    const followed = () => !app.shows("id:markdown-list >> text:A long plan");
-    for (let nudge = 0; nudge < 5 && !followed(); nudge++) {
-      await app.wait(1000);
-      if (!followed()) await app.scroll("id:code-editor", 100);
-    }
-    await waitFor(followed, { app, what: "the preview following the source" });
-    const sections = (app.accessibility("id:markdown-list")?.children ?? []).filter((c) => c.role === "header").map((c) => c.name);
-    const shown = sections.find((name) => name.startsWith("Section"));
+    // `app.scroll` drags 10 points a frame: far enough to pass a section, no
+    // further, or the drag alone takes most of a minute on a busy machine.
+    await app.scroll("id:code-editor", 1200);
+    // The preview follows a moment later. The list keeps rows it has scrolled
+    // past, so what counts is whether the first one is still in view.
+    await waitFor(() => !inView(app, "id:markdown-list >> text:A long plan"), { app, what: "the preview following the source" });
+    const shown = sectionInView(app);
     expect(shown).toBeTruthy();
 
     // Preview to source: a scroll of the preview brings the source to the
     // same line, so the source's rows show that section's heading.
-    await app.scroll("id:markdown-list", 6000);
+    await app.scroll("id:markdown-list", 1500);
     // The heading is read again on each look: one read right after the scroll
     // may be from before the two sides have settled.
-    await waitFor(() => {
-      const later = (app.accessibility("id:markdown-list")?.children ?? [])
-        .filter((c) => c.role === "header")
-        .map((c) => c.name)
-        .find((name) => name.startsWith("Section"));
-      return later !== undefined && app.shows(`id:code-editor >> text:## ${later}`);
-    }, { what: "the source following the preview" });
+    await waitFor(
+      () => {
+        const later = sectionInView(app);
+        return later !== undefined && later !== shown && app.shows(`id:code-editor >> text:## ${later}`);
+      },
+      { app, what: "the source following the preview" },
+    );
   } finally {
     app.dispose();
     await removeCopy(folder);

@@ -48,7 +48,7 @@ const OLD_WAITS: Record<string, number> = {
   "src/markdown/MarkdownAnnotate.test.tsx": 2,
   "src/markdown/MarkdownEditing.test.tsx": 15,
   "src/markdown/Mermaid.test.tsx": 3,
-  "src/markdown/Split.test.tsx": 5,
+  "src/markdown/Split.test.tsx": 4,
   "src/markdown/VaultEditing.test.tsx": 4,
   "src/search/SearchPanel.test.tsx": 2,
 };

@@ -92,6 +92,10 @@ fake), `elapse(ms)`.
 `src/testing/lint.test.ts` fails a test file that sleeps, reads a clock or compares a time by
 itself, or adds an `app.wait`. In Rust, time with the helpers of `ext/comonad-native/src/testing.rs`.
 
+Headless `app.scroll` drags 10 points a display frame, so a long one is slow: drag no further
+than the test needs, or open the window tall enough not to scroll. A list keeps some rows it has
+scrolled past: ask `app.layout(selector).clipped`, not `app.shows`, whether a row is in view.
+
 A timing budget is a product requirement, stated for a quiet machine. Time only the code under
 test, with fixtures built outside it, and assert with `expectWithinBudget(label, ms, budgetMs)`:
 
