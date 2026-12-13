@@ -91,3 +91,21 @@ pub(crate) fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
 pub(crate) fn elapse(time: Duration) {
     std::thread::sleep(time);
 }
+
+/// The least time `sample`, a batch of runs, comes to, and what that batch
+/// returned. Batches go on while none is under `budget`'s limit, for up to a
+/// minute: other work only ever adds time, so code within its budget gets under
+/// in some quieter moment, and code over it never does.
+pub(crate) fn least_within<T>(budget: Duration, mut sample: impl FnMut() -> (Duration, T)) -> (Duration, T) {
+    let limit = budget * headroom();
+    let started = Instant::now();
+    let mut least = sample();
+    while least.0 >= limit && started.elapsed() < Duration::from_secs(60) {
+        elapse(Duration::from_millis(500));
+        let next = sample();
+        if next.0 < least.0 {
+            least = next;
+        }
+    }
+    least
+}

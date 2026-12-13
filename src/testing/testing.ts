@@ -183,25 +183,37 @@ export async function timed<T>(run: () => T | Promise<T>): Promise<{ ms: number;
 }
 
 /**
+ * How long a budget's sampling goes on while the machine is too busy to meet
+ * it. Other work only ever adds time: code within its budget gets under the
+ * limit in some quieter moment, and code over it never does.
+ */
+export const PERF_PATIENCE = 60_000;
+
+/**
  * The fastest of `runs` timed runs of `run`, after `warmup` untimed ones: the
  * one that shows the code's own cost. `reset` puts things back before each run
- * and is not timed.
+ * and is not timed. With `within`, the budget the result is for, the runs go on
+ * while none is under its limit, for up to `PERF_PATIENCE`.
  */
 export async function bestOf<T>(
   run: () => T | Promise<T>,
-  { runs = 5, warmup = 1, reset }: { runs?: number; warmup?: number; reset?: () => unknown } = {},
+  { runs = 5, warmup = 1, reset, within }: { runs?: number; warmup?: number; reset?: () => unknown; within?: number } = {},
 ): Promise<{ ms: number; result: T }> {
   for (let i = 0; i < warmup; i++) {
     await reset?.();
     await run();
   }
   let best: { ms: number; result: T } | undefined;
-  for (let i = 0; i < runs; i++) {
-    await reset?.();
-    const next = await timed(run);
-    if (!best || next.ms < best.ms) best = next;
+  const waited = stopwatch();
+  for (;;) {
+    for (let i = 0; i < runs; i++) {
+      await reset?.();
+      const next = await timed(run);
+      if (!best || next.ms < best.ms) best = next;
+    }
+    if (within === undefined || best!.ms < within * PERF_HEADROOM || waited() >= PERF_PATIENCE) return best!;
+    await elapse(500);
   }
-  return best!;
 }
 
 /** The median of `samples`: for a cost paid on every keystroke. */

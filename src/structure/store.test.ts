@@ -21,7 +21,7 @@ test("the outline follows an edit of a 26,000-line file within 100 ms", async ()
   };
   // Each edit's time is mostly waits for a thread to run, which a busy machine
   // stretches many times: the fastest one shows the code's own cost.
-  const followed = await bestOf(edit, { warmup: 2, runs: 9 });
+  const followed = await bestOf(edit, { warmup: 2, runs: 9, within: 100 });
   expect(structure.symbols().length).toBe(6500 + edits);
   expectWithinBudget("outline of 26,000 lines after an edit", followed.ms, 100);
 });

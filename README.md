@@ -103,6 +103,8 @@ test, with fixtures built outside it, and assert with `expectWithinBudget(label,
 - `bestOf(run, { reset })` warms up, then takes the fastest of five runs; `reset` puts things
   back before each run and is not timed.
 - `median(samples)` is for a cost paid on every keystroke, after a few untimed keystrokes.
+- A budget that other work can push past the limit keeps sampling for up to a minute, until a
+  batch is under it: `bestOf(run, { within: budgetMs })`, in Rust `least_within`.
 - `timed(run)` is for what can only be measured once; `stopwatch()` for laps inside one run.
 
 The limit is twice the budget by default. On a quiet machine, hold the code to the budgets
