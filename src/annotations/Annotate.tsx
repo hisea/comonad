@@ -4,7 +4,7 @@
 
 import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Tooltip } from "nsh/base";
-import { Icon, iconSize } from "../app/Icon";
+import { Icon, iconSize, type IconTone } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
 import { SidebarTitle } from "../app/SidebarTitle";
 import type { AgentConfig } from "./connect";
@@ -139,16 +139,21 @@ export function AnnotationForm(props: {
   );
 }
 
-const CARD: Record<Kind, { border: string; title: string }> = {
-  comment: { border: "border-yellow-500", title: "text-yellow-800 dark:text-yellow-300" },
-  deletion: { border: "border-red-500", title: "text-red-700 dark:text-red-300" },
-  insertion: { border: "border-green-600", title: "text-green-800 dark:text-green-300" },
-};
+/** The tint of each kind's mark on its card. */
+const CARD_TONE: Record<Kind, IconTone> = { comment: "primary", deletion: "destructive", insertion: "added" };
+
+/** "Comment · line 7 · pending": the kind, bold, and where and how it stands, quiet. */
+function cardMeta(a: Annotation): string {
+  const state = isHandled(a) ? "handled" : a.status;
+  return ` · line ${annotationLine(a) + 1} · ${state}`;
+}
 
 /** What the status of `a` adds to its kind's name: nothing while pending. */
 function statusName(a: Annotation): string {
   return a.status === "pending" ? kindName(a) : `${kindName(a)} (${isHandled(a) ? "handled" : a.status})`;
 }
+
+const CARD_SMALL = "text-(length:--text-xs) leading-[1.3333]";
 
 /** The agent's reply under a handled annotation, in the editor and in the panel. */
 function Reply(props: { testID: string; reply: string; class?: string }) {
@@ -186,55 +191,76 @@ export function AnnotationCard(props: {
     return insertedLines(x);
   };
   return (
-    <View
-      testID={`annotation:${line()}`}
-      class={`m-1 flex-1 rounded-md border-l-4 ${handled() ? "border-muted-foreground/40" : CARD[a().kind].border} ${lines() && !handled() ? "bg-green-500/10 dark:bg-green-400/10" : "bg-muted/60"} px-2 py-1`}
-    >
-      <View class={`gap-0 ${a().status === "pending" ? "" : "opacity-60"}`}>
-        <View class="flex-row items-center gap-2">
-          <Text
-            testID={handled() ? `handled:${line()}` : undefined}
-            class={`flex-1 text-(length:--text-xs) leading-[1.3333] font-medium ${handled() ? "text-muted-foreground" : CARD[a().kind].title}`}
-          >
-            {statusName(a())}
-          </Text>
-          <If
-            when={handled()}
-            else={
-              <SmallButton testID={`edit:${line()}`} label="Edit" accessibilityLabel={`Edit ${kindName(a()).toLowerCase()}`} onPress={props.onEdit} />
-            }
-          >
-            <If when={props.onReopen}>
-              {(reopen) => (
-                <SmallButton testID={`reopen:${line()}`} label="Reopen" accessibilityLabel={`Reopen ${kindName(a()).toLowerCase()}`} onPress={reopen()} />
-              )}
-            </If>
-          </If>
-          <SmallButton testID={`delete:${line()}`} label="Delete" accessibilityLabel={`Delete ${kindName(a()).toLowerCase()}`} onPress={props.onDelete} />
+    <View testID={`annotation:${line()}`} class="min-w-0 flex-1 flex-row py-1 pr-10 pl-16">
+      <View
+        class={`max-w-[640px] flex-1 flex-row gap-2.5 rounded-lg border border-border px-3 py-[9px] ${lines() && !handled() ? "bg-diff-added" : "bg-chrome"}`}
+      >
+        <View class={`mt-px flex-none ${a().status === "pending" ? "" : "opacity-60"}`}>
+          <Icon name="message-square" tone={handled() ? "muted" : CARD_TONE[a().kind]} />
         </View>
-        <If when={removed()}>
-          <View selectable>
-            <Text testID={`removed:${line()}`} class="font-mono text-(length:--text-code-small) text-red-700 line-through dark:text-red-300">
-              {removed()}
-            </Text>
-          </View>
-        </If>
-        <If when={body()}>
-          <View selectable>
+        <View class="min-w-0 flex-1 gap-[3px]">
+          <View class={`h-[18px] flex-row items-center gap-0 ${a().status === "pending" ? "" : "opacity-60"}`}>
             <Text
-              class={
-                lines()
-                  ? `font-mono text-(length:--text-code-small) ${handled() ? "text-muted-foreground" : "text-green-800 dark:text-green-200"}`
-                  : `text-(length:--text-sm) leading-[1.4286] ${handled() ? "text-muted-foreground" : "text-foreground"}`
+              testID={handled() ? `handled:${line()}` : undefined}
+              class={`flex-none ${CARD_SMALL} font-semibold ${handled() ? "text-muted-foreground" : "text-foreground"}`}
+            >
+              {kindName(a())}
+            </Text>
+            <Text class={`min-w-0 flex-1 line-clamp-1 ${CARD_SMALL} text-muted-foreground`}>{cardMeta(a())}</Text>
+            <If
+              when={handled()}
+              else={
+                <IconButton
+                  testID={`edit:${line()}`}
+                  name="pencil"
+                  label={`Edit ${kindName(a()).toLowerCase()}`}
+                  size={iconSize() * 0.875}
+                  small
+                  onPress={props.onEdit}
+                />
               }
             >
-              {body()}
-            </Text>
+              <If when={props.onReopen}>
+                {(reopen) => (
+                  <SmallButton testID={`reopen:${line()}`} label="Reopen" accessibilityLabel={`Reopen ${kindName(a()).toLowerCase()}`} onPress={reopen()} />
+                )}
+              </If>
+            </If>
+            <IconButton
+              testID={`delete:${line()}`}
+              name="x"
+              label={`Delete ${kindName(a()).toLowerCase()}`}
+              size={iconSize() * 0.875}
+              small
+              onPress={props.onDelete}
+            />
           </View>
-        </If>
+          <View class={`gap-0 ${a().status === "pending" ? "" : "opacity-60"}`}>
+            <If when={removed()}>
+              <View selectable>
+                <Text testID={`removed:${line()}`} class="font-mono text-(length:--text-code-small) text-change-deleted line-through">
+                  {removed()}
+                </Text>
+              </View>
+            </If>
+            <If when={body()}>
+              <View selectable>
+                <Text
+                  class={
+                    lines()
+                      ? `font-mono text-(length:--text-code-small) ${handled() ? "text-muted-foreground" : "text-foreground"}`
+                      : `text-(length:--text-sm) leading-[1.5] ${handled() ? "text-muted-foreground" : "text-foreground"}`
+                  }
+                >
+                  {body()}
+                </Text>
+              </View>
+            </If>
+          </View>
+          {/* Not muted: it is what there is to read. */}
+          <If when={agentReply(a())}>{(reply) => <Reply testID={`reply:${line()}`} reply={reply()} class="pt-1" />}</If>
+        </View>
       </View>
-      {/* Not muted: it is what there is to read. */}
-      <If when={agentReply(a())}>{(reply) => <Reply testID={`reply:${line()}`} reply={reply()} class="pt-1" />}</If>
     </View>
   );
 }

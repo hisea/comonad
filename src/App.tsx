@@ -835,6 +835,12 @@ function FolderView(props: {
     return statsOf(await GitParse.numstat(numstat.stdout, prefix.stdout.replace(/\n$/, "")), sha, untracked(branchAhead));
   };
 
+  /** How git says the open file changed, if it did. */
+  const openChange = () => {
+    const file = openFile();
+    return file ? (activeChanged().get(file.normalize("NFC")) ?? null) : null;
+  };
+
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
   const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
@@ -2224,6 +2230,12 @@ function FolderView(props: {
               commit={browsing()?.sha ?? null}
               short={browsing()?.short ?? null}
               onReveal={(file) => revealFile.update((r) => ({ file, n: (r?.n ?? 0) + 1 }))}
+              change={openChange()}
+              onShowChanges={() => {
+                const file = openFile();
+                if (file) void showDiff(relativePath(branchRoot(), file));
+              }}
+              onShowOutline={() => openSidebarView("outline")}
               onDefinition={goToDefinition}
               recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {

@@ -36,6 +36,10 @@ export function IconButton(props: {
   pressed?: boolean;
   /** Pressed shows the background only, the icon staying muted: a panel's toggle that is usually on. */
   quiet?: boolean;
+  /** Fits an 18 pt row, as in an annotation card's header. */
+  small?: boolean;
+  /** One choice of a segmented control: pressed is raised on the background. */
+  segment?: boolean;
   disabled?: boolean;
   /** It takes the keyboard focus (default true): a control beside a field keeps the field's focus. */
   focusable?: boolean;
@@ -62,13 +66,13 @@ export function IconButton(props: {
           </View>
         </Tooltip>
       }
-      class={`relative h-7 ${props.showLabel ? "" : "w-7"} items-center justify-center rounded-md p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
+      class={`relative ${props.small ? "h-[18px] w-[22px] p-0" : `${props.segment ? "h-[22px]" : "h-7"} ${props.showLabel ? "" : "w-7"} p-1`} items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
         reduceMotion() ? "" : "transition-colors duration-150 ease-out"
-      } ${props.pressed ? "bg-accent" : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
+      } ${props.pressed ? (props.segment ? "bg-background" : "bg-accent") : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
     >
       <Icon
         name={props.name}
-        tone={props.pressed && !props.quiet ? "primary" : (props.tone ?? "muted")}
+        tone={props.pressed && !props.quiet && !props.segment ? "primary" : (props.tone ?? "muted")}
         size={props.size}
         testID={props.testID ? `${props.testID}-icon` : undefined}
       />
