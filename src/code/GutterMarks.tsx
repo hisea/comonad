@@ -17,7 +17,7 @@ export function markDecorations(marks: readonly MarkHunk[], lines: readonly stri
     const overviewRuler = { lane: "left" as const, class: COLOR[mark.kind] };
     if (mark.kind === "deleted") {
       const at = { line: from, column: 0 };
-      return { range: { start: at, end: at }, gutter: { placement: "before" as const, class: COLOR.deleted }, overviewRuler };
+      return { range: { start: at, end: at }, gutter: { placement: "before" as const, class: COLOR.deleted, style: DELETED_LINE }, overviewRuler };
     }
     const end = Math.max(from, Math.min(mark.to - 1, last));
     return {
@@ -28,8 +28,12 @@ export function markDecorations(marks: readonly MarkHunk[], lines: readonly stri
   });
 }
 
-/** How far into the editor a press still counts as on the strip of marks. */
-const TARGET_WIDTH = 8;
+// How far into the editor a press still counts as on a mark: the strip of marks
+// starts after the gutter's 12 points of padding, and the line numbers after it.
+const TARGET_WIDTH = 16;
+// The line that stands for deleted lines: longer than the strip is wide, or it
+// reads as a dot.
+const DELETED_LINE = { width: 9, height: 2 };
 /** The height of a deletion's target, centred on the line between two lines. */
 const DELETED_HEIGHT = 8;
 

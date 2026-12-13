@@ -393,6 +393,17 @@ impl GitRepo {
         })
     }
 
+    /// Builds a repository whose one commit holds the file `name` with
+    /// `content`, for the change marks' screenshots. Resolves with its path.
+    pub fn fixture_file(path: String, name: String, content: String) -> Later<String> {
+        Later::new(async move {
+            let root = blocking(move || fixture_file(&path, &name, &content))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(root)
+        })
+    }
+
     /// Builds a repository with `count` local branches, all at one commit,
     /// for the picker's timing test. Resolves with its path.
     pub fn fixture_branches(path: String, count: u32) -> Later<String> {
@@ -1212,6 +1223,26 @@ fn fixture_tree(path: &str, files: usize) -> Result<String, String> {
         return Err(first_error(&out.stderr, "git update-ref failed"));
     }
     Ok(dir.to_string_lossy().into_owned())
+}
+
+fn fixture_file(path: &str, name: &str, content: &str) -> Result<String, String> {
+    let dir = Path::new(path);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(name), content).map_err(|e| e.to_string())?;
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test User"],
+        &["add", "."],
+        &["commit", "-q", "-m", "First commit"],
+    ] {
+        let out = run(path, args)?;
+        if !out.status.success() {
+            return Err(first_error(&out.stderr, "git failed"));
+        }
+    }
+    Ok(path.to_string())
 }
 
 fn fixture(path: &str) -> Result<String, String> {

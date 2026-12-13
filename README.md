@@ -33,7 +33,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
   moves between cells. Every one is an unsaved edit, as typing is; the disk is still the source of
   truth and saving is by hand.
 - **Read code by its structure**: an Outline panel, Go to Symbol in the file and in the folder, Go to Definition and Find References by name, syntax-aware selection, folding and a sticky header, from tree-sitter grammars. No language server is run: see [Code structure](#code-structure).
-- **Review changes**: see what changed since the last commit, file by file.
+- **Review changes**: see what changed since the last commit, file by file. While reading a file, the gutter and the overview ruler mark the lines that differ from the Changes panel's base, unsaved edits included: a bar beside added and modified lines, a short line where lines were deleted. A mark's tooltip says what changed; a press opens the diff at that change, and Back returns to the line. An untracked file and one that cannot be diffed have no marks.
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
