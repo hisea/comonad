@@ -4,7 +4,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { open, test, WORK } from "../testing/testing";
+import { open, test, waitFor, WORK } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -32,13 +32,13 @@ async function start(settings: Record<string, unknown>): Promise<{ app: App; dat
 }
 
 async function themeSaved(app: App, data: string, id: string): Promise<void> {
-  await app.waitUntil(async () => {
+  await waitFor(async () => {
     try {
       return JSON.parse(await fs.readFile(`${data}/settings.json`, "utf8")).themeLight === id;
     } catch {
       return false;
     }
-  });
+  }, { app });
 }
 
 /** How far the middle of `inner` is from the middle of `outer`, in points. */
