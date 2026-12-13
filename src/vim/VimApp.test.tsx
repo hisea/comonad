@@ -152,7 +152,7 @@ test("in a file not being edited, reading commands leave editing off", async () 
   const { app, done } = await start({ "a.txt": TEXT });
   try {
     await show(app, "a.txt", false);
-    await keys(app, "wjyy/third<CR>ggVj<Esc>zazR:2<CR>:y<CR>:set rnu<CR>:set nornu<CR>:noh<CR>.");
+    await keys(app, "wjyy/third<CR>ggVj<Esc>zazR:2<CR>:y<CR>:set rnu<CR>:set nornu<CR>:noh<CR>");
     await keys(app, ":normal jj<CR>:g/line/normal yy<CR>");
     expect(pressed(app)).toBe(false);
     expect(mode(app)).toBe("NORMAL");
@@ -299,11 +299,11 @@ test("a branch refuses every change, says why and stays in Normal", async () => 
     await keys(app, "ggyy");
     const why = /^editing is off: at [0-9a-f]{4,}$/;
     // Each command after a motion, which clears the last message.
-    for (const command of ["i", "a", "o", "x", "dd", "p", "R", "cw", ">>", "u", ":%s/a/b/<CR>", ":d<CR>", ":w<CR>", ":wq<CR>"]) {
+    for (const command of ["i", "a", "o", "x", "dd", "p", "R", "cw", ">>", "u", ".", ":%s/a/b/<CR>", ":d<CR>", ":w<CR>", ":wq<CR>"]) {
       await keys(app, "gg");
       await app.waitUntil(() => message(app) === "");
       await keys(app, command);
-      await app.waitUntil(() => why.test(message(app)), { what: `${command} refused` });
+      await app.waitUntil(() => why.test(message(app)));
       expect(mode(app)).toBe("NORMAL");
       expect(editor(app)).toBe(text);
     }
