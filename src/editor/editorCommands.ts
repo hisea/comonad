@@ -90,7 +90,7 @@ const definitions: readonly Definition[] = [
   { command: "deleteForward", id: "editor.deleteForward", title: "Delete Right", category: "Edit", editing: true, key: same("delete") },
   { command: "deleteWordLeft", id: "editor.deleteWordLeft", title: "Delete Word Left", category: "Edit", editing: true, key: appleOrOther("alt+backspace", "ctrl+backspace") },
   { command: "deleteWordRight", id: "editor.deleteWordRight", title: "Delete Word Right", category: "Edit", editing: true, key: appleOrOther("alt+delete", "ctrl+delete") },
-  { command: "deleteToLineStart", id: "editor.deleteToLineStart", title: "Delete All Left", category: "Edit", editing: true, key: same("mod+backspace") },
+  { command: "deleteToLineStart", id: "editor.deleteToLineStart", title: "Delete All Left", category: "Edit", editing: true, key: appleOrOther("mod+backspace", null) },
   { command: "deleteToLineEnd", id: "editor.deleteToLineEnd", title: "Delete All Right", category: "Edit", editing: true, key: none },
   { command: "deleteLine", id: "editor.deleteLine", title: "Delete Line", category: "Edit", editing: true, key: same("mod+shift+k") },
   { command: "newline", id: "editor.newline", title: "Insert Line Break", category: "Edit", editing: true, key: same("enter") },

@@ -127,6 +127,24 @@ test("Tab and Shift+Tab indent and outdent a list item", async () => {
   }
 });
 
+test("Tab in prose is the editor's own, not a list indent", async () => {
+  const folder = await noteFolder("editing-tab-prose");
+  const data = await tempData("editing-tab-prose-data");
+  const app = await start(folder, data);
+  try {
+    await openSource(app);
+    await typeChars(app, ["\n", "w", "o", "r", "d"]);
+    await app.keyboard.press("tab");
+    await app.waitUntil(() => !editor(app).endsWith("word"));
+    // At the caret: the line is not indented.
+    expect(editor(app).split("\n").slice(-1)[0].startsWith("word")).toBe(true);
+  } finally {
+    app.dispose();
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
 test("mod+b, mod+i, mod+e and mod+shift+x wrap the selection", async () => {
   const folder = await noteFolder("editing-wrap");
   const data = await tempData("editing-wrap-data");

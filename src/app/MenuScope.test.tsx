@@ -84,3 +84,55 @@ test("an editor command acts on the focused window's file only", async () => {
     await removeCopy(root);
   }
 });
+
+// The headless engine cannot choose an item of the application menu, and a
+// stand-in does not get its `onSelect`: what is checked is what each set of
+// the menu enables.
+test("the Edit menu enables what the focused window's file allows", async () => {
+  const root = path.join(WORK, `menu-enabled-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const first = path.join(root, "first");
+  const second = path.join(root, "second");
+  const data = path.join(root, "data");
+  for (const folder of [first, second, data]) await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(first, "First.rs"), "let first = 1;\n");
+  await fs.writeFile(path.join(second, "Second.rs"), "let second = 2;\n");
+
+  type Item = { label?: string; disabled?: boolean };
+  let edit: Item[] = [];
+  const disabled = (label: string) => edit.find((item) => item.label === label)?.disabled;
+  const app: App = await open("../App.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: {
+      ...native(first, data),
+      "nsh/desktop": {
+        "Menu.setApplicationMenu": (menus: { label: string; submenu: Item[] }[]) => {
+          edit = menus.find((menu) => menu.label === "Edit")?.submenu ?? [];
+        },
+      },
+    },
+  });
+  try {
+    await app.waitFor("id:file-tree");
+
+    // The second window's file is editable.
+    await app.openWithUrl(link(path.join(second, "Second.rs")));
+    await app.waitFor("id:code-editor");
+    await app.press("id:toggle-edit >> nth=0");
+    await app.waitUntil(() => disabled("Toggle Line Comment") === false);
+
+    // The main window's file is read-only: it can be selected in, not changed.
+    await app.reopen();
+    await app.waitUntil(() => app.window("main").state()?.focused === true);
+    await app.openWithUrl(link(path.join(first, "First.rs")));
+    await app.waitUntil(() => disabled("Toggle Line Comment") === true && disabled("Select All") === false);
+
+    await app.openWithUrl(link(path.join(second, "Second.rs")));
+    await app.waitUntil(() => app.window("folder-1").state()?.focused === true);
+    await app.waitUntil(() => disabled("Toggle Line Comment") === false);
+    expect(disabled("Select All")).toBe(false);
+  } finally {
+    await removeCopy(root);
+  }
+});

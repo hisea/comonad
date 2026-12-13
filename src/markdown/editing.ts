@@ -122,9 +122,23 @@ export function continueAfterNewline(
 }
 
 /**
- * `line` indented one level on `dir` (`1`: Tab, `-1`: Shift+Tab), for a list
- * item or any line inside one. Null when the line is not in a list and
- * indenting it would do nothing.
+ * Whether line `at` is a list item or inside one: an indented line under an
+ * item, with only indented and blank lines between.
+ */
+export function inList(lines: readonly string[], at: number): boolean {
+  const line = lines[at] ?? "";
+  if (listItem(line)) return true;
+  if (!/^[ \t]/.test(line)) return false;
+  for (let i = at - 1; i >= 0; i--) {
+    if (listItem(lines[i])) return true;
+    if (!/^([ \t]|$)/.test(lines[i])) return false;
+  }
+  return false;
+}
+
+/**
+ * `line`, a line of a list, indented one level on `dir` (`1`: Tab, `-1`:
+ * Shift+Tab). Null when there is nothing to indent or outdent.
  */
 export function indentListLine(line: string, dir: 1 | -1, unit: string): string | null {
   if (dir === 1) {

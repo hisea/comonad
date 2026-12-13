@@ -55,7 +55,7 @@ import { colorWindow } from "./highlightWindow";
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
-import { continueAfterNewline, indentListLine, indentUnit, linkMarkdown, looksLikeUrl, makeTask, setTaskChecked, tableAt, tableTab, toggleTask, wrapSelection } from "../markdown/editing";
+import { continueAfterNewline, inList, indentListLine, indentUnit, linkMarkdown, looksLikeUrl, makeTask, setTaskChecked, tableAt, tableTab, toggleTask, wrapSelection } from "../markdown/editing";
 import { MarkdownSplitter } from "../markdown/split";
 import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
@@ -489,7 +489,7 @@ function TextView(props: {
     for (const s of selections) {
       const from = Math.min(s.anchor.line, s.head.line);
       const to = Math.max(s.anchor.line, s.head.line);
-      for (let line = from; line <= to; line++) wanted.add(line);
+      for (let line = from; line <= to; line++) if (inList(lines, line)) wanted.add(line);
     }
     const edits: EditorEdit[] = [];
     for (const line of wanted) {
@@ -499,6 +499,17 @@ function TextView(props: {
     }
     if (edits.length > 0) ed.edit(edits);
   };
+  // Tab is Markdown's in a list or a table; in other text it is the editor's.
+  // A computed, so that the keys are bound again only when the answer changes.
+  const tabEditing = computed(() => {
+    if (!markdownEditing()) return false;
+    const { start, end } = selection();
+    const lines = props.value.split("\n");
+    for (let line = Math.min(start.line, end.line); line <= Math.max(start.line, end.line); line++) {
+      if (inList(lines, line) || tableAt(lines, line)) return true;
+    }
+    return false;
+  });
   const wrapWith = async (before: string, after: string) => {
     const ed = editor;
     if (!ed) return;
@@ -562,7 +573,8 @@ function TextView(props: {
             key: "tab",
             keyOptions: { when: "always", overFocused: true },
             scope: "editor",
-            when: markdownEditing,
+            when: tabEditing,
+            yields: true,
             run: () => void indentOnTab(false),
           },
           {
@@ -572,7 +584,8 @@ function TextView(props: {
             key: "shift+tab",
             keyOptions: { when: "always", overFocused: true },
             scope: "editor",
-            when: markdownEditing,
+            when: tabEditing,
+            yields: true,
             run: () => void indentOnTab(true),
           },
           {

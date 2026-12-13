@@ -218,6 +218,9 @@ pub struct VimReplacement {
 /// The matches `:s` replaces in lines `from`..=`to`: every one with `global`,
 /// else the first of each line.
 fn chosen<'t>(doc: &'t Doc, regex: &Regex, from: usize, to: usize, global: bool) -> Vec<regex::Captures<'t>> {
+    if crosses_lines(regex.as_str()) {
+        return chosen_across(doc, regex, from, to, global);
+    }
     let mut out = Vec::new();
     for line in from..=to.min(doc.last_line()) {
         let (start, end) = doc.line(line);
@@ -236,7 +239,57 @@ fn chosen<'t>(doc: &'t Doc, regex: &Regex, from: usize, to: usize, global: bool)
     out
 }
 
-/// The result of `:s`: lines `from`..=`to` as they are now.
+/// Whether `pattern` asks to match a newline: `\n`, or `(?s)`. Any other is
+/// matched line by line, so that `\s` and `[^x]` stay within one, as in vim.
+fn crosses_lines(pattern: &str) -> bool {
+    let mut escaped = false;
+    for c in pattern.chars() {
+        if escaped && c == 'n' {
+            return true;
+        }
+        escaped = !escaped && c == '\\';
+    }
+    pattern.contains("(?s")
+}
+
+/// `chosen` for a pattern that crosses lines: the matches that start in lines
+/// `from`..=`to`. The final newline is not there to match.
+fn chosen_across<'t>(doc: &'t Doc, regex: &Regex, from: usize, to: usize, global: bool) -> Vec<regex::Captures<'t>> {
+    let mut out = Vec::new();
+    let text = &doc.text[..doc.line(doc.last_line()).1];
+    let to = to.min(doc.last_line());
+    if from > to {
+        return out;
+    }
+    let mut at = doc.starts[from];
+    let mut ended = None;
+    while at <= text.len() {
+        let Some(captures) = regex.captures_at(text, at) else { break };
+        let Some(whole) = captures.get(0) else { break };
+        let (start, end) = (whole.start(), whole.end());
+        if doc.line_of(start) > to {
+            break;
+        }
+        let after = || text[end..].chars().next().map_or(text.len() + 1, |c| end + c.len_utf8());
+        // An empty match where the last one ended is not another.
+        if start == end && ended == Some(end) {
+            at = after();
+            continue;
+        }
+        out.push(captures);
+        ended = Some(end);
+        at = if global {
+            if start == end { after() } else { end }
+        } else if start < end && text[..end].ends_with('\n') {
+            end
+        } else {
+            doc.starts.get(doc.line_of(end) + 1).copied().unwrap_or(text.len() + 1)
+        };
+    }
+    out
+}
+
+/// The result of `:s`: lines `from`..=`to` as they were, replaced by `text`.
 #[derive(Clone, Debug, JsObject)]
 pub struct VimSubstituted {
     pub from: u32,
@@ -250,8 +303,9 @@ pub struct VimSubstituted {
 }
 
 fn substitute(doc: &Doc, regex: &Regex, replacement: &str, from: usize, to: usize, global: bool) -> VimSubstituted {
-    let to = to.min(doc.last_line());
-    let (first, end) = (doc.starts[from.min(to)], doc.line(to).1);
+    let mut to = to.min(doc.last_line());
+    let start_line = from.min(to);
+    let first = doc.starts[start_line];
     let replacement = translate(replacement);
     let mut out = String::new();
     let mut at = first;
@@ -260,6 +314,7 @@ fn substitute(doc: &Doc, regex: &Regex, replacement: &str, from: usize, to: usiz
     let mut previous = None;
     let mut last_line = from;
     let mut added = 0;
+    let mut removed = 0;
     for captures in chosen(doc, regex, from, to, global) {
         let Some(whole) = captures.get(0) else { continue };
         if whole.start() < at {
@@ -273,14 +328,19 @@ fn substitute(doc: &Doc, regex: &Regex, replacement: &str, from: usize, to: usiz
             lines += 1;
             previous = Some(line);
         }
-        added += out[before..].matches('\n').count();
-        last_line = line + added;
+        let breaks = out[before..].matches('\n').count();
+        last_line = line + added + breaks - removed;
+        added += breaks;
+        removed += whole.as_str().matches('\n').count();
         at = whole.end();
         count += 1;
     }
+    // A match may end below the range.
+    to = to.max(doc.line_of(at));
+    let end = doc.line(to).1;
     out.push_str(&doc.text[at..end.max(at)]);
     VimSubstituted {
-        from: from.min(to) as u32,
+        from: start_line as u32,
         to: to as u32,
         text: out,
         count,
@@ -557,6 +617,25 @@ mod tests {
         assert_eq!((out.count, out.lines), (2, 2));
         let out = substitute(&doc, &compile(", ", false).unwrap(), r"\r", 0, 0, true);
         assert_eq!((out.text.as_str(), out.last_line), ("a=1\nb=2", 1));
+    }
+
+    #[test]
+    fn substitute_matches_across_lines_when_the_pattern_says_so() {
+        let run = |text: &str, pattern: &str, with: &str, to: usize, global: bool| {
+            let out = substitute(&loaded(text), &compile(pattern, false).unwrap(), with, 0, to, global);
+            (out.text, out.to, out.count, out.last_line)
+        };
+        let is = |text: &str, to, count, last| (text.to_owned(), to, count, last);
+        // The final newline stays.
+        assert_eq!(run("a\nb\nc\n", r"\n", " ", 2, false), is("a b c", 2, 2, 0));
+        // A match that starts in the range may end below it.
+        assert_eq!(run("a\nb\nc\n", r"\n", " ", 0, false), is("a b", 1, 1, 0));
+        assert_eq!(run("a,\nb,\n", r",\n", r";\r", 1, false), is("a;\nb,", 1, 1, 1));
+        // Without `g`, one match a line.
+        assert_eq!(run("ab\ncd\n", r"b\n|d", "-", 1, false), is("a-c-", 1, 2, 0));
+        // Otherwise `\s` stays within its line.
+        assert_eq!(run("a \n\nb\n", r"\s+$", "", 2, false), is("a\n\nb", 2, 1, 0));
+        assert!(!crosses_lines(r"a\\n"));
     }
 
     #[test]
