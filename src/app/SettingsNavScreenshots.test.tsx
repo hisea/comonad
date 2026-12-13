@@ -55,6 +55,20 @@ for (const variant of VARIANTS) {
         // A headless run has no pixels; the real host writes the file.
       }
       expect(app.shows("id:settings-parts")).toBe(true);
+      // The theme rows, then one of their popups open.
+      await app.setViewport(900, 640);
+      await app.press("id:settings-part:appearance");
+      await app.waitFor("id:settings-theme-light");
+      await settleForScreenshot(app);
+      try {
+        await app.screenshot(`${SHOTS}/${variant.theme}-${variant.scheme}-appearance.png`);
+        await app.press("id:settings-theme-light");
+        await app.waitFor("id:settings-theme-light:list");
+        await settleForScreenshot(app);
+        await app.screenshot(`${SHOTS}/${variant.theme}-${variant.scheme}-themes.png`);
+      } catch {
+        // As above.
+      }
     } finally {
       app.dispose();
       await removeCopy(folder);
