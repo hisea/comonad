@@ -81,8 +81,8 @@ interface View {
 
 const key = (chars: string, code: number, ...mods: string[]): Step => ({ op: "key", key: chars, code, mods });
 const idle: Step = { op: "idle", quiet: 700 };
-const changesPanel: Step[] = [{ op: "click", x: 1240, y: 22 }, idle];
-const openDiff = [...changesPanel, { op: "click", x: 1180, y: 118 }, idle];
+const changesPanel: Step[] = [{ op: "click", x: 1222, y: 20 }, idle];
+const openDiff = [...changesPanel, { op: "click", x: 1180, y: 153 }, idle];
 
 const VIEWS: View[] = [
   { name: "ts", fixture: "ts", open: (f) => f.ts, reach: [], at: { x: 500, y: 450 } },
@@ -102,7 +102,7 @@ const VIEWS: View[] = [
     fixture: "diff",
     open: (f) => f.diff,
     // Two changes of view: to the diff, then from unified to side by side.
-    reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1056, y: 92 }, idle],
+    reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1043, y: 57 }, idle],
     at: { x: 500, y: 450 },
   },
   { name: "tree", fixture: "tree", open: (f) => f.tree, reach: [], at: { x: 120, y: 450 } },
