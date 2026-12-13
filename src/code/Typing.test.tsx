@@ -139,6 +139,13 @@ for (const [file, vim] of [
       await app.keyboard.press(vim ? "shift+o" : "enter");
       expect(colors(app, rows)).toEqual(before);
       await stays(400);
+
+      // Undone, the text is pushed back into the editor: still every row's own color.
+      if (vim) {
+        await app.keyboard.press("escape");
+        await app.keyboard.press("u");
+      } else await app.keyboard.press("mod+z");
+      await stays(400);
     } finally {
       app.dispose();
       await removeCopy(folder);
