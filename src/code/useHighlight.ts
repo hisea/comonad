@@ -62,7 +62,6 @@ export function followHighlight(
   };
   const drop = () => {
     epoch++;
-    clearTimeout(timer);
     untracked(painted)?.session.finish();
     painted.set(null);
   };
@@ -111,6 +110,7 @@ export function followHighlight(
       const oversized = engine !== "nsh" && highlightTooLarge(text);
       if (engine === "nsh" || oversized) {
         wanted = null;
+        clearTimeout(timer);
         tooLarge.set(oversized);
         drop();
         return;
@@ -122,6 +122,7 @@ export function followHighlight(
   });
   cleanup(() => {
     wanted = null;
+    clearTimeout(timer);
     drop();
   });
 
