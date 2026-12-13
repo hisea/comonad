@@ -177,6 +177,7 @@ export class Vim {
         this.commandLine = null;
       }
       // Each command is an edit of its own, and a step of undo.
+      this.rest();
       this.done();
       this.flush();
     }
@@ -194,6 +195,7 @@ export class Vim {
         this.operatorPending = false;
         const key = await this.next();
         await this.command(key);
+        this.rest();
       }
       if (this.mode === "insert" || this.mode === "replace") this.leaveInsert();
       else if (this.visual()) this.normal();
@@ -203,6 +205,12 @@ export class Vim {
       this.record = saved.record;
       this.typed = saved.typed;
     }
+  }
+
+  /** Between commands a normal mode cursor is on the text: not past a line, not after the last. */
+  private rest(): void {
+    if (this.mode !== "normal") return;
+    for (const c of this.cursors) c.head = c.anchor = this.clamp(c.head);
   }
 
   private async command(key: string): Promise<void> {

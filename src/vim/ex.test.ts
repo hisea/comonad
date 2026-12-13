@@ -54,7 +54,7 @@ const cases: Record<string, Case[]> = {
     [":%s/a/X/gc<CR>nya", "|a a\na a", "a X\n|X X"],
     [":%s/a/XX/gc<CR>yq", "|a a a", "XX |a a"],
     [":%s/a/X/gc<CR>l", "|a a", "|X a"],
-    [":%s/a/\\r/gc<CR>yy", "|a-a", "\n-\n|"],
+    [":%s/a/\\r/gc<CR>yy", "|a-a", "\n|-\n"],
     [":s/a/b/<CR>u", "|a", "|a"],
     [":%s/a/b/gc<CR>yyu", "|a a", "|a a"],
   ],

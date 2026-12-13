@@ -518,3 +518,16 @@ test("a final newline typed or undone in the editor is not a line of its own", a
     await done();
   }
 });
+
+test(":normal Go<Esc>Gdd on a file without a final newline deletes the last real line", async () => {
+  const { app, done } = await start({ "a.txt": "one\ntwo" });
+  try {
+    await show(app, "a.txt");
+    await keys(app, ":normal Go<lt>Esc>Gdd<CR>");
+    await app.waitUntil(() => editor(app) === "one\n");
+    await keys(app, "Gx");
+    await app.waitUntil(() => editor(app) === "ne\n");
+  } finally {
+    await done();
+  }
+});

@@ -91,7 +91,9 @@ const cases: Record<string, Case[]> = {
     ["oX<Esc>", "  a|b", "  ab\n  |X"],
     ["OX<Esc>", "  a|b", "  |X\n  ab"],
     ["oX<Esc>", "|if a {\n}", "if a {\n  |X\n}"],
-    ["o<Esc>", "  |a", "  a\n|"],
+    // A file without a final newline gains one here: its empty line is not a line.
+    ["o<Esc>", "  |a", "|  a\n"],
+    ["o<Esc>", "  |a\n", "  a\n|\n"],
     ["3iab<Esc>", "|", "ababa|b"],
     ["3a-<Esc>", "|x", "x--|-"],
     ["2oX<Esc>", "|a", "a\nX\n|X"],

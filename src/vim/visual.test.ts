@@ -120,7 +120,7 @@ const cases: Record<string, Case[]> = {
     ["yiwwviwpwP", "|a b c", "a a |bc"],
     ["vf,d", "|ab,cd", "|cd"],
     ["vt,d", "|ab,cd", "|,cd"],
-    ["vGd", "a\n|b\nc", "a\n|"],
+    ["vGd", "a\n|b\nc", "|a\n"],
     ["vggd", "a\n|b\nc", "|\nc"],
   ],
   "visual lines": [

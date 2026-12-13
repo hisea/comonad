@@ -46,27 +46,19 @@ export class Buffer {
   private tail = 0;
   private before = 0;
   private beforeLast = 0;
-  /** The file ends with a newline: the empty line after it is not one of the text's. */
-  private finalNewline: boolean;
   /** Told about every splice, so marks follow their lines. */
   onSplice: ((line: number, removed: number, added: number) => void) | null = null;
 
   constructor(text: string) {
     this.lines = text.split("\n");
-    this.finalNewline = text.endsWith("\n");
   }
 
   text(): string {
     return this.lines.join("\n");
   }
 
-  /**
-   * Takes `text` as the new content, as read from the editor. Whether it ends
-   * with a newline is read again; only vim's own edits leave that as it was
-   * (`o` below a last line without one adds a line, not a final newline).
-   */
+  /** Takes `text` as the new content, as read from the editor. */
   reset(text: string): void {
-    this.finalNewline = text.endsWith("\n");
     this.lines = text.split("\n");
     this.version++;
     this.from = -1;
@@ -80,10 +72,13 @@ export class Buffer {
     return this.lines[i] ?? "";
   }
 
-  /** The last line that holds text: a final newline's empty line is not one, as in vim. */
+  /**
+   * The last line that holds text: a final newline's empty line is not one, as
+   * in vim. Read from the lines each time, so no change can leave it behind.
+   */
   get lastLine(): number {
     const n = this.lines.length;
-    return this.finalNewline && n > 1 && this.lines[n - 1] === "" ? n - 2 : n - 1;
+    return n > 1 && this.lines[n - 1] === "" ? n - 2 : n - 1;
   }
 
   /** Replaces `removed` lines at `at` with `added`. */
