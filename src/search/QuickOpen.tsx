@@ -548,7 +548,8 @@ export function QuickOpen(props: {
   );
 
   const type = (value: string) => {
-    const next = commandMode() ? `>${value}` : value;
+    // The field leaves out the `>` of command mode; one typed there again is the same one.
+    const next = commandMode() ? `>${value.replace(/^>/, "")}` : value;
     // A leading `@` asks for the open file's symbols, as in VS Code.
     if (next === "@" && !lineMode() && commands.run("go.symbolInFile", props.windowId)) return;
     query.set(next);

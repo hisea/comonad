@@ -227,7 +227,10 @@ export function FindToggle(props: { testID: string; label: string; text: string;
       onPress={props.onPress}
       class={`h-[22px] min-w-6 flex-none items-center justify-center rounded px-1 hover:bg-accent ${props.on ? "bg-accent" : ""}`}
     >
-      <Text class={`text-[11px] leading-[14px] ${props.on ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+      <Text
+        class={`font-mono text-[11px] leading-[14px] ${props.on ? "font-semibold text-foreground" : "text-muted-foreground"}`}
+        style={codeInputStyle()}
+      >
         {props.text}
       </Text>
     </Button>

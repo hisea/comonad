@@ -175,7 +175,7 @@ test("Panels: search, annotations, links", async () => {
     await app.press("id:search-toggle-word");
     await app.type("id:search-files-input", "rankPaths");
     await app.waitFor("id:search-file:src/App.tsx");
-    await app.wait(400);
+    await app.waitUntil(() => app.texts().some((text) => /^\d+ in \d+ files?$/.test(text)));
     await shot("Panels-search");
     await app.press("id:toggle-backlinks");
     await shot("Panels-links");
