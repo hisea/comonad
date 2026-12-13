@@ -183,7 +183,7 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
   return (
     <View testID={`settings-row:${props.row.key}`} class="w-full gap-2">
       <View testID="keybindings-header" class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
-        <View class="min-w-52 flex-1 gap-0.5">
+        <View class="min-w-40 flex-1 gap-0.5">
           <View class="flex-row items-center gap-2">
             <Text testID={`settings-name:${props.row.key}`} class="text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">
               {props.row.title}
@@ -203,7 +203,7 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
           <Input
             testID="keybindings-search"
             accessibilityLabel="Search shortcuts"
-            class="h-7 w-56 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
+            class="h-7 w-48 rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
             value={query()}
             placeholder="Search by name, id or key"
             autoCapitalize="none"
@@ -371,7 +371,7 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
                         </If>
                       </View>
                       {/* Where every setting's reset is: the row's end. Its room is kept, so the keys stay in one column. */}
-                      <View class="w-14 flex-none items-end">
+                      <View class="w-12 flex-none items-end">
                         <If when={row().modified}>
                           <Button
                             testID={`keybinding-reset:${command().id}`}
