@@ -4,6 +4,7 @@ import {
   continueList,
   formatTable,
   indentListLine,
+  inList,
   linkMarkdown,
   listItem,
   looksLikeUrl,
@@ -175,4 +176,9 @@ test("a keystroke in a 26,000-line note splits only around it, under 20 ms", () 
   // The preview's own split work: the rest of a keystroke's budget is the
   // editor and the list (the timing test in Split.test.tsx holds 150 ms).
   expectWithinBudget("incremental split per keystroke (median)", median(times), 20);
+});
+
+test("a list's lines are its items and what is indented under them", () => {
+  const lines = ["- item", "  more", "", "  and more", "prose", "  indented prose", "1. one", "| a |"];
+  expect(lines.map((_, i) => inList(lines, i))).toEqual([true, true, false, true, false, false, true, false]);
 });
