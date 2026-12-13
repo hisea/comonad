@@ -30,6 +30,7 @@ export type IconName =
   | "plug"
   | "refresh-cw"
   | "replace"
+  | "text-align-start"
   | "replace-all"
   | "save"
   | "search"

@@ -278,6 +278,44 @@ test("rendered Markdown: a match in a Mermaid diagram's source reveals its card"
   await app.waitFor("id:diagram:39-found", { state: "gone" });
 });
 
+test("the find card floats at the top right and the matched line is scrolled clear of it", async () => {
+  const dir = await copyFixture("find-card");
+  try {
+    const lines = Array.from({ length: 120 }, (_, i) => `filler ${i}`);
+    lines[0] = "needle first";
+    lines[80] = "needle far";
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await find(app, "needle");
+    await countIs(app, "1 of 2");
+
+    const code = app.layout("id:code-editor")!;
+    const card = app.layout("id:find-bar")!;
+    // Floating: at the right, not across the view.
+    expect(card.width).toBeLessThan(code.width - 100);
+    expect(code.x + code.width - (card.x + card.width)).toBeLessThan(20);
+    // The match on the first line comes out from under it.
+    const below = () => app.layout("id:find-bar")!.y + app.layout("id:find-bar")!.height;
+    await app.waitUntil(() => app.layout("text:needle first")!.y >= below());
+    expect(app.texts()).not.toContain("Suggest deletion");
+    await app.keyboard.press("mod+g");
+    await countIs(app, "2 of 2");
+    await app.waitUntil(() => app.layout("text:needle far")!.y >= below());
+    await app.keyboard.press("mod+g");
+    await countIs(app, "1 of 2");
+    await app.waitUntil(() => app.layout("text:needle first")!.y >= below());
+
+    // Closed, the room made above the first line goes again.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.waitUntil(() => app.layout("text:needle first")!.y - code.y < 30);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
 test("a 5,000-line file stays responsive while a query is typed, and opens as fast as before", async () => {
   const dir = await copyFixture("find-big");
   try {

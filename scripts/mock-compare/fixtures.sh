@@ -180,7 +180,7 @@ A monad builds a value inside a context; a comonad starts from a value already *
 `extract` reads the focus. `extend` runs a reader at every position at once, which is how a blur, a cellular automaton or a [[Zippers|zipper]] walk works.
 
 > [!note]
-> See [[Store and Env]] for the two comonads you will meet first.
+> See [[Store and Env]] for the two comonads you will meet first, and how extend differs in each.
 
 ## Store, Env and Traced
 

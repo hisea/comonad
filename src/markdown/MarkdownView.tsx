@@ -691,7 +691,9 @@ export function MarkdownView(props: {
           // Only when needed: scrolling to item 0 would hide the header's room above it.
           initialScrollIndex={startIndex > 0 ? startIndex : undefined}
           class="flex-1"
-          header={<View class="h-10" />}
+          // Room for the find card while it floats over this view: a match in
+          // the first lines must not be under it.
+          header={<View class="h-10" style={props.activeFind !== false && (props.find?.clearance() ?? 0) > 40 ? { height: props.find!.clearance() } : undefined} />}
           footer={<View class="h-16" />}
           scrollEventThrottle={100}
           onScroll={measure}

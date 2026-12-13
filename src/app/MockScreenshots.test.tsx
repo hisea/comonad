@@ -196,9 +196,16 @@ test("Edit: the split with find and replace and link completion", async () => {
     await openFile(app, "Reading/Comonads for readers.md");
     await app.waitFor("id:markdown-view");
     await app.press("id:view-split");
+    // The mock shows this screen without the tree.
+    await app.press("id:toggle-tree");
     await app.press("id:toggle-edit");
     await app.keyboard.press("mod+alt+f");
     await app.type("id:find-input", "extend");
+    await app.press("id:find-word");
+    await app.type("id:replace-input", "extend");
+    await app.keyboard.press("mod+g");
+    await app.waitFor("text:2 of 3");
+    await app.keyboard.press("mod+f");
     await shot("Edit");
   });
 }, 180_000);
