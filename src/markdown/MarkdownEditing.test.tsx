@@ -135,8 +135,8 @@ test("Tab in prose is the editor's own, not a list indent", async () => {
     await openSource(app);
     await typeChars(app, ["\n", "w", "o", "r", "d"]);
     await app.keyboard.press("tab");
-    await app.wait(200);
-    // At the caret, if anywhere: the line is not indented.
+    await app.waitUntil(() => !editor(app).endsWith("word"));
+    // At the caret: the line is not indented.
     expect(editor(app).split("\n").slice(-1)[0].startsWith("word")).toBe(true);
   } finally {
     app.dispose();

@@ -67,10 +67,9 @@ test("search, substitute and sort of a large file run in Rust", async () => {
   const measure = async (label: string, keys: string, budget: number) => {
     let vim!: Vim;
     const { ms } = await bestOf(() => vim.keys(parseKeys(keys)), {
-      runs: 1,
-      warmup: 0,
       within: budget,
       reset: async () => {
+        await tick();
         vim = open();
         for (const earlier of before) await vim.keys(parseKeys(earlier));
       },
