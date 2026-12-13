@@ -17,14 +17,14 @@ function native(picked: string | null, args: string[] = []) {
 }
 
 test("shows the empty state with no folder open", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
   await app.waitFor("text:No folder open");
   await app.waitFor("id:open-folder");
   expect(app.texts()).toContain("Open Folder");
 });
 
 test("opens the folder chosen in the dialog and shows its name", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(FIXTURE) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(FIXTURE) });
   await app.press("Open Folder");
   await app.waitFor("id:folder-path");
   expect(app.texts()).toContain(path.basename(FIXTURE));
@@ -32,7 +32,7 @@ test("opens the folder chosen in the dialog and shows its name", async () => {
 });
 
 test("stays empty when the dialog is cancelled", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
   await app.press("Open Folder");
   await app.wait(200);
   expect(app.texts()).toContain("No folder open");
@@ -40,7 +40,7 @@ test("stays empty when the dialog is cancelled", async () => {
 });
 
 test("opens the folder given on the command line", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null, [FIXTURE]) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null, [FIXTURE]) });
   await app.waitFor("id:folder-path");
   expect(app.texts()).toContain(path.basename(FIXTURE));
 });
@@ -48,6 +48,7 @@ test("opens the folder given on the command line", async () => {
 test("opens a file given on the command line in its folder", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",
+    width: 1000,
     modules: native(null, [`${FIXTURE}/README.md`]),
   });
   await app.waitFor("id:folder-path");
@@ -148,7 +149,7 @@ function openLink(target: string): string {
 }
 
 test("a file link opens its folder and shows the file at its line", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
   await app.waitFor("text:No folder open");
   await app.openWithUrl(openLink(`${FIXTURE}/src/main.rs:2:3`));
   await app.waitFor("id:code-editor");
@@ -159,7 +160,7 @@ test("a file link opens its folder and shows the file at its line", async () => 
 });
 
 test("a Markdown link with line 1 opens the source, not the rendered view", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
   await app.waitFor("text:No folder open");
   await app.openWithUrl(openLink(`${FIXTURE}/README.md:1:1`));
   await app.waitFor("id:code-editor");
@@ -167,7 +168,7 @@ test("a Markdown link with line 1 opens the source, not the rendered view", asyn
 });
 
 test("a link to a missing path shows a quiet notice", async () => {
-  const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
   await app.waitFor("text:No folder open");
   await app.openWithUrl(openLink("/definitely/not/here.md"));
   await app.waitFor("id:open-notice");
@@ -179,7 +180,7 @@ test("links to two folders open one window per folder", async () => {
   const first = await copyFixture("open-first");
   const second = await copyFixture("open-second");
   try {
-    const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+    const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
     await app.waitFor("text:No folder open");
     await app.openWithUrl(openLink(`${first}/docs/notes.txt`));
     await app.waitFor("id:code-editor");
@@ -196,7 +197,7 @@ test("links to two folders open one window per folder", async () => {
 test("links to files in the folder open no second window", async () => {
   const dir = await copyFixture("open-reuse");
   try {
-    const app = await open("./App.tsx", { platform: "macos", modules: native(null) });
+    const app = await open("./App.tsx", { platform: "macos", width: 1000, modules: native(null) });
     await app.waitFor("text:No folder open");
     await app.openWithUrl(openLink(`${dir}/README.md`));
     await app.waitFor("text:A fixture folder for the tests.");

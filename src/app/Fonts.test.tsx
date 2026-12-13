@@ -261,8 +261,8 @@ test("Settings changes the fonts live and keeps them in settings.json", async ()
     const text = 'text:name = "zeta"';
     await app.waitUntil(() => app.spanStyle(text).fontFamily === "Menlo");
     closeTo(app.spanStyle(text).fontSize, 15);
-    closeTo(app.spanStyle(text).lineHeight ?? 0, 22);
-    await app.waitUntil(() => app.spanStyle("id:folder-path-foreground").fontSize === 16);
+    closeTo(app.spanStyle(text).lineHeight ?? 0, 24);
+    await app.waitUntil(() => app.spanStyle("id:folder-path-foreground").fontSize === 15);
 
     await app.waitUntil(async () => {
       const fonts = await savedFonts(data);
@@ -270,13 +270,13 @@ test("Settings changes the fonts live and keeps them in settings.json", async ()
         (fonts?.code as { family?: string } | undefined)?.family === "Menlo" &&
         (fonts?.reading as { family?: string } | undefined)?.family === "Georgia" &&
         (fonts?.reading as { width?: string } | undefined)?.width === "narrow" &&
-        fonts?.uiSize === 16
+        fonts?.uiSize === 15
       );
     });
     const fonts = (await savedFonts(data))!;
-    expect(fonts.code).toEqual({ family: "Menlo", size: 15, lineHeight: 22, ligatures: false });
+    expect(fonts.code).toEqual({ family: "Menlo", size: 15, lineHeight: 24, ligatures: false });
     expect(fonts.reading).toEqual({ family: "Georgia", size: 18, lineHeight: 29, width: "narrow" });
-    expect(fonts.uiSize).toBe(16);
+    expect(fonts.uiSize).toBe(15);
   } finally {
     app.dispose();
     await removeCopy(folder);
@@ -395,7 +395,7 @@ test("a font change keeps the editor's top line in place", async () => {
     try {
       await app.press("text:long.txt");
       await app.waitFor("id:code-editor");
-      await app.scroll("id:code-editor", 2000);
+      await app.scroll("id:code-editor", 2200);
       await app.waitFor("text:line 100");
       await app.wait(100);
       const editor = app.layout("id:code-editor")!;

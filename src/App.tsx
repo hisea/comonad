@@ -2027,7 +2027,7 @@ function FolderView(props: {
               class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
               style={{ flexShrink: 1, minWidth: 72, textOverflow: "ellipsis-middle" }}
             >
-              {location().name}
+              <Text testID="location-branch-foreground" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">{location().name}</Text>
             </Text>
             <If when={location().detail !== ""}>
               <Text
@@ -2058,7 +2058,7 @@ function FolderView(props: {
               onPress={() => stepHistory(1)}
             />
           </View>
-          <View class="min-w-0 flex-1 flex-row items-center justify-center overflow-hidden">
+          <View class="min-w-0 flex-1 flex-row items-center justify-center overflow-hidden" style={{ flexBasis: 0, minWidth: 0 }}>
             <Button
               testID="go-to-file"
               accessibilityLabel="Go to file"
@@ -2142,6 +2142,13 @@ function FolderView(props: {
         <If when={!layout.focusMode() && layout.treeOpen()}>
           <View testID="tree-pane" class="relative z-10 flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
+              <Text
+                testID="tree-title"
+                style={{ textOverflow: "ellipsis-middle" }}
+                class="line-clamp-1 px-4 pt-3 pb-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground"
+              >
+                {path.basename(branchRoot())}
+              </Text>
               <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
                 {() => (
                   <FileTree
