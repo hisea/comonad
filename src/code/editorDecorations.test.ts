@@ -162,3 +162,24 @@ test("what a key costs in 26,000 lines, the comparison with it, is under 5 ms", 
   }
   expectWithinBudget("colors and their comparison after a key in 26,000 lines (median)", median(times.slice(2)), 5);
 });
+
+test("a cursor moved over 2,000 colors in 26,000 lines is under 5 ms", () => {
+  const lines = Array.from({ length: 26_000 }, (_, i) => `const v${i} = "s${i}"; // note`);
+  // Eight runs a line of the window: more than code has.
+  const runs: HighlightRun[] = [];
+  for (let line = 13_000; line < 13_250; line++) {
+    for (let i = 0; i < 8; i++) runs.push(run(line, i * 3, i * 3 + 2, i % 4));
+  }
+  const colors = highlightDecorations(runs, STYLES, true);
+  const places = new EditorPlaces();
+  places.update([...colors, mark(13_100, 0, 1, "gray")], lines, lines);
+  const times: number[] = [];
+  for (let i = 1; i < 13; i++) {
+    const next = [...colors, mark(13_100, i, i + 1, "gray")];
+    const elapsed = stopwatch();
+    const give = places.update(next, lines, lines);
+    times.push(elapsed());
+    expect(give).not.toBeNull();
+  }
+  expectWithinBudget("a moved cursor's list among 2,000 colors (median)", median(times.slice(2)), 5);
+});

@@ -105,17 +105,15 @@ function move(at: Position, { start, oldEnd, newEnd }: Change, bias: Bias): Posi
 /** Text colors only: nothing shows of one that covers no text. */
 const textOnly = (d: EditorDecoration) => !d.gutter && !d.lineClass && !d.overviewRuler && !d.class;
 
-const looks = new WeakMap<object, string>();
+const looks = new WeakMap<EditorDecoration, string>();
 
 /** All of a decoration but where it is. */
 function lookOf(decoration: EditorDecoration): string {
-  // The token colors, the most of them, share a style object for each look.
-  const { range: _, ...rest } = decoration;
-  const shared = Object.keys(rest).length === 1 && rest.style ? rest.style : decoration;
-  let look = looks.get(shared);
+  let look = looks.get(decoration);
   if (look === undefined) {
+    const { range: _, ...rest } = decoration;
     look = JSON.stringify(rest);
-    looks.set(shared, look);
+    looks.set(decoration, look);
   }
   return look;
 }
@@ -195,41 +193,54 @@ export class EditorPlaces {
       return null;
     }
 
-    const key = (look: string, { start, end }: Range) => `${start.line}:${start.column}:${end.line}:${end.column}:${look}`;
-    const held = new Map<string, number[]>();
-    this.ranges.forEach((range, at) => {
-      if (!range) return;
-      const id = key(this.looks[at], range);
-      const places = held.get(id);
-      if (places) places.push(at);
-      else held.set(id, [at]);
-    });
-    const taken = new Set<number>();
-    // Classes over the same text apply in list order, so all but the colors
-    // keep theirs: each takes a place after the one before it.
-    let floor = -1;
-    const order = next.map((decoration) => {
-      const places = held.get(key(lookOf(decoration), decoration.range));
-      let at = places?.[places.length - 1];
-      if (at !== undefined && !textOnly(decoration)) {
-        if (at < floor) at = undefined;
-        else floor = at;
+    // Most stay as they were: the same object, or one equal to what was at
+    // its turn in the list before.
+    const was = new Map<EditorDecoration, number>();
+    for (const at of this.order) was.set(this.list[at], at);
+    const taken = new Uint8Array(this.looks.length);
+    let matched = 0;
+    const left: number[] = [];
+    const order = next.map((decoration, i) => {
+      const at = was.get(decoration) ?? this.order[i];
+      if (at !== undefined && !taken[at] && holds(decoration, at)) {
+        taken[at] = 1;
+        matched++;
+        return at;
       }
-      if (at === undefined) return -1;
-      places!.pop();
-      taken.add(at);
-      return at;
+      left.push(i);
+      return -1;
     });
-    let changed = unknown || taken.size !== filled;
+    // The rest may be anywhere among the places not taken.
+    if (left.length > 0 && matched < filled) {
+      const key = (look: string, { start, end }: Range) => `${start.line}:${start.column}:${end.line}:${end.column}:${look}`;
+      const held = new Map<string, number[]>();
+      this.ranges.forEach((range, at) => {
+        if (!range || taken[at]) return;
+        const id = key(this.looks[at], range);
+        const places = held.get(id);
+        if (places) places.push(at);
+        else held.set(id, [at]);
+      });
+      for (const i of left) {
+        const at = held.get(key(lookOf(next[i]), next[i].range))?.pop();
+        if (at === undefined) continue;
+        order[i] = at;
+        taken[at] = 1;
+        matched++;
+      }
+    }
+    let changed = unknown || matched !== filled;
     // The rest take a place of their own look: an empty one, or a new one.
     const free = new Map<string, number[]>();
     for (let at = this.looks.length - 1; at >= 0; at--) {
-      if (taken.has(at)) continue;
+      if (taken[at]) continue;
       const places = free.get(this.looks[at]);
       if (places) places.push(at);
       else free.set(this.looks[at], [at]);
     }
-    floor = -1;
+    // Classes over the same text apply in list order, so all but the colors
+    // keep theirs: each takes a place after the one before it.
+    let floor = -1;
     for (let i = 0; i < next.length; i++) {
       const ordered = !textOnly(next[i]);
       if (order[i] >= 0 && !(ordered && order[i] < floor)) {

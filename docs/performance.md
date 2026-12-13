@@ -32,6 +32,7 @@ regression.
 | Path | Scale | Before (TSX) | After (Rust) | Budget |
 |---|---|---|---|---|
 | Token colors after a key | 26,000 lines, a 240-line window | cleared, then a new parse | 2.1 (TSX, the last parse's runs moved with the edit) | under 5 |
+| Decoration list after a vim cursor motion | 26,000 lines, 2,000 token colors | the whole list, as made | 3.4 (TSX, matched to the places of the last) | under 5 |
 | Quick Open ranking | 100,000 paths, one query | 85.3 (full `rankPaths`); chunked search 85.8 total, 4.4 for the slowest chunk | 9.2 for the slowest of five queries (9.2/5.7/0.6/1.2/1.3) | under 30 per keystroke |
 | Changed lines on reload | 26,000 lines | 16.3 | 8.8 | under 100 |
 | Annotation re-anchoring | 100 annotations in 26,000 lines | 313.3 | 43.1 | under 100 |
