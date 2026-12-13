@@ -37,7 +37,7 @@ Much of the time we no longer write code; we read what an agent wrote. Tradition
 - **Follow along**: files reload as they change on disk, so you can watch an agent work.
 - **Annotate without editing**: comment on a range, or suggest an addition or deletion, the way you would in a shared document. Annotations live outside the files, one set per repository and branch (per commit on a detached HEAD), so they never conflict with the agent's edits and worktrees and branches never mix.
 - **Send feedback to the agent**: copy all pending annotations as structured text, or let the agent fetch them over MCP.
-- **Edit**: the editor's full command set with VS Code's keys — multiple carets, line moves, comments, folding, sort and transform, selection and subword moves — plus Go to Line (`ctrl+G`), auto-indent, auto-closing brackets, and keybindings the user can change in `keybindings.json`. Find and replace in the open file (`cmd+F`, replace with `cmd+alt+F` / `ctrl+H`): match case, whole word, Rust regex with `$1` and `${name}` groups, preserve case and find in selection; replace all is one undo step. Manual save only, with clear and timely status when the file on disk differs from what you see.
+- **Edit**: the editor's full command set with VS Code's keys — multiple carets, line moves, comments, folding, sort and transform, selection and subword moves — plus Go to Line (`ctrl+G`), auto-indent, auto-closing brackets, and keybindings the user can change in `keybindings.json`. Find and replace in the open file (`cmd+F`, replace with `cmd+alt+F` / `ctrl+H`): match case, whole word, Rust regex with `$1` and `${name}` groups, preserve case and find in selection; replace all is one undo step. Manual save only, with clear and timely status when the file on disk differs from what you see. Or choose the [Vim keymap](#vim-mode).
 - **Work with files in the tree**: New File and New Folder (a nested name such as `a/b/c.ts` creates the folders), Rename, Duplicate, Delete to the system trash, Move by dragging onto a folder, Copy Path, Copy Relative Path and Reveal in Finder/Explorer, from the context menu and VS Code's explorer keys. A new file opens in edit mode; a renamed or moved file keeps its place, unsaved edits and history, and its annotations move with it. `mod+z` in the tree undoes the last operation, including a delete where the platform's trash can put it back.
 
 ## Principles
@@ -55,7 +55,7 @@ The decisions behind these principles are recorded in [docs/decisions.md](docs/d
 Sources live under `src/`, by feature: `src/App.tsx` is the entry, `src/app/` holds folder
 opening, settings, commands, the palette, zoom and navigation, `src/files/` the file tree, file
 reading, disk sync and editing, `src/code/` the code view and find, `src/editor/` the editor's
-commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part,
+commands and keymap, `src/keybindings/` keybindings.json and the Keyboard Shortcuts part, `src/vim/` Vim mode (with its search, substitute and sort in `ext/comonad-native/src/vim.rs`),
 `src/structure/` the outline, symbol palettes, navigation and sticky header, `src/markdown/` rendered Markdown and diagrams, `src/notes/` the Backlinks panel, `src/diff/`
 changes and diffs, `src/annotations/` the annotation model, store, export and MCP connect UI, and
 `src/search/` Quick Open, the fuzzy matcher and search. The file icon set's table is
@@ -163,7 +163,7 @@ Close puts the folder, its tree and its open file back as they were.
 Settings live in one `settings.json` in the app's data directory: `themeLight` and `themeDark`,
 `appearance`, `fileIcons` (`comonad`, `material` or `none`), `highlighter`, `fonts` (the code,
 reading and interface fonts), `autoIndent`, `autoClose`, `keymap` (the base keymap, `vscode` or
-`vim`) and `confirmDelete` (whether deleting a file in the tree asks first). An older file's
+`vim`), `vimClipboard` (Vim's unnamed register is the system clipboard) and `confirmDelete` (whether deleting a file in the tree asks first). An older file's
 `theme` still loads as both preferences until the next change writes them. Each change is
 written at once. An unreadable or invalid file falls back to the defaults with a quiet notice
 and is left untouched until the user changes a setting; editing the file by hand reloads the
@@ -224,15 +224,15 @@ and folder replace is not offered.
 
 `keybindings.json` sits beside `settings.json` in the app's data directory. It is VS Code's format:
 an array of `{ "key", "command", "when"? }`; the last entry for a command wins, and an entry whose
-command is `-command` removes a default key. Each entry's `when` is kept, for context expressions a
-later version may evaluate. The file reloads when edited, and invalid JSON falls back to the
+command is `-command` removes a default key. A `when` naming `vim.mode` makes the entry a
+[Vim mapping](#vim-mode); any other `when` is kept, for context expressions a later version may
+evaluate. The file reloads when edited, and invalid JSON falls back to the
 default keys with a quiet notice until the next change. Settings' Keyboard Shortcuts part lists
 every command with its key, searches titles, ids and keys, records a new key by pressing it, shows
 conflicts, resets a row to its default, filters the changed rows, and opens the file.
 
-`keymap` is `vscode` (the default) or `vim`. Vim mode is a later task: until it lands, choosing Vim
-keeps the code view on VS Code's keys and says so in Settings. App commands keep their keys in
-either mode.
+`keymap` is `vscode` (the default) or `vim`: see [Vim mode](#vim-mode). App commands keep their keys
+in either mode.
 
 Fonts are chosen in Settings' Fonts part and from the palette ("Code font size", "Reading font",
 "Interface font size", ...). Each font row opens a searchable list of the system's families,
@@ -274,6 +274,61 @@ nsh supplies the widget theming: `setTheme` takes shadcn/ui design tokens for bo
 and `setColorScheme` selects the appearance, so the tree, panels, palette, Markdown and nsh's
 own components follow without per-component restyling. `src/app/theme.ts` holds the built-in
 token sets and the giallo syntax theme each names.
+
+## Vim mode
+
+Set the base keymap to Vim in Settings' Code part. The code view, a Markdown file's source, diffs,
+the compare view and branch browsing then take Vim's keys while they have the focus, with the mode,
+the pending keys and the command line in a status line under the text. A read-only view takes
+motions, search and yank; an editing key says that the view is read-only. Turn editing on as usual
+to change the text, and save with `:w` or `cmd+S`: nothing else writes the disk.
+
+- **Modes**: normal, insert, replace, visual (by character, line and block, the block with a caret on
+  each row), operator-pending and command line.
+- **Motions**: `h j k l`, `w b e ge W B E gE`, `0 ^ $ g_`, `gg G {count}G`, `f F t T ; ,`, `%`,
+  `{ } ( )`, `H M L`, `* #`, `/ ? n N` (with Rust regex, taking over the find bar's query when it is
+  open), `gd`, marks `m{a-z}` with `'` and `` ` ``, and `ctrl+o` / `ctrl+i`, which are the app's
+  back and forward.
+- **Operators**: `d c y > < = gu gU g~ gq gc` with every motion and text object, counts and doubled
+  forms; `x X s S r J p P`, `.`, `u`, `ctrl+r`, `ctrl+a`, `ctrl+x`. `gq` wraps at 79 columns.
+- **Text objects**: words, sentences, paragraphs, quotes, brackets and tags, and from tree-sitter
+  `if`/`af` (function), `ic`/`ac` (class) and `ia`/`aa` (argument).
+- **Registers**: unnamed, `a`-`z` (`A`-`Z` append), `0`-`9`, `-`, `"+` and `"*` (the system
+  clipboard) and `"_`. The unnamed register is the clipboard too, unless "Vim uses the system
+  clipboard" is off.
+- **Command line**: `:w`, `:q`, `:q!`, `:wq`, `:x`, `:e file`, `:e!`, `:{line}`, `:s` and `:%s`
+  with the flags `g c i I n`, `:noh`, `:set` (`number`, `relativenumber`, `ignorecase`,
+  `smartcase`, `wrap`; for this run of the app), `:sort[!] [i n u]`, `:g/pattern/cmd` and `:v` with
+  `d` or `normal`, `:normal`, `:d`, `:y`, `:j`, `:>` and `:<`, with line ranges. `:q` refuses to
+  drop unsaved edits.
+- **Also**: surround (`ys cs ds`, visual `S`), commentary (`gc`, `gcc`), more cursors as in Zed
+  (`gl` adds the next match of the word, `gL` the previous), block `I` and `A`, and `zz zt zb zo zc
+  za zR zM`.
+- **Insert mode** is the editor's own typing, with its auto-indent, auto-closing and completion.
+  `Escape`, `ctrl+[` or `ctrl+c` leave it, and `ctrl+w`, `ctrl+u`, `ctrl+r` and `ctrl+o` are
+  Vim's; app shortcuts keep working. In normal mode, `Escape` with nothing to cancel closes the
+  find bar. Where `mod` is Control, `ctrl+c`, `ctrl+w` and `ctrl+o` stay
+  copy, close and open while typing; in normal mode Vim's control keys take the place of the app's.
+
+Macros (`q`, `@`) and every replace across files are left out: `:s` changes the current file only.
+
+Remap keys in `keybindings.json` with a `when` that names `vim.mode` (`normal`, `insert`, `visual`,
+`replace`; `==`, `!=`, `||`, `&&`). The key may be a chord, and the command is `vim.escape`,
+`vim.remap` with the keys to type in `args.keys`, or any command's id:
+
+```json
+[
+  { "key": "j k", "command": "vim.escape", "when": "vim.mode == insert" },
+  { "key": "shift+h", "command": "vim.remap", "args": { "keys": "^" }, "when": "vim.mode == normal" },
+  { "key": "space w", "command": "file.save", "when": "vim.mode == normal" }
+]
+```
+
+With relative numbers, a wrapped line shows one number. The keys of a focused editor are bindings,
+so a key that nsh's `keymap` cannot name (a character outside the US layout) is not a Vim key.
+
+Vim's own work for a normal-mode keystroke is under 2 ms on a 26,000-line file; search, substitute, `:sort` and
+`:g` over such a file run in Rust (`src/vim/timing.test.ts`).
 
 ## Third-party licenses
 

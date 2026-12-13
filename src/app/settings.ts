@@ -48,14 +48,16 @@ export interface AppSettings {
   stickyHeader: boolean;
   /** Brackets and quotes close as they are typed. */
   autoClose: boolean;
-  /** The base keymap: VS Code's (the default), or Vim once that mode lands. */
+  /** The base keymap: VS Code's (the default) or Vim. */
   keymap: BaseKeymap;
+  /** Vim's unnamed register is the system clipboard. */
+  vimClipboard: boolean;
 }
 
 /** The code highlighter: giallo (the default) or nsh's built-in palette. */
 export type Highlighter = "giallo" | "nsh";
 
-/** The base keymap setting; the vim task owns the code view's keys when it lands. */
+/** The base keymap setting: whose keys the code view follows. */
 export type BaseKeymap = "vscode" | "vim";
 
 /** The defaults, also when no settings file exists or it cannot be read. */
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   stickyHeader: true,
   autoClose: true,
   keymap: "vscode",
+  vimClipboard: true,
 };
 
 /** The leaf keys a settings object holds, as `fonts.code.size`; arrays stay leaves. */
@@ -152,6 +155,11 @@ export function baseKeymap(): BaseKeymap {
   return current().keymap;
 }
 
+/** Whether vim's yanks and deletes go to the system clipboard (reactive). */
+export function vimClipboard(): boolean {
+  return current().vimClipboard;
+}
+
 /** The font settings in use (reactive). */
 export function fontSettings(): FontSettings {
   return current().fonts;
@@ -231,8 +239,9 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
   const map = value.keymap === undefined ? DEFAULT_SETTINGS.keymap : readBaseKeymap(value.keymap);
   const indent = value.autoIndent === undefined ? DEFAULT_SETTINGS.autoIndent : readBoolean(value.autoIndent);
   const close = value.autoClose === undefined ? DEFAULT_SETTINGS.autoClose : readBoolean(value.autoClose);
+  const clipboard = value.vimClipboard === undefined ? DEFAULT_SETTINGS.vimClipboard : readBoolean(value.vimClipboard);
   const sticky = value.stickyHeader === undefined ? DEFAULT_SETTINGS.stickyHeader : readBoolean(value.stickyHeader);
-  if (light === null || dark === null || mode === null || icons === null || code === null || confirm === null || map === null || indent === null || close === null || sticky === null) {
+  if (light === null || dark === null || mode === null || icons === null || code === null || confirm === null || map === null || indent === null || close === null || sticky === null || clipboard === null) {
     return null;
   }
   return {
@@ -248,6 +257,7 @@ function parseSettings(text: string): { settings: AppSettings; raw: Record<strin
       autoClose: close,
       stickyHeader: sticky,
       keymap: map,
+      vimClipboard: clipboard,
     },
     raw: value,
   };
@@ -359,6 +369,7 @@ function fileContent(next: AppSettings): string {
       confirmDelete: next.confirmDelete,
       autoIndent: next.autoIndent,
       autoClose: next.autoClose,
+      vimClipboard: next.vimClipboard,
       stickyHeader: next.stickyHeader,
       keymap: next.keymap,
     },
@@ -397,6 +408,7 @@ function change(patch: Partial<AppSettings>, persist: boolean, force = false): v
     next.confirmDelete === current().confirmDelete &&
     next.autoIndent === current().autoIndent &&
     next.autoClose === current().autoClose &&
+    next.vimClipboard === current().vimClipboard &&
     next.stickyHeader === current().stickyHeader &&
     next.keymap === current().keymap &&
     sameFonts(next.fonts, current().fonts)
@@ -445,6 +457,11 @@ export function setAutoIndent(on: boolean): void {
 /** Turns auto-closing brackets and quotes on or off. */
 export function setAutoClose(on: boolean): void {
   change({ autoClose: on }, true);
+}
+
+/** Sets whether vim's unnamed register is the system clipboard. */
+export function setVimClipboard(on: boolean): void {
+  change({ vimClipboard: on }, true);
 }
 
 /** Chooses the base keymap (the vim mode itself is a later task). */

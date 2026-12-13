@@ -291,6 +291,23 @@ fn lookup(doc: &Document, line: u32, column: u32) -> Option<Lookup> {
     })
 }
 
+/// A vim text object's range, and whether it is whole lines.
+#[derive(Clone, Copy, Debug, JsObject)]
+pub struct TextObject {
+    pub start_line: u32,
+    pub start_column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    pub linewise: bool,
+}
+
+fn object_at(doc: &Document, kind: &str, around: bool, line: u32, column: u32) -> Option<TextObject> {
+    let (start, end, linewise) = navigate::text_object(doc, kind, around, doc.offset(line, column))?;
+    let (start_line, start_column) = doc.position(start);
+    let (end_line, end_column) = doc.position(end);
+    Some(TextObject { start_line, start_column, end_line, end_column, linewise })
+}
+
 /// The structure of the open files.
 #[module]
 pub struct Structure;
@@ -367,6 +384,16 @@ impl Structure {
         })
     }
 
+    /// Vim's `function`, `class` or `argument` text object at `line` and
+    /// `column`, around or inside; `null` when there is none.
+    pub fn text_object(session: String, kind: String, around: bool, line: u32, column: u32) -> Later<Option<TextObject>> {
+        Later::new(async move {
+            blocking(move || with(&session, |doc| object_at(doc, &kind, around, line, column)).flatten())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
     /// The name at `line` and `column`, and the local definition and uses of
     /// it; `null` when there is no name there.
     pub fn lookup(session: String, line: u32, column: u32) -> Later<Option<Lookup>> {
@@ -414,4 +441,41 @@ mod tests {
         let tree: Vec<_> = filtered(&symbols, "alpha_t").iter().map(|&i| symbols[i as usize].name.clone()).collect();
         assert_eq!(tree, ["Beta", "alpha_two"]);
     }
+
+    #[test]
+    fn vim_text_objects() {
+        let take = |path: &str, text: &str, kind: &str, around: bool, needle: &str| {
+            let session = format!("objects-{path}-{kind}-{around}-{needle}");
+            open(&session, path, 1, text.to_owned());
+            let at = text.find(needle).unwrap();
+            let found = with(&session, |doc| {
+                navigate::text_object(doc, kind, around, at).map(|(a, b, lines)| (doc.text[a..b].to_owned(), lines))
+            })
+            .flatten();
+            lock(sessions()).remove(&session);
+            found
+        };
+        let rust = "struct S {\n    a: u32,\n}\nfn add(a: u32, b: Vec<u32>) -> u32 {\n    let x = (|y| { y })(a);\n    x\n}\n";
+        let got = |kind: &str, around: bool, needle: &str| take("a.rs", rust, kind, around, needle).unwrap();
+        assert_eq!(got("function", false, "let").0, "let x = (|y| { y })(a);\n    x");
+        assert!(got("function", false, "let").1);
+        assert!(got("function", true, "let").0.starts_with("fn add"));
+        assert_eq!(got("function", true, "y }").0, "|y| { y }");
+        assert_eq!(got("class", false, "a: u32").0, "a: u32,");
+        assert_eq!(got("class", true, "a: u32").0, "struct S {\n    a: u32,\n}");
+        assert_eq!(got("argument", false, "a: u32, b").0, "a: u32");
+        assert_eq!(got("argument", true, "a: u32, b").0, "a: u32, ");
+        assert_eq!(got("argument", true, "b: Vec").0, ", b: Vec<u32>");
+        assert_eq!(got("argument", false, "u32>)").0, "u32");
+        let python = "def f(one, two=2):\n    return g(one, [two])\n";
+        let got = |kind: &str, around: bool, needle: &str| take("a.py", python, kind, around, needle).unwrap();
+        assert_eq!(got("function", false, "return").0, "return g(one, [two])");
+        assert_eq!(got("argument", false, "two=").0, "two=2");
+        assert_eq!(got("argument", true, "one, [").0, "one, ");
+        let ts = "const add = (a: number, b = { c: 1 }) => {\n  return a;\n};\n";
+        let got = |kind: &str, around: bool, needle: &str| take("a.ts", ts, kind, around, needle).unwrap();
+        assert_eq!(got("function", false, "return").0, "return a;");
+        assert_eq!(got("argument", false, "b =").0, "b = { c: 1 }");
+    }
+
 }

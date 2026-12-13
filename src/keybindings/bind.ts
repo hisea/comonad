@@ -10,7 +10,6 @@ import { commands, type AppCommand } from "../app/commands";
 import { licensesOpen } from "../app/LicensesView";
 import { paletteRequest } from "../app/palette";
 import { settingsOpen } from "../app/settings";
-import { codeViewKeymap } from "../editor/baseKeymap";
 import { editorHasFocus, editorTarget } from "../editor/target";
 import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
@@ -37,7 +36,6 @@ export function bindingsFor(
   entries: readonly KeybindingEntry[],
   editorActive: boolean,
   applies: (command: AppCommand) => boolean = () => true,
-  codeKeymap: "vscode" | "vim" = "vscode",
   reserved: ReadonlySet<string> = new Set(),
 ): Map<string, AppCommand[]> {
   const order = new Map<string, number>();
@@ -48,7 +46,8 @@ export function bindingsFor(
       // focus. The app binds them too (over nsh's Editor), so a removed or
       // re-keyed shortcut takes its default key with it; a command that does
       // not apply now still consumes its key instead of falling through.
-      return editorActive && codeKeymap === "vscode";
+      // Under Vim they serve insert mode; vim's own keys are bound over them.
+      return editorActive;
     }
     return applies(command);
   });
@@ -89,16 +88,15 @@ export function suppressedEditorKeys(
 
 /**
  * What a binding pass of `scope` depends on: the commands, their effective
- * keys, whether each applies, the editor's focus and the code view's keymap.
+ * keys, whether each applies and the editor's focus.
  * Unchanged, the existing bindings stay, so a find bar's own keys are not
  * shadowed by a rebind it caused.
  */
 export function bindingsSignature(scope: string, focused = false): string {
   const active = editorKeysActive(scope);
-  const map = codeViewKeymap();
   const entries = keybindings();
   const list = commands.unique(scope);
-  const parts: string[] = [scope, `${commands.generation()}`, focused ? "1" : "0", active ? "1" : "0", map, ...[...reservedKeys()].sort()];
+  const parts: string[] = [scope, `${commands.generation()}`, focused ? "1" : "0", active ? "1" : "0", ...[...reservedKeys()].sort()];
   for (const command of list) {
     parts.push(`${command.id}\u0000${effectiveKey(command, entries) ?? ""}\u0000${command.when?.() ?? true ? "1" : "0"}`);
   }
@@ -107,7 +105,6 @@ export function bindingsSignature(scope: string, focused = false): string {
     entries,
     active,
     (command) => command.when?.() ?? true,
-    map,
     reservedKeys(),
   );
   for (const key of suppressedEditorKeys(list, entries, new Set(groups.keys()))) {
@@ -131,7 +128,6 @@ export function bindAppKeys(scope: string): () => void {
     entries,
     active,
     (command) => command.when?.() ?? true,
-    codeViewKeymap(),
     reserved,
   );
   const unbinds: (() => void)[] = [];
