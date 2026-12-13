@@ -406,8 +406,32 @@ test("a diff takes motions and yank and refuses edits", async () => {
     await keys(app, "dd");
     await app.waitUntil(() => app.shows("id:vim-message"));
     expect(app.accessibility("id:vim-message")?.name).toBe("This view is read-only");
+    // Nothing is written from a diff, and :wq and :x leave it open.
+    for (const command of [":w<CR>", ":wq<CR>", ":x<CR>"]) {
+      await keys(app, "gg");
+      await keys(app, command);
+      await app.waitUntil(() => app.accessibility("id:vim-message")?.name === "This view is read-only");
+      expect(app.shows("id:diff-editor-new")).toBe(true);
+    }
   } finally {
     await removeCopy(folder);
     await removeCopy(data);
+  }
+});
+
+test("vim works on the text read again after the file changes on disk", async () => {
+  const { app, folder, done } = await start({ "a.txt": TEXT });
+  try {
+    await show(app, "a.txt");
+    await fs.writeFile(path.join(folder, "a.txt"), "one\ntwo words here\nthree\nfour");
+    await app.waitUntil(() => editor(app) === "one\ntwo words here\nthree\nfour");
+    await app.wait(100);
+    await keys(app, "jdw");
+    await app.waitUntil(() => editor(app) === "one\nwords here\nthree\nfour");
+    // The new text has no final newline: its last line is one of its lines.
+    await keys(app, "Gdd");
+    await app.waitUntil(() => editor(app) === "one\nwords here\nthree");
+  } finally {
+    await done();
   }
 });

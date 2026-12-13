@@ -47,7 +47,7 @@ export class Buffer {
   private before = 0;
   private beforeLast = 0;
   /** The file ends with a newline: the empty line after it is not one of the text's. */
-  private readonly finalNewline: boolean;
+  private finalNewline: boolean;
   /** Told about every splice, so marks follow their lines. */
   onSplice: ((line: number, removed: number, added: number) => void) | null = null;
 
@@ -60,8 +60,9 @@ export class Buffer {
     return this.lines.join("\n");
   }
 
-  /** Takes `text` as the new content, as read from the editor. */
-  reset(text: string): void {
+  /** Takes `text` as the new content, as read from the editor; a `replaced` text ends as it ends. */
+  reset(text: string, replaced = false): void {
+    if (replaced) this.finalNewline = text.endsWith("\n");
     this.lines = text.split("\n");
     this.version++;
     this.from = -1;

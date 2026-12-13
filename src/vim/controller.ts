@@ -67,6 +67,7 @@ export class VimController implements VimHost {
   readonly inserting = computed(() => this.shown()?.mode === "insert");
   private chain: Promise<unknown> = Promise.resolve();
   private stale = false;
+  private reloaded = false;
   private echoes = 0;
   private ending = false;
   private unit: string | null = null;
@@ -171,6 +172,14 @@ export class VimController implements VimHost {
     else this.stale = true;
   }
 
+  /** The view put another text in the editor: a reload, Take disk version. */
+  replaced(): void {
+    this.stale = true;
+    // What insert mode types is not a new file: its last line stays one.
+    const mode = untracked(this.shown)?.mode;
+    if (mode !== "insert" && mode !== "replace") this.reloaded = true;
+  }
+
   /** Whether the text the editor reports next is vim's own edit coming back. */
   get echoing(): boolean {
     return this.echoes > 0;
@@ -211,7 +220,8 @@ export class VimController implements VimHost {
     this.echoes = 0;
     if (this.stale) {
       this.stale = false;
-      this.vim.sync(this.surface.text());
+      this.vim.sync(this.surface.text(), this.reloaded);
+      this.reloaded = false;
     }
     this.vim.options = { ...untracked(vimOptions) };
     this.vim.adopt(selections);
@@ -282,7 +292,7 @@ export class VimController implements VimHost {
     if (!history || !move(history)) return null;
     const value = history.value();
     this.surface.show(value);
-    this.stale = false;
+    this.stale = this.reloaded = false;
     return value;
   }
 
@@ -321,8 +331,8 @@ export class VimController implements VimHost {
   }
 
   async save(): Promise<boolean> {
-    // A read-only view has nothing to save.
-    return this.surface.history ? this.surface.history.save() : true;
+    // A diff or a branch has no file to write.
+    return this.surface.history ? this.surface.history.save() : false;
   }
 
   quit(discard: boolean): string | null {
@@ -346,7 +356,8 @@ export class VimController implements VimHost {
     history.discard();
     const value = history.value();
     this.surface.show(value);
-    this.vim.sync(value);
+    this.stale = this.reloaded = false;
+    this.vim.sync(value, true);
   }
 
   history(delta: 1 | -1): void {

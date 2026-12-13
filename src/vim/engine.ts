@@ -326,9 +326,9 @@ export class Vim {
   // ---- Following the editor.
 
   /** Takes in text changed outside vim: typed in insert mode, reloaded, undone. */
-  sync(text: string): void {
+  sync(text: string, replaced = false): void {
     const old = this.buffer.lines;
-    this.buffer.reset(text);
+    this.buffer.reset(text, replaced);
     const now = this.buffer.lines;
     let same = 0;
     while (same < old.length && same < now.length && old[same] === now[same]) same++;

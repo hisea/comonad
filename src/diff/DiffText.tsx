@@ -465,7 +465,7 @@ function DiffTextEditor(props: {
   });
   effect(() => {
     props.text;
-    untracked(vim.controller)?.changed();
+    untracked(vim.controller)?.replaced();
   });
   const search = () => {
     const q = vimSearch();

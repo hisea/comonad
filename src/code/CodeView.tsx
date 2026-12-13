@@ -818,6 +818,8 @@ function TextView(props: {
     if (value === held) return;
     held = value;
     editor?.setValue(value);
+    // Its report equals `held` and is dropped: vim is told here.
+    untracked(vim.controller)?.replaced();
   });
 
   // Vim mode: what its searches highlight, and the engine over this editor.
