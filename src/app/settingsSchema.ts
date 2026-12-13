@@ -183,6 +183,14 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     reset: () => setDarkThemeId(DEFAULT_SETTINGS.themeDark),
   },
   {
+    key: "appearance.themeFiles",
+    part: "appearance",
+    title: "Theme files",
+    description: "Add a VS Code or Zed theme to both lists.",
+    control: "action",
+    keywords: ["install", "import", "folder", "custom", "themes"],
+  },
+  {
     key: "fileIcons",
     part: "appearance",
     title: "File icons",

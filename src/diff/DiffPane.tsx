@@ -2,6 +2,7 @@
 // file's annotations: they can be made here too, on lines selected on either
 // side (see diffAnnotations.ts). Text colors are set on every Text (see App.tsx).
 
+import { Icon } from "../app/Icon";
 import { batch, cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import {
   Button,
@@ -849,9 +850,9 @@ export function DiffPane(props: {
                           testID="diff-add"
                           accessibilityLabel="Comment"
                           onPress={() => startDraft("comment", lines)}
-                          class="rounded-sm bg-primary-fill px-1 hover:bg-primary-fill/90"
+                          class="h-[18px] w-[18px] items-center justify-center rounded-sm bg-primary-fill hover:bg-primary-fill/90"
                         >
-                          <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground">+</Text>
+                          <Icon testID="diff-add:icon" name="plus" tone="on-primary" size={12} />
                         </Button>
                       )}
                     />

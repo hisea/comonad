@@ -154,7 +154,7 @@ export function KeybindingsSettings(props: { onOpenFile: (file: string) => void 
 
   return (
     <View testID="keybindings-settings" class="w-[460px] gap-2">
-      <View class="flex-row items-center gap-1.5">
+      <View class="h-7 flex-row items-center gap-1.5">
         <Input
           testID="keybindings-search"
           accessibilityLabel="Search shortcuts"
