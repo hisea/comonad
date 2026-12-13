@@ -174,10 +174,7 @@ export class VimController implements VimHost {
 
   /** The view put another text in the editor: a reload, Take disk version. */
   replaced(): void {
-    this.stale = true;
-    // What insert mode types is not a new file: its last line stays one.
-    const mode = untracked(this.shown)?.mode;
-    if (mode !== "insert" && mode !== "replace") this.reloaded = true;
+    this.stale = this.reloaded = true;
   }
 
   /** Whether the text the editor reports next is vim's own edit coming back. */
@@ -220,8 +217,11 @@ export class VimController implements VimHost {
     this.echoes = 0;
     if (this.stale) {
       this.stale = false;
-      this.vim.sync(this.surface.text(), this.reloaded);
-      this.reloaded = false;
+      if (this.reloaded) {
+        this.reloaded = false;
+        this.unit = null;
+        this.vim.reload(this.surface.text());
+      } else this.vim.sync(this.surface.text());
     }
     this.vim.options = { ...untracked(vimOptions) };
     this.vim.adopt(selections);
@@ -331,8 +331,8 @@ export class VimController implements VimHost {
   }
 
   async save(): Promise<boolean> {
-    // A diff or a branch has no file to write.
-    return this.surface.history ? this.surface.history.save() : false;
+    // Nothing is written from a read-only view: a diff, a branch, editing off.
+    return this.editable() ? this.surface.history!.save() : false;
   }
 
   quit(discard: boolean): string | null {
@@ -357,7 +357,8 @@ export class VimController implements VimHost {
     const value = history.value();
     this.surface.show(value);
     this.stale = this.reloaded = false;
-    this.vim.sync(value, true);
+    this.unit = null;
+    this.vim.reload(value);
   }
 
   history(delta: 1 | -1): void {

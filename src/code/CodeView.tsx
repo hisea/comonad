@@ -471,6 +471,7 @@ function TextView(props: {
       props.onEdit(next);
       return;
     }
+    continued = adjusted.text;
     props.onEdit(adjusted.text);
     setTimeout(() => {
       const at = adjusted.caret;
@@ -813,13 +814,17 @@ function TextView(props: {
   // version) is pushed into it.
   const mountedValue = untracked(() => props.value);
   let held = mountedValue;
+  // The text a Markdown list continuation makes of what was typed.
+  let continued: string | null = null;
   effect(() => {
     const value = props.value;
     if (value === held) return;
     held = value;
     editor?.setValue(value);
     // Its report equals `held` and is dropped: vim is told here.
-    untracked(vim.controller)?.replaced();
+    if (value === continued) untracked(vim.controller)?.changed();
+    else untracked(vim.controller)?.replaced();
+    continued = null;
   });
 
   // Vim mode: what its searches highlight, and the engine over this editor.

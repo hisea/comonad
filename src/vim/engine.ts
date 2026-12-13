@@ -325,10 +325,39 @@ export class Vim {
 
   // ---- Following the editor.
 
-  /** Takes in text changed outside vim: typed in insert mode, reloaded, undone. */
-  sync(text: string, replaced = false): void {
+  /**
+   * Takes in another text put in place of this one (a reload, Take disk
+   * version), in any mode: what was read from the old one is read again or
+   * brought inside the new one.
+   */
+  reload(text: string): void {
+    this.buffer.reset(text, true);
+    const typing = this.mode === "insert" || this.mode === "replace";
+    // Typing may stand on the empty line after the last newline; a command may not.
+    const inside = (p: Pos) => {
+      const line = Math.min(p.line, this.buffer.count - 1);
+      return pos(line, Math.min(p.column, this.buffer.line(line).length));
+    };
+    const keep = typing ? inside : (p: Pos) => this.clamp(p);
+    this.cursors = this.cursors.map(({ head, anchor }) => ({ head: keep(head), anchor: keep(anchor), goal: null }));
+    for (const [name, at] of this.marks) this.marks.set(name, inside(at));
+    if (this.lastVisual) {
+      const { mode, anchor, head } = this.lastVisual;
+      this.lastVisual = { mode, anchor: inside(anchor), head: inside(head) };
+    }
+    this.replaced = [];
+    // An insert goes on in the new text: `.` repeats only what is typed from here.
+    if (this.insert) {
+      this.insert = { ...this.insert, lines: this.buffer.lines.slice(), start: this.head, count: 1, linewise: false, opened: false };
+    }
+    // The editor's carets are where the typing goes.
+    if (typing) this.rendered = "";
+  }
+
+  /** Takes in text changed outside vim: typed in insert mode, continued, undone. */
+  sync(text: string): void {
     const old = this.buffer.lines;
-    this.buffer.reset(text, replaced);
+    this.buffer.reset(text);
     const now = this.buffer.lines;
     let same = 0;
     while (same < old.length && same < now.length && old[same] === now[same]) same++;

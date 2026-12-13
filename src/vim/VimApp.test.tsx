@@ -148,6 +148,13 @@ test("a read-only view takes motions and yanks and refuses edits", async () => {
     await keys(app, "i");
     expect(mode(app)).toBe("NORMAL");
     expect(editor(app)).toBe(TEXT);
+    // With editing off there is nothing to write, and the view stays open.
+    for (const command of [":w<CR>", ":wq<CR>", ":x<CR>"]) {
+      await keys(app, "gg");
+      await keys(app, command);
+      await app.waitUntil(() => app.accessibility("id:vim-message")?.name === "This view is read-only");
+      expect(app.shows("id:code-editor")).toBe(true);
+    }
   } finally {
     await done();
   }
@@ -431,6 +438,64 @@ test("vim works on the text read again after the file changes on disk", async ()
     // The new text has no final newline: its last line is one of its lines.
     await keys(app, "Gdd");
     await app.waitUntil(() => editor(app) === "one\nwords here\nthree");
+  } finally {
+    await done();
+  }
+});
+
+/** Writes `text` over a file with unsaved edits and takes it, the code view focused again. */
+async function takeDisk(app: App, folder: string, file: string, text: string): Promise<void> {
+  app.onDialog(() => "Take disk version");
+  await fs.writeFile(path.join(folder, file), text);
+  await app.waitFor("id:take-disk");
+  await app.press("id:take-disk");
+  await app.waitUntil(() => editor(app) === text);
+  await app.type("id:code-editor", "");
+  await app.wait(100);
+}
+
+// The old text has no final newline and the disk's has one: the empty line
+// after it must not count as one of the text's.
+const OLD = "one\ntwo\nthree";
+const DISK = "alpha\nbeta\ngamma\n";
+const KEPT = "ne\ntwo\nTHREE\nfour\n";
+
+for (const [enter, shown] of [["i", "INSERT"], ["R", "REPLACE"], ["v", "VISUAL"]]) {
+  test(`after Take disk version in ${shown} mode, G and dd reach the last line of the new text`, async () => {
+    const { app, folder, done } = await start({ "a.txt": OLD });
+    try {
+      await show(app, "a.txt");
+      await keys(app, "x");
+      await app.waitUntil(() => editor(app) === "ne\ntwo\nthree");
+      await keys(app, enter);
+      await app.waitUntil(() => mode(app) === shown);
+      await takeDisk(app, folder, "a.txt", DISK);
+      await keys(app, "<Esc>");
+      await app.waitUntil(() => mode(app) === "NORMAL");
+      await keys(app, "Gdd");
+      await app.waitUntil(() => editor(app) === "alpha\nbeta\n");
+      // Past the last line is the last line.
+      await keys(app, "10jx");
+      await app.waitUntil(() => editor(app) === "alpha\neta\n");
+    } finally {
+      await done();
+    }
+  });
+}
+
+test("a linewise visual selection and a pending operator act on the text taken from disk", async () => {
+  const { app, folder, done } = await start({ "a.txt": OLD, "b.txt": OLD });
+  try {
+    await show(app, "a.txt");
+    await keys(app, "xjd");
+    await takeDisk(app, folder, "a.txt", KEPT);
+    await keys(app, "G");
+    await app.waitUntil(() => editor(app) === "ne\n");
+    await show(app, "b.txt");
+    await keys(app, "xjV");
+    await takeDisk(app, folder, "b.txt", KEPT);
+    await keys(app, "Gd");
+    await app.waitUntil(() => editor(app) === "ne\n");
   } finally {
     await done();
   }
