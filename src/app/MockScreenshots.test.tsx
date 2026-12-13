@@ -26,6 +26,7 @@ async function screen(
   folder: string | null,
   theme: "paper" | "night",
   run: (app: App, shot: (file: string) => Promise<void>) => Promise<void>,
+  appearance?: "system",
 ): Promise<void> {
   if (!(await fs.stat(FIXTURES).catch(() => null))) return;
   const data = path.join(WORK, `mock-shot-${name}-${Date.now()}`);
@@ -33,11 +34,11 @@ async function screen(
   const scheme = theme === "paper" ? "light" : "dark";
   await fs.writeFile(
     `${data}/settings.json`,
-    JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: scheme, fileIcons: "comonad" }) + "\n",
+    JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: appearance ?? scheme, fileIcons: "comonad" }) + "\n",
   );
   if (folder === null) {
     // The folders Empty.html lists as recent, newest first.
-    const recent = ["main/comonad", "picker/comonad/.operad-worktrees/T-0067-file-open-and-gap", "vault/Research", "recent/operad"];
+    const recent = ["main/comonad", "picker/comonad/worktrees/T-0067-file-open-and-gap", "vault/Research", "recent/operad"];
     await fs.mkdir(`${data}/annotations`, { recursive: true });
     await fs.writeFile(`${data}/annotations/recent-folders.json`, JSON.stringify(recent.map((f) => `${FIXTURES}/${f}`)));
   }
@@ -201,6 +202,21 @@ test("Edit: the split with find and replace and link completion", async () => {
 
 test("QuickOpen: files and commands", async () => {
   await screen("quick", "main/comonad", "paper", async (app, shot) => {
+    // Two files read before, for the Recent section.
+    await openFile(app, "src/App.tsx");
+    await openFile(app, "docs/decisions.md");
+    // Commands run before, for "Recently used".
+    const run = async (words: string, id: string) => {
+      await app.keyboard.press("mod+shift+p");
+      await app.waitFor("id:quick-input");
+      await app.type("id:quick-input", words);
+      await app.waitFor(`id:command:${id}`);
+      await app.keyboard.press("enter");
+    };
+    await run("switch branch", "location.switch");
+    await app.keyboard.press("escape");
+    await run("focus mode", "view.focus");
+    await run("focus mode", "view.focus");
     await openFile(app, "src/App.tsx");
     await app.keyboard.press("mod+p");
     await app.waitFor("id:quick-input");
@@ -213,13 +229,20 @@ test("QuickOpen: files and commands", async () => {
     await app.waitFor("id:quick-input");
     await app.type("id:quick-input", "theme");
     await shot("QuickOpen-commands");
-  });
+  }, "system");
 }, 180_000);
 
 test("Picker: branches and worktrees", async () => {
   await screen("picker", "picker/comonad", "night", async (app, shot) => {
     await app.waitFor("id:file-tree");
     await app.press("id:location-pill");
+    await app.waitFor("id:location-branch:feature/rank-cache");
+    // The mock shows the agent worktrees folded away.
+    await app.waitFor("text:3 changed");
+    // By keyboard, so no pointer is left over a row.
+    await app.keyboard.press("down");
+    await app.keyboard.press("down");
+    await app.keyboard.press("enter");
     await app.waitFor("id:location-branch:feature/rank-cache");
     await shot("Picker");
   });

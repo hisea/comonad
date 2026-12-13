@@ -198,21 +198,39 @@ commit "$vault" "Start"
 echo "more" >> "$vault/Reading/Store and Env.md"
 rm -rf "$vault/.git"
 
-# Picker.html: a repository with linked and agent worktrees.
+# Picker.html: a repository with a linked worktree, six agent worktrees,
+# branches ahead and behind their upstream, a remote branch and a recent fetch.
 picker="$root/picker/comonad"
 new_repo "$picker"
+ago() { date -v"-$1" '+%Y-%m-%dT%H:%M:%S'; }
+at() { GIT_AUTHOR_DATE=$(ago "$1") GIT_COMMITTER_DATE=$(ago "$1") git -C "$2" commit -qm "$3" --allow-empty; }
 echo "# Comonad" > "$picker/README.md"
-commit "$picker" "Keep replace to the open file"
-git -C "$picker" worktree add -q -b work/T-0067 "$picker/.operad-worktrees/T-0067-file-open-and-gap"
-echo "a" > "$picker/.operad-worktrees/T-0067-file-open-and-gap/a"
-echo "b" > "$picker/.operad-worktrees/T-0067-file-open-and-gap/b"
-echo "c" > "$picker/.operad-worktrees/T-0067-file-open-and-gap/c"
+git -C "$picker" add -A
+at 5d "$picker" "Start"
+at 2H "$picker" "Keep replace to the open file"
+git -C "$picker" switch -q -c notes/vault-links
+at 3d "$picker" "Link the vault notes"
+git -C "$picker" switch -q -c feature/rank-cache main~1
+at 1d "$picker" "Cache the ranking"
+at 1d "$picker" "Add the cache"
+at 1d "$picker" "Test the cache"
+git -C "$picker" switch -q main
+git -C "$picker" branch -q --set-upstream-to=main feature/rank-cache
+git -C "$picker" branch -q --set-upstream-to=main notes/vault-links
+git -C "$picker" update-ref refs/remotes/origin/release-0.3 main~1
+linked="$picker/worktrees/T-0067-file-open-and-gap"
+git -C "$picker" worktree add -q -b work/T-0067 "$linked"
+at 6M "$linked" "Reproduce the tree press in the real host"
+for f in a b c; do echo "$f" > "$linked/$f"; done
+echo "worktrees/" >> "$picker/.git/info/exclude"
+echo ".operad-worktrees/" >> "$picker/.git/info/exclude"
 i=0
 while [ "$i" -lt 6 ]; do
-  git -C "$picker" worktree add -q -b "work/agent-$i" "$picker/.operad-worktrees/agent-$i"
+  git -C "$picker" worktree add -q --detach "$picker/.operad-worktrees/agent-$i"
   i=$((i + 1))
 done
-for b in feature/rank-cache notes/vault-links; do git -C "$picker" branch "$b"; done
+: > "$picker/.git/FETCH_HEAD"
+touch -A -000400 "$picker/.git/FETCH_HEAD"
 
 # Empty.html: the fourth recent folder.
 operad="$root/recent/operad"

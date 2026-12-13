@@ -4,7 +4,9 @@
 // this file draws the rows it hands back and runs the chosen action.
 
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Icon } from "../app/Icon";
+import { shortAge, shortGitAge } from "../app/age";
+import { Icon, iconSize } from "../app/Icon";
+import { CARD_CLASS, PaletteFooter, SectionCaption } from "../app/PaletteParts";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { Picker } from "comonad-native";
@@ -63,16 +65,34 @@ function branchOf(row: Row): BranchInfo {
   };
 }
 
-function detailOf(row: Row): string {
+/** Where the folders of a listing are shortened from. */
+interface Places {
+  mainRoot: string;
+  home: string;
+}
+
+/** A worktree's folder as the row writes it: from the repository, else from home. */
+function shortFolder(folder: string, places: Places): string {
+  if (places.mainRoot && folder.startsWith(places.mainRoot + path.sep)) return folder.slice(places.mainRoot.length + 1);
+  if (places.home && folder.startsWith(places.home + path.sep)) return `~${folder.slice(places.home.length)}`;
+  return folder;
+}
+
+function detailOf(row: Row, places: Places): string {
   if (row.missing) return row.prunable ? `missing · ${row.prunable}` : "missing";
   if (row.prunable) return `prunable · ${row.prunable}`;
-  return row.key;
+  return shortFolder(row.key, places);
+}
+
+/** What a worktree row is called: its branch, or the folder's name without one. */
+function worktreeName(row: Row): string {
+  return row.branch ?? row.name;
 }
 
 /** The section a row belongs to; the picker draws one header per change. */
 function groupOf(row: Row): string {
-  if (row.kind === "branch" || (row.kind === "more" && row.key === "branches")) return "Branches";
-  if (row.kind === "remote" || (row.kind === "more" && row.key === "remotes")) return "Remote";
+  if (row.kind === "branch" || row.kind === "remote") return "Branches";
+  if (row.kind === "more" && (row.key === "branches" || row.key === "remotes")) return "Branches";
   return "Worktrees";
 }
 
@@ -89,34 +109,10 @@ function moreTestID(row: Row): string {
   return "location-worktree-more";
 }
 
-/** The footer keys of a row, as the owner described them. */
-export function footerFor(row: Row | null): string[] {
-  if (!row) return [];
-  if (row.kind === "more") return [];
-  if (row.kind === "agent") return [`↵ ${row.open ? "Collapse" : "Expand"} agent worktrees`];
-  if (row.kind === "worktree") {
-    if (unusableWorktree(row)) return [];
-    return row.key.startsWith(path.sep) || row.key.includes("/")
-      ? ["↵ Switch here", "⌘↵ New window"]
-      : ["↵ Switch here"];
-  }
-  return ["↵ Browse (read-only)", "⌘↵ New window", "⌥↵ Compare with current", "⇧⌘↵ Checkout…"];
-}
-
-/** A row's second line: the commit's subject, when and who, each cut short rather than pushed out. */
-function CommitLine(props: { subject: string; date: string; author: string }) {
-  return (
-    <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
-      <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 1 }}>
-        {props.subject}
-      </Text>
-      <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.date}</Text>
-      <Text class="max-w-[120px] flex-none line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{props.author}</Text>
-    </View>
-  );
-}
-
-const ROW_CLASS = "mx-1 flex-row items-center gap-2.5 self-stretch rounded-md px-2 py-1 text-left hover:bg-accent";
+const ROW_CLASS = "min-h-10 flex-row items-center gap-2.5 self-stretch px-3.5 py-1 text-left hover:bg-accent";
+const SUB_CLASS = "text-(length:--text-xs) leading-[15px] text-muted-foreground";
+/** A keystroke as the picker writes it, with Return drawn as the mocks draw it. */
+const keys = (keystroke: string) => keymap.label(keystroke).replace("↩", "↵");
 
 /**
  * One row of the picker, drawn the same whether it was filtered or not. It
@@ -124,7 +120,7 @@ const ROW_CLASS = "mx-1 flex-row items-center gap-2.5 self-stretch rounded-md px
  * count that arrives later updates the row it belongs to instead of making
  * every row again.
  */
-function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPress: () => void }) {
+function RowView(props: { item: () => DisplayItem; places: () => Places; selected: () => boolean; onPress: () => void }) {
   const row = () => props.item().row!;
   const selected = () => props.selected();
   if (row().kind === "agent") {
@@ -136,9 +132,9 @@ function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPr
         onPress={props.onPress}
         class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""}`}
       >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{row().open ? "▾" : "▸"}</Text>
+        <Icon name={row().open ? "chevron-down" : "chevron-right"} tone="muted" size={iconSize() * 0.75} class="flex-none" />
         <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{row().name}</Text>
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{String(row().count)}</Text>
+        <Text class={SUB_CLASS}>{String(row().count)}</Text>
       </Button>
     );
   }
@@ -147,29 +143,38 @@ function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPr
     return (
       <Button
         testID={`location-worktree:${row().key}`}
-        accessibilityLabel={`${row().name}${row().missing ? " (missing)" : row().prunable ? " (prunable)" : ""}`}
+        accessibilityLabel={`${worktreeName(row())}${row().missing ? " (missing)" : row().prunable ? " (prunable)" : ""}`}
         accessibilityState={{ selected: selected(), disabled: unusable }}
         disabled={unusable}
         onPress={props.onPress}
         class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""} ${unusable ? "opacity-50" : ""}`}
       >
         <Icon name="folder" tone={row().current ? "primary" : "muted"} class="flex-none" />
-        <View class="min-w-0 flex-1">
+        <View class="min-w-0 flex-1 gap-px">
           <View class="min-w-0 flex-row items-baseline gap-1.5 overflow-hidden">
-            <Text class={`line-clamp-1 flex-none max-w-[320px] text-(length:--text-sm) leading-[1.4286] font-medium ${unusable ? "text-muted-foreground" : "text-foreground"}`}>
-              {row().name}
+            <Text
+              class={`line-clamp-1 flex-none max-w-[280px] text-(length:--text-sm) leading-[16px] ${row().current ? "font-semibold" : "font-medium"} ${unusable ? "text-muted-foreground" : "text-foreground"}`}
+            >
+              {worktreeName(row())}
             </Text>
-            <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>
-              {detailOf(row())}
+            <Text class={`min-w-0 flex-1 line-clamp-1 ${SUB_CLASS}`} style={{ textOverflow: "ellipsis-middle" }}>
+              {detailOf(row(), props.places())}
             </Text>
           </View>
           <If when={!row().missing}>
-            <CommitLine subject={row().subject || (row().branch ?? `detached at ${row().short}`)} date={row().date} author={row().author} />
+            <View class="min-w-0 flex-row items-center overflow-hidden">
+              <Text class={`min-w-0 line-clamp-1 ${SUB_CLASS}`} style={{ flexShrink: 1 }}>
+                {row().subject || (row().branch ?? `detached at ${row().short}`)}
+              </Text>
+              <If when={row().date}>
+                <Text class={`flex-none ${SUB_CLASS}`}>{` · ${shortGitAge(row().date)}`}</Text>
+              </If>
+            </View>
           </If>
         </View>
         <If when={!unusable && row().dirty > 0}>
           <Text testID={`location-dirty:${row().key}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-change-modified">
-            {`${row().dirty} uncommitted`}
+            {`${row().dirty} changed`}
           </Text>
         </If>
         <If when={row().current}>
@@ -189,23 +194,36 @@ function RowView(props: { item: () => DisplayItem; selected: () => boolean; onPr
         class={`${ROW_CLASS} ${selected() ? "bg-accent" : ""}`}
       >
         <Icon name="git-branch" tone={row().current ? "primary" : "muted"} class="flex-none" />
-        <View class="min-w-0 flex-1">
-          <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{row().name}</Text>
-          <CommitLine subject={row().subject} date={row().date} author={row().author} />
-        </View>
+        <Text class={`min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] ${remote ? "text-muted-foreground" : "text-foreground"}`}>
+          {row().name}
+        </Text>
+        <If when={row().track}>
+          <Text class={`flex-none tabular-nums ${SUB_CLASS}`}>{row().track}</Text>
+        </If>
         <If when={row().current}>
           <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-primary">current</Text>
         </If>
-        <If when={remote}>
-          <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">remote</Text>
-        </If>
+        <Text class={`flex-none ${SUB_CLASS}`}>{remote ? "remote" : shortGitAge(row().date)}</Text>
       </Button>
     );
   }
   return (
-    <Text testID={moreTestID(row())} class="px-3 py-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+    <Text testID={moreTestID(row())} class={`px-3.5 py-1 ${SUB_CLASS}`}>
       {`${row().count.toLocaleString("en-US")} more · type to filter`}
     </Text>
+  );
+}
+
+/** A section's heading, with what Return and its modifiers do to a row of it. */
+function Heading(props: { group: string; first: boolean }) {
+  const hint = () =>
+    props.group === "Worktrees"
+      ? `open here ${keys("enter")} · new window ${keys("mod+enter")}`
+      : `browse read-only ${keys("enter")} · check out ${keys("mod+shift+enter")}`;
+  return (
+    <View class={props.first ? "self-stretch" : "mt-1 self-stretch border-t border-input pt-0.5"}>
+      <SectionCaption title={props.group} hint={hint()} />
+    </View>
   );
 }
 
@@ -226,6 +244,11 @@ export function LocationPicker(props: {
   const loaded = signal(false);
   const listing = signal<Listing | null>(null);
   const rows = signal<readonly Row[]>([]);
+  const places = computed<Places>(() => ({ mainRoot: listing()?.mainRoot ?? "", home: listing()?.home ?? "" }));
+  const fetched = computed(() => {
+    const at = listing()?.fetched ?? 0;
+    return at > 0 ? `Fetched ${shortAge(Date.now() - at)}` : "";
+  });
   const message = signal("");
   const agentOpen = signal(true);
 
@@ -368,14 +391,16 @@ export function LocationPicker(props: {
   );
 
   return (
-    <View testID="location-picker" class="absolute inset-0 items-center bg-black/20 pt-14">
-      <View class="w-[620px] overflow-hidden rounded-md border border-border bg-background shadow-lg">
-        <View class="border-b border-border px-3 py-2">
+    // Under the pill that opens it; the toolbar stays as it is.
+    <View testID="location-picker" class="absolute inset-x-0 bottom-0 top-10 bg-black/20">
+      <View class={`absolute left-[58px] top-1.5 w-[520px] ${CARD_CLASS}`}>
+        <View class="h-11 flex-row items-center gap-2.5 border-b border-input px-3.5">
+          <Icon name="search" tone="muted" class="flex-none" />
           <Input
             testID="location-input"
             accessibilityLabel="Switch branch or worktree"
-            class="w-full rounded-sm border border-input px-2 py-1 text-(length:--text-sm) leading-[1.4286] text-foreground"
-            placeholder="Switch branch or worktree"
+            class="min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-1 text-[14px] leading-[20px] text-foreground focus:ring-0 focus-visible:ring-0"
+            placeholder="Branch or worktree"
             value={query()}
             autoFocus
             selectTextOnFocus
@@ -389,24 +414,24 @@ export function LocationPicker(props: {
             onSubmit={() => choose()}
           />
         </View>
-        <If when={loaded()} else={<Text class="px-3 py-4 text-(length:--text-sm) text-muted-foreground">Reading branches…</Text>}>
+        <If when={loaded()} else={<Text class="px-3.5 py-4 text-(length:--text-sm) text-muted-foreground">Reading branches…</Text>}>
           <If
             when={failure() === ""}
-            else={<Text testID="location-message" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{failure()}</Text>}
+            else={<Text testID="location-message" class="px-3.5 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{failure()}</Text>}
           >
-            <Scroll scrollbar={themedScrollbar()} class="max-h-[440px]">
-              <View testID="location-results" class="py-1">
+            <Scroll scrollbar={themedScrollbar()} class="max-h-[520px]">
+              <View testID="location-results">
                 <Each of={display()} key={(item) => (item.row ? `${item.row.kind}:${item.row.key}` : `header:${item.header}`)}>
-                  {(item) => {
+                  {(item, i) => {
                     return item().row ? (
-                      <RowView item={item} selected={() => item().index === at()} onPress={() => choose(item().index)} />
+                      <RowView item={item} places={places} selected={() => item().index === at()} onPress={() => choose(item().index)} />
                     ) : (
-                      <Text class="px-3 pb-0.5 pt-1.5 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{item().header}</Text>
+                      <Heading group={item().header!} first={i() === 0} />
                     );
                   }}
                 </Each>
                 <If when={loaded() && rows().length === 0}>
-                  <Text testID="location-empty" class="px-3 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
+                  <Text testID="location-empty" class="px-3.5 py-4 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
                     {query().trim() ? "No matching branches or worktrees" : "No branches or worktrees"}
                   </Text>
                 </If>
@@ -414,11 +439,15 @@ export function LocationPicker(props: {
             </Scroll>
           </If>
         </If>
-        <View testID="location-footer" class="border-t border-border px-3 py-1.5">
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-            {footerFor(rows()[at()] ?? null).join(" · ") || "↑↓ move · Esc close"}
-          </Text>
-        </View>
+        <PaletteFooter
+          testID="location-footer"
+          hints={[
+            { key: keys("enter"), label: "open" },
+            { key: keys("mod+enter"), label: "new window" },
+            { key: keys("mod+shift+enter"), label: "check out" },
+          ]}
+          note={fetched()}
+        />
       </View>
     </View>
   );

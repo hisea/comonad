@@ -34,6 +34,8 @@ const RECENT_SHOWN = 2;
 const RECENT_COMMANDS_SHOWN = 3;
 /** The themes the palette offers by name; the rest are behind "Color theme". */
 const DESIGNED_THEMES = ["paper", "night", "instrument"];
+/** The commands that only open the palette: not worth listing as recently used. */
+const OPENERS = new Set(["quick-open", "palette.commands", "palette.commands.alias"]);
 
 interface Segment {
   text: string;
@@ -207,7 +209,10 @@ function CommandRow(props: { entry: PaletteCommand; selected: boolean; testID: s
       class={`h-[34px] ${PALETTE_ROW_CLASS} ${props.selected ? "bg-accent" : ""}`}
     >
       <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{props.entry.title}</Text>
-      <If when={props.entry.detail}>
+      <If when={props.entry.detail === "on"}>
+        <KeyCap testID={`command-detail:${props.entry.id}`} label="on" filled />
+      </If>
+      <If when={props.entry.detail && props.entry.detail !== "on"}>
         <Text testID={`command-detail:${props.entry.id}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
           {props.entry.detail}
         </Text>
@@ -285,9 +290,18 @@ export function QuickOpen(props: {
     if (!commandMode()) return none;
     const typed = commandQuery().length > 0;
     const registered: PaletteCommand[] = commands.visible(props.windowId);
-    const all = typed ? [...registered, ...settingCommands()] : registered;
-    const ids = commands.recentIds();
-    const matched: PaletteCommand[] = matchingCommands(commandQuery(), all, ids);
+    const ids = commands.recentIds().filter((id) => !OPENERS.has(id));
+    // The settings lead, in their own order, when the query is in their words.
+    const wanted = commandQuery().toLowerCase();
+    const offered = typed
+      ? settingCommands().filter((command) =>
+          [command.title, ...(command.keywords ?? [])].some((word) => word.toLowerCase().includes(wanted)),
+        )
+      : [];
+    const matched: PaletteCommand[] = [
+      ...offered.map((command) => ({ ...command, score: 0, positions: [] })),
+      ...matchingCommands(commandQuery(), registered, ids),
+    ];
     if (!typed) {
       const lately = matched.filter((command) => ids.includes(command.id));
       return { matched: matched.slice(lately.length), lately };
