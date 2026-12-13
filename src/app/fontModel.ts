@@ -39,11 +39,11 @@ export interface FontSettings {
   uiSize: number;
 }
 
-/** The defaults: today's sizes, so an app without font settings looks as it did. */
+/** The defaults: the screen mocks use 13 pt interface and code text, code in 22 pt rows. */
 export const DEFAULT_FONTS: FontSettings = {
-  code: { family: "", size: 13, lineHeight: 20, ligatures: true },
+  code: { family: "", size: 13, lineHeight: 22, ligatures: true },
   reading: { family: "System", size: 16, lineHeight: 27, width: "medium" },
-  uiSize: 14,
+  uiSize: 13,
 };
 
 /** The code font suggestions when the system's fonts cannot be listed. */

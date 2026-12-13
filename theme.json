@@ -2,9 +2,9 @@
   "cssVars": {
     "theme": {
       "text-xs": "12px",
-      "text-sm": "14px",
-      "text-base": "16px",
-      "text-lg": "18px",
+      "text-sm": "13px",
+      "text-base": "13px",
+      "text-lg": "14px",
       "text-h1": "30px",
       "text-h2": "24px",
       "text-h3": "20px",

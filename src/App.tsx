@@ -20,7 +20,7 @@ import {
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Window } from "nsh/desktop";
 import fs from "fs/promises";
 import path from "path";
-import { GitRepo } from "comonad-native";
+import { GitRepo, Vault } from "comonad-native";
 import { openSettings, Settings, loadSettingsPart, toggleSettings } from "./app/SettingsView";
 import { About, aboutOpen, openAbout } from "./app/AboutView";
 import { Licenses, licensesOpen, openLicenses } from "./app/LicensesView";
@@ -117,6 +117,8 @@ import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
+import { locationLabel } from "./git/locationLabel";
+import { KeyCap } from "./app/KeyCap";
 import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
 import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from "./git/branch";
@@ -792,33 +794,34 @@ function FolderView(props: {
     if (base.kind === "head") return "HEAD";
     return base.kind === "branch" ? base.name : base.rev;
   });
-  const locationBranch = computed(() => {
+  const inVault = (() => {
+    try {
+      return Vault.locate(path.join(props.path, "note.md"), props.path).vault;
+    } catch {
+      return false;
+    }
+  })();
+  const location = computed(() => {
     const b = browsing();
-    if (b) return b.name;
     const o = repository()?.overview;
-    if (!o) return worktreeName(props.path);
-    return o.branch ?? `detached at ${o.short}`;
+    return locationLabel({
+      folder: props.path,
+      repo: o ? { root: o.root, mainRoot: o.worktrees[0]?.path ?? o.root, branch: o.branch, short: o.short } : null,
+      browsing: b ? { name: b.name, short: b.short, ahead: branchAhead() } : null,
+      vault: inVault,
+    });
   });
-  /** The folder's own name, the only part of its path the pill shows. */
-  const folderLabel = () => path.basename(props.path.replace(/\/+$/, "")) || props.path;
   /** What the location pill's tooltip says: the full path, its worktree and the commit. */
   const locationHint = () => {
-    const lines = [props.path];
     const overview = repository()?.overview;
+    const shown = location();
+    const lines = [shown.detail ? `${shown.name} · ${shown.detail}` : shown.name, props.path];
     if (overview) lines.push(`Worktree: ${overview.root}`);
     const branch = browsing();
     if (branch) lines.push(`Commit: ${branch.short}`);
     else if (overview) lines.push(`Commit: ${overview.short}`);
     return lines.join("\n");
   };
-  /** The count an icon's badge shows, or null for none. */
-  const viewBadge = (view: SidebarView): number | null => {
-    if (view === "changes") return activeChangeList().length || null;
-    if (view === "annotations") return pending() || null;
-    if (view === "backlinks") return backlinks.count() || null;
-    return null;
-  };
-
   // The changed file whose diff is shown in place of the code view, by its path in the folder.
   const diffPath = signal<string | null>(null);
   const diffIndex = computed(() => activeChangeList().findIndex((c) => c.path === diffPath()));
@@ -1520,6 +1523,11 @@ function FolderView(props: {
       if (!done) cancelSwitch();
     });
   };
+  /** Whether Back or Forward has somewhere to go: a file, or a folder. */
+  const canStep = (delta: 1 | -1) =>
+    delta < 0
+      ? memory.canBack() || props.trail.index() > 0
+      : memory.canForward() || props.trail.index() < props.trail.history().length - 1;
   // What vim's :e, :q, ctrl+o and ctrl+i do in this window.
   setVimApp(props.windowId, {
     openFile: async (asked, from) => {
@@ -1963,8 +1971,8 @@ function FolderView(props: {
         <View
           testID="toolbar"
           desktop={{ windowDrag: true }}
-          style={{ paddingLeft: 8 + titleBar().left }}
-          class={`h-9 flex-row items-center gap-1 border-b border-border bg-chrome px-2 ${
+          style={{ paddingLeft: titleBar().left ? titleBar().left + 6 : 14 }}
+          class={`h-10 flex-row items-center gap-2 border-b border-border bg-chrome pr-2.5 ${
             layout.focusMode() ? "absolute left-0 right-0 top-0 z-20 shadow-sm" : ""
           }`}
           onMouseLeave={() => layout.focusMode() && toolbarRevealed.set(false)}
@@ -1975,6 +1983,7 @@ function FolderView(props: {
             label="File tree"
             shortcut="mod+b"
             pressed={layout.treeOpen()}
+            quiet
             onPress={() => layout.treeOpen.update((open) => !open)}
           />
           <Button
@@ -1988,38 +1997,65 @@ function FolderView(props: {
                 </View>
               </Tooltip>
             }
-            class={`min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-md border px-2 py-0.5 hover:bg-accent ${
-              browsing()
-                ? "border-border bg-accent"
-                : "border-border"
+            class={`h-7 min-w-0 flex-row items-center gap-[7px] overflow-hidden rounded-[7px] border border-border pl-[9px] pr-2 hover:bg-accent ${
+              browsing() || choosingLocation() ? "bg-accent" : "bg-background"
             }`}
             style={{ flexShrink: 1, maxWidth: 440 }}
           >
             <Icon
               testID="location-kind"
-              name={browsing() ? "circle-dot" : "git-branch"}
-              tone={browsing() ? "foreground" : "muted"}
-              size={iconSize() * 0.75}
+              name={browsing() ? "eye" : repository()?.overview ? "git-branch" : "book"}
+              tone="muted"
+              size={iconSize() * 0.875}
               class="flex-none"
             />
             <Text
               testID="location-branch-name"
               class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
-              style={{ flexShrink: 1, minWidth: 72 }}
+              style={{ flexShrink: 1, minWidth: 72, textOverflow: "ellipsis-middle" }}
             >
-              {locationBranch()}
+              {location().name}
             </Text>
-            <If when={browsing()}>{(b) => <Text testID="location-read-only" class="flex-none text-(length:--text-xs) leading-[1.3333] text-accent-foreground">{`${b().short} · read-only`}</Text>}</If>
-            <Text
-              testID="folder-path"
-              class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground"
-              style={{ flexShrink: 10, minWidth: 40, maxWidth: 200 }}
-            >
-              <Text testID="folder-path-foreground" class="text-(length:--text-sm) leading-[1.4286] text-foreground">{folderLabel()}</Text>
-            </Text>
-            <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.75} class="flex-none" />
+            <If when={location().detail !== ""}>
+              <Text
+                testID="folder-path"
+                class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground"
+                style={{ flexShrink: 10, minWidth: 40, maxWidth: 220, textOverflow: "ellipsis-middle" }}
+              >
+                <Text testID={browsing() ? "location-read-only" : "folder-path-foreground"} class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{location().detail}</Text>
+              </Text>
+            </If>
+            <Icon testID="location-chevron" name="chevron-down" size={iconSize() * 0.875} class="flex-none" />
           </Button>
-          <View class="flex-1" />
+          <View class="ml-1 flex-row gap-0.5">
+            <IconButton
+              testID="history-back"
+              name="chevron-left"
+              label="Go Back"
+              shortcut={BACK_KEY}
+              disabled={!canStep(-1)}
+              onPress={() => stepHistory(-1)}
+            />
+            <IconButton
+              testID="history-forward"
+              name="chevron-right"
+              label="Go Forward"
+              shortcut={FORWARD_KEY}
+              disabled={!canStep(1)}
+              onPress={() => stepHistory(1)}
+            />
+          </View>
+          <View class="min-w-0 flex-1 flex-row items-center justify-center overflow-hidden">
+            <Button
+              testID="go-to-file"
+              accessibilityLabel="Go to file"
+              onPress={() => openPalette("files", props.windowId)}
+              class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-accent"
+            >
+              <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">Go to file</Text>
+              <KeyCap label={keymap.label(QUICK_OPEN_KEY)} />
+            </Button>
+          </View>
           <If when={notice()}>
             {(text) => (
               <Text testID="copy-notice" class="rounded-sm bg-muted px-2 py-0.5 text-(length:--text-xs) leading-[1.3333] text-foreground">
@@ -2032,25 +2068,25 @@ function FolderView(props: {
               testID="unsaved-count"
               name="circle-dot"
               label={unsaved().length === 1 ? "1 file with unsaved changes" : `${unsaved().length} files with unsaved changes`}
-              badge={unsaved().length}
               pressed={showUnsaved()}
               tone="foreground"
               onPress={() => showUnsaved.update((v) => !v)}
             />
           </If>
-          <Each of={SIDEBAR_VIEWS.filter((view) => view.available())}>
+          <Each of={SIDEBAR_VIEWS.filter((view) => view.toolbar && view.available())}>
             {(view) => (
               <IconButton
                 testID={view().toggleTestID}
                 name={view().icon}
                 label={view().title}
                 shortcut={view().key}
-                badge={viewBadge(view().id)}
+                dot={view().id === "changes" && activeChangeList().length > 0}
                 pressed={sidebarView() === view().id}
                 onPress={() => toggleSidebarView(view().id)}
               />
             )}
           </Each>
+          <View class="h-[18px] w-px bg-border" />
           <IconButton
             testID="toggle-focus"
             name="maximize-2"

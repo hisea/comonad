@@ -34,6 +34,8 @@ export function IconButton(props: {
   labelClass?: string;
   /** It is on: the accent background, the accent foreground, and `pressed` for screen readers. */
   pressed?: boolean;
+  /** Pressed shows the background only, the icon staying muted: a panel's toggle that is usually on. */
+  quiet?: boolean;
   disabled?: boolean;
   /** It takes the keyboard focus (default true): a control beside a field keeps the field's focus. */
   focusable?: boolean;
@@ -60,13 +62,13 @@ export function IconButton(props: {
           </View>
         </Tooltip>
       }
-      class={`relative items-center justify-center rounded-md p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
+      class={`relative h-7 ${props.showLabel ? "" : "w-7"} items-center justify-center rounded-md p-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
         reduceMotion() ? "" : "transition-colors duration-150 ease-out"
       } ${props.pressed ? "bg-accent" : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
     >
       <Icon
         name={props.name}
-        tone={props.pressed ? "accent" : (props.tone ?? "muted")}
+        tone={props.pressed && !props.quiet ? "primary" : (props.tone ?? "muted")}
         size={props.size}
         testID={props.testID ? `${props.testID}-icon` : undefined}
       />
@@ -86,7 +88,7 @@ export function IconButton(props: {
         </View>
       </If>
       <If when={props.dot && badge() === null}>
-        <View class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-primary" />
+        <View testID={props.testID ? `${props.testID}-dot` : undefined} class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary" />
       </If>
     </Button>
   );
