@@ -86,9 +86,37 @@ function problems(file: string, source: string): string[] {
   return out;
 }
 
-/** The `assert`s of a Rust file that compare a time themselves. */
+/** `source` with its comments and literals blanked, its lines kept. */
+function rustCode(source: string): string {
+  return source.replace(
+    /\br(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n']+|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (literal) => literal.replace(/[^\n]/g, " "),
+  );
+}
+
+/** The sleeps in a Rust file's test code: what is under `#[cfg(test)]` or `#[test]`. */
+function rustSleeps(file: string, source: string): string[] {
+  const code = rustCode(source);
+  const lines = new Set<number>();
+  for (const marker of code.matchAll(/#\[(cfg\(test\)|test)\]/g)) {
+    // The item's block: from its first brace to the one that closes it.
+    const open = code.slice(marker.index).search(/[{;]/) + marker.index;
+    if (code[open] !== "{") continue;
+    let depth = 0;
+    let end = open;
+    for (; end < code.length; end++) {
+      if (code[end] === "{") depth++;
+      else if (code[end] === "}" && --depth === 0) break;
+    }
+    for (const sleep of code.slice(open, end).matchAll(/\bsleep(_ms|_until)?\b/g))
+      lines.add(code.slice(0, open + sleep.index).split("\n").length);
+  }
+  return [...lines].map((line) => `${file}:${line}: a bare sleep: use testing::wait_until or testing::elapse`);
+}
+
+/** A Rust file's sleeps in tests, and its `assert`s that compare a time themselves. */
 function rustProblems(file: string, source: string): string[] {
-  const out: string[] = [];
+  const out = rustSleeps(file, source);
   for (const match of source.matchAll(/\b(debug_)?assert(_eq|_ne)?!\([\s\S]*?\);/g)) {
     // What a message says is not what is compared.
     const code = match[0].replace(/"(\\.|[^"\\])*"/g, '""');
@@ -142,5 +170,12 @@ test("the check sees a bare sleep, a clock, a timing expect and a new fixed wait
   for (const line of good) expect(problems("src/new.test.ts", line)).toEqual([]);
   expect(rustProblems("x.rs", "assert!(\n    took < Duration::from_millis(5),\n);").length).toBe(1);
   expect(rustProblems("x.rs", "assert!(rows.len() < 5);")).toEqual([]);
+  const sleep = "std::thread::sleep(Duration::from_millis(5));";
+  const inTest = `#[cfg(test)]\nmod tests {\n    fn a() {\n        let brace = "}";\n        ${sleep}\n    }\n}\n`;
+  expect(rustProblems("x.rs", inTest)).toEqual(["x.rs:5: a bare sleep: use testing::wait_until or testing::elapse"]);
+  expect(rustProblems("x.rs", `#[test]\nfn a() {\n    ${sleep}\n}\n`).length).toBe(1);
+  // Outside the tests the app's own code may sleep.
+  expect(rustProblems("x.rs", `#[cfg(test)]\nmod tests {}\nfn retry() {\n    ${sleep}\n}\n`)).toEqual([]);
+  expect(rustProblems("x.rs", `#[cfg(test)]\nmod tests {\n    // ${sleep}\n}\n`)).toEqual([]);
   expect(rustProblems("x.rs", 'assert_eq!(runs, 0, "ran while the thread waited");')).toEqual([]);
 });

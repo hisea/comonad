@@ -994,7 +994,7 @@ fn references(id: &str, name: &str, path: &str, session: &str) -> Result<Referen
 mod tests {
     use std::time::Duration;
 
-    use crate::testing::{alone, expect_within_budget, median_of, timed};
+    use crate::testing::{alone, expect_within_budget, median_of, timed, wait_until};
     use super::*;
 
     struct Folder(PathBuf);
@@ -1046,17 +1046,12 @@ mod tests {
             .collect()
     }
 
-    /// Applies watcher events until `done`, or two seconds.
+    /// Applies watcher events until `done`; false if it never is.
     fn settle(index: &mut Index, done: impl Fn(&mut Index) -> bool) -> bool {
-        let started = Instant::now();
-        while started.elapsed().as_secs() < 5 {
+        wait_until(|| {
             index.refresh();
-            if done(index) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        false
+            done(index)
+        })
     }
 
     #[test]

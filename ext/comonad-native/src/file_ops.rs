@@ -556,6 +556,7 @@ mod tests {
 
     #[test]
     fn duplicating_ten_thousand_files_stays_under_ten_seconds() {
+        let _alone = crate::testing::alone();
         let temp = Temp::new("bulk");
         let root = temp.0.to_string_lossy().into_owned();
         let source = temp.path("many");

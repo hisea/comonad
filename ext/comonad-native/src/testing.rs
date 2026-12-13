@@ -70,3 +70,24 @@ pub(crate) fn best_of<T>(runs: usize, mut run: impl FnMut() -> T) -> (Duration, 
         .min_by_key(|(took, _)| *took)
         .expect("at least one run")
 }
+
+/// Whether `condition` came to hold: what a test waits for instead of sleeping.
+/// The limit only bounds a real failure.
+pub(crate) fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
+    let started = Instant::now();
+    loop {
+        if condition() {
+            return true;
+        }
+        if started.elapsed() > Duration::from_secs(30) {
+            return false;
+        }
+        elapse(Duration::from_millis(2));
+    }
+}
+
+/// Lets `time` pass, where time itself is what a test needs, such as the pause
+/// between two keystrokes.
+pub(crate) fn elapse(time: Duration) {
+    std::thread::sleep(time);
+}

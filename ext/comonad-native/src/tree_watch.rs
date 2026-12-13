@@ -304,6 +304,7 @@ mod tests {
     /// that poll: the window would freeze behind it.
     #[test]
     fn forgetting_a_watcher_never_waits_for_its_poll() {
+        let _alone = crate::testing::alone();
         use super::{watchers, Tree};
         use std::sync::Arc;
         use std::time::Duration;
