@@ -8,6 +8,8 @@ import {
   activeThemeId,
   appearance,
   autoClose,
+  setVimClipboard,
+  vimClipboard,
   autoIndent,
   stickyHeader,
   setStickyHeader,
@@ -352,12 +354,23 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     key: "keymap",
     part: "code",
     title: "Base keymap",
-    description: "The keys the code view starts from. Vim mode is coming; until then the code view keeps VS Code's keys.",
+    description: "The keys the code view starts from: VS Code's, or Vim's modal keys.",
     control: "choice",
     keywords: ["vim", "vscode", "mode", "editor", "keyboard"],
     defaultText: () => "VS Code",
     changed: () => baseKeymap() !== DEFAULT_SETTINGS.keymap,
     reset: () => setBaseKeymap(DEFAULT_SETTINGS.keymap),
+  },
+  {
+    key: "vimClipboard",
+    part: "code",
+    title: "Vim uses the system clipboard",
+    description: "Yanks and deletes without a named register go to the clipboard, and p pastes from it.",
+    control: "switch",
+    keywords: ["vim", "clipboard", "register", "yank", "paste"],
+    defaultText: () => (DEFAULT_SETTINGS.vimClipboard ? "On" : "Off"),
+    changed: () => vimClipboard() !== DEFAULT_SETTINGS.vimClipboard,
+    reset: () => setVimClipboard(DEFAULT_SETTINGS.vimClipboard),
   },
 
   // Keyboard shortcuts: one part, one list of every command and its keys.
@@ -446,10 +459,10 @@ export const HIGHLIGHTER_OPTIONS: readonly { id: Highlighter; label: string; det
   { id: "nsh", label: "nsh", detail: "nsh's built-in palette" },
 ];
 
-/** The base keymap choices. Vim is kept as a choice before its mode lands. */
+/** The base keymap choices. */
 export const KEYMAP_OPTIONS: readonly { id: BaseKeymap; label: string; detail: string }[] = [
   { id: "vscode", label: "VS Code", detail: "VS Code's keys" },
-  { id: "vim", label: "Vim", detail: "Coming soon; the code view uses VS Code's keys" },
+  { id: "vim", label: "Vim", detail: "Modes, motions, operators and the : line" },
 ];
 
 /** The recent-files line's value. */

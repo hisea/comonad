@@ -782,6 +782,7 @@ export function DiffPane(props: {
                   {/* Hidden, not unmounted, while Markdown is rendered: the view keeps its place. */}
                   <View class={rendered() ? "hidden" : "flex-1"}>
                     <DiffText
+                      vimScope={props.scope}
                       testID="diff-view"
                       onRef={(r) => (diff = r)}
                       oldValue={texts().oldText}

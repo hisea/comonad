@@ -26,6 +26,11 @@ import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { DiffText } from "../diff/DiffText";
 import { editorText } from "../files/edit";
+import type { VimFile } from "../vim/controller";
+import { VimGutter } from "../vim/Gutter";
+import { VimStatusLine } from "../vim/StatusLine";
+import { useVim } from "../vim/useVim";
+import type { FindQuery } from "./find";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
 import { isImage, isSvg } from "../images/image";
@@ -212,6 +217,8 @@ function TextView(props: {
   structure: FileStructure;
   /** Mod-click or F12 on a name asks for its definition. */
   onDefinition?: (at: Place) => void;
+  /** The file's session, which vim saves, undoes and reverts; `null` in a branch. */
+  vimFile: VimFile | null;
 }) {
   let editor: EditorRef | undefined;
   const structured = () => props.structure.language() !== "";
@@ -464,6 +471,7 @@ function TextView(props: {
       props.onEdit(next);
       return;
     }
+    continued = adjusted.text;
     props.onEdit(adjusted.text);
     setTimeout(() => {
       const at = adjusted.caret;
@@ -760,7 +768,7 @@ function TextView(props: {
   });
 
   // Find: the editor finds by itself while the code is shown.
-  const search = computed((): EditorSearch | null => {
+  const barSearch = computed((): EditorSearch | null => {
     const q = props.active ? props.find.active() : null;
     return q
       ? {
@@ -777,7 +785,7 @@ function TextView(props: {
     if (!props.active) return;
     return props.find.attach({
       result: () => {
-        const r = search() ? result() : null;
+        const r = barSearch() ? result() : null;
         return r && { count: r.count, current: r.current ?? null, error: r.error };
       },
       next: () => editor?.run("findNext"),
@@ -789,7 +797,7 @@ function TextView(props: {
   });
   // As the query changes, the first match from the selection's start is selected (as one types).
   effect(() => {
-    if (!search()) return;
+    if (!barSearch()) return;
     const timer = setTimeout(() => {
       if (!editor) return;
       const at = ordered(untracked(selection)).start;
@@ -806,12 +814,67 @@ function TextView(props: {
   // version) is pushed into it.
   const mountedValue = untracked(() => props.value);
   let held = mountedValue;
+  // The text a Markdown list continuation makes of what was typed.
+  let continued: string | null = null;
   effect(() => {
     const value = props.value;
     if (value === held) return;
     held = value;
     editor?.setValue(value);
+    // Its report equals `held` and is dropped: vim is told here.
+    if (value === continued) untracked(vim.controller)?.changed();
+    else untracked(vim.controller)?.replaced();
+    continued = null;
   });
+
+  // Vim mode: what its searches highlight, and the engine over this editor.
+  const vimSearch = signal<FindQuery | null>(null);
+  const scrolled = signal(0);
+  const vim = useVim({
+    scope: props.scope,
+    file: props.file,
+    text: () => held,
+    editable: () => props.editable,
+    show: (value) => {
+      if (value === held) return;
+      held = value;
+      editor?.setValue(value);
+    },
+    history: props.vimFile,
+    visibleLines: () => ({ top: untracked(visibleTop), bottom: untracked(visibleBottom) }),
+    lineHeight: () => untracked(editorLine),
+    highlight: (query) => {
+      vimSearch.set(query);
+      // The bar opens with what vim searched for. An open bar keeps its own.
+      if (query) untracked(() => props.find.open() || props.find.setQuery(query));
+    },
+    findQuery: () => untracked(() => props.find.active()),
+    dismiss: () =>
+      untracked(() => {
+        if (!props.find.open()) return false;
+        props.find.close();
+        return true;
+      }),
+    definition: (at) => props.onDefinition?.(at),
+    jumped: () => (ignoreScrollUntil = Date.now() + 150),
+    textObject: async (kind, around, at) => {
+      if (!structured()) return null;
+      await props.structure.flush();
+      const found = await Structure.textObject(props.structure.session, kind, around, at.line, at.column);
+      if (!found) return null;
+      const range = { start: { line: found.startLine, column: found.startColumn }, end: { line: found.endLine, column: found.endColumn } };
+      if (!found.linewise) return range;
+      const last = lines()[found.endLine] ?? "";
+      return { start: { line: found.startLine, column: 0 }, end: { line: found.endLine, column: last.length }, linewise: true };
+    },
+  });
+  const vimOptionsNow = () => vim.status()?.options ?? null;
+  const relativeNumbers = () => vimOptionsNow()?.relativenumber === true;
+
+  const vimHighlight = (): EditorSearch | null => {
+    const q = vimSearch();
+    return q ? { query: q.text, caseSensitive: q.caseSensitive, wholeWord: q.wholeWord, regex: q.regex, inSelection: false } : null;
+  };
 
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
@@ -823,7 +886,22 @@ function TextView(props: {
       <If when={stale().length > 0}>
         <StaleBar stale={stale()} onDelete={remove} />
       </If>
-      <View class="flex-1">
+      <View class="flex-1 flex-row">
+        <If when={relativeNumbers() ? vim.editor() : null}>
+          {(ref) => (
+            <VimGutter
+              editor={ref()}
+              top={visibleTop()}
+              bottom={Math.min(visibleBottom(), lines().length - 1)}
+              current={props.selection.end.line}
+              absolute={vimOptionsNow()?.number === true}
+              lineHeight={editorLine()}
+              fontFamily={codeFontFamily()}
+              fontSize={editorFont()}
+              revision={[scrolled(), props.value, decorations()]}
+            />
+          )}
+        </If>
         <Editor
           testID="code-editor"
           accessibilityLabel={path.basename(props.file)}
@@ -831,6 +909,7 @@ function TextView(props: {
             editor = r;
             if (held !== mountedValue) r.setValue(held);
             props.onEditor?.(r);
+            vim.attach(r);
             // Back from another file: the selection and the line it was left at.
             const restore = props.selection;
             const top = props.topLine;
@@ -859,6 +938,8 @@ function TextView(props: {
             }, 0);
           }}
           class="flex-1"
+          lineNumbers={vimOptionsNow() === null || (vimOptionsNow()!.number && !vimOptionsNow()!.relativenumber)}
+          softWrap={vimOptionsNow()?.wrap === true}
           fontFamily={codeFontFamily()}
           fontSize={editorFont()}
           lineHeight={editorLine()}
@@ -884,15 +965,22 @@ function TextView(props: {
             // `setValue` reports the text it was given back.
             if (e.value === held) return;
             held = e.value;
-            handleEdit(e.value);
+            // Vim's own edits are exact: the Markdown helpers stay out of them.
+            const controller = untracked(vim.controller);
+            const own = controller?.echoing === true;
+            controller?.changed();
+            if (own) props.onEdit(e.value);
+            else handleEdit(e.value);
           }}
           onFocus={() => {
             if (props.active) setEditorFocus(props.scope, true);
+            vim.focus(true);
           }}
           onBlur={() => {
             // A field has the focus now (find, an annotation form, the
             // palette): the editor's keys must not reach the file from it.
             setEditorFocus(props.scope, false);
+            vim.focus(false);
           }}
           foldRanges={props.structure.folds() ? [...props.structure.folds()!] : null}
           // Keeps the caret clear of the sticky header. The margin does not
@@ -928,16 +1016,18 @@ function TextView(props: {
                   if (record) props.onTopLine(r.start.line);
                   visibleTop.set(r.start.line);
                   visibleBottom.set(r.end.line);
+                  scrolled.set(untracked(scrolled) + 1);
                 })
                 .catch(() => {});
             }, 40);
           }}
-          decorations={decorations()}
+          decorations={[...decorations(), ...vim.cursor()]}
           blocks={blocks()}
           renderBlock={renderBlock}
-          search={search()}
+          search={barSearch() ?? vimHighlight()}
           onSearchChange={(e) => result.set(e.result)}
           onSelectionChange={(e) => {
+            untracked(vim.controller)?.selectionChanged();
             const s = e.selections[e.selections.length - 1];
             if (!s) return;
             batch(() => {
@@ -962,6 +1052,7 @@ function TextView(props: {
           <SelectionActions onAction={startDraft} />
         </If>
       </View>
+      <If when={vim.status()}>{(status) => <VimStatusLine status={status()} />}</If>
     </View>
   );
 }
@@ -1676,6 +1767,7 @@ function FileView(props: {
                       onCompletionRequest={onCompletionRequest}
                       structure={structure}
                       onDefinition={props.onDefinition}
+                      vimFile={props.branch ? null : s}
                     />
                   </View>
                   <If when={previewing() && !comparing()}>
@@ -1721,6 +1813,7 @@ function FileView(props: {
                 <If when={comparing()}>
                   {/* The disk's version on the left, mine on the right. */}
                   <DiffText
+                    vimScope={props.scope}
                     testID="compare-view"
                     oldValue={s.gone() ? "" : editorText(open.text() ?? "")}
                     newValue={s.value()}

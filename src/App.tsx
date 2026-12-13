@@ -131,6 +131,7 @@ import {
 } from "./app/folderCache";
 import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
+import { setVimApp, wantVimFocus } from "./vim/store";
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
@@ -229,6 +230,7 @@ function defaultSettingsText(): string {
       confirmDelete: d.confirmDelete,
       autoIndent: d.autoIndent,
       autoClose: d.autoClose,
+      vimClipboard: d.vimClipboard,
       keymap: d.keymap,
     },
     null,
@@ -1518,6 +1520,33 @@ function FolderView(props: {
       if (!done) cancelSwitch();
     });
   };
+  // What vim's :e, :q, ctrl+o and ctrl+i do in this window.
+  setVimApp(props.windowId, {
+    openFile: async (asked, from) => {
+      const candidates = path.isAbsolute(asked)
+        ? [asked]
+        : [path.join(untracked(branchRoot), asked), path.join(path.dirname(from), asked)];
+      for (const candidate of candidates) {
+        const found = await fs.stat(candidate).then((s) => s.isFile(), () => false);
+        if (!found) continue;
+        wantVimFocus();
+        showFile(candidate, { source: true });
+        return null;
+      }
+      return `Can't find file "${asked}"`;
+    },
+    close: () => (untracked(diffPath) === null ? openFile.set(null) : diffPath.set(null)),
+    history: (delta) => {
+      wantVimFocus();
+      stepHistory(delta);
+    },
+    jumped: (file, from, to) => {
+      memory.visit(file, from);
+      memory.visit(file, to);
+    },
+    escape: () => layout.focusMode.set(false),
+  });
+  cleanup(() => setVimApp(props.windowId, null));
   keymap.bind("mod+[", () => stepHistory(-1), { when: "always", overFocused: true });
   keymap.bind("mod+]", () => stepHistory(1), { when: "always", overFocused: true });
   // ctrl+- and ctrl+shift+- on macOS; alt+left and alt+right elsewhere,

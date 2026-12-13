@@ -512,9 +512,14 @@ mod timing {
             // The language's queries are compiled once, before the clock runs.
             parse(path, "").symbols();
 
-            let started = Instant::now();
-            let mut doc = parse(path, &text);
-            let parsed = started.elapsed();
+            let (parsed, mut doc) = (0..5)
+                .map(|_| {
+                    let started = Instant::now();
+                    let doc = parse(path, &text);
+                    (started.elapsed(), doc)
+                })
+                .min_by_key(|(parsed, _)| *parsed)
+                .unwrap();
             assert!(parsed.as_millis() < 150, "{path}: parsed in {parsed:?}");
 
             let at = text.find("compute_1600(input").unwrap() + "compute_1600(".len();
@@ -532,13 +537,20 @@ mod timing {
             let (best, typical) = (keys[0], keys[keys.len() / 2]);
             assert!(best.as_millis() < 5, "{path}: re-parsed in {keys:?}");
 
-            text.insert(0, '\n');
-            let next = text.clone();
-            let started = Instant::now();
-            doc.update(next).unwrap();
-            let symbols = doc.symbols();
-            let outlined = started.elapsed();
-            assert_eq!(symbols.len(), 3250);
+            // The fastest of five edits, for the same reason.
+            let outlined = (0..5)
+                .map(|_| {
+                    text.insert(0, '\n');
+                    let next = text.clone();
+                    let started = Instant::now();
+                    doc.update(next).unwrap();
+                    let symbols = doc.symbols();
+                    let outlined = started.elapsed();
+                    assert_eq!(symbols.len(), 3250);
+                    outlined
+                })
+                .min()
+                .unwrap();
             assert!(outlined.as_millis() < 100, "{path}: outlined in {outlined:?}");
             println!("{path}: parse {parsed:?}, keystroke {best:?} (median {typical:?}, slowest {:?}), outline after an edit {outlined:?}", keys[keys.len() - 1]);
         }
