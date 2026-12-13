@@ -135,8 +135,10 @@ test("Install theme from file copies a theme into the themes folder", async () =
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-view");
   await app.press("id:settings-part:appearance");
-  await app.waitFor("id:settings-theme-install-light");
-  await app.press("id:settings-theme-install-light");
+  await app.waitFor("id:settings-theme-install");
+  await app.press("id:settings-theme-install");
+  // The installed theme joins the list once it is read.
+  await app.press("id:settings-theme-light");
   await app.waitFor("id:settings-theme-light:imported:vscode-child.jsonc");
   expect((await fs.readFile(path.join(data, "themes", "vscode-child.jsonc"), "utf8")).includes("Fixture VS Code Child")).toBe(true);
   await app.press("id:settings-theme-light:imported:vscode-child.jsonc");

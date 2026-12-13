@@ -9,13 +9,13 @@
 
 import { appInfo, computed, effect, type JSX, keymap, platform, reduceMotion, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 import { Themes } from "comonad-native";
 import path from "path";
 import { installCli, type InstallResult } from "../open/cli";
 import { FontField } from "./FontPicker";
 import { held, type ReadingWidth } from "./fontModel";
 import {
-  activeThemeId,
   appearance,
   autoClose,
   autoIndent,
@@ -64,8 +64,9 @@ import {
   type SettingRow,
   type SettingsPart,
 } from "./settingsSchema";
-import { themes } from "./theme";
 import { installThemeFromFile, openThemesFolder, themeIssues, themeNotice } from "./themeStore";
+import { StepButton } from "./StepButton";
+import { ThemePicker } from "./ThemePicker";
 import { openLicenses } from "./LicensesView";
 import { Icon, iconSize } from "./Icon";
 import { KeybindingsSettings } from "../keybindings/KeybindingsView";
@@ -155,7 +156,7 @@ function NumberField(props: {
       <Input
         testID={props.testID}
         accessibilityLabel={props.label}
-        class="w-14 rounded-sm border border-input px-2 py-1 text-center text-(length:--text-sm) leading-[1.4286] text-foreground"
+        class="h-7 w-14 rounded-sm border border-input px-2 py-1 text-center text-(length:--text-sm) leading-[1.4286] text-foreground"
         value={draft()}
         selectTextOnFocus
         autoCapitalize="none"
@@ -170,22 +171,18 @@ function NumberField(props: {
         onBlur={hold}
         onSubmit={hold}
       />
-      <Button
+      <StepButton
         testID={`${props.testID}:down`}
-        accessibilityLabel={`${props.label} down`}
+        label={`${props.label} down`}
+        icon="minus"
         onPress={() => props.onChange(held(props.value - 1, props.value, props.min, props.max))}
-        class="rounded-sm border border-border px-1.5 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">−</Text>
-      </Button>
-      <Button
+      />
+      <StepButton
         testID={`${props.testID}:up`}
-        accessibilityLabel={`${props.label} up`}
+        label={`${props.label} up`}
+        icon="plus"
         onPress={() => props.onChange(held(props.value + 1, props.value, props.min, props.max))}
-        class="rounded-sm border border-border px-1.5 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">+</Text>
-      </Button>
+      />
     </View>
   );
 }
@@ -207,7 +204,7 @@ function ChoiceField<T extends string>(props: {
             accessibilityLabel={option().label}
             accessibilityState={{ selected: props.value === option().id }}
             onPress={() => props.onChange(option().id)}
-            class={`min-w-20 items-start gap-0.5 rounded-sm border px-2 py-1 text-left hover:bg-accent ${
+            class={`min-h-12 min-w-20 items-start justify-center gap-0.5 rounded-sm border px-2 py-1 text-left hover:bg-accent ${
               props.value === option().id ? "border-primary bg-accent" : "border-border"
             }`}
           >
@@ -227,67 +224,41 @@ function ChoiceField<T extends string>(props: {
 /** On or off, as a switch. */
 function SwitchField(props: { testID: string; label: string; value: boolean; onChange: (value: boolean) => void }) {
   return (
-    <Switch
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      checked={props.value}
-      onChange={(e) => props.onChange(e.checked)}
-      trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary-fill bg-primary-fill" : "border-border bg-muted"}`}
-      thumbClass={`h-4 w-4 rounded-full ${props.value ? "bg-primary-fill-foreground" : "bg-background"} ${reduceMotion() ? "" : "transition-transform"} checked:translate-x-4`}
-    />
+    <View class="h-7 justify-center">
+      <Switch
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        checked={props.value}
+        onChange={(e) => props.onChange(e.checked)}
+        trackClass={`h-5 w-9 rounded-full border p-0.5 ${props.value ? "border-primary-fill bg-primary-fill" : "border-border bg-muted"}`}
+        thumbClass={`h-4 w-4 rounded-full ${props.value ? "bg-primary-fill-foreground" : "bg-background"} ${reduceMotion() ? "" : "transition-transform"} checked:translate-x-4`}
+      />
+    </View>
   );
 }
 
-/** The color themes, each with its light and dark background, and the files. */
-function ThemeField(props: { for: "light" | "dark" }) {
-  const chosen = () => (props.for === "light" ? themeLightId() : themeDarkId());
-  const choose = (id: string) => (props.for === "light" ? setLightThemeId(id) : setDarkThemeId(id));
+/** Installing a theme and opening the themes folder, with what came of it. */
+function ThemeFiles() {
   return (
-    <View class="w-[340px] gap-1.5">
-      <Each of={themes()}>
-        {(theme) => (
-          <Button
-            testID={`settings-theme-${props.for}:${theme().id}`}
-            accessibilityLabel={theme().name}
-            accessibilityState={{ selected: chosen() === theme().id }}
-            onPress={() => choose(theme().id)}
-            class={`flex-row items-center gap-2 rounded-sm border px-2 py-1.5 text-left hover:bg-accent ${
-              chosen() === theme().id ? "border-primary bg-accent" : "border-border"
-            }`}
-          >
-            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().light.background }}>
-              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().light.foreground }}>Aa</Text>
-            </View>
-            <View class="h-5 w-9 items-center justify-center rounded-sm border border-border" style={{ backgroundColor: theme().dark.background }}>
-              <Text class="text-(length:--text-xs) leading-[1.3333]" style={{ color: theme().dark.foreground }}>Aa</Text>
-            </View>
-            <Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{theme().name}</Text>
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {chosen() === theme().id ? "current" : ""}
-            </Text>
-          </Button>
-        )}
-      </Each>
-      <If when={props.for === "light"}>
-        <View class="flex-row gap-1.5">
-          <Button
-            testID={`settings-theme-install-${props.for}`}
-            accessibilityLabel="Install theme from file"
-            onPress={() => void installThemeFromFile()}
-            class="flex-1 rounded-sm border border-border px-2 py-1 hover:bg-accent"
-          >
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
-          </Button>
-          <Button
-            testID={`settings-theme-folder-${props.for}`}
-            accessibilityLabel="Open themes folder"
-            onPress={() => void openThemesFolder()}
-            class="rounded-sm border border-border px-2 py-1 hover:bg-accent"
-          >
-            <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
-          </Button>
-        </View>
-      </If>
+    <View class="max-w-[420px] items-end gap-1.5">
+      <View class="flex-row gap-1.5">
+        <Button
+          testID="settings-theme-install"
+          accessibilityLabel="Install theme from file"
+          onPress={() => void installThemeFromFile()}
+          class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Install theme from file…</Text>
+        </Button>
+        <Button
+          testID="settings-theme-folder"
+          accessibilityLabel="Open themes folder"
+          onPress={() => void openThemesFolder()}
+          class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
+        >
+          <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Open themes folder</Text>
+        </Button>
+      </View>
       <If when={themeNotice()}>
         {(text) => (
           <Text testID="settings-theme-notice" class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
@@ -313,35 +284,27 @@ function ThemeField(props: { for: "light" | "dark" }) {
 function ZoomField() {
   return (
     <View class="flex-row items-center gap-1">
-      <Button
-        testID="settings-zoom-out"
-        accessibilityLabel="Zoom out"
-        onPress={zoomOut}
-        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">−</Text>
-      </Button>
+      <StepButton testID="settings-zoom-out" label="Zoom out" icon="minus" onPress={zoomOut} />
       <Text testID="settings-zoom-value" class="w-12 text-center text-(length:--text-sm) leading-[1.4286] text-foreground">
         {zoomLabel(zoomLevel())}
       </Text>
-      <Button
-        testID="settings-zoom-in"
-        accessibilityLabel="Zoom in"
-        onPress={zoomIn}
-        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
-      >
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">+</Text>
-      </Button>
+      <StepButton testID="settings-zoom-in" label="Zoom in" icon="plus" onPress={zoomIn} />
       <Button
         testID="settings-zoom-reset"
         accessibilityLabel="Reset zoom"
         onPress={resetZoom}
-        class="rounded-sm border border-border px-2 py-0.5 hover:bg-accent"
+        class="h-7 items-center justify-center rounded-sm border border-border px-2 hover:bg-accent"
       >
         <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset</Text>
       </Button>
     </View>
   );
+}
+
+/** The height of a control's first row, which the reset button takes too: a
+ * choice with a line of detail is two lines high, every other one is one. */
+function firstRowHeight(row: SettingRow): string {
+  return row.control === "choice" || row.control === "iconTheme" ? "h-12" : "h-7";
 }
 
 /** A row that writes its setting at once, with its default and reset. */
@@ -374,13 +337,13 @@ function Row(props: { row: SettingRow; onOpenFile: (file: string) => void }) {
           </Text>
         </If>
       </View>
-      <View class="items-end gap-1.5">{control(row, props.onOpenFile)}</View>
+      <View testID={`settings-control:${row.key}`} class="items-end gap-1.5">{control(row, props.onOpenFile)}</View>
       <If when={changed() && row.reset !== undefined}>
         <Button
           testID={`settings-reset:${row.key}`}
           accessibilityLabel={`Reset ${row.title} to default`}
           onPress={() => row.reset?.()}
-          class="self-center rounded-sm border border-border px-2 py-1 hover:bg-accent"
+          class={`${firstRowHeight(row)} items-center justify-center rounded-sm border border-border px-2 hover:bg-accent`}
         >
           <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">Reset to default</Text>
         </Button>
@@ -480,9 +443,11 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
         />
       );
     case "themeLight":
-      return <ThemeField for="light" />;
+      return <ThemePicker testID="settings-theme-light" label="Theme for light" value={themeLightId()} onChange={setLightThemeId} />;
     case "themeDark":
-      return <ThemeField for="dark" />;
+      return <ThemePicker testID="settings-theme-dark" label="Theme for dark" value={themeDarkId()} onChange={setDarkThemeId} />;
+    case "appearance.themeFiles":
+      return <ThemeFiles />;
     case "fileIcons":
       return (
         <ChoiceField
@@ -592,7 +557,7 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
                 accessibilityLabel={`${width().label} reading width`}
                 accessibilityState={{ selected: fontSettings().reading.width === width().id }}
                 onPress={() => setReadingFont({ width: width().id as ReadingWidth })}
-                class={`rounded-sm border px-2 py-0.5 hover:bg-accent ${
+                class={`h-7 items-center justify-center rounded-sm border px-2 hover:bg-accent ${
                   fontSettings().reading.width === width().id ? "border-primary bg-accent" : "border-border"
                 }`}
               >
@@ -738,8 +703,14 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
   });
   return (
     <View testID="settings-view" class="absolute inset-0 bg-background">
-      <View class="flex-row items-center gap-2 border-b border-border px-4 py-2">
-        <Text class="text-(length:--text-lg) leading-[1.5556] font-semibold text-foreground">Settings</Text>
+      {/* The window's title bar too, as the toolbar is: it drags the window and clears its controls. */}
+      <View
+        testID="settings-header"
+        desktop={{ windowDrag: true }}
+        style={{ paddingLeft: titleBar().left ? titleBar().left + 6 : 14 }}
+        class="h-10 flex-none flex-row items-center gap-2 border-b border-border bg-chrome pr-3.5"
+      >
+        <Text testID="settings-title" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">Settings</Text>
         <View class="flex-1" />
         <Input
           testID="settings-search"

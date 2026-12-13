@@ -1437,8 +1437,9 @@ export function DiffText(props: {
           <If when={props.renderAddAnnotation !== undefined}>
             {() => (
               <View
-                class="absolute right-2 z-10"
-                style={{ top: Math.max(0, at().y - wrapperTop() - props.lineHeight / 2) }}
+                // As tall as the line, so a control of any size sits on its middle.
+                class="absolute right-2 z-10 justify-center"
+                style={{ top: Math.max(0, at().y - wrapperTop() - props.lineHeight / 2), height: props.lineHeight }}
               >
                 {props.renderAddAnnotation!({ side: at().side, start: at().line, end: at().line })}
               </View>

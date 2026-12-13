@@ -1,5 +1,6 @@
 # Settings screenshots
 
-The Settings page's list of parts, taken from the macOS host with
+The Settings page, taken from the macOS host with
 `nsh test --target macos src/app/SettingsNavScreenshots.test.tsx`:
-`paper-light.png` and `night-dark.png`. The window is 760 × 360 points at 2×.
+`paper-light.png` and `night-dark.png` show the list of parts in a 760 × 360 window; `-appearance.png`
+and `-themes.png` show the Appearance part and an open theme popup in a 900 × 640 one. All at 2×.
