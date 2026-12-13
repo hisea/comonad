@@ -239,7 +239,7 @@ frames late, in every scrolled view.
 
 ```sh
 bun scripts/scroll-bench/run.ts --check            # package, measure all views in both themes, fail over budget
-bun scripts/scroll-bench/run.ts --views ts,tree --themes dark --runs 3
+bun scripts/scroll-bench/run.ts --views ts,tree --themes dark --runs 1
 bun scripts/scroll-bench/run.ts --app <Comonad.app> # measure another build, to compare
 ```
 
@@ -258,6 +258,13 @@ each scroll go to `--out`.
   120 events a second. Events need a real timestamp, or nsh sees no release
   velocity and never coasts. nsh coasts with its own physics and ignores the
   system's momentum events.
+- Each view runs three times (`--runs`) and the run with the median p95 turn is
+  reported. A run waits until the 1-minute load average is under 4, and after 30
+  minutes of waiting in all (`--max-wait`) the bench refuses with exit status 2.
+  `--max-load` raises the limit to profile on a busy machine; do not record
+  those numbers.
+- Every turn over 16 ms is listed with its CPU time. A long turn with little CPU
+  time was waiting (preempted or blocked), not working.
 - A frame gap is the time between `CADisplayLink` callbacks on the main thread;
   a gap over one refresh interval (plus 0.1 ms of timestamp jitter) is late. "Turn" is one main run loop turn, and "main
   CPU" is the main thread's CPU time over the whole scroll, which a busy machine
@@ -272,9 +279,8 @@ each scroll go to `--out`.
   change the picture there. The window needs Screen Recording permission for
   these pictures. The click positions are fixed points: if the toolbar changes,
   these checks fail until `run.ts` follows.
-- Budgets are in `budgets.json`, with their headroom. Run `--check` on a quiet
-  machine: with other builds running (load average 16 and up) the same build
-  measured anywhere from 0% to 78% late.
+- Budgets are in `budgets.json`, with their headroom. With other builds running
+  (load average 16 and up) the same build measured anywhere from 0% to 78% late.
 
 ### What these numbers do and do not cover
 
@@ -296,6 +302,10 @@ Open over 100,000 paths (it lists the top 50) and the Changes sidebar with 500
 files.
 
 ### Results
+
+These predate the fixes for colors during a scroll, the Changes list and the
+annotated view (below). No quiet-machine run of the current build has been
+recorded yet: replace this table with one from `run.ts --check`.
 
 Frame gaps in ms, locked screen, late over 1.5 refreshes. "Before" is the build without the two diff fixes below.
 
@@ -343,7 +353,40 @@ no turn over 9 ms there. The cause of that one turn is not known.
   the panes then swapped two offsets for good, with nobody scrolling. The pane
   the reader scrolls now keeps the lead for 150 ms (`src/diff/scrollEcho.ts`).
 
-No frame-time fault was traced to nsh itself, so there is no upstream report.
+- **Colors during a flick.** The code view and the diff asked which lines were
+  in view 40 ms after the last scroll event, so a flick past the 40 colored
+  lines on each side showed plain text until it stopped. The range is now asked
+  every 8 lines of a scroll, and a new window (80 lines on each side) is taken
+  when the view comes within 40 lines of an end of the colored one
+  (`src/code/highlightWindow.ts`).
+- **Annotated file.** Each new window of colors compared every run with every
+  suggested deletion and allocated for each pair: 22.9 ms for 4,000 runs and 17
+  deletions in `nsh test`. Runs on lines no deletion touches now pass through:
+  2.1 ms for 4,000 runs and 100 deletions (`src/code/annotatedStyles.test.ts`,
+  budget 16 ms).
+- **Changes sidebar.** Its 500 rows were all children of one scroll view. It is
+  now nsh's virtualized `List`.
+
+A frame-time fault has not been traced to nsh itself. Naming where a turn's time
+goes inside the runner is not possible with nsh 0.9.0: see
+`docs/nsh-issues/release-runner-symbols.md`.
+
+### Turns over 16 ms seen on a busy machine
+
+2026-12-12, unlocked, load average 16 to 40, so these are not budget numbers:
+
+- Annotated, markdown, Rust, TypeScript and Quick Open: the runs made at load
+  15 to 20 had no turn over 16 ms (worst 14.2 ms, the dark annotated view). The
+  123 ms turn once seen in the annotated view did not come back; its cause is not
+  known. nsh renders an annotation's block only as it comes into view, so the
+  blocks are not built all at once.
+- Changes (before it was virtualized): turns up to 397 ms of wall time used at
+  most 35 ms of CPU.
+- Side-by-side diff: the one view with many turns over 16 ms of CPU (up to 73 ms
+  in a light run while the load rose), and the most main-thread CPU (1.3 to 1.6 s
+  a scroll). Not fixed. Moving the gutters and separators by `translate` instead
+  of `top` was tried and dropped: two gutter and find tests in
+  `src/diff/Diff.test.tsx` then failed.
 
 The 20-25 fps reading of the diff's `nsh test --fps` run above is not comparable:
 the test agent drove that scroll, at its own pace and not as a trackpad does (see
