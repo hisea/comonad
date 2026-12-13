@@ -308,7 +308,7 @@ to change the text, and save with `:w` or `cmd+S`: nothing else writes the disk.
   clipboard) and `"_`. The unnamed register is the clipboard too, unless "Vim uses the system
   clipboard" is off.
 - **Command line**: `:w`, `:q`, `:q!`, `:wq`, `:x`, `:e file`, `:e!`, `:{line}`, `:s` and `:%s`
-  with the flags `g c i I n`, `:noh`, `:set` (`number`, `relativenumber`, `ignorecase`,
+  with the flags `g c i I n` (a pattern that writes `\n` matches across lines), `:noh`, `:set` (`number`, `relativenumber`, `ignorecase`,
   `smartcase`, `wrap`; for this run of the app), `:sort[!] [i n u]`, `:g/pattern/cmd` and `:v` with
   `d` or `normal`, `:normal`, `:d`, `:y`, `:j`, `:>` and `:<`, with line ranges. `:q` refuses to
   drop unsaved edits.

@@ -56,6 +56,8 @@ export interface AppCommand {
   keyOptions?: KeyBindingOptions;
   /** `"editor"`: bound only while the code view has the keyboard focus, so its keys never take over a field. */
   scope?: "editor";
+  /** An editor command whose key is the editor's own while `when` is false: it is left unbound then, not consumed. */
+  yields?: boolean;
 }
 
 /** A command that matched a query, and where it matched its title. */

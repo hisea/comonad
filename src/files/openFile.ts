@@ -108,6 +108,8 @@ export interface OpenFileOptions {
   write?: FileWriter;
   /** How `recreate` creates the file (default `Files.create`). */
   create?: FileCreator;
+  /** How the lines a reload changed are found (default `changedLines`). */
+  diff?: typeof changedLines;
 }
 
 /** What a `stat` of the file says, to tell a change by. */
@@ -133,6 +135,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   const noticeMs = options.noticeMs ?? 3000;
   const write: FileWriter = options.write ?? ((p, t, e) => Files.save(p, t, e.size, e.mtimeMs));
   const create: FileCreator = options.create ?? ((p, t) => Files.create(p, t));
+  const diff = options.diff ?? changedLines;
 
   const state = signal<DiskState>("inStep");
   const content = signal<FileContent | null>(null);
@@ -142,6 +145,9 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   // The file was just renamed or moved by the app: its new path has not been
   // read yet, but its text is still the text the edits began from.
   let relocated = false;
+  // How often the path has changed: what a read under way learns about the
+  // old path says nothing about the file.
+  let moves = 0;
   let closed = false;
   let pollTimer: number | undefined;
   let noticeTimer: number | undefined;
@@ -169,9 +175,9 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   };
 
   /** Reads the file, and shows what changed since the last read. */
-  const load = async (sig: string) => {
+  const load = async (sig: string, move: number) => {
     const next = await readFileContent(path);
-    if (closed) return;
+    if (closed || move !== moves) return;
     const before = content();
     relocated = false;
     if (before === null || before.kind === "error") {
@@ -218,8 +224,8 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       return;
     }
     clearNotice();
-    const changed = oldText !== null && newText !== null ? await changedLines(oldText, newText) : [];
-    if (closed) return;
+    const changed = oldText !== null && newText !== null ? await diff(oldText, newText) : [];
+    if (closed || move !== moves) return;
     batch(() => {
       content.set(next);
       changes.set(changed);
@@ -233,8 +239,10 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
 
   const poll = async () => {
     let sig: string;
+    const move = moves;
     try {
       const stats = await fs.stat(path);
+      if (move !== moves) return;
       if (stats.isDirectory()) {
         missing();
         return;
@@ -242,11 +250,11 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       sig = signature(stats);
     } catch (e) {
       // Any other failure (a permission, a busy disk) is left to the next poll.
-      if (isMissing(e)) missing();
+      if (move === moves && isMissing(e)) missing();
       return;
     }
     if (closed || sig === seen) return;
-    await load(sig);
+    await load(sig, move);
   };
 
   /** One poll at a time: a check while one runs waits for it; a check while a save runs, for the save. */
@@ -383,6 +391,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
   const relocate = (next: string) => {
     if (next === path) return;
     path = next;
+    moves++;
     // The next poll reads the file at its new path, even when its size and
     // mtime are the same as the old one's.
     seen = null;

@@ -47,7 +47,8 @@ export function bindingsFor(
       // re-keyed shortcut takes its default key with it; a command that does
       // not apply now still consumes its key instead of falling through.
       // Under Vim they serve insert mode; vim's own keys are bound over them.
-      return editorActive;
+      // One that yields its key is the exception.
+      return editorActive && (!command.yields || applies(command));
     }
     return applies(command);
   });

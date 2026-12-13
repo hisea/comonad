@@ -343,3 +343,55 @@ test("openFile refuses a save after a move when another program changed the dest
   file.close();
   await removeCopy(dir);
 });
+
+test("openFile keeps following a moved file when a poll of its old path is still under way", async () => {
+  const dir = await copyFixture("open-move-race");
+  const from = `${dir}/docs/notes.txt`;
+  const to = `${dir}/docs/moved.txt`;
+  const file = openFile(from, MANUAL);
+  await waitFor(() => file.content() !== null);
+  await file.check();
+
+  await fs.rename(from, to);
+  const poll = file.check();
+  // Let the poll start: its stat of the old path is now out.
+  for (let i = 0; i < 3; i++) await null;
+  file.relocate(to);
+  await poll;
+  expect(file.state()).toBe("inStep");
+  expect(await file.save("Mine.\n", "Notes kept beside the code.\n")).toEqual({ kind: "saved" });
+  file.close();
+  await removeCopy(dir);
+});
+
+test("openFile drops a read of its old path when the file moves while the changes are found", async () => {
+  const dir = await copyFixture("open-move-diff");
+  const from = `${dir}/docs/notes.txt`;
+  const to = `${dir}/docs/moved.txt`;
+  let move = false;
+  const file = openFile(from, {
+    ...MANUAL,
+    diff: async () => {
+      if (move) file.relocate(to);
+      return [];
+    },
+  });
+  await waitFor(() => file.content() !== null);
+  await file.check();
+
+  // Another program changes the file; the app moves it while that is read.
+  await fs.writeFile(from, "Theirs.\n");
+  await fs.writeFile(to, "Theirs.\n");
+  move = true;
+  await file.check();
+  expect(file.path).toBe(to);
+  expect(file.text()).toBe("Notes kept beside the code.\n");
+
+  // The next poll reads the new path.
+  move = false;
+  await file.check();
+  expect(file.text()).toBe("Theirs.\n");
+  expect(file.state()).toBe("changed");
+  file.close();
+  await removeCopy(dir);
+});
