@@ -120,9 +120,20 @@ function computesWithTime(value: string, variables: Set<string>): boolean {
   );
 }
 
+/** Where the parenthesis that opens just before `start` closes. */
+function closing(code: string, start: number): number {
+  let end = start;
+  for (let depth = 1; end < code.length; end++) {
+    if (code[end] === "(") depth++;
+    else if (code[end] === ")" && --depth === 0) break;
+  }
+  return end;
+}
+
 /**
  * The `expect`s on a time, whatever their matcher: `toBeLessThan`, a comparison
- * held `toBe(true)`, an exact `toEqual`.
+ * held `toBe(true)`, an exact `toEqual`. The time may be what is expected or
+ * what the matcher is given.
  */
 function timingExpects(file: string, source: string): string[] {
   const code = scriptCode(source);
@@ -130,13 +141,12 @@ function timingExpects(file: string, source: string): string[] {
   const out: string[] = [];
   for (const match of code.matchAll(/\bexpect(\.soft)?\(/g)) {
     const start = match.index + match[0].length;
-    let end = start;
-    for (let depth = 1; end < code.length; end++) {
-      if (code[end] === "(") depth++;
-      else if (code[end] === ")" && --depth === 0) break;
-    }
-    const argument = code.slice(start, end);
-    if (!CLOCK.test(argument) && timeWords(argument, variables).length === 0) continue;
+    const end = closing(code, start);
+    const compared = [code.slice(start, end)];
+    // The matcher's own arguments, behind `.not` and the like.
+    const matcher = /^\)(\s*\.\s*\w+)+\s*\(/.exec(code.slice(end));
+    if (matcher) compared.push(code.slice(end + matcher[0].length, closing(code, end + matcher[0].length)));
+    if (!compared.some((value) => CLOCK.test(value) || timeWords(value, variables).length > 0)) continue;
     const line = code.slice(0, match.index).split("\n").length;
     out.push(`${file}:${line}: a timing expect: use expectWithinBudget`);
   }
@@ -254,12 +264,18 @@ test("the check sees a bare sleep, a clock, a timing expect and a new fixed wait
     "const { ms: spent } = await timed(run);\nexpect(spent <= budget).toBeTruthy();",
     "const fast = ms < 100;\nexpect(fast).toBe(true);",
     "laps.push(Date.now() - from);\nexpect(Math.max(...laps)).toEqual(99);",
+    "expect(true).toBe(took < 100);",
+    "expect(99).toEqual(elapsed);",
+    "expect(budget).not.toBeLessThan(info.parseMs);",
+    "expect(limit)\n  .toBeGreaterThan(\n    Math.round(took),\n  );",
+    "const spent = performance.now() - from;\nexpect(true).toBe(spent < 100);",
   ];
   const timingExpect = (source: string) =>
     problems("src/new.test.ts", source).filter((problem) => problem.endsWith("use expectWithinBudget"));
   for (const source of asserted) expect([source, timingExpect(source).length]).toEqual([source, 1]);
   const untimed = [
     "expect(rows.length === 3).toBe(true);",
+    "expect(rows.length).toBe(count(files));\nlog(took);",
     "expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs);",
     "const opened = await bestOf(open);\nexpect(opened.result).toEqual(rows);",
     'expect(label).toBe("took 3 ms");',
