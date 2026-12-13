@@ -1850,9 +1850,9 @@ fn rewrite_links(
         }
     }
     let old_abs = path_key(&root.join(old_rel).to_string_lossy());
-    for cap in markdown_link_re().captures_iter(&visible) {
-        let Some(destination) = cap.get(3) else { continue };
-        let raw = &text[destination.start()..destination.end()];
+    for link in inline_links(&visible) {
+        let destination = link.destination;
+        let raw = &text[destination.clone()];
         let Some(parsed) = parse_markdown_destination(raw) else { continue };
         let Some(path) = markdown_target(root, rel, &parsed.target) else { continue };
         if path_key(&path) != old_abs {
@@ -1861,7 +1861,7 @@ fn rewrite_links(
         let Some((start, end, next)) = rewritten_destination(raw, rel, new_rel) else {
             continue;
         };
-        edits.push((destination.start() + start, destination.start() + end, next));
+        edits.push((destination.start + start, destination.start + end, next));
     }
     for cap in reference_def_re().captures_iter(&visible) {
         let Some(destination) = cap.get(2) else { continue };
@@ -2356,18 +2356,87 @@ fn wiki_re() -> &'static Regex {
     })
 }
 
-fn markdown_link_re() -> &'static Regex {
+/// An inline link or image up to its destination: `[text](`.
+fn link_open_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    // The destination may hold balanced parentheses (to three deep), and
-    // `<...>` or a quoted title may hold any.
-    RE.get_or_init(|| {
-        Regex::new(concat!(
-            r"(!)?\[([^\]\n]*)\]\(",
-            r"((?:<[^>\n]*>|\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*\)|[^()\n])*?",
-            r#"(?:[ \t](?:"[^"\n]*"|'[^'\n]*')[ \t]*)?)\)"#,
-        ))
-        .expect("markdown link regex")
-    })
+    RE.get_or_init(|| Regex::new(r"(!)?\[[^\]\n]*\]\(").expect("markdown link regex"))
+}
+
+/// How deep parentheses nest in a destination, as cmark has it. It also keeps
+/// a line of unclosed links from being read to its end once for each.
+const MAX_PARENTHESES: usize = 32;
+
+/// An inline link or image: its bytes, and those between its parentheses.
+struct InlineLink {
+    start: usize,
+    end: usize,
+    image: bool,
+    destination: std::ops::Range<usize>,
+}
+
+fn inline_links(text: &str) -> Vec<InlineLink> {
+    let mut links = Vec::new();
+    let mut at = 0;
+    while let Some(cap) = link_open_re().captures_at(text, at) {
+        let open = cap.get(0).expect("whole link opening");
+        at = open.end();
+        if let Some(close) = closing_parenthesis(text, open.end()) {
+            links.push(InlineLink {
+                start: open.start(),
+                end: close + 1,
+                image: cap.get(1).is_some(),
+                destination: open.end()..close,
+            });
+            at = close + 1;
+        }
+    }
+    links
+}
+
+/// Where the `)` closing a destination that starts at `from` is, on the same
+/// line. Parentheses in it balance; `<...>` and a quoted title hold any.
+fn closing_parenthesis(text: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0;
+    let mut at = from;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\n' => return None,
+            b'(' if depth == MAX_PARENTHESES => return None,
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(at),
+            b')' => depth -= 1,
+            b'<' if depth == 0 => {
+                let end = bytes[at + 1..].iter().position(|b| matches!(b, b'<' | b'>' | b'\n'));
+                if let Some(end) = end.filter(|&end| bytes[at + 1 + end] == b'>') {
+                    at += end + 1;
+                }
+            }
+            b' ' | b'\t' if depth == 0 => {
+                if let Some(close) = after_title(bytes, at + 1) {
+                    return Some(close);
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The `)` right after a quoted title that starts at `from`.
+fn after_title(bytes: &[u8], from: usize) -> Option<usize> {
+    let quote = *bytes.get(from).filter(|b| matches!(b, b'"' | b'\''))?;
+    let length = bytes[from + 1..].iter().position(|&b| b == quote || b == b'\n')?;
+    let mut at = from + 1 + length;
+    if bytes[at] != quote {
+        return None;
+    }
+    at += 1;
+    while matches!(bytes.get(at), Some(b' ' | b'\t')) {
+        at += 1;
+    }
+    (bytes.get(at) == Some(&b')')).then_some(at)
 }
 
 fn reference_def_re() -> &'static Regex {
@@ -2433,14 +2502,13 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
             excerpt,
         });
     }
-    for cap in markdown_link_re().captures_iter(&visible) {
-        let whole = cap.get(0).expect("whole markdown link");
-        spans.push((whole.start() as u32, whole.end() as u32));
+    for link in inline_links(&visible) {
+        spans.push((link.start as u32, link.end as u32));
         // An image is not a link to a note.
-        if cap.get(1).is_some() {
+        if link.image {
             continue;
         }
-        let Some(destination) = parse_markdown_destination(&cap[3]) else {
+        let Some(destination) = parse_markdown_destination(&visible[link.destination]) else {
             continue;
         };
         let Some(path) = markdown_target(root, rel, &destination.target) else {
@@ -2449,10 +2517,10 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         if !is_note_path(&path) {
             continue;
         }
-        let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
+        let (start, end, excerpt) = excerpt_of(text, &lines, link.start, link.end);
         let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
-            line: line_at(&lines, whole.start()),
+            line: line_at(&lines, link.start),
             start,
             end,
             key,
@@ -2612,7 +2680,7 @@ fn parse_markdown_destination(raw: &str) -> Option<MarkdownDestination> {
 fn bare_destination_end(text: &str) -> usize {
     if let Some(space) = text.find(char::is_whitespace) {
         let rest = text[space..].trim_start();
-        if rest.is_empty() || starts_title(rest) {
+        if rest.is_empty() || is_title(rest) {
             return space;
         }
         if let Some(title) = title_start(text) {
@@ -2622,14 +2690,10 @@ fn bare_destination_end(text: &str) -> usize {
     text.trim_end().len()
 }
 
-fn starts_title(text: &str) -> bool {
-    matches!(text.chars().next(), Some('"' | '\'' | '('))
-}
-
 fn title_start(text: &str) -> Option<usize> {
     let mut after_space = false;
     for (at, c) in text.char_indices() {
-        if after_space && starts_title(&text[at..]) && is_title(&text[at..]) {
+        if after_space && is_title(&text[at..]) {
             return Some(at);
         }
         after_space = c.is_whitespace();
@@ -2648,7 +2712,19 @@ fn is_title(text: &str) -> bool {
         '(' => ')',
         _ => return false,
     };
-    text.len() > open.len_utf8() && text.ends_with(close)
+    let Some(inner) = text[open.len_utf8()..].strip_suffix(close) else {
+        return false;
+    };
+    // A title holds its own delimiters only escaped, so `(Old) Note (2)` and
+    // `"big" Note "v2"` are parts of a path.
+    let mut escaped = false;
+    for c in inner.chars() {
+        if !escaped && (c == open || c == close) {
+            return false;
+        }
+        escaped = !escaped && c == '\\';
+    }
+    !escaped
 }
 
 fn markdown_target(root: &Path, from_rel: &str, destination: &str) -> Option<String> {
@@ -3115,6 +3191,36 @@ mod tests {
             ("[a](Done.md) [b](Done.md \"why :(\") [c](<Done.md>) ([d](Done.md))\n".to_owned(), 4)
         );
         assert_eq!(renamed("[a](Old.md)", "Old.md", "1).md").0, "[a](<1).md>)");
+    }
+
+    #[test]
+    fn parentheses_nest_past_three_deep() {
+        let name = "a(b(c(d(e))))f.md";
+        let text = format!("[x]({name}) ![y]({name}) [z]({name} \":)\")\n");
+        let (links, spans) = parse_links(&text, Path::new("/vault"), "Home.md");
+        assert_eq!((links.len(), spans.len()), (2, 3));
+        assert_eq!(renamed(&text, name, "New.md").0, "[x](New.md) ![y](New.md) [z](New.md \":)\")\n");
+
+        // An unclosed destination is no link, and does not hide the next one.
+        let (links, _) = parse_links("[a](b( [c](c.md)\n", Path::new("/vault"), "Home.md");
+        assert_eq!(links.len(), 1);
+        assert!(inline_links(&"[a](".repeat(100_000)).is_empty());
+    }
+
+    #[test]
+    fn a_parenthesis_after_a_space_is_a_title_only_when_it_ends_the_destination() {
+        for name in ["My (Old) Note.md", "My (Old) Note (2).md", "A \"big\" Note.md"] {
+            for title in ["", " (t)", " \"t\""] {
+                let text = format!("[a][n]\n\n[n]: {name}{title}\n");
+                let (links, _) = parse_links(&text, Path::new("/vault"), "Home.md");
+                let path = format!("/vault/{name}");
+                assert!(
+                    matches!(&links[..], [link] if matches!(&link.target, RawTarget::Markdown(p) if *p == path)),
+                    "{text:?}"
+                );
+                assert_eq!(renamed(&text, name, "New.md").0, format!("[a][n]\n\n[n]: New.md{title}\n"));
+            }
+        }
     }
 
     #[test]
