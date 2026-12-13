@@ -240,8 +240,10 @@ command is `-command` removes a default key. A `when` naming `vim.mode` makes th
 [Vim mapping](#vim-mode); any other `when` is kept, for context expressions a later version may
 evaluate. The file reloads when edited, and invalid JSON falls back to the
 default keys with a quiet notice until the next change. Settings' Keyboard Shortcuts part lists
-every command with its key, searches titles, ids and keys, records a new key by pressing it, shows
-conflicts, resets a row to its default, filters the changed rows, and opens the file.
+every command on one line, grouped by category, with its id and key. It searches titles, ids and
+keys, records a new key by pressing it (double-click a row, press Enter on it, or use its Record
+button), shows conflicts, resets a row to its default, filters the changed rows, and opens the
+file.
 
 `keymap` is `vscode` (the default) or `vim`: see [Vim mode](#vim-mode). App commands keep their keys
 in either mode.
