@@ -1,6 +1,6 @@
 import { expect } from "nsh/test";
 import { fuzzyMatch, rankPaths, searchPaths } from "./fuzzy";
-import { test, expectWithinBudget } from "../testing/testing";
+import { test, expectWithinBudget, stopwatch } from "../testing/testing";
 
 const paths = (items: string[]) => items;
 
@@ -56,7 +56,7 @@ test("100,000 paths are scored in chunks of under 30 ms", () => {
   let results = 0;
   for (let run = 0; run < 6; run++) {
     const turns: number[] = [];
-    let started = performance.now();
+    let lap = stopwatch();
     results = 0;
     searchPaths(
       "cv",
@@ -71,13 +71,13 @@ test("100,000 paths are scored in chunks of under 30 ms", () => {
         chunk: 5_000,
         // The palette yields between chunks, so this is what one keystroke waits for.
         schedule: (run) => {
-          turns.push(performance.now() - started);
-          started = performance.now();
+          turns.push(lap());
+          lap = stopwatch();
           run();
         },
       },
     );
-    turns.push(performance.now() - started);
+    turns.push(lap());
     // The first run warms up.
     if (run > 0) worst = Math.min(worst, Math.max(...turns));
   }

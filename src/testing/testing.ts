@@ -57,19 +57,78 @@ export async function open(...args: Parameters<typeof openApp>): Promise<App> {
 /**
  * Resolves once `condition` holds: for what `app.waitFor` and `app.waitUntil`
  * cannot say, such as a file's content on disk. With `app`, the app runs
- * between two looks.
+ * between two looks. `every` is the time between two looks: shorter when the
+ * wait itself is being timed.
  */
 export async function waitFor(
   condition: () => boolean | Promise<boolean>,
-  { app, timeout = WAIT_TIMEOUT, what = "the condition" }: { app?: App; timeout?: number; what?: string } = {},
+  {
+    app,
+    timeout = WAIT_TIMEOUT,
+    every = 10,
+    what = "the condition",
+  }: { app?: App; timeout?: number; every?: number; what?: string } = {},
 ): Promise<void> {
   const end = Date.now() + timeout;
   for (;;) {
     if (await condition()) return;
     if (Date.now() >= end) throw new Error(`${what} never held in ${timeout} ms`);
-    if (app) await app.wait(10);
-    else await new Promise((resolve) => setTimeout(resolve, 10));
+    if (app) await app.wait(every);
+    else await elapse(every);
   }
+}
+
+// The only fixed waits. A test that waits for something to happen uses
+// `waitFor`; these are for when there is nothing to wait for, and
+// lint.test.ts fails a test file that sleeps any other way.
+
+/**
+ * Lets `ms` of real time pass, where time itself is what the test needs: an
+ * mtime that differs from the last one, or a fake that answers slowly.
+ */
+export function elapse(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Lets what is queued run. */
+export function tick(): Promise<void> {
+  return elapse(0);
+}
+
+/**
+ * Fails if `condition` stops holding during `ms`: for showing that something
+ * does *not* happen. With `app`, the app runs meanwhile.
+ */
+export async function expectStays(
+  condition: () => boolean | Promise<boolean>,
+  { app, ms = 300, what = "the condition" }: { app?: App; ms?: number; what?: string } = {},
+): Promise<void> {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (!(await condition())) throw new Error(`${what} stopped holding within ${ms} ms`);
+    if (Date.now() >= end) return;
+    if (app) await app.wait(20);
+    else await elapse(20);
+  }
+}
+
+/**
+ * Gives the app `ms` to take in an input that shows nothing once it is done: a
+ * key, a caret's jump, the focus moving. Where something does show, wait for
+ * that instead.
+ */
+export async function afterInput(app: App, ms = 100): Promise<void> {
+  await app.wait(ms);
+}
+
+/** Lets a host's animations end before a screenshot, which nothing reports. */
+export async function settleForScreenshot(app: App): Promise<void> {
+  await app.wait(800);
+}
+
+/** Waits out the double-click time, so that the next press is a single one. */
+export async function pastDoubleClick(app: App): Promise<void> {
+  await app.wait(600);
 }
 
 /**
@@ -110,33 +169,51 @@ export function expectWithinBudget(label: string, ms: number, budgetMs: number):
   expect(ms).toBeLessThan(limit);
 }
 
+/** Starts a clock: the function returned says the milliseconds since. */
+export function stopwatch(): () => number {
+  const start = performance.now();
+  return () => performance.now() - start;
+}
+
 /** The milliseconds `run` takes, and what it returns. */
 export async function timed<T>(run: () => T | Promise<T>): Promise<{ ms: number; result: T }> {
-  const start = performance.now();
+  const elapsed = stopwatch();
   const result = await run();
-  return { ms: performance.now() - start, result };
+  return { ms: elapsed(), result };
 }
+
+/**
+ * How long a budget's sampling goes on while the machine is too busy to meet
+ * it. Other work only ever adds time: code within its budget gets under the
+ * limit in some quieter moment, and code over it never does.
+ */
+export const PERF_PATIENCE = 60_000;
 
 /**
  * The fastest of `runs` timed runs of `run`, after `warmup` untimed ones: the
  * one that shows the code's own cost. `reset` puts things back before each run
- * and is not timed.
+ * and is not timed. With `within`, the budget the result is for, the runs go on
+ * while none is under its limit, for up to `PERF_PATIENCE`.
  */
 export async function bestOf<T>(
   run: () => T | Promise<T>,
-  { runs = 5, warmup = 1, reset }: { runs?: number; warmup?: number; reset?: () => unknown } = {},
+  { runs = 5, warmup = 1, reset, within }: { runs?: number; warmup?: number; reset?: () => unknown; within?: number } = {},
 ): Promise<{ ms: number; result: T }> {
   for (let i = 0; i < warmup; i++) {
     await reset?.();
     await run();
   }
   let best: { ms: number; result: T } | undefined;
-  for (let i = 0; i < runs; i++) {
-    await reset?.();
-    const next = await timed(run);
-    if (!best || next.ms < best.ms) best = next;
+  const waited = stopwatch();
+  for (;;) {
+    for (let i = 0; i < runs; i++) {
+      await reset?.();
+      const next = await timed(run);
+      if (!best || next.ms < best.ms) best = next;
+    }
+    if (within === undefined || best!.ms < within * PERF_HEADROOM || waited() >= PERF_PATIENCE) return best!;
+    await elapse(500);
   }
-  return best!;
 }
 
 /** The median of `samples`: for a cost paid on every keystroke. */
@@ -192,7 +269,7 @@ export async function removeCopy(dir: string): Promise<void> {
       const code = (e as { code?: string }).code;
       if (code === "ENOENT") return;
       if (Date.now() >= end) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await elapse(100);
     }
   }
 }

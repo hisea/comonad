@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { CONFIRM_ACTIONS } from "../code/CodeView";
-import { copyFixture, removeCopy, open, test, timed, expectWithinBudget } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, timed, expectWithinBudget, elapse } from "../testing/testing";
 
 // Each test works on a copy of the fixture of its own: test files run in parallel.
 
@@ -211,13 +211,12 @@ test("a file deleted while edited: Discard mine drops the edits, and it stays de
 
 test("a file recreated on disk while Keep mine's confirmation is open is not written over", async () => {
   let file = "";
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const ctx = await openNotes("state-deleted-race", {
     "nsh/base": {
       // Confirmed only once another program made the file again, and the polls saw it.
       "AlertDialog.show": async () => {
         await fs.writeFile(file, THEIRS);
-        await sleep(800);
+        await elapse(800);
         return { action: "confirm" };
       },
     },

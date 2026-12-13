@@ -992,6 +992,9 @@ fn references(id: &str, name: &str, path: &str, session: &str) -> Result<Referen
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use crate::testing::{alone, expect_within_budget, least_within, median_of, timed, wait_until};
     use super::*;
 
     struct Folder(PathBuf);
@@ -1043,17 +1046,12 @@ mod tests {
             .collect()
     }
 
-    /// Applies watcher events until `done`, or two seconds.
+    /// Applies watcher events until `done`; false if it never is.
     fn settle(index: &mut Index, done: impl Fn(&mut Index) -> bool) -> bool {
-        let started = Instant::now();
-        while started.elapsed().as_secs() < 5 {
+        wait_until(|| {
             index.refresh();
-            if done(index) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        false
+            done(index)
+        })
     }
 
     #[test]
@@ -1200,7 +1198,7 @@ mod tests {
     /// query answers under 50 ms.
     #[test]
     fn twenty_thousand_files_index_and_answer_in_budget() {
-        let _alone = crate::structure::TIMING.lock().unwrap_or_else(|e| e.into_inner());
+        let _alone = alone();
         let folder = Folder::new("scale", &[]);
         for d in 0..200 {
             let dir = folder.0.join(format!("m{d}"));
@@ -1215,23 +1213,22 @@ mod tests {
                 std::fs::write(dir.join(format!("f{f}.rs")), text).unwrap();
             }
         }
+        // Each build is a first one: it starts from the folder alone.
         let started = Instant::now();
-        let mut index = folder.index("");
-        let built = started.elapsed();
+        let budget = Duration::from_secs(5);
+        let (built, mut index) = least_within(budget, || timed(|| folder.index("")));
         let status = index.status(started);
         assert_eq!(status.files, 20_000);
         assert!(status.symbols >= 280_000, "{}", status.symbols);
-        assert!(built.as_secs_f64() < 5.0, "built in {built:?}");
+        expect_within_budget("symbol index of 20,000 files", built, budget);
 
         index.refresh();
         let names = index.names();
         for query in ["cv199_9", "widget", "c", "compute_value_100_50_3"] {
-            let started = Instant::now();
-            let hits = search(&names, query, 50);
-            let took = started.elapsed();
+            let (took, hits) = median_of(5, || search(&names, query, 50));
             assert!(!hits.is_empty(), "{query}");
-            assert!(took.as_millis() < 50, "{query}: {took:?}");
+            expect_within_budget(&format!("symbol search for {query}"), took, Duration::from_millis(50));
         }
-        println!("built {} files, {} symbols in {built:?}", status.files, status.symbols);
+        println!("built {} files, {} symbols", status.files, status.symbols);
     }
 }

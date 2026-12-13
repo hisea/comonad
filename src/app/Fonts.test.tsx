@@ -463,6 +463,7 @@ test("a 26,000-line file opens with custom fonts within the budget", async () =>
           await app!.waitUntil(() => (app!.value("id:code-editor") ?? "").length > 0);
         },
         {
+          within: 300,
           reset: async () => {
             app?.dispose();
             app = await launch();

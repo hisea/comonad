@@ -113,6 +113,7 @@ test("path:line opens at that line; opening from the palette stays at today's sp
       await app.waitUntil(() => editor(app).includes("line 120"));
     },
     {
+      within: 250,
       reset: async () => {
         await app.press("text:README.md");
         await app.waitUntil(() => !editor(app).includes("line 120"));

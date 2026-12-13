@@ -9,7 +9,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK, open, test } from "../testing/testing";
+import { removeCopy, WORK, open, test, settleForScreenshot } from "../testing/testing";
 
 const SHOTS = "docs/screenshots/icons";
 
@@ -76,7 +76,7 @@ for (const variant of VARIANTS) {
       await app.waitFor("id:file-tree");
       await app.press("id:tree-row:src");
       await app.waitFor("id:tree-row:lib.rs");
-      await app.wait(800);
+      await settleForScreenshot(app);
       try {
         await app.screenshot(`${SHOTS}/${variant.theme}-${variant.scheme}.png`);
       } catch {

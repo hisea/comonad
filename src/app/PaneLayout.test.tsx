@@ -5,8 +5,8 @@
 //
 //     nsh test --target macos src/app/PaneLayout.test.tsx
 
-import { expect, open, test } from "nsh/test";
-import { FIXTURE } from "../testing/testing";
+import { expect } from "nsh/test";
+import { FIXTURE, open, settleForScreenshot, test } from "../testing/testing";
 
 const ROOT = decodeURIComponent(new URL("../../", import.meta.url).pathname).replace(/\/$/, "");
 const SHOT = `${ROOT}/docs/screenshots/hotfix/after.png`;
@@ -18,7 +18,7 @@ for (const scheme of ["dark", "light"] as const) {
       await app.waitFor("id:file-tree");
       await app.press("id:toggle-changes");
       await app.waitFor("id:sidebar");
-      await app.wait(600);
+      await settleForScreenshot(app);
       try {
         await app.screenshot(SHOT.replace(".png", `-${scheme}.png`));
       } catch {

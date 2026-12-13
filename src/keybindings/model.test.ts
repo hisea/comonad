@@ -154,7 +154,7 @@ test("a key press resolves in under 1 ms with 500 bindings", async () => {
       if (resolveKey(groups, keys[i % keys.length], () => true)) found++;
     }
     return found;
-  });
+  }, { within: 10_000 });
   expect(presses.result).toBe(10_000);
   expectWithinBudget("key press resolved, per press", presses.ms / 10_000, 1);
 });

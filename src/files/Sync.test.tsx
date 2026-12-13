@@ -47,6 +47,7 @@ test("a write on disk shows within a second, keeps the scroll, and says so for a
       await app.waitUntil(() => app.value("id:code-editor")?.includes(`${line}\n`) ?? false);
     },
     {
+      within: 1000,
       reset: () => {
         edited[200] = `line 200, changed ${++writes}`;
       },

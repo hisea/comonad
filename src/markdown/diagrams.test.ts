@@ -11,7 +11,7 @@ import {
   postedHeight,
   scriptText,
 } from "./diagrams";
-import { test } from "../testing/testing";
+import { test, tick } from "../testing/testing";
 
 /** The Mermaid sources of the blocks of `text`, `null` for the other blocks. */
 const sources = (text: string) => splitMarkdown(text).map(mermaidSource);
@@ -61,7 +61,6 @@ function fakeEngine() {
   return { engine, calls, most: () => most };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test("diagrams are drawn one at a time, in order", async () => {
   const f = fakeEngine();

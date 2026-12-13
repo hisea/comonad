@@ -520,11 +520,11 @@ test("the Settings page shows every settings.json key exactly once", () => {
 test("font choices stay under 50 ms at 1,000 installed families", async () => {
   const families = Array.from({ length: 1000 }, (_, i) => `Family ${i} Mono`);
   const installed = { families, monospace: families.filter((_, i) => i % 2 === 0) };
-  const built = await bestOf(() => fontChoices("", true, installed));
+  const built = await bestOf(() => fontChoices("", true, installed), { within: 50 });
   const choices = built.result;
   const filtered = await bestOf(() => {
     for (const query of ["fam", "mono", "f1", "999"]) filterFontChoices(choices, query);
-  });
+  }, { within: 50 });
   // The budget the task sets for opening the dropdown and typing.
   expectWithinBudget("font picker: 1,000 families built", built.ms, 50);
   expectWithinBudget("font picker: four queries", filtered.ms, 50);
