@@ -410,3 +410,53 @@ test("Record and Remove show for the row under the pointer or the keyboard, and 
     await removeCopy(data);
   }
 });
+
+test("a changed key can be removed from its row, leaving the command unbound", async () => {
+  const folder = await copyFixture("keys-remove-changed");
+  const data = await tempData("keys-remove-changed-data");
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify([
+      { key: "ctrl+alt+k", command: "annotations.show" },
+      { key: "ctrl+alt+j", command: "annotations.connect" },
+    ]) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.type("id:keybindings-search", "annotations");
+    // A command with a default key keeps a removal; one without just loses its entry.
+    await app.press("id:keybinding-remove:annotations.show");
+    await app.press("id:keybinding-remove:annotations.connect");
+    await untilBindings(app, data, (value) => JSON.stringify(value) === '[{"command":"-annotations.show"}]');
+    for (const id of ["annotations.show", "annotations.connect"]) {
+      expect(app.accessibility(`id:keybinding-key:${id}`)?.label).toBe("No key");
+      expect(app.shows(`id:keybinding-remove:${id}`)).toBe(false);
+    }
+    expect(app.shows("id:keybinding-reset:annotations.connect")).toBe(false);
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
+
+test("Reset to default keeps the vim mappings, which do not count as changes", async () => {
+  const folder = await copyFixture("keys-reset-vim");
+  const data = await tempData("keys-reset-vim-data");
+  const mapping = { key: "j k", command: "vim.escape", when: "vim.mode == 'insert'" };
+  await fs.writeFile(
+    `${data}/keybindings.json`,
+    JSON.stringify([mapping, { key: "ctrl+alt+k", command: "zoom-in" }]) + "\n",
+  );
+  const app = await start(folder, data);
+  try {
+    await openShortcuts(app);
+    await app.press("id:settings-reset:keybindings.list");
+    await untilBindings(app, data, (value) => JSON.stringify(value) === JSON.stringify([mapping]));
+    await app.waitFor("id:settings-reset:keybindings.list", { state: "gone" });
+    expect(app.shows("id:settings-modified:keybindings.list")).toBe(false);
+  } finally {
+    await removeCopy(folder);
+    await removeCopy(data);
+  }
+});
