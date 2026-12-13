@@ -821,7 +821,7 @@ function FolderView(props: {
     const o = repository()?.overview;
     return locationLabel({
       folder: props.path,
-      repo: o ? { root: o.root, mainRoot: o.worktrees[0]?.path ?? o.root, branch: o.branch, short: o.short } : null,
+      repo: o ? { root: o.root, mainRoot: o.mainRoot, branch: o.branch, short: o.short } : null,
       browsing: b ? { name: b.name, short: b.short, ahead: branchAhead() } : null,
       vault: inVault,
     });
