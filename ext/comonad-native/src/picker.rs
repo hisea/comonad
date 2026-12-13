@@ -883,26 +883,23 @@ impl Session {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A query comes back before the counts are read, and the counts arrive
     /// afterwards for the popover.
     #[test]
     fn a_query_returns_before_a_slow_dirty_read() {
+        let _alone = crate::testing::alone();
         let id = format!("slow-{}", std::process::id());
         Picker::fixture_slow(id.clone(), 2, 2, 300);
-        let started = Instant::now();
-        let rows = rows_for(&id, "", true, 50);
-        let took = started.elapsed();
-        assert!(
-            took < Duration::from_millis(100),
-            "the rows waited {took:?} for a count"
-        );
+        let (took, rows) = crate::testing::timed(|| rows_for(&id, "", true, 50));
+        // The read takes 300 ms: the rows must not have waited for it.
+        crate::testing::expect_within_budget("rows during a slow dirty read", took, Duration::from_millis(100));
         assert!(rows.iter().any(|row| row.kind == "worktree"));
         assert!(Picker::dirty(id.clone()).is_empty());
-        std::thread::sleep(Duration::from_millis(500));
-        let updates = Picker::dirty(id.clone());
-        assert!(!updates.is_empty(), "no counts arrived");
+        // The counts are taken once: look until they are there.
+        let arrived = crate::testing::wait_until(|| !Picker::dirty(id.clone()).is_empty());
+        assert!(arrived, "no counts arrived");
         Picker::finish(id);
     }
 
@@ -1042,16 +1039,10 @@ mod tests {
         for thread in threads {
             thread.join().unwrap();
         }
-        for _ in 0..2000 {
-            let idle = {
-                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
-                state.queue.is_empty() && state.statuses == 0 && state.workers == 0
-            };
-            if idle {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        crate::testing::wait_until(|| {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            state.queue.is_empty() && state.statuses == 0 && state.workers == 0
+        });
         {
             let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
             assert!(state.statuses_run > 0, "no count was read");
@@ -1100,19 +1091,13 @@ mod tests {
             let query = if round % 2 == 0 { "wt-1" } else { "" };
             let rows = rows_for(&id, query, true, 50);
             assert!(!rows.is_empty());
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            crate::testing::elapse(std::time::Duration::from_millis(2));
         }
         // Wait for the queue to drain and the workers to go.
-        for _ in 0..2000 {
-            let idle = {
-                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
-                state.queue.is_empty() && state.statuses == 0 && state.workers == 0
-            };
-            if idle {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        crate::testing::wait_until(|| {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            state.queue.is_empty() && state.statuses == 0 && state.workers == 0
+        });
         {
             let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
             assert!(state.statuses_run > 0, "no count was read");
@@ -1140,16 +1125,10 @@ mod tests {
         }
         Picker::finish(id.clone());
         assert!(session(&id).is_none());
-        for _ in 0..2000 {
-            let done = {
-                let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
-                state.closed && state.statuses == 0 && state.workers == 0
-            };
-            if done {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        crate::testing::wait_until(|| {
+            let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
+            state.closed && state.statuses == 0 && state.workers == 0
+        });
         let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
         assert!(state.closed);
         assert!(state.queue.is_empty());
@@ -1163,28 +1142,19 @@ mod tests {
     /// window never freezes behind them.
     #[test]
     fn closing_the_picker_never_waits_for_a_status() {
+        let _alone = crate::testing::alone();
         let id = format!("close-{}", std::process::id());
         slow_picker(&id, 40, 300);
         let watcher = session(&id).unwrap();
         rows_for(&id, "", true, 50);
         // The workers start just after the query returns.
-        for _ in 0..200 {
-            if watcher.lock().unwrap_or_else(|e| e.into_inner()).statuses > 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        crate::testing::wait_until(|| watcher.lock().unwrap_or_else(|e| e.into_inner()).statuses > 0);
         {
             let state = watcher.lock().unwrap_or_else(|e| e.into_inner());
             assert!(state.statuses > 0, "no status was running");
         }
-        let start = Instant::now();
-        Picker::finish(id.clone());
-        let waited = start.elapsed();
-        assert!(
-            waited < Duration::from_millis(100),
-            "finish waited {waited:?} for a status"
-        );
+        let (waited, ()) = crate::testing::timed(|| Picker::finish(id.clone()));
+        crate::testing::expect_within_budget("finish while a status runs", waited, Duration::from_millis(100));
         assert!(session(&id).is_none());
     }
 }

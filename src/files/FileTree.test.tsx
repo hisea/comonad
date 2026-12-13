@@ -44,7 +44,7 @@ test("a folder of 10,000 entries renders and scrolls within today's budget", asy
       await app.waitFor("id:file-tree");
       await app.waitFor("text:file-00000.txt");
     },
-    { reset: () => app?.dispose() },
+    { within: 1_500, reset: () => app?.dispose() },
   );
   // Startup, listing, icons and the first rows, at the headless budget.
   expectWithinBudget("tree with 10,000 entries: first rows", shown.ms, 1_500);
@@ -57,6 +57,7 @@ test("a folder of 10,000 entries renders and scrolls within today's budget", asy
       await app!.waitFor("text:file-00050.txt");
     },
     {
+      within: 2_000,
       reset: async () => {
         if (!down) return;
         await app!.scroll("id:file-tree", -1_000);

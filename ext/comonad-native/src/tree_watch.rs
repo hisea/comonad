@@ -304,9 +304,10 @@ mod tests {
     /// that poll: the window would freeze behind it.
     #[test]
     fn forgetting_a_watcher_never_waits_for_its_poll() {
+        let _alone = crate::testing::alone();
         use super::{watchers, Tree};
         use std::sync::Arc;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let id = format!("forget-{}", std::process::id());
         let watcher = {
@@ -314,14 +315,9 @@ mod tests {
             Arc::clone(all.entry(id.clone()).or_default())
         };
         let poll = watcher.lock().unwrap_or_else(|e| e.into_inner());
-        let start = Instant::now();
-        Tree::finish(id.clone());
-        let waited = start.elapsed();
+        let (waited, ()) = crate::testing::timed(|| Tree::finish(id.clone()));
         drop(poll);
-        assert!(
-            waited < Duration::from_millis(50),
-            "finish waited {waited:?} for a poll"
-        );
+        crate::testing::expect_within_budget("finish while a poll holds the watcher", waited, Duration::from_millis(50));
         assert!(watchers()
             .lock()
             .unwrap_or_else(|e| e.into_inner())

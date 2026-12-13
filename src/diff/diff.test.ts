@@ -48,7 +48,7 @@ test("a 26,000-line file's changes are found in under 100 ms", async () => {
   next.splice(20_000, 0, "inserted a", "inserted b");
   const before = oldLines.join("\n");
   const after = next.join("\n");
-  const { ms, result: changes } = await bestOf(() => changedLines(before, after));
+  const { ms, result: changes } = await bestOf(() => changedLines(before, after), { within: 100 });
   expect(changes.length).toBe(3);
   expectWithinBudget("changedLines: 26,000 lines", ms, 100);
 });

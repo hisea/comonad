@@ -72,7 +72,7 @@ test("a 26,000-line file highlights off the UI thread", async () => {
   console.log(`giallo: ${lines} lines, first ${first.info.parseMs.toFixed(1)} ms, ${first.info.runCount} runs`);
   // The parse is native and does not block the engine thread; this generous
   // budget catches an accidental synchronous parse in QuickJS, not a slow machine.
-  expect(first.info.parseMs).toBeLessThan(30_000);
+  expectWithinBudget("highlight: first parse", first.info.parseMs, 30_000);
   expect(first.slice.runs.length).toBeGreaterThan(100);
 });
 
@@ -88,7 +88,7 @@ test("slices of a 26,000-line file stay small and quick", async () => {
       count += (await Highlight.slice(id, top, top + 80)).runs.length;
     }
     return count;
-  });
+  }, { within: 1_000 });
   Highlight.finish(id);
   expect(runs).toBeGreaterThan(0);
   // A scroll asks for one window: this must stay well under a frame's budget
@@ -299,7 +299,7 @@ test("a long Markdown fence renders only its visible window", async () => {
 });
 
 /** The best time from the press on `file` to its text, each run in a fresh app; the last app too. */
-async function timeOpen(dir: string, file: string) {
+async function timeOpen(dir: string, file: string, within: number) {
   let app: Awaited<ReturnType<typeof open>> | undefined;
   const { ms } = await bestOf(
     async () => {
@@ -307,6 +307,7 @@ async function timeOpen(dir: string, file: string) {
       await app!.waitFor("id:code-editor");
     },
     {
+      within,
       reset: async () => {
         app?.dispose();
         app = await open("../App.tsx", { platform: "macos", width: 1000, height: 700, modules: native(dir) });
@@ -326,7 +327,7 @@ test("text over the highlighter budget is left to nsh", async () => {
   const line = "fn f() {}\n";
   const text = line.repeat(Math.ceil((MAX_HIGHLIGHT_BYTES + 1024) / line.length));
   await fs.writeFile(path.join(dir, "huge.rs"), text);
-  const { ms, app } = await timeOpen(dir, "huge.rs");
+  const { ms, app } = await timeOpen(dir, "huge.rs", 1_000);
   expectWithinBudget("open over-budget file, to the text", ms, 1_000);
   app.dispose();
   await removeCopy(dir);
@@ -337,7 +338,7 @@ test("opening a 26,000-line file still shows its text within today's time", asyn
   await fs.mkdir(dir, { recursive: true });
   const sample = await fs.readFile(path.join(FIXTURE, "showcase.rs"), "utf8");
   await fs.writeFile(path.join(dir, "big.rs"), sample.repeat(1600));
-  const { ms, app } = await timeOpen(dir, "big.rs");
+  const { ms, app } = await timeOpen(dir, "big.rs", 500);
   expectWithinBudget("open 32,001 lines with giallo, to the text", ms, 500);
   app.dispose();
   await removeCopy(dir);

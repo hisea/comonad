@@ -1,8 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { SymbolIndex } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK } from "../testing/testing";
+import { removeCopy, WORK, expectStays, open, pastDoubleClick, test, waitFor } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -117,17 +117,34 @@ async function selected(app: App): Promise<string> {
   return app.clipboard() ?? "";
 }
 
+/** Waits until what the editor has selected passes `matches`. */
+async function selects(app: App, matches: string | ((text: string) => boolean)): Promise<void> {
+  let read = "";
+  await waitFor(
+    async () => {
+      read = await selected(app);
+      return typeof matches === "string" ? read === matches : matches(read);
+    },
+    { app, what: "the selection" },
+  ).catch((e) => {
+    throw new Error(`${(e as Error).message}: it is ${JSON.stringify(read)}, not ${String(matches)}`);
+  });
+}
+
 /** Waits until the rest of the caret's line reads `rest`. */
 async function goesTo(app: App, rest: string): Promise<void> {
   let read = "";
-  for (let i = 0; i < 40; i++) {
-    await app.wait(50);
-    await app.keyboard.press("shift+end");
-    read = await selected(app);
-    await app.keyboard.press("left");
-    if (read === rest) return;
-  }
-  throw new Error(`after the caret is ${JSON.stringify(read)}, not ${JSON.stringify(rest)}`);
+  await waitFor(
+    async () => {
+      await app.keyboard.press("shift+end");
+      read = await selected(app);
+      await app.keyboard.press("left");
+      return read === rest;
+    },
+    { app, what: "the caret's line" },
+  ).catch((e) => {
+    throw new Error(`${(e as Error).message}: after it is ${JSON.stringify(read)}, not ${JSON.stringify(rest)}`);
+  });
 }
 
 async function openOutline(app: App): Promise<void> {
@@ -193,6 +210,7 @@ test("Go to Symbol in File matches fuzzily, groups by kind and goes there", asyn
   await app.keyboard.press("mod+shift+o");
   await app.waitFor("id:symbol:helper");
   expect(app.count("id:symbol-group:Functions")).toBe(1);
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "rst");
   await app.waitUntil(() => !app.shows("id:symbol:helper"));
   await app.keyboard.press("enter");
@@ -210,19 +228,32 @@ test("Go to Symbol in Folder finds any file's symbols, follows changes and leave
   const app = await openApp(dir);
   await app.keyboard.press("mod+t");
   await app.waitFor("id:structure-palette");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "helper");
   await app.waitFor("id:symbol:helper");
   await app.keyboard.press("enter");
   await goesTo(app, "helper(value: u32) -> u32 {");
 
   await fs.writeFile(path.join(dir, "src/new.rs"), "pub fn arrived_later() {}\n");
-  await app.wait(300);
-  await app.keyboard.press("mod+t");
-  await app.type("id:structure-input", "arrived");
-  await app.waitFor("id:symbol:arrived_later");
-  await app.keyboard.press("escape");
+  // A query answers from what the watcher has reported so far: ask until the new file is in it.
+  await waitFor(
+    async () => {
+      await app.keyboard.press("mod+t");
+      await app.waitFor("id:structure-input");
+      await app.type("id:structure-input", "arrived");
+      const found = await app.waitFor("id:symbol:arrived_later", { timeout: 500 }).then(
+        () => true,
+        () => false,
+      );
+      await app.keyboard.press("escape");
+      await app.waitFor("id:structure-palette", { state: "gone" });
+      return found;
+    },
+    { app, what: "the index following the new file" },
+  );
 
   await app.keyboard.press("mod+t");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "ignored_symbol");
   await app.waitFor("id:structure-empty");
   expect(app.shows("id:symbol:ignored_symbol")).toBe(false);
@@ -241,7 +272,7 @@ test("Go to Definition takes a local first, then the folder's definition, by key
   await goesTo(app, "again = helper(start);");
 
   // A function of another file, by Mod-click (after the double-click time).
-  await app.wait(600);
+  await pastDoubleClick(app);
   await app.keyboard.down("mod");
   await clickAt(app, "    let start = helper(1);", 18);
   await app.keyboard.up("mod");
@@ -285,9 +316,7 @@ test("definitions and symbols work while browsing a branch, from its git objects
   await app.press("id:location-pill");
   await app.waitFor("id:location-branch:feature");
   await app.press("id:location-branch:feature");
-  await app.waitFor("id:branch-banner", { timeout: 15000 });
-  // The banner shows while the branch's tree is still being listed.
-  await app.waitUntil(() => app.shows("id:file-tree >> text:src") && !app.texts().includes("Reading folder…"));
+  await app.waitFor("id:branch-banner");
   await app.press("id:file-tree >> text:src");
   await app.waitFor("id:file-tree >> text:use.rs");
   await app.press("id:file-tree >> text:use.rs");
@@ -299,6 +328,7 @@ test("definitions and symbols work while browsing a branch, from its git objects
   await app.waitFor("text:pub fn only_on_feature() {}");
 
   await app.keyboard.press("mod+t");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "only_on");
   await app.waitFor("id:symbol:only_on_feature");
   await removeCopy(dir);
@@ -311,39 +341,29 @@ test("selection expands and shrinks by syntax node, and moves to parents and sib
   await app.waitFor("text:pub struct Counter {");
   await clickAt(app, "        let next = self.total + by;", 26);
 
-  const expand = async () => {
-    await app.keyboard.press("ctrl+shift+right");
-    await app.wait(50);
-  };
+  const expand = () => app.keyboard.press("ctrl+shift+right");
   await expand();
-  expect(await selected(app)).toBe("total");
+  await selects(app, "total");
   await expand();
-  expect(await selected(app)).toBe("self.total");
+  await selects(app, "self.total");
   await expand();
-  expect(await selected(app)).toBe("self.total + by");
+  await selects(app, "self.total + by");
   await app.keyboard.press("ctrl+shift+left");
-  await app.wait(50);
-  expect(await selected(app)).toBe("self.total");
+  await selects(app, "self.total");
 
   await command(app, "Go to Parent Node");
-  await app.wait(50);
-  expect(await selected(app)).toBe("self.total + by");
+  await selects(app, "self.total + by");
   await command(app, "Go to First Child Node");
-  await app.wait(50);
-  expect(await selected(app)).toBe("self.total");
+  await selects(app, "self.total");
   await command(app, "Go to Next Sibling Node");
-  await app.wait(50);
-  expect(await selected(app)).toBe("by");
+  await selects(app, "by");
   await command(app, "Go to Previous Sibling Node");
-  await app.wait(50);
-  expect(await selected(app)).toBe("self.total");
+  await selects(app, "self.total");
 
   await command(app, "Select Enclosing Function");
-  await app.wait(50);
-  expect((await selected(app)).startsWith("pub fn bump(")).toBe(true);
+  await selects(app, (text) => text.startsWith("pub fn bump("));
   await command(app, "Select Enclosing Class");
-  await app.wait(50);
-  expect((await selected(app)).startsWith("impl Counter {")).toBe(true);
+  await selects(app, (text) => text.startsWith("impl Counter {"));
   await removeCopy(dir);
 });
 
@@ -353,9 +373,14 @@ test("folding follows the syntax tree", async () => {
   await openFile(app, "src/lib.rs");
   await app.waitFor("text:        self.total = 0;");
   await clickAt(app, "pub struct Counter {", 0);
-  await app.wait(100);
-  await app.keyboard.press("mod+alt+0");
-  await app.waitFor("text:        self.total = 0;", { state: "gone" });
+  // The folds are known once the file is parsed: fold until it takes.
+  await waitFor(
+    async () => {
+      await app.keyboard.press("mod+alt+0");
+      return !app.shows("text:        self.total = 0;");
+    },
+    { app, what: "the file folding" },
+  );
   expect(app.shows("text:    value + 1")).toBe(false);
   await app.keyboard.press("mod+alt+shift+0");
   await app.waitFor("text:    value + 1");
@@ -383,7 +408,6 @@ test("the sticky header pins the enclosing scopes, and the setting turns it off"
   await app.keyboard.press("escape");
   await app.waitFor("id:settings-sticky-header", { state: "gone" });
   await app.scroll("id:code-editor", 1000);
-  await app.wait(200);
-  expect(app.shows("id:sticky-header")).toBe(false);
+  await expectStays(() => !app.shows("id:sticky-header"), { app, what: "no sticky header" });
   await removeCopy(dir);
 });

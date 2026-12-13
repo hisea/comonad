@@ -26,8 +26,13 @@ function native(args: string[]) {
 
 type App = Awaited<ReturnType<typeof open>>;
 
+// Tall enough for all of Home to be on screen, so the list mounts every row the
+// tests read: `app.scroll` drags 10 points a frame, and dragging to the end of
+// a note took most of a minute on a busy machine.
+const HEIGHT = 6000;
+
 async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
-  const app = await open("../App.tsx", { platform: "macos", width: 1100, height: 1400, modules: native([dir]), host: {} });
+  const app = await open("../App.tsx", { platform: "macos", width: 1100, height: HEIGHT, modules: native([dir]), host: {} });
   await app.waitFor("id:file-tree");
   await app.press("text:Home.md");
   await app.waitFor("id:markdown-view");
@@ -36,9 +41,8 @@ async function openHome(dir = OBSIDIAN_FIXTURE): Promise<App> {
   return app;
 }
 
-/** Scrolls Home to its end, so the list mounts every row the tests read there. */
-async function toEnd(app: App): Promise<void> {
-  await app.scroll("id:markdown-list", 10_000);
+/** Waits until Home's last rows are mounted. */
+async function lastRows(app: App): Promise<void> {
   await app.waitUntil(() => app.texts().some((text) => text.includes("the inline note")));
 }
 
@@ -106,7 +110,7 @@ async function copied(app: App): Promise<string> {
 
 test("a note shows its properties, callouts, highlights, tags, tasks, footnotes and math", async () => {
   const app = await openHome();
-  await toEnd(app);
+  await lastRows(app);
   // The embeds load in the background and move the rows below them: the first
   // callout can mount a frame after the last row.
   await app.waitUntil(() => app.texts().includes("A note"));
@@ -168,7 +172,6 @@ test("a wikilink opens its note; a missing one is dimmed and says so", async () 
 
 test("a tag opens Search in Files with the tag", async () => {
   const app = await openHome();
-  await app.scroll("id:markdown-list", 10_000);
   await app.waitUntil(() => app.texts().some((text) => text.includes("#nested/tags")));
   await app.press("text:#nested/tags");
   await app.waitFor("id:search-files-panel");

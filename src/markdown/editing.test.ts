@@ -15,7 +15,7 @@ import {
   wrapSelection,
 } from "./editing";
 import { splitMarkdown, splitMarkdownIncremental } from "./blocks";
-import { test, median, expectWithinBudget } from "../testing/testing";
+import { test, median, expectWithinBudget, stopwatch } from "../testing/testing";
 
 test("Return continues a bullet, a numbered item and a task with an unchecked box", () => {
   expect(continueList("- one", "  ")?.text).toBe("- ");
@@ -166,9 +166,9 @@ test("a keystroke in a 26,000-line note splits only around it, under 20 ms", () 
   state = splitMarkdownIncremental(state, `${text}0`);
   for (const mark of ["1", "2", "3", "4", "5"]) {
     typed += mark;
-    const started = performance.now();
+    const elapsed = stopwatch();
     state = splitMarkdownIncremental(state, `${text}${typed}`);
-    times.push(performance.now() - started);
+    times.push(elapsed());
   }
   console.log(`incremental split: ${times.map((t) => t.toFixed(1)).join("/")} ms at 26,000 lines`);
   expect(state.blocks.some((block) => block.source.endsWith("The end line.12345"))).toBe(true);

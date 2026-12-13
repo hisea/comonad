@@ -13,7 +13,7 @@ import { type Annotation, createAnnotation } from "./model";
 import { folderScope, resolveScope, type Scope } from "./scope";
 import { loadAnnotations, saveAnnotations, scopeFileName } from "./store";
 import { readRepository } from "../git/repository";
-import { test } from "../testing/testing";
+import { test, waitFor, expectStays } from "../testing/testing";
 
 const MAIN = "fn main() {\n    let config = load();\n    println!(\"{config:?}\");\n    run(config);\n}\n";
 
@@ -120,7 +120,7 @@ test("mark_handled and reopen change the store; the open folder sees it", async 
   const { folder, data, dir, scope } = await setUp();
   const notes = folderAnnotations(folder, { dir, pollMs: 0 });
   try {
-    for (let i = 0; i < 100 && !notes.loaded(); i++) await new Promise((r) => setTimeout(r, 5));
+    await waitFor(() => notes.loaded(), { what: "the annotations loading" });
     const done = await call(data, "mark_handled", { folder, id: "c1", reply: "Renamed it to settings." });
     expect(done.value.status).toBe("handled");
     expect(done.value.reply).toBe("Renamed it to settings.");
@@ -163,8 +163,7 @@ test("the server waits for the app's lock on the store", async () => {
     done = true;
     return r;
   });
-  await new Promise((r) => setTimeout(r, 100));
-  expect(done).toBe(false);
+  await expectStays(() => !done, { ms: 100, what: "the server waiting" });
   await fs.rmdir(lock);
   expect((await marking).ok).toBe(true);
   expect((await loadAnnotations(dir, scope)).annotations.find((a) => a.id === "d1")?.status).toBe("resolved");

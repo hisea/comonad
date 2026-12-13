@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import path from "path";
 import { themeById } from "../app/theme";
 import { createAnnotation } from "../annotations/model";
-import { WORK, open, test } from "../testing/testing";
+import { WORK, open, test, expectStays } from "../testing/testing";
 import { readRepository } from "./repository";
 
 const PAPER_LIGHT = themeById("paper").light;
@@ -362,9 +362,7 @@ test("the file restored after a switch does not replace a diff chosen meanwhile"
   if (!app.shows("id:change:readme.txt")) await app.press("id:toggle-changes");
   await app.press("id:change:readme.txt");
   expect(app.shows("id:diff-view")).toBe(true);
-  // The disk answers in real time; then the hold runs out.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await app.wait(HOLD_MS + 100);
-  expect(app.shows("id:diff-view")).toBe(true);
+  // The disk answers in real time; then the hold runs out, and the diff stays.
+  await expectStays(() => app.shows("id:diff-view"), { app, ms: 300 + HOLD_MS + 100, what: "the diff" });
   await cleanup(root, agent);
 });

@@ -190,6 +190,7 @@ test("opening a large file at 200% stays as fast as before", async () => {
         await app!.waitUntil(() => (app!.value("id:code-editor") ?? "").length > 0);
       },
       {
+        within: 300,
         reset: async () => {
           app?.dispose();
           app = await openApp(dir, { zoom: "2" });
