@@ -15,6 +15,8 @@ import {
   bestOf,
   expectWithinBudget,
   refreshUntil,
+  timed,
+  elapse,
 } from "../testing/testing";
 
 function note(name: string): string {
@@ -28,9 +30,8 @@ async function refreshWithin(
   id: string,
   done: (change: VaultChange) => boolean,
 ): Promise<{ change: VaultChange; elapsed: number }> {
-  const started = performance.now();
-  const change = await refreshUntil(() => Vault.refresh(id), done);
-  return { change, elapsed: performance.now() - started };
+  const { ms, result } = await timed(() => refreshUntil(() => Vault.refresh(id), done));
+  return { change: result, elapsed: ms };
 }
 
 test("backlinks count wikilinks, embeds and standard Markdown links, with their anchors", async () => {
@@ -347,6 +348,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
   try {
     let index!: Awaited<ReturnType<typeof Vault.index>>;
     const indexed = await bestOf(async () => (index = await Vault.index(dir, "")), {
+      within: 2000,
       reset: async () => {
         if (index) await Vault.close(index.id);
       },
@@ -355,7 +357,7 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     expectWithinBudget(`backlinks index: ${count} notes, ${count * linksPerNote} links`, indexed.ms, 2000);
 
     // No change: an idle refresh makes no metadata call and reports nothing.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await elapse(20);
     // Drain the subscription's own startup events first.
     await Vault.refresh(index.id);
     Vault.resetMetadataCalls(index.id);
@@ -366,11 +368,11 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
     expect(idle.removed.length).toBe(0);
     expect(idleCalls).toBe(0);
 
-    const shown = await bestOf(() => Vault.backlinks(index.id, target));
+    const shown = await bestOf(() => Vault.backlinks(index.id, target), { within: 50 });
     expect(shown.result.length).toBe(count - 1);
     expectWithinBudget(`backlinks show: ${shown.result.length} links to one note`, shown.ms, 50);
 
-    const mentions = await bestOf(() => Vault.unlinked(index.id, target));
+    const mentions = await bestOf(() => Vault.unlinked(index.id, target), { within: 1000 });
     expectWithinBudget(`unlinked mentions: ${mentions.result.length}`, mentions.ms, 1000);
 
     // Each change follows within a second, and only its path is touched. Three
@@ -385,7 +387,11 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
       Vault.resetMetadataCalls(index.id);
       await change();
       const next = await refreshWithin(index.id, done);
-      expect([kind, Vault.metadataCalls(index.id)]).toEqual([kind, calls]);
+      // A watcher that reports one change in parts, or a file again late, has
+      // one of the three files here looked at once more; a rescan would look
+      // at all 20,000.
+      const looked = Vault.metadataCalls(index.id);
+      expect([kind, looked >= calls && looked <= calls + 3]).toEqual([kind, true]);
       best[kind] = Math.min(best[kind] ?? Infinity, next.elapsed);
     };
     const has = (rel: string) => (change: VaultChange) => change.entries.some((entry) => entry.rel === rel);

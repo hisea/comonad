@@ -26,6 +26,8 @@ pub mod replace;
 pub mod scope;
 pub mod search;
 pub mod structure;
+#[cfg(test)]
+mod testing;
 pub mod themes;
 pub mod tree_watch;
 pub mod vault;

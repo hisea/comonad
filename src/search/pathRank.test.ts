@@ -17,7 +17,7 @@ test("Quick Open ranks 100,000 paths in under 30 ms per keystroke", async () => 
     for (const query of ["c", "cv", "cod", "helper12", "src/feature42/comp"]) {
       // The ranking is the whole cost here and the same on every run: the
       // fastest of five leaves out what else the machine was doing.
-      const ranked = await bestOf(() => ranker.rank(query, 50), { warmup: 0 });
+      const ranked = await bestOf(() => ranker.rank(query, 50), { within: 30, warmup: 0 });
       top = ranked.result;
       times.push(ranked.ms);
     }

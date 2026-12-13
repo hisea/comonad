@@ -3,7 +3,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { removeCopy, WORK, open, test } from "../testing/testing";
+import { afterInput, expectStays, open, removeCopy, test, waitFor, WORK } from "../testing/testing";
 import { parseKeys, PRINTABLE_KEYS } from "./keys";
 
 type App = Awaited<ReturnType<typeof open>>;
@@ -27,7 +27,7 @@ async function keys(app: App, text: string): Promise<void> {
       const control = /^<C-(.)>$/.exec(key);
       await app.keyboard.press(control ? `ctrl+${control[1]}` : (NAMED[key] ?? STROKES.get(key)!));
     }
-    await app.wait(20);
+    await afterInput(app, 20);
   }
 }
 
@@ -82,7 +82,7 @@ async function show(app: App, file: string, edit = true): Promise<void> {
   }
   await app.type("id:code-editor", "");
   await app.waitFor("id:vim-status");
-  await app.wait(50);
+  await afterInput(app, 50);
   await keys(app, "gg0");
 }
 
@@ -129,7 +129,7 @@ test("normal, insert, visual and the command line, with the mode shown", async (
     expect(await fs.readFile(`${folder}/a.txt`, "utf8")).toBe(TEXT);
     await keys(app, ":w<CR>");
     await app.waitUntil(() => app.shows("id:vim-status"));
-    for (let i = 0; i < 100 && (await fs.readFile(`${folder}/a.txt`, "utf8")) === TEXT; i++) await app.wait(20);
+    await waitFor(async () => (await fs.readFile(`${folder}/a.txt`, "utf8")) !== TEXT, { app, what: ":w writing the file" });
     expect(await fs.readFile(`${folder}/a.txt`, "utf8")).toBe(editor(app));
   } finally {
     await done();
@@ -170,7 +170,7 @@ test(":q refuses unsaved edits and :q! drops them; :e opens a file", async () =>
     await keys(app, ":e b.txt<CR>");
     await app.waitUntil(() => editor(app) === "other\n");
     await app.waitUntil(() => mode(app) === "NORMAL");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, ":q<CR>");
     await app.waitFor("id:code-editor", { state: "gone" });
     await show(app, "a.txt", false);
@@ -188,8 +188,7 @@ test("with the VS Code keymap there is no vim", async () => {
     await app.press("text:a.txt");
     await app.waitFor("id:code-editor");
     await app.type("id:code-editor", "");
-    await app.wait(100);
-    expect(app.shows("id:vim-status")).toBe(false);
+    await expectStays(() => !app.shows("id:vim-status"), { app, what: "no vim status line" });
   } finally {
     await done();
   }
@@ -275,11 +274,11 @@ test("Ctrl+O and Ctrl+I go back and forward over jumps", async () => {
     await keys(app, "150G");
     await keys(app, "yy");
     await keys(app, "<C-o>");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "x");
     await app.waitUntil(() => editor(app).startsWith("ine 1\n"));
     await keys(app, "u<C-i>");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "x");
     await app.waitUntil(() => editor(app).includes("\nine 150\n"));
   } finally {
@@ -297,14 +296,14 @@ test("keybindings.json remaps vim keys by mode: jk leaves insert mode", async ()
     await keys(app, "i");
     await app.waitUntil(() => mode(app) === "INSERT");
     await app.keyboard.press("j");
-    await app.wait(30);
+    await afterInput(app, 30);
     await app.keyboard.press("k");
     await app.waitUntil(() => mode(app) === "NORMAL");
     expect(editor(app)).toBe(TEXT);
     // A "j" alone is typed, and stays.
     await keys(app, "i");
     await app.keyboard.press("j");
-    await app.wait(30);
+    await afterInput(app, 30);
     await keys(app, "x<Esc>");
     await app.waitUntil(() => mode(app) === "NORMAL");
     expect(editor(app).startsWith("jxalpha")).toBe(true);
@@ -346,10 +345,10 @@ test("n takes the find bar's query, and Ctrl+[ leaves insert mode", async () => 
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-input");
     await app.type("id:find-input", "line");
-    await app.wait(100);
+    await afterInput(app);
     // Back in the text with the bar still open: n looks for its query.
     await app.type("id:code-editor", "");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "<Esc>gg0nx");
     await app.waitUntil(() => editor(app).includes("\nsecond ine"));
     await app.keyboard.press("escape");
@@ -359,7 +358,7 @@ test("n takes the find bar's query, and Ctrl+[ leaves insert mode", async () => 
     await app.waitUntil(() => app.value("id:find-input") === "third");
     await app.keyboard.press("escape");
     await app.type("id:code-editor", "");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "<Esc>");
     await keys(app, "i");
     await app.waitUntil(() => mode(app) === "INSERT");
@@ -407,7 +406,7 @@ test("a diff takes motions and yank and refuses edits", async () => {
     await app.waitFor("id:diff-editor-new");
     await app.type("id:diff-editor-new", "");
     await app.waitFor("id:vim-status");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "ggjyy");
     await app.waitUntil(() => app.clipboard() === "beta changed\n");
     await keys(app, "dd");
@@ -432,7 +431,7 @@ test("vim works on the text read again after the file changes on disk", async ()
     await show(app, "a.txt");
     await fs.writeFile(path.join(folder, "a.txt"), "one\ntwo words here\nthree\nfour");
     await app.waitUntil(() => editor(app) === "one\ntwo words here\nthree\nfour");
-    await app.wait(100);
+    await afterInput(app);
     await keys(app, "jdw");
     await app.waitUntil(() => editor(app) === "one\nwords here\nthree\nfour");
     // The new text has no final newline: its last line is one of its lines.
@@ -451,7 +450,7 @@ async function takeDisk(app: App, folder: string, file: string, text: string): P
   await app.press("id:take-disk");
   await app.waitUntil(() => editor(app) === text);
   await app.type("id:code-editor", "");
-  await app.wait(100);
+  await afterInput(app);
 }
 
 // The old text has no final newline and the disk's has one: the empty line

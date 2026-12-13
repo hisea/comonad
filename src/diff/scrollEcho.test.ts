@@ -1,5 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
 import { LEAD_HOLD_MS, scrollEchoes } from "./scrollEcho";
+import { test } from "../testing/testing";
 
 test("late reports of earlier asks are echoes, so the two sides never ping-pong", () => {
   const echoes = scrollEchoes<"new">();

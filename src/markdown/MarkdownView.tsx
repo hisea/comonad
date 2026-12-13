@@ -413,6 +413,9 @@ export function MarkdownView(props: {
   let top: { key: string; startLine: number; offset: number } | null = null;
   // While a heading is gone to, the scroll is its own: it is not a reading position.
   let headingUntil = 0;
+  // The blocks the last sync from the source asked for and landed on: a report
+  // of either is that scroll, however late it arrives, and not the reader.
+  let synced: readonly number[] = [];
   const measure = () => {
     const at = untracked(blocks);
     void list?.measureScrollPosition().then((p) => {
@@ -420,6 +423,8 @@ export function MarkdownView(props: {
       const b = at[p.index];
       if (!b) return;
       top = { key: b.key, startLine: b.startLine, offset: p.offset };
+      if (synced.includes(p.index)) return;
+      synced = [];
       if (Date.now() >= headingUntil) props.onTopLine?.(b.startLine);
     });
   };
@@ -571,7 +576,13 @@ export function MarkdownView(props: {
     syncN = s.n;
     setTimeout(() => {
       headingUntil = Date.now() + 200;
-      list?.scrollToIndex({ index: blockAtLine(blocks(), Math.max(0, s.line)), animated: false });
+      const index = blockAtLine(blocks(), Math.max(0, s.line));
+      synced = [index];
+      list?.scrollToIndex({ index, animated: false });
+      // Near the end the list stops short of the block asked for.
+      void list?.measureScrollPosition().then((p) => {
+        if (p && synced[0] === index) synced = [index, p.index];
+      });
     }, 0);
   });
 

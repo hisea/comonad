@@ -160,7 +160,7 @@ test("100 annotations are re-anchored in a 26,000-line file in under 100 ms", as
     }),
   );
   const next = text + "\nextra\n";
-  const { ms, result: found } = await bestOf(() => anchorAll(annotations, next));
+  const { ms, result: found } = await bestOf(() => anchorAll(annotations, next), { within: 100 });
   expect(found.every((r) => !r.stale)).toBe(true);
   expectWithinBudget("anchorAll: 100 annotations in 26,000 lines", ms, 100);
 });

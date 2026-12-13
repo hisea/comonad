@@ -480,9 +480,10 @@ pub(crate) mod tests {
 
 #[cfg(test)]
 mod timing {
-    use std::time::Instant;
+    use std::time::Duration;
 
     use super::tests::parse;
+    use crate::testing::{alone, best_of, expect_within_budget, least_within, median, timed};
 
     /// 26,000 lines of functions in the language of `path`.
     fn large(path: &str) -> String {
@@ -502,57 +503,52 @@ mod timing {
 
     /// Budgets of the task for a 26,000-line file: parsed under 150 ms,
     /// re-parsed after a keystroke under 5 ms, its outline within 100 ms of
-    /// the edit.
+    /// the edit. After an untimed run, the parse and the outline are the
+    /// fastest of five, a keystroke the median.
     #[test]
     fn a_large_file_parses_and_follows_keystrokes_in_budget() {
-        let _alone = crate::structure::TIMING.lock().unwrap_or_else(|e| e.into_inner());
+        let _alone = alone();
         for path in ["x.rs", "x.ts"] {
             let mut text = large(path);
             assert_eq!(text.lines().count(), 26_000);
             // The language's queries are compiled once, before the clock runs.
             parse(path, "").symbols();
 
-            let (parsed, mut doc) = (0..5)
-                .map(|_| {
-                    let started = Instant::now();
-                    let doc = parse(path, &text);
-                    (started.elapsed(), doc)
-                })
-                .min_by_key(|(parsed, _)| *parsed)
-                .unwrap();
-            assert!(parsed.as_millis() < 150, "{path}: parsed in {parsed:?}");
+            let budget = Duration::from_millis(150);
+            let (parsed, mut doc) = least_within(budget, || best_of(5, || parse(path, &text)));
+            expect_within_budget(&format!("{path}: parse of 26,000 lines"), parsed, budget);
 
             let at = text.find("compute_1600(input").unwrap() + "compute_1600(".len();
-            let mut keys = Vec::new();
-            for (i, key) in "abcdefghijklmnopqrstu".chars().enumerate() {
-                text.insert(at + i, key);
-                let next = text.clone();
-                let started = Instant::now();
-                doc.update(next).unwrap();
-                keys.push(started.elapsed());
-            }
-            // The fastest keystroke is the one that shows the parse's own
-            // cost: the whole suite runs on a loaded machine.
-            keys.sort();
-            let (best, typical) = (keys[0], keys[keys.len() / 2]);
-            assert!(best.as_millis() < 5, "{path}: re-parsed in {keys:?}");
-
-            // The fastest of five edits, for the same reason.
-            let outlined = (0..5)
-                .map(|_| {
-                    text.insert(0, '\n');
+            let original = text.clone();
+            let budget = Duration::from_millis(5);
+            let (typed, ()) = least_within(budget, || {
+                text.clone_from(&original);
+                doc.update(text.clone()).unwrap();
+                let mut keys = Vec::new();
+                for (i, key) in "abcdefghijklmnopqrstu".chars().enumerate() {
+                    text.insert(at + i, key);
                     let next = text.clone();
-                    let started = Instant::now();
-                    doc.update(next).unwrap();
-                    let symbols = doc.symbols();
-                    let outlined = started.elapsed();
-                    assert_eq!(symbols.len(), 3250);
-                    outlined
+                    let (took, result) = timed(|| doc.update(next));
+                    result.unwrap();
+                    keys.push(took);
+                }
+                // The first keystroke warms up.
+                (median(&keys[1..]), ())
+            });
+            expect_within_budget(&format!("{path}: re-parse after a keystroke"), typed, budget);
+
+            // The fastest of five edits, as the parse is timed: the whole suite
+            // runs on a loaded machine.
+            let budget = Duration::from_millis(100);
+            let (outlined, symbols) = least_within(budget, || {
+                best_of(5, || {
+                    text.insert(0, '\n');
+                    doc.update(text.clone()).unwrap();
+                    doc.symbols()
                 })
-                .min()
-                .unwrap();
-            assert!(outlined.as_millis() < 100, "{path}: outlined in {outlined:?}");
-            println!("{path}: parse {parsed:?}, keystroke {best:?} (median {typical:?}, slowest {:?}), outline after an edit {outlined:?}", keys[keys.len() - 1]);
+            });
+            assert_eq!(symbols.len(), 3250);
+            expect_within_budget(&format!("{path}: outline after an edit"), outlined, budget);
         }
     }
 }

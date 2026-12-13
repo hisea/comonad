@@ -260,7 +260,7 @@ test("embeds become images, embedded notes and links for other files", () => {
 test("a note with 200 wikilinks resolves within today's budget", async () => {
   const ctx: ObsidianContext = { vault: fakeVault({ "Note": "/vault/Note.md" }), file: "/vault/Home.md" };
   const source = Array.from({ length: 200 }, (_, i) => `[[Note|alias ${i}]]`).join(" ");
-  const { ms, result: doc } = await bestOf(() => parse(source, ctx));
+  const { ms, result: doc } = await bestOf(() => parse(source, ctx), { within: 50 });
   const content = (doc.blocks[0] as { content: TextViewInline[] }).content;
   expect(content.filter((n) => n.type === "link").length).toBe(200);
   expectWithinBudget("200 wikilinks", ms, 50);

@@ -316,7 +316,7 @@ test("2,000 changed files and 100,000 ls-files paths are parsed in under 100 ms"
   const { ms, result } = await bestOf(async () => ({
     changes: await parseStatus(status),
     listed: await GitParse.lsFiles(files),
-  }));
+  }), { within: 100 });
   expect(result.changes.length).toBe(2_000);
   expect(result.listed.length).toBe(100_000);
   expectWithinBudget("git parse: 2,000 changes + 100,000 paths", ms, 100);

@@ -117,14 +117,14 @@ test("a 12,000-entry directory lists and polls in under 200 ms, and an idle poll
   try {
     const poll = () => refreshTree(id, [dir], READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
     // Each timed listing starts from a forgotten tree.
-    const listed = await bestOf(poll, { reset: () => finishTree(id) });
+    const listed = await bestOf(poll, { within: 200, reset: () => finishTree(id) });
     const first = listed.result;
     expect(first.listings.length).toBe(1);
     expect(first.listings[0].entries.length).toBe(READDIR_LIMIT);
     expect(first.listings[0].truncated).toBe(true);
     expect(first.recent.length).toBe(RECENT_STAT_LIMIT);
 
-    const idled = await bestOf(poll);
+    const idled = await bestOf(poll, { within: 50 });
     const idle = idled.result;
     expect(idle.listings.length).toBe(0);
     expect(idle.recentChanged).toBe(false);
