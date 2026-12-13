@@ -120,6 +120,8 @@ import { installCli } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
 import { locationLabel } from "./git/locationLabel";
 import { KeyCap } from "./app/KeyCap";
+import { EmptyState } from "./app/EmptyState";
+import { rememberFolder } from "./app/recentFolders";
 import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
 import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from "./git/branch";
@@ -388,39 +390,6 @@ async function offerLinkUpdate(count: number, name: string): Promise<boolean> {
   return action === "update";
 }
 
-function EmptyState() {
-  const frame = currentWindow();
-  return (
-    <View class="flex-1 bg-background">
-      <View testID="empty-title-bar" desktop={{ windowDrag: true }} style={{ height: frame.titleBar().height }} />
-      <View class="flex-1 items-center justify-center">
-        <View class="w-[404px] max-w-full gap-2 px-6">
-          <Icon name="book-open" size={28} tone="primary" class="self-start" />
-          <Text class="text-(length:--text-h1) leading-[1.3] font-semibold text-foreground" style={{ fontFamily: "Newsreader" }}>
-            Comonad
-          </Text>
-          <Text class="text-(length:--text-sm) leading-[1.4286] text-foreground">
-            Read a folder: its code, its notes, and what changed.
-          </Text>
-          <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">No folder open</Text>
-          <View class="flex-row pt-3">
-            <Button
-              testID="open-folder"
-              accessibilityLabel="Open Folder"
-              onPress={() => void chooseFolder()}
-              class="flex-row items-center gap-2 rounded-(--radius) bg-primary-fill px-4 py-2 active:bg-primary-fill/90"
-            >
-              <Icon name="folder" tone="on-primary" class="flex-none" />
-              <Text class="text-(length:--text-sm) leading-[1.4286] font-medium text-primary-fill-foreground">Open Folder</Text>
-              <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground opacity-70">{keymap.label(OPEN_FOLDER_KEY)}</Text>
-            </Button>
-          </View>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 /** The unsaved or conflict mark, as a drawn dot (or the conflict's "!"), centered with a row's text. */
 function StatusMark(props: { conflict: boolean }) {
   return (
@@ -542,6 +511,7 @@ function FolderView(props: {
   // kept in memory for the next visit: they are there when the folder shows,
   // and what the store has arrives after.
   const memory = navigationFor(props.path, storeDir());
+  void rememberFolder(props.path, storeDir());
   cleanup(() => {
     sessions.dispose();
     memory.save();
@@ -2453,7 +2423,7 @@ function App() {
   return (
     <View testID="app-root" class="flex-1 bg-window text-(length:--text-base)">
       <AppKeys scope="main" />
-      <If when={openFolder()} else={<EmptyState />}>
+      <If when={openFolder()} else={<EmptyState onDrop={(paths) => void openFiles(paths, openHost)} />}>
         {(path) => (
           <Each of={[path()]}>
             {(folder) => (
