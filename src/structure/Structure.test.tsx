@@ -210,6 +210,7 @@ test("Go to Symbol in File matches fuzzily, groups by kind and goes there", asyn
   await app.keyboard.press("mod+shift+o");
   await app.waitFor("id:symbol:helper");
   expect(app.count("id:symbol-group:Functions")).toBe(1);
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "rst");
   await app.waitUntil(() => !app.shows("id:symbol:helper"));
   await app.keyboard.press("enter");
@@ -227,6 +228,7 @@ test("Go to Symbol in Folder finds any file's symbols, follows changes and leave
   const app = await openApp(dir);
   await app.keyboard.press("mod+t");
   await app.waitFor("id:structure-palette");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "helper");
   await app.waitFor("id:symbol:helper");
   await app.keyboard.press("enter");
@@ -237,6 +239,7 @@ test("Go to Symbol in Folder finds any file's symbols, follows changes and leave
   await waitFor(
     async () => {
       await app.keyboard.press("mod+t");
+      await app.waitFor("id:structure-input");
       await app.type("id:structure-input", "arrived");
       const found = await app.waitFor("id:symbol:arrived_later", { timeout: 500 }).then(
         () => true,
@@ -250,6 +253,7 @@ test("Go to Symbol in Folder finds any file's symbols, follows changes and leave
   );
 
   await app.keyboard.press("mod+t");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "ignored_symbol");
   await app.waitFor("id:structure-empty");
   expect(app.shows("id:symbol:ignored_symbol")).toBe(false);
@@ -324,6 +328,7 @@ test("definitions and symbols work while browsing a branch, from its git objects
   await app.waitFor("text:pub fn only_on_feature() {}");
 
   await app.keyboard.press("mod+t");
+  await app.waitFor("id:structure-input");
   await app.type("id:structure-input", "only_on");
   await app.waitFor("id:symbol:only_on_feature");
   await removeCopy(dir);
