@@ -266,3 +266,17 @@ test("an imported theme's colors map onto the app's UI tokens", () => {
   // A color the theme did not give keeps the built-in base.
   expect(mapped.destructive).toBe(NEUTRAL_DARK.destructive);
 });
+
+test("an imported theme without chrome colors steps them from its own editor color", () => {
+  const mapped = importThemeColors(
+    [
+      { key: "editor.background", value: "#002b36" },
+      { key: "editor.foreground", value: "#eee8d5" },
+    ],
+    NEUTRAL_DARK,
+  );
+  for (const token of ["chrome", "sidebar"] as const) {
+    const step = deltaE(mapped[token], mapped.background);
+    expect([token, step >= 1.7 && step <= 12]).toEqual([token, true]);
+  }
+});
