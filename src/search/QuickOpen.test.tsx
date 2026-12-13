@@ -86,8 +86,9 @@ test("typing filters by fuzzy path, ranks the file name first and highlights the
   const code = app.layout("id:quick:src/CodeView.tsx")!;
   const conversion = app.layout("id:quick:src/conversion.ts")!;
   expect(code.y).toBeLessThan(conversion.y);
-  expect(app.spanStyle("id:quick-match:src/CodeView.tsx:1").backgroundColor).toBeTruthy();
-  expect(app.spanStyle("id:quick-match:src/conversion.ts:1").backgroundColor).toBeTruthy();
+  // Matched characters are bold in the accent colour, as the mock draws them.
+  expect(app.spanStyle("id:quick-match:src/CodeView.tsx:1").fontWeight).toBeTruthy();
+  expect(app.spanStyle("id:quick-match:src/conversion.ts:1").fontWeight).toBeTruthy();
 
   // An exact file name comes first, and Enter opens it.
   await app.clear("id:quick-input");

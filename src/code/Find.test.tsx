@@ -13,6 +13,7 @@ import {
   timed,
   median,
   expectWithinBudget,
+  expectStays,
 } from "../testing/testing";
 
 // Find in the open file (cmd+F): one bar for the code view and the rendered
@@ -276,6 +277,171 @@ test("rendered Markdown: a match in a Mermaid diagram's source reveals its card"
   await app.type("id:find-input", "nothing like it");
   await countIs(app, "No matches");
   await app.waitFor("id:diagram:39-found", { state: "gone" });
+});
+
+test("the find card floats at the top right and the matched line is scrolled clear of it", async () => {
+  const dir = await copyFixture("find-card");
+  try {
+    const lines = Array.from({ length: 120 }, (_, i) => `filler ${i}`);
+    lines[0] = "needle first";
+    lines[80] = "needle far";
+    await fs.writeFile(`${dir}/notes.txt`, lines.join("\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await find(app, "needle");
+    await countIs(app, "1 of 2");
+
+    const code = app.layout("id:code-editor")!;
+    const card = app.layout("id:find-bar")!;
+    // Floating: at the right, not across the view.
+    expect(card.width).toBeLessThan(code.width - 100);
+    expect(code.x + code.width - (card.x + card.width)).toBeLessThan(20);
+    // The match on the first line comes out from under it.
+    const below = () => app.layout("id:find-bar")!.y + app.layout("id:find-bar")!.height;
+    await app.waitUntil(() => app.layout("text:needle first")!.y >= below());
+    expect(app.texts()).not.toContain("Suggest deletion");
+    await app.keyboard.press("mod+g");
+    await countIs(app, "2 of 2");
+    await app.waitUntil(() => app.layout("text:needle far")!.y >= below());
+    await app.keyboard.press("mod+g");
+    await countIs(app, "1 of 2");
+    await app.waitUntil(() => app.layout("text:needle first")!.y >= below());
+
+    // Closed, the room made above the first line goes again.
+    await app.keyboard.press("escape");
+    await app.waitFor("id:find-bar", { state: "gone" });
+    await app.waitUntil(() => app.layout("text:needle first")!.y - code.y < 30);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("the replace row folds away again with its toggle", async () => {
+  const dir = await copyFixture("find-fold");
+  try {
+    await fs.writeFile(`${dir}/notes.txt`, "needle\n");
+    const app = await openFolder(dir);
+    await app.press("text:notes.txt");
+    await app.waitFor("id:code-editor");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitFor("label:Stop editing");
+    await find(app, "needle");
+    await app.press("id:find-replace-toggle");
+    await app.waitFor("id:find-replace-row");
+    expect(app.accessibility("id:find-replace-toggle")?.pressed).toBe("true");
+    await app.press("id:find-replace-toggle");
+    await app.waitFor("id:find-replace-row", { state: "gone" });
+    expect(app.shows("id:find-bar")).toBe(true);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+test("rendered: a later match stays below the card as it is gone to and as the zoom changes", async () => {
+  const dir = await copyFixture("find-rendered-card");
+  try {
+    const filler = (from: number) => Array.from({ length: 30 }, (_, i) => `filler ${from + i}`).join("\n\n");
+    const code = Array.from({ length: 80 }, (_, i) => (i === 40 ? "needle in code" : `line ${i}`));
+    const text = [filler(0), "needle deep", filler(30), "```", ...code, "```", filler(60)].join("\n\n");
+    // The code's lines are one apart, not two.
+    await fs.writeFile(`${dir}/long.md`, text.replace(code.join("\n\n"), code.join("\n")) + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:long.md");
+    await app.waitFor("id:markdown-view");
+    await find(app, "needle");
+    await countIs(app, "1 of 2");
+
+    const below = () => app.layout("id:find-bar")!.y + app.layout("id:find-bar")!.height;
+    const clear = (line: string) => () => {
+      const at = app.layout(`text:${line}`);
+      return at !== null && at.y >= below();
+    };
+    const paragraph = clear("needle deep");
+    const inCode = clear("needle in code");
+    const zoom = async (key: string) => {
+      for (let i = 0; i < 6; i++) await app.keyboard.press(key);
+    };
+    await app.waitUntil(paragraph);
+    await app.keyboard.press("mod+g");
+    await countIs(app, "2 of 2");
+    await app.waitUntil(inCode);
+    await zoom("mod+plus");
+    await app.waitUntil(inCode);
+    await zoom("mod+minus");
+    await app.waitUntil(inCode);
+    await app.keyboard.press("mod+g");
+    await countIs(app, "1 of 2");
+    await app.waitUntil(paragraph);
+  } finally {
+    await removeCopy(dir);
+  }
+});
+
+/** A rendered view gone to a match on line `line` of a code block; `check` sees where it is. */
+async function deepInCode(name: string, line: number, check: (app: App, shown: () => boolean) => Promise<void>): Promise<void> {
+  const dir = await copyFixture(name);
+  try {
+    const filler = (from: number) => Array.from({ length: 30 }, (_, i) => `filler ${from + i}`).join("\n\n");
+    const code = Array.from({ length: line + 10 }, (_, i) => (i === line ? "needle in code" : `line ${i}`)).join("\n");
+    await fs.writeFile(`${dir}/long.md`, [filler(0), "```", code, "```", filler(30)].join("\n\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:long.md");
+    await app.waitFor("id:markdown-view");
+    await find(app, "needle");
+    await countIs(app, "1 of 1");
+    // In view: under the card's foot and above the view's.
+    const shown = () => {
+      const at = app.layout("text:needle in code");
+      const card = app.layout("id:find-bar");
+      const view = app.layout("id:markdown-list");
+      if (!at || !card || !view) return false;
+      return at.y >= card.y + card.height && at.y + at.height <= view.y + view.height;
+    };
+    await app.waitUntil(shown);
+    await check(app, shown);
+  } finally {
+    await removeCopy(dir);
+  }
+}
+
+test("rendered: zooming brings the match back into view, unless the reader scrolled away from it", async () => {
+  await deepInCode("find-zoom", 70, async (app, shown) => {
+    const zoom = async (key: string) => {
+      for (let i = 0; i < 6; i++) await app.keyboard.press(key);
+    };
+    for (const key of ["mod+minus", "mod+plus", "mod+minus"]) {
+      await zoom(key);
+      await app.waitUntil(shown);
+    }
+    await expectStays(shown, { app, what: "the match in view" });
+
+    // Read on past the match: a zoom leaves the reader there.
+    await app.scroll("id:markdown-list", 2000);
+    await app.waitUntil(() => !shown());
+    await expectStays(() => !shown(), { app, what: "the reader's place" });
+    await zoom("mod+plus");
+    await expectStays(() => !shown(), { app, what: "the reader's place" });
+  });
+});
+
+test("rendered: a smaller code font does not take the match behind the card", async () => {
+  // So far down the block that one point of line height takes the match out of the view.
+  await deepInCode("find-code-font", 190, async (app, shown) => {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:fonts");
+    await app.waitFor("id:settings-code-size:down");
+    for (let i = 0; i < 4; i++) {
+      await app.press("id:settings-code-size:down");
+      await app.press("id:settings-code-line-height:down");
+    }
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    await app.waitFor("id:find-bar");
+    await app.waitUntil(shown);
+    await expectStays(shown, { app, what: "the match in view" });
+  });
 });
 
 test("a 5,000-line file stays responsive while a query is typed, and opens as fast as before", async () => {

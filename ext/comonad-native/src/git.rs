@@ -34,6 +34,9 @@ pub struct GitBranch {
     pub remote: bool,
     pub current: bool,
     pub commit: GitCommit,
+    /// How far the branch is from its upstream, as `↑3 ↓1`; empty when it
+    /// has none or is level with it.
+    pub track: String,
 }
 
 /// A worktree, as `git worktree list --porcelain` gives it.
@@ -575,7 +578,7 @@ fn lexical_path(folder: &str) -> String {
 /// The repository's common git directory, which every worktree of it shares:
 /// the key of what `overview` reads once for all of them. `folder` outside a
 /// repository has none.
-fn common_dir(folder: &str) -> Option<String> {
+pub(crate) fn common_dir(folder: &str) -> Option<String> {
     let out = run(folder, &["rev-parse", "--git-common-dir"]).ok()?;
     if !out.status.success() {
         return None;
@@ -911,8 +914,21 @@ fn status_count(out: &[u8]) -> u32 {
     count
 }
 
+/// git's `ahead 3, behind 1` as `↑3 ↓1`.
+fn track_label(track: &str) -> String {
+    track
+        .split(", ")
+        .filter_map(|part| match part.split_once(' ') {
+            Some(("ahead", n)) => Some(format!("↑{n}")),
+            Some(("behind", n)) => Some(format!("↓{n}")),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn branches(root: &str, current: Option<&str>) -> Result<(Vec<GitBranch>, Vec<GitBranch>), String> {
-    let format = "%(HEAD)%00%(refname)%00%(objectname)%00%(objectname:short)%00%(subject)%00%(authorname)%00%(committerdate:relative)";
+    let format = "%(HEAD)%00%(refname)%00%(objectname)%00%(objectname:short)%00%(subject)%00%(authorname)%00%(committerdate:relative)%00%(upstream:track,nobracket)";
     let out = run(
         root,
         &[
@@ -947,6 +963,7 @@ fn branches(root: &str, current: Option<&str>) -> Result<(Vec<GitBranch>, Vec<Gi
             name: name.to_owned(),
             remote: is_remote,
             current: !is_remote && current.is_some_and(|c| c == name),
+            track: track_label(fields.get(7).copied().unwrap_or("")),
             commit: GitCommit {
                 subject: fields[4].to_owned(),
                 author: fields[5].to_owned(),

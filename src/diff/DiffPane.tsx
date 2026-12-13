@@ -762,6 +762,8 @@ export function DiffPane(props: {
         </If>
       </View>
       <If when={find.open()}>
+        {/* A row of its own here, so it never covers a match of either side. */}
+        <View class="items-end border-b border-border px-3.5 py-1.5">
         <FindBar find={find}>
           <FindToggle
             testID="find-old"
@@ -798,6 +800,7 @@ export function DiffPane(props: {
             )}
           </If>
         </FindBar>
+        </View>
       </If>
       <If when={source.content()} else={<Note text="Reading the diff…" />}>
         {(c) => (

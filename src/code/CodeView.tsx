@@ -714,6 +714,46 @@ function TextView(props: {
     }, 0);
   });
 
+  // The find card floats over the top of the editor. A match it would cover is
+  // scrolled below it; where there is nothing left to scroll (the first lines),
+  // room is made above the first line, as VS Code does, until Find closes.
+  const headroom = signal(0);
+  let clearTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(clearTimer));
+  const clearOfFind = async () => {
+    const at = editor;
+    const reach = untracked(() => props.find.clearance());
+    if (!at || reach === 0 || !props.active || !untracked(barSearch) || untracked(result)?.current == null) return;
+    const match = (await at.selections()).at(-1);
+    if (!match) return;
+    const bounds = (await at.rangeBounds(ordered({ start: match.anchor, end: match.head })))[0]?.bounds;
+    if (!bounds) return;
+    const need = reach - bounds.origin.y;
+    if (need <= 0) return;
+    const offset = await at.scrollOffset();
+    if (offset.y >= need) at.setScrollOffset({ x: offset.x, y: offset.y - need });
+    else headroom.set(reach);
+  };
+  /** Looks after the editor has brought the match into view. */
+  const keepClear = () => {
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => void clearOfFind().catch(() => {}), 30);
+  };
+  effect(() => {
+    // The card grew (the replace row) or appeared.
+    if (props.find.clearance() > 0) keepClear();
+  });
+  effect(() => {
+    if (props.find.open() || untracked(headroom) === 0) return;
+    const added = untracked(headroom);
+    headroom.set(0);
+    // The reader's place stays where the room was scrolled past.
+    void editor?.scrollOffset().then(
+      (offset) => offset.y > added && editor?.setScrollOffset({ x: offset.x, y: offset.y - added }),
+      () => {},
+    );
+  });
+
   // Find: the editor finds by itself while the code is shown.
   const barSearch = computed((): EditorSearch | null => {
     const q = props.active ? props.find.active() : null;
@@ -735,8 +775,14 @@ function TextView(props: {
         const r = barSearch() ? result() : null;
         return r && { count: r.count, current: r.current ?? null, error: r.error };
       },
-      next: () => editor?.run("findNext"),
-      previous: () => editor?.run("findPrevious"),
+      next: () => {
+        editor?.run("findNext");
+        keepClear();
+      },
+      previous: () => {
+        editor?.run("findPrevious");
+        keepClear();
+      },
       selectedText: () => rangeText(props.value, untracked(selection)),
       current: () => untracked(selection),
       focus: () => editor?.focus(),
@@ -918,6 +964,7 @@ function TextView(props: {
             content: {
               ...codeEditorStyles().content,
               ...(highlight.info() ? { color: highlightTextColor(highlight.info()!, colorScheme() === "dark") } : {}),
+              ...(headroom() > 0 ? { paddingTop: headroom() } : {}),
             },
           }}
           readOnly={!props.editable}
@@ -988,7 +1035,10 @@ function TextView(props: {
           blocks={blocks()}
           renderBlock={renderBlock}
           search={barSearch() ?? vimHighlight()}
-          onSearchChange={(e) => result.set(e.result)}
+          onSearchChange={(e) => {
+            result.set(e.result);
+            keepClear();
+          }}
           onSelectionChange={(e) => {
             untracked(vim.controller)?.selectionChanged();
             const s = e.selections[e.selections.length - 1];
@@ -1008,7 +1058,7 @@ function TextView(props: {
               bottom={visibleBottom()}
               lineCount={lines().length}
               base={props.markBase}
-              revision={[scrolled(), props.value, blocks(), editorLine()]}
+              revision={[scrolled(), props.value, blocks(), editorLine(), headroom()]}
               onPress={(mark) => {
                 // Where the reader is, for the way back.
                 void editor
@@ -1033,7 +1083,8 @@ function TextView(props: {
             }}
           />
         </If>
-        <If when={props.notes !== null && selected() && draft() === null}>
+        {/* A match Find selected is not a passage to annotate, and the bar would cover it. */}
+        <If when={props.notes !== null && selected() && draft() === null && !props.find.open()}>
           <SelectionActions onAction={startDraft} />
         </If>
       </View>
@@ -1418,6 +1469,8 @@ function FileView(props: {
   // Resolving a conflict, each way after the user confirms it.
   const name = path.basename(file);
   const comparing = signal(false);
+  // The width of the editor and preview together, for the find card over them.
+  const panesWidth = signal(800);
   effect(() => {
     if (!s.conflict()) untracked(() => comparing() && comparing.set(false));
   });
@@ -1772,15 +1825,8 @@ function FileView(props: {
                     onCompare={() => comparing.update((v) => !v)}
                   />
                 </If>
-                <If when={find.open() && !comparing()}>
-                  <FindBar
-                    find={find}
-                    editable={s.editable() && (!markdown || s.mode() !== "rendered")}
-                    onReplace={() => void replaceOne()}
-                    onReplaceAll={() => void replaceAll()}
-                  />
-                </If>
                 {/* The editor stays mounted: shown as code, hidden under the preview, or beside it in split. */}
+                <View class="min-h-0 flex-1" onLayout={(e) => panesWidth.set(e.bounds.size.width)}>
                 <View class={split() ? "flex-1 flex-row" : "flex-1"}>
                   <View class={!sourceActive() ? "hidden" : split() ? "flex-1 min-w-0 border-r border-border" : "flex-1"}>
                     <TextView
@@ -1860,6 +1906,17 @@ function FileView(props: {
                       />
                     </View>
                   </If>
+                </View>
+                <If when={find.open() && !comparing()}>
+                  <FindBar
+                    find={find}
+                    editable={s.editable() && (!markdown || s.mode() !== "rendered")}
+                    onReplace={() => void replaceOne()}
+                    onReplaceAll={() => void replaceAll()}
+                    width={Math.min(420, Math.max(240, (split() ? panesWidth() / 2 : panesWidth()) - 20))}
+                    left={split()}
+                  />
+                </If>
                 </View>
                 <If when={comparing()}>
                   {/* The disk's version on the left, mine on the right. */}

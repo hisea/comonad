@@ -28,40 +28,41 @@ import icon24 from "./icons/pencil.svg?url";
 import icon25 from "./icons/plug.svg?url";
 import icon26 from "./icons/refresh-cw.svg?url";
 import icon27 from "./icons/replace.svg?url";
-import icon28 from "./icons/replace-all.svg?url";
-import icon29 from "./icons/save.svg?url";
-import icon30 from "./icons/search.svg?url";
-import icon31 from "./icons/text-selection.svg?url";
-import icon32 from "./icons/box.svg?url";
-import icon33 from "./icons/square-function.svg?url";
-import icon34 from "./icons/braces.svg?url";
-import icon35 from "./icons/list.svg?url";
-import icon36 from "./icons/component.svg?url";
-import icon37 from "./icons/type.svg?url";
-import icon38 from "./icons/variable.svg?url";
-import icon39 from "./icons/hash.svg?url";
-import icon40 from "./icons/package.svg?url";
-import icon41 from "./icons/heading.svg?url";
-import icon42 from "./icons/code-xml.svg?url";
-import icon43 from "./icons/tag.svg?url";
-import icon44 from "./icons/workflow.svg?url";
-import icon45 from "./icons/x.svg?url";
-import icon46 from "./icons/settings.svg?url";
-import icon47 from "./icons/sun-moon.svg?url";
-import icon48 from "./icons/keyboard.svg?url";
-import icon49 from "./icons/info.svg?url";
-import icon50 from "./icons/book.svg?url";
-import icon51 from "./icons/link.svg?url";
-import icon52 from "./icons/folder.svg?url";
-import icon53 from "./icons/diff.svg?url";
-import icon54 from "./icons/chevron-up.svg?url";
-import icon55 from "./icons/chevrons-up-down.svg?url";
-import icon56 from "./icons/file-text.svg?url";
-import icon57 from "./icons/whole-word.svg?url";
-import icon58 from "./icons/regex.svg?url";
-import icon59 from "./icons/wrap-text.svg?url";
-import icon60 from "./icons/plus.svg?url";
-import icon61 from "./icons/minus.svg?url";
+import icon28 from "./icons/text-align-start.svg?url";
+import icon29 from "./icons/replace-all.svg?url";
+import icon30 from "./icons/save.svg?url";
+import icon31 from "./icons/search.svg?url";
+import icon32 from "./icons/text-selection.svg?url";
+import icon33 from "./icons/box.svg?url";
+import icon34 from "./icons/square-function.svg?url";
+import icon35 from "./icons/braces.svg?url";
+import icon36 from "./icons/list.svg?url";
+import icon37 from "./icons/component.svg?url";
+import icon38 from "./icons/type.svg?url";
+import icon39 from "./icons/variable.svg?url";
+import icon40 from "./icons/hash.svg?url";
+import icon41 from "./icons/package.svg?url";
+import icon42 from "./icons/heading.svg?url";
+import icon43 from "./icons/code-xml.svg?url";
+import icon44 from "./icons/tag.svg?url";
+import icon45 from "./icons/workflow.svg?url";
+import icon46 from "./icons/x.svg?url";
+import icon47 from "./icons/settings.svg?url";
+import icon48 from "./icons/sun-moon.svg?url";
+import icon49 from "./icons/keyboard.svg?url";
+import icon50 from "./icons/info.svg?url";
+import icon51 from "./icons/book.svg?url";
+import icon52 from "./icons/link.svg?url";
+import icon53 from "./icons/folder.svg?url";
+import icon54 from "./icons/diff.svg?url";
+import icon55 from "./icons/chevron-up.svg?url";
+import icon56 from "./icons/chevrons-up-down.svg?url";
+import icon57 from "./icons/file-text.svg?url";
+import icon58 from "./icons/whole-word.svg?url";
+import icon59 from "./icons/regex.svg?url";
+import icon60 from "./icons/wrap-text.svg?url";
+import icon61 from "./icons/plus.svg?url";
+import icon62 from "./icons/minus.svg?url";
 
 /** The URL of every bundled icon, by name. */
 export const iconUrls: Record<IconName, string> = {
@@ -93,40 +94,41 @@ export const iconUrls: Record<IconName, string> = {
   "plug": icon25,
   "refresh-cw": icon26,
   "replace": icon27,
-  "replace-all": icon28,
-  "save": icon29,
-  "search": icon30,
-  "text-selection": icon31,
-  "box": icon32,
-  "square-function": icon33,
-  "braces": icon34,
-  "list": icon35,
-  "component": icon36,
-  "type": icon37,
-  "variable": icon38,
-  "hash": icon39,
-  "package": icon40,
-  "heading": icon41,
-  "code-xml": icon42,
-  "tag": icon43,
-  "workflow": icon44,
-  "x": icon45,
-  "settings": icon46,
-  "sun-moon": icon47,
-  "keyboard": icon48,
-  "info": icon49,
-  "book": icon50,
-  "link": icon51,
-  "folder": icon52,
-  "diff": icon53,
-  "chevron-up": icon54,
-  "chevrons-up-down": icon55,
-  "file-text": icon56,
-  "whole-word": icon57,
-  "regex": icon58,
-  "wrap-text": icon59,
-  "plus": icon60,
-  "minus": icon61,
+  "text-align-start": icon28,
+  "replace-all": icon29,
+  "save": icon30,
+  "search": icon31,
+  "text-selection": icon32,
+  "box": icon33,
+  "square-function": icon34,
+  "braces": icon35,
+  "list": icon36,
+  "component": icon37,
+  "type": icon38,
+  "variable": icon39,
+  "hash": icon40,
+  "package": icon41,
+  "heading": icon42,
+  "code-xml": icon43,
+  "tag": icon44,
+  "workflow": icon45,
+  "x": icon46,
+  "settings": icon47,
+  "sun-moon": icon48,
+  "keyboard": icon49,
+  "info": icon50,
+  "book": icon51,
+  "link": icon52,
+  "folder": icon53,
+  "diff": icon54,
+  "chevron-up": icon55,
+  "chevrons-up-down": icon56,
+  "file-text": icon57,
+  "whole-word": icon58,
+  "regex": icon59,
+  "wrap-text": icon60,
+  "plus": icon61,
+  "minus": icon62,
 };
 
 export const lucideVersion = "1.90.0";

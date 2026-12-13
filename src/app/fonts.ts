@@ -133,9 +133,11 @@ export function codeEditorStyles(): { content: { fontFeatureSettings: string }; 
 }
 
 /** The editor's selection, caret and line-number colors, from the theme tokens. */
-export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber"> {
+export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber" | "currentSearchMatch"> {
   const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
   return {
+    // The current find match is outlined as well as filled, as the mocks draw it.
+    currentSearchMatch: { borderWidth: 1, borderColor: colors["find-current"].slice(0, 7) },
     selection: { backgroundColor: colors.selection },
     caret: { backgroundColor: colors.caret },
     lineNumber: { color: colors["muted-foreground"] },
