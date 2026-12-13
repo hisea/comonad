@@ -4,7 +4,8 @@
 //
 //   bun scripts/scroll-bench/run.ts                 package, measure every view in both themes
 //   bun scripts/scroll-bench/run.ts --check         the same, and fail a view over its frame budget
-//   --views ts,diff-unified   --themes light,dark   --runs 3
+//   --views ts,diff-unified   --themes light,dark   --runs 3 (the default)
+//   --max-wait <min>        how long to wait for a quiet machine before refusing (default 30)
 //   --no-package              reuse .nsh/out/Comonad.app
 //   --app <Comonad.app>       measure that build instead
 //   --sample                  also write a `sample` profile of each scroll
@@ -42,6 +43,27 @@ if (/<key>IOConsoleLocked<\/key>\s*<true\/>/.test(execFileSync("ioreg", ["-n", "
   inconclusive("the screen is locked: unlock it and run again");
 }
 
+// A busy machine drops frames whatever the app does, so a run only starts when
+// the 1-minute load average is under this.
+// (--max-load raises it, to profile on a busy machine: such numbers are not to be recorded.)
+const MAX_LOAD = Number(option("max-load", "4"));
+const maxWaitMs = Number(option("max-wait", "30")) * 60_000;
+
+/** Waits for a quiet machine, for at most `--max-wait` in all; a run that cannot get one is refused. */
+let waitedMs = 0;
+async function quietMachine(): Promise<void> {
+  let warned = false;
+  while (loadavg()[0] >= MAX_LOAD) {
+    if (waitedMs >= maxWaitMs) {
+      inconclusive(`the load average stayed at ${loadavg()[0].toFixed(1)}, not under ${MAX_LOAD}: stop other builds and run again`);
+    }
+    if (!warned) console.warn(`scroll-bench: warning, the load average is ${loadavg()[0].toFixed(1)}; waiting until it is under ${MAX_LOAD}`);
+    warned = true;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    waitedMs += 5_000;
+  }
+}
+
 type Step = Record<string, unknown>;
 
 interface View {
@@ -59,8 +81,8 @@ interface View {
 
 const key = (chars: string, code: number, ...mods: string[]): Step => ({ op: "key", key: chars, code, mods });
 const idle: Step = { op: "idle", quiet: 700 };
-const changesPanel: Step[] = [{ op: "click", x: 1240, y: 22 }, idle];
-const openDiff = [...changesPanel, { op: "click", x: 1180, y: 118 }, idle];
+const changesPanel: Step[] = [{ op: "click", x: 1222, y: 20 }, idle];
+const openDiff = [...changesPanel, { op: "click", x: 1180, y: 153 }, idle];
 
 const VIEWS: View[] = [
   { name: "ts", fixture: "ts", open: (f) => f.ts, reach: [], at: { x: 500, y: 450 } },
@@ -80,7 +102,7 @@ const VIEWS: View[] = [
     fixture: "diff",
     open: (f) => f.diff,
     // Two changes of view: to the diff, then from unified to side by side.
-    reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1056, y: 92 }, idle],
+    reach: [...openDiff, { op: "changed" }, { op: "remember" }, { op: "click", x: 1043, y: 57 }, idle],
     at: { x: 500, y: 450 },
   },
   { name: "tree", fixture: "tree", open: (f) => f.tree, reach: [], at: { x: 120, y: 450 } },
@@ -98,7 +120,7 @@ const VIEWS: View[] = [
 
 const names = option("views", ["control", ...VIEWS.map((v) => v.name)].join(",")).split(",");
 const themes = option("themes", "light,dark").split(",");
-const runs = Number(option("runs", "1"));
+const runs = Number(option("runs", "3"));
 const views = VIEWS.filter((v) => names.includes(v.name));
 
 const work = mkdtempSync(path.join(tmpdir(), "comonad-scroll-bench-"));
@@ -144,6 +166,8 @@ interface Scroll {
   movedFrames: number;
   /** One more flick after the measured ones changed the picture under the pointer. */
   contentMoved: boolean;
+  /** The turns over 16 ms: when they ended, in seconds since the first flick, and how long they took (ms). */
+  longTurns: { at: number; ms: number; cpuMs: number }[];
 }
 
 interface Result {
@@ -253,6 +277,8 @@ for (const view of targets) {
   for (const theme of view ? themes : [themes[0]]) {
     const results: Result[] = [];
     for (let run = 0; run < runs; run++) {
+      // Packaging and the fixtures raise the load too.
+      await quietMachine();
       const result = await launch(view, theme, run);
       if (!result.foreground || !result.scrolls[0]?.foreground) {
         inconclusive(`${view?.name ?? "control"} ${theme}: the window was not in the foreground; leave the screen alone while it runs`);
@@ -281,6 +307,11 @@ for (const view of targets) {
       frames: s.layerDisplays,
       cpu: s.cpuMs,
     };
+    for (const [run, result] of results.entries()) {
+      for (const t of result.scrolls[0].longTurns) {
+        console.log(`  long turn, run ${run}: ${t.ms.toFixed(1)} ms (${t.cpuMs.toFixed(1)} ms CPU) at ${t.at.toFixed(2)} s`);
+      }
+    }
     rows.push(row);
     console.log(
       `${name.padEnd(18)} ${theme.padEnd(5)} gap ${s.gap.p50.toFixed(1)}/${s.gap.p95.toFixed(1)}/${s.gap.max.toFixed(1)} ms, ` +

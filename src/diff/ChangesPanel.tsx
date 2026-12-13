@@ -1,7 +1,7 @@
 // The Changes panel: the files changed in the open folder against a base,
 // and the choice of that base. Text colors are set on every Text (see App.tsx).
 
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "../app/Icon";
@@ -253,7 +253,14 @@ export function ChangesPanel(props: {
     closed = true;
     clearTimeout(timer);
   });
-  const groups = computed(() => groupChanges(list()));
+  // Each group's heading and its files, one row each, for the virtualized list.
+  const rows = computed(() =>
+    groupChanges(list()).flatMap(({ folder, entries }): { key: string; folder: string; entry: ChangeEntry | null }[] => [
+      // No path holds a NUL, so a heading's key is no file's.
+      { key: `\0${folder}`, folder, entry: null },
+      ...entries.map((entry) => ({ key: entry.change.path, folder, entry })),
+    ]),
+  );
   const against = computed(() => againstParts(props.changes.base(), stats()?.commit));
   return (
     <View testID="changes-panel" class="flex-1">
@@ -295,31 +302,32 @@ export function ChangesPanel(props: {
                 </Text>
               }
             >
-              <Scroll scrollbar={themedScrollbar()} class="flex-1">
-                <Each of={groups()} key={(g) => g.folder}>
-                  {(group) => (
-                    <View>
+              {/* Virtualized: a change can touch thousands of files. */}
+              <List testID="changes-list" scrollbar={themedScrollbar()} each={rows()} keyExtractor={(row) => row.key} class="flex-1">
+                {(row) => (
+                  <If
+                    when={row().entry}
+                    else={
                       <Text
-                        testID={`change-group:${group().folder}`}
+                        testID={`change-group:${row().folder}`}
                         style={{ textOverflow: "ellipsis-middle" }}
                         class={`line-clamp-1 px-3.5 pt-3 pb-1 ${SMALL} text-muted-foreground`}
                       >
-                        {group().folder || "Root"}
+                        {row().folder || "Root"}
                       </Text>
-                      <Each of={group().entries} key={(e) => e.change.path}>
-                        {(entry) => (
-                          <ChangeRow
-                            entry={entry()}
-                            stat={stats()?.lines.get(entry().change.path)}
-                            current={entry().change.path === props.current}
-                            onOpen={props.onOpen}
-                          />
-                        )}
-                      </Each>
-                    </View>
-                  )}
-                </Each>
-              </Scroll>
+                    }
+                  >
+                    {(entry) => (
+                      <ChangeRow
+                        entry={entry()}
+                        stat={stats()?.lines.get(entry().change.path)}
+                        current={entry().change.path === props.current}
+                        onOpen={props.onOpen}
+                      />
+                    )}
+                  </If>
+                )}
+              </List>
             </If>
           </If>
         )}

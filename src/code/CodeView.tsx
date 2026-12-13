@@ -53,7 +53,9 @@ import {
   highlightTooLarge,
   openHighlight,
   type HighlightSession,
+  withoutTokenStyles,
 } from "./highlight";
+import { colorWindow } from "./highlightWindow";
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
@@ -129,25 +131,6 @@ function findScopeDecorations(find: FindSession, lines: readonly string[]): Edit
     range = { start: { line, column: 0 }, end: { line, column: (lines[line] ?? "").length } };
   }
   return [{ range, class: "bg-sky-400/10" }];
-}
-
-/** `range` without `cut`, as the parts before and after it. */
-function subtractRange(range: Range, cut: Range): Range[] {
-  if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
-  const out: Range[] = [];
-  if (comparePositions(range.start, cut.start) < 0) out.push({ start: range.start, end: cut.start });
-  if (comparePositions(cut.end, range.end) < 0) out.push({ start: cut.end, end: range.end });
-  return out;
-}
-
-/** `decorations` without their text styles over `ranges`: an annotation's text color and strike win. */
-function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
-  if (ranges.length === 0) return [...decorations];
-  return decorations.flatMap((decoration) => {
-    let parts = [decoration.range];
-    for (const range of ranges) parts = parts.flatMap((part) => subtractRange(part, range));
-    return parts.map((range) => ({ ...decoration, range }));
-  });
 }
 
 /** Asks the code view to scroll to an annotation (`n` tells two asks for the same one apart). */
@@ -333,6 +316,7 @@ function TextView(props: {
 
   // giallo: the visible lines' runs, colored by the session's parse. `nsh`
   // leaves the editor's own colors on, the fallback behavior.
+  const colors = colorWindow(() => editor?.visibleRange());
   const visibleTop = signal(0);
   const visibleBottom = signal(80);
   const runs = signal<HighlightRun[]>([]);
@@ -388,13 +372,12 @@ function TextView(props: {
   });
   effect(() => {
     const info = parse();
-    const start = Math.max(0, visibleTop() - 40);
-    const end = visibleBottom() + 40;
+    const { from, to } = colors.lines();
     if (!info || !session) return;
     const mine = ++slices;
     const active = session;
     void active
-      .slice(start, end)
+      .slice(from, to)
       .then((part) => {
         if (mine === slices && session === active) runs.set(part.runs);
       })
@@ -966,6 +949,7 @@ function TextView(props: {
                 .then((r) => {
                   visibleTop.set(r.start.line);
                   visibleBottom.set(r.end.line);
+                  colors.seen(r.start.line, r.end.line);
                 })
                 .catch(() => {});
             }, 0);
@@ -1033,7 +1017,9 @@ function TextView(props: {
               });
             });
           }}
-          onScroll={() => {
+          onScroll={(e) => {
+            // The colors keep ahead of a scroll; the rest waits for it to pause.
+            colors.moved(e.offset.y, editorLine());
             // A scroll that is not the reader's (putting the view back, a
             // jump) still moves what is in view, but is no visit.
             if (Date.now() >= ignoreScrollUntil) readerScrolled = true;
@@ -1049,6 +1035,7 @@ function TextView(props: {
                   if (record) props.onTopLine(r.start.line);
                   visibleTop.set(r.start.line);
                   visibleBottom.set(r.end.line);
+                  colors.seen(r.start.line, r.end.line);
                   scrolled.set(untracked(scrolled) + 1);
                 })
                 .catch(() => {});

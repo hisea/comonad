@@ -5,6 +5,7 @@
 
 import { colorScheme } from "nsh";
 import type { EditorDecoration } from "nsh/base";
+import { comparePositions, type Range } from "../annotations/model";
 import { Highlight } from "comonad-native";
 import type { SyntaxTheme } from "../app/theme";
 
@@ -113,10 +114,12 @@ export function highlightDecorations(
   dark = colorScheme() === "dark",
 ): EditorDecoration[] {
   const out: EditorDecoration[] = [];
+  // One object per token style, not per run: a window has thousands of runs.
+  const inline: Record<string, unknown>[] = [];
   for (const run of runs) {
     const token = styles[run.style];
     if (!token || run.start >= run.end) continue;
-    const style = highlightRunStyle(token, dark);
+    const style = (inline[run.style] ??= highlightRunStyle(token, dark));
     out.push({
       range: {
         start: { line: run.line, column: run.start },
@@ -124,6 +127,53 @@ export function highlightDecorations(
       },
       style,
     });
+  }
+  return out;
+}
+
+/** `range` without `cut`, which overlaps it, as the parts before and after it. */
+function subtractRange(range: Range, cut: Range): Range[] {
+  if (comparePositions(range.end, cut.start) <= 0 || comparePositions(cut.end, range.start) <= 0) return [range];
+  const out: Range[] = [];
+  if (comparePositions(range.start, cut.start) < 0) out.push({ start: range.start, end: cut.start });
+  if (comparePositions(cut.end, range.end) < 0) out.push({ start: cut.end, end: range.end });
+  return out;
+}
+
+/** `decorations` without their text styles over `ranges`: an annotation's text color and strike win. */
+export function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
+  if (ranges.length === 0) return [...decorations];
+  // Nearly every run is on a line no range is on: it stays the object it is.
+  // This runs over thousands of runs at each new window of a scroll, so its
+  // work follows the runs' lines, never a range's length: a deletion can be
+  // most of a large file.
+  let first = Infinity;
+  let last = -1;
+  for (const { range } of decorations) {
+    first = Math.min(first, range.start.line);
+    last = Math.max(last, range.end.line);
+  }
+  const near = ranges.filter((range) => range.end.line >= first && range.start.line <= last);
+  const touched = new Set<number>();
+  for (const range of near) {
+    const to = Math.min(range.end.line, last);
+    for (let line = Math.max(range.start.line, first); line <= to; line++) touched.add(line);
+  }
+  const out: EditorDecoration[] = [];
+  for (const decoration of decorations) {
+    const { start, end } = decoration.range;
+    let line = start.line;
+    while (line <= end.line && !touched.has(line)) line++;
+    if (line > end.line) {
+      out.push(decoration);
+      continue;
+    }
+    let parts = [decoration.range];
+    for (const range of near) {
+      if (range.end.line < start.line || range.start.line > end.line) continue;
+      parts = parts.flatMap((part) => subtractRange(part, range));
+    }
+    for (const range of parts) out.push({ ...decoration, range });
   }
   return out;
 }

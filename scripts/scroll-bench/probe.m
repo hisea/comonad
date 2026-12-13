@@ -23,6 +23,9 @@ static double now(void) { return CACurrentMediaTime(); }
 static double ticks[MAX_SAMPLES];    // display link timestamps, one per refresh served
 static double turnLength[MAX_SAMPLES]; // main run loop turns
 static int tickCount, turnCount, displayCount;
+// The turns over 16 ms, to find them again in a `sample` or a log.
+static NSMutableArray *longTurns;
+static double scrollStart;
 static BOOL recording;
 static double woke;
 // The main thread's own CPU time, which a busy machine does not stretch the
@@ -52,8 +55,12 @@ static int movedFrames;
 static void endTurn(void) {
   if (woke <= 0) return;
   if (recording && turnCount < MAX_SAMPLES) {
-    turnLength[turnCount++] = now() - woke;
-    cpuTotal += threadCpu() - cpuAtWake;
+    double length = now() - woke, cpu = threadCpu() - cpuAtWake;
+    turnLength[turnCount++] = length;
+    cpuTotal += cpu;
+    if (length > 0.016) {
+      [longTurns addObject:@{@"at" : @(woke + length - scrollStart), @"ms" : @(length * 1000), @"cpuMs" : @(cpu * 1000)}];
+    }
   }
   woke = 0;
 }
@@ -331,6 +338,8 @@ static void measure(NSDictionary *step) {
     tickCount = turnCount = displayCount = gestureEvents = momentumEvents = 0;
     travelled = 0;
     cpuTotal = 0;
+    longTurns = [NSMutableArray array];
+    scrollStart = now();
     woke = 0;
     moved = movedFrames = 0;
     NSView *hit = [mainWindow().contentView hitTest:NSMakePoint(x, mainWindow().contentView.frame.size.height - y)];
@@ -397,6 +406,7 @@ static void measure(NSDictionary *step) {
     @"travelled" : @(travelled),
     @"moved" : @(moved),
     @"movedFrames" : @(movedFrames),
+    @"longTurns" : longTurns,
   }];
 }
 
