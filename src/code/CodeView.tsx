@@ -46,16 +46,12 @@ import { bindCommands } from "../app/commands";
 import { type AnchorRequest, MarkdownView } from "../markdown/MarkdownView";
 import { FIND_KEYS, FindBar, type FindSession } from "./FindBar";
 import {
-  type HighlightInfo,
-  type HighlightRun,
   highlightDecorations,
   highlightTextColor,
-  highlightTooLarge,
-  openHighlight,
-  type HighlightSession,
   withoutTokenStyles,
 } from "./highlight";
 import { colorWindow } from "./highlightWindow";
+import { followHighlight } from "./useHighlight";
 import type { FileSession } from "../files/session";
 import { blockAtLine, type MdBlock } from "../markdown/blocks";
 import { completionItems, COMPLETION_TRIGGERS } from "../markdown/completion";
@@ -63,13 +59,12 @@ import { continueAfterNewline, inList, indentListLine, indentUnit, linkMarkdown,
 import { MarkdownSplitter } from "../markdown/split";
 import { vaultFor, type VaultState } from "../markdown/vault";
 import { treeHasFocus } from "../files/treeFocus";
-import { highlighter, activeThemeId, autoClose, autoIndent, stickyHeader } from "../app/settings";
+import { highlighter, autoClose, autoIndent, stickyHeader } from "../app/settings";
 import { Structure, type Span } from "comonad-native";
 import { STICKY_LIMIT, StickyHeader, stickyScopes } from "../structure/StickyHeader";
 import { clearOpenStructure, fileStructure, type FileStructure, type Place, setOpenStructure } from "../structure/store";
 import { editorLanguage } from "../editor/language";
 import { clearEditorTarget, setEditorFocus, setEditorTarget, type EditorTarget } from "../editor/target";
-import { themeById } from "../app/theme";
 import { codeEditorStyles, codeFontFamily, codeFontFeatures, codeFontLine, codeFontSize, codeSelectionStyles } from "../app/fonts";
 
 /** A plain message in place of the editor, with an optional quiet icon. */
@@ -319,74 +314,13 @@ function TextView(props: {
   const colors = colorWindow(() => editor?.visibleRange());
   const visibleTop = signal(0);
   const visibleBottom = signal(80);
-  const runs = signal<HighlightRun[]>([]);
-  const parse = signal<HighlightInfo | null>(null);
-  const tooLarge = signal(false);
-  let session: HighlightSession | null = null;
-  let generation = 0;
-  let slices = 0;
-  cleanup(() => {
-    generation++;
-    session?.finish();
-    session = null;
-  });
-  effect(() => {
-    const engine = highlighter();
-    const value = props.value;
-    const file = props.file;
-    const syntax = themeById(activeThemeId()).syntax;
-    // A new parse clears the old colors at once: they belong to other text.
-    parse.set(null);
-    runs.set([]);
-    const oversized = engine !== "nsh" && highlightTooLarge(value);
-    tooLarge.set(oversized);
-    if (engine === "nsh" || oversized) {
-      generation++;
-      session?.finish();
-      session = null;
-      return;
-    }
-    const mine = ++generation;
-    const timer = setTimeout(() => {
-      const next = openHighlight(syntax);
-      session?.finish();
-      session = next;
-      void next
-        .begin(file, value)
-        .then((info) => {
-          if (mine !== generation) {
-            next.finish();
-            return;
-          }
-          if (info.skipped) {
-            tooLarge.set(true);
-            next.finish();
-            if (session === next) session = null;
-            return;
-          }
-          parse.set(info);
-        })
-        .catch((e) => console.warn("highlight", e));
-    }, 80);
-    return () => clearTimeout(timer);
-  });
-  effect(() => {
-    const info = parse();
-    const { from, to } = colors.lines();
-    if (!info || !session) return;
-    const mine = ++slices;
-    const active = session;
-    void active
-      .slice(from, to)
-      .then((part) => {
-        if (mine === slices && session === active) runs.set(part.runs);
-      })
-      .catch((e) => console.warn("highlight", e));
-  });
+  // The text's lines as the editor has them: `text`'s, unless its endings differ.
+  const valueLines = computed(() => (props.value === props.text ? lines() : props.value.split("\n")));
+  const highlight = followHighlight(props.file, () => props.value, valueLines, () => colors.lines());
   const colored = computed(() => {
-    const info = parse();
+    const info = highlight.info();
     if (!info) return [];
-    return highlightDecorations(runs(), info.styles, colorScheme() === "dark");
+    return highlightDecorations(highlight.runs(), info.styles, colorScheme() === "dark");
   });
 
   // How many lines the sticky header covers now.
@@ -961,20 +895,20 @@ function TextView(props: {
           fontSize={editorFont()}
           lineHeight={editorLine()}
           value={mountedValue}
-          language={editorLanguage(props.file, parse()?.language)}
+          language={editorLanguage(props.file, highlight.info()?.language)}
           autoIndent={autoIndent()}
           autoClose={autoClose()}
           completion={props.completion === true}
           completionTriggerCharacters={props.completionTriggers ? [...props.completionTriggers] : undefined}
           onCompletionRequest={(e) => props.onCompletionRequest?.(e)}
-          highlighting={highlighter() === "nsh" || tooLarge()}
+          highlighting={highlighter() === "nsh" || highlight.tooLarge()}
           classes={{ lineNumber: "tabular-nums" }}
           styles={{
             ...codeEditorStyles(),
             ...codeSelectionStyles(),
             content: {
               ...codeEditorStyles().content,
-              ...(parse() ? { color: highlightTextColor(parse()!, colorScheme() === "dark") } : {}),
+              ...(highlight.info() ? { color: highlightTextColor(highlight.info()!, colorScheme() === "dark") } : {}),
             },
           }}
           readOnly={!props.editable}
