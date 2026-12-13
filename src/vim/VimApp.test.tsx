@@ -1,6 +1,7 @@
 // Vim mode through the app: keys pressed on the code view, one at a time.
 
 import { expect } from "nsh/test";
+import { GitRepo } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { afterInput, expectStays, open, removeCopy, test, waitFor, WORK } from "../testing/testing";
@@ -136,27 +137,180 @@ test("normal, insert, visual and the command line, with the mode shown", async (
   }
 });
 
-test("a read-only view takes motions and yanks and refuses edits", async () => {
+const pressed = (app: App): boolean => app.accessibility("id:toggle-edit")?.pressed === "true";
+const message = (app: App): string => (app.shows("id:vim-message") ? (app.accessibility("id:vim-message")?.name ?? "") : "");
+
+/** Turns editing off with the pencil, the code view focused again after. */
+async function pencilOff(app: App): Promise<void> {
+  await app.press("id:toggle-edit");
+  await app.waitUntil(() => !pressed(app));
+  await app.type("id:code-editor", "");
+  await afterInput(app, 50);
+}
+
+test("in a file not being edited, reading commands leave editing off", async () => {
   const { app, done } = await start({ "a.txt": TEXT });
   try {
     await show(app, "a.txt", false);
-    await keys(app, "dd");
-    await app.waitUntil(() => app.shows("id:vim-message"));
-    expect((app.accessibility("id:vim-message")?.name ?? "")).toBe("This view is read-only");
-    expect(editor(app)).toBe(TEXT);
-    await keys(app, "jyy");
-    await keys(app, "i");
+    await keys(app, "wjyy/third<CR>ggVj<Esc>zazR:2<CR>:y<CR>:set rnu<CR>:set nornu<CR>:noh<CR>.");
+    await keys(app, ":normal jj<CR>:g/line/normal yy<CR>");
+    expect(pressed(app)).toBe(false);
     expect(mode(app)).toBe("NORMAL");
     expect(editor(app)).toBe(TEXT);
-    // With editing off there is nothing to write, and the view stays open.
-    for (const command of [":w<CR>", ":wq<CR>", ":x<CR>"]) {
-      await keys(app, "gg");
-      await keys(app, command);
-      await app.waitUntil(() => app.accessibility("id:vim-message")?.name === "This view is read-only");
-      expect(app.shows("id:code-editor")).toBe(true);
-    }
+    // With nothing to write, :w says so and leaves editing off.
+    await keys(app, ":w<CR>");
+    await app.waitUntil(() => message(app) === "Written");
+    expect(pressed(app)).toBe(false);
   } finally {
     await done();
+  }
+});
+
+test("a command that changes the text turns editing on and loses no key", async () => {
+  const rows: [keys: string, typed: string, after: string][] = [
+    ["i", "new ", "new alpha beta gamma\nsecond line\nthird line\n"],
+    ["a", "new ", "anew lpha beta gamma\nsecond line\nthird line\n"],
+    ["o", "new", "alpha beta gamma\nnew\nsecond line\nthird line\n"],
+    ["x", "", "lpha beta gamma\nsecond line\nthird line\n"],
+    ["dd", "", "second line\nthird line\n"],
+    ["yyp", "", "alpha beta gamma\nalpha beta gamma\nsecond line\nthird line\n"],
+    ["R", "ONE", "ONEha beta gamma\nsecond line\nthird line\n"],
+    [":%s/line/row/<CR>", "", "alpha beta gamma\nsecond row\nthird row\n"],
+    [":g/second/d<CR>", "", "alpha beta gamma\nthird line\n"],
+  ];
+  const { app, folder, done } = await start(Object.fromEntries(rows.map((_, i) => [`f${i}.txt`, TEXT])));
+  try {
+    for (const [i, [command, typed, after]] of rows.entries()) {
+      await show(app, `f${i}.txt`, false);
+      expect(pressed(app)).toBe(false);
+      await keys(app, command);
+      // Typed at once, without waiting for the mode to show. In replace mode
+      // the keys are vim's; in insert mode the editor takes the text.
+      if (command === "R") await keys(app, typed);
+      else if (typed) await app.type("id:code-editor", typed);
+      await app.waitUntil(() => editor(app) === after);
+      await app.waitUntil(() => pressed(app));
+      await app.waitFor("id:status:unsaved");
+      if (typed) {
+        expect(mode(app)).toBe(command === "R" ? "REPLACE" : "INSERT");
+        await keys(app, "<Esc>");
+        await app.waitUntil(() => mode(app) === "NORMAL");
+        // Escape leaves insert mode, not editing.
+        expect(pressed(app)).toBe(true);
+      }
+    }
+    // Nothing is saved until asked.
+    expect(await fs.readFile(path.join(folder, "f0.txt"), "utf8")).toBe(TEXT);
+  } finally {
+    await done();
+  }
+});
+
+test("dot repeat and undo turn editing on again", async () => {
+  const { app, done } = await start({ "a.txt": TEXT });
+  try {
+    await show(app, "a.txt", false);
+    await keys(app, "x");
+    await app.waitUntil(() => editor(app).startsWith("lpha"));
+    await pencilOff(app);
+    await keys(app, ".");
+    await app.waitUntil(() => editor(app).startsWith("pha"));
+    expect(pressed(app)).toBe(true);
+    await pencilOff(app);
+    await keys(app, "u");
+    await app.waitUntil(() => editor(app).startsWith("lpha"));
+    expect(pressed(app)).toBe(true);
+  } finally {
+    await done();
+  }
+});
+
+test("turning editing off puts vim back in Normal, and the edits stay", async () => {
+  const { app, folder, done } = await start({ "a.txt": TEXT });
+  try {
+    await show(app, "a.txt", false);
+    // A count is not typed again into a file that stopped being editable.
+    await keys(app, "3i");
+    await app.waitUntil(() => mode(app) === "INSERT");
+    await keys(app, "-");
+    await app.press("id:toggle-edit");
+    await app.waitUntil(() => mode(app) === "NORMAL" && !pressed(app));
+    await afterInput(app, 50);
+    expect(editor(app)).toBe(`-${TEXT}`);
+
+    // The Edit key does the same, from Replace.
+    await app.type("id:code-editor", "");
+    await keys(app, "R");
+    await app.waitUntil(() => mode(app) === "REPLACE");
+    await app.keyboard.press("mod+shift+e");
+    await app.waitUntil(() => mode(app) === "NORMAL" && !pressed(app));
+
+    // A selection is left too.
+    await app.type("id:code-editor", "");
+    await app.press("id:toggle-edit");
+    await app.type("id:code-editor", "");
+    await keys(app, "v");
+    await app.waitUntil(() => mode(app) === "VISUAL");
+    await pencilOff(app);
+    await app.waitUntil(() => mode(app) === "NORMAL");
+
+    // :w writes what was edited, editing on or off, and turns nothing on.
+    await keys(app, ":w<CR>");
+    await waitFor(async () => (await fs.readFile(path.join(folder, "a.txt"), "utf8")) === `-${TEXT}`, { app, what: ":w writing the file" });
+    expect(pressed(app)).toBe(false);
+    // The button is the pencil alone, with no words that a narrow pane would cut.
+    expect(app.shows("text:Stop editing")).toBe(false);
+  } finally {
+    await done();
+  }
+});
+
+test("a branch refuses every change, says why and stays in Normal", async () => {
+  const root = path.join(WORK, `vim-branch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  await fs.mkdir(root, { recursive: true });
+  await GitRepo.fixture(root);
+  const data = await temp("vim-data", { "settings.json": '{"keymap":"vim","vimClipboard":false}\n' });
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 800,
+    modules: {
+      "comonad-native": {
+        "Folders.pick": () => null,
+        "Launch.args": () => [root],
+        "Launch.cwd": () => "/",
+        "Launch.storeDirForTests": () => `${data}/annotations`,
+      },
+      process: { run: () => ({ code: 1, stdout: "", stderr: "" }) },
+    },
+  });
+  try {
+    await app.waitFor("id:file-tree");
+    await app.press("id:location-pill");
+    await app.press("id:location-branch:agent");
+    await app.waitFor("id:branch-banner");
+    await app.press("id:file-tree >> text:src");
+    await app.press("id:file-tree >> text:main.txt");
+    const text = "main\nagent\n";
+    await app.waitUntil(() => editor(app) === text);
+    await app.type("id:code-editor", "");
+    await app.waitFor("id:vim-status");
+    await afterInput(app, 50);
+    await keys(app, "ggyy");
+    const why = /^editing is off: at [0-9a-f]{4,}$/;
+    // Each command after a motion, which clears the last message.
+    for (const command of ["i", "a", "o", "x", "dd", "p", "R", "cw", ">>", "u", ":%s/a/b/<CR>", ":d<CR>", ":w<CR>", ":wq<CR>"]) {
+      await keys(app, "gg");
+      await app.waitUntil(() => message(app) === "");
+      await keys(app, command);
+      await app.waitUntil(() => why.test(message(app)), { what: `${command} refused` });
+      expect(mode(app)).toBe("NORMAL");
+      expect(editor(app)).toBe(text);
+    }
+    expect(app.shows("id:toggle-edit")).toBe(false);
+  } finally {
+    await removeCopy(root);
+    await removeCopy(data);
   }
 });
 
