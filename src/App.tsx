@@ -2055,7 +2055,8 @@ function FolderView(props: {
             <Text
               testID="location-branch-name"
               class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground"
-              style={{ flexShrink: 1, minWidth: 72, textOverflow: "ellipsis-middle" }}
+              // A long name keeps room to be told apart; a short one takes only its own.
+              style={{ flexShrink: 1, minWidth: Math.min(72, location().name.length * 6), textOverflow: "ellipsis-middle" }}
             >
               <Text testID="location-branch-foreground" class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">{location().name}</Text>
             </Text>
