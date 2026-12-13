@@ -23,3 +23,14 @@ test("a window of 4,000 runs over 100 deletions is cut within a frame", async ()
   expect(result.length).toBeLessThan(runs.length);
   expectWithinBudget("token styles over deletions", ms, 16);
 });
+
+test("a deletion of a million lines costs no more than the window it covers", async () => {
+  // A window of colored lines in the middle of one deletion, as a scroll through it meets.
+  const runs: EditorDecoration[] = Array.from({ length: 1_600 }, (_, i) => ({
+    range: range(500_000 + Math.floor(i / 8), (i % 8) * 4, (i % 8) * 4 + 3),
+  }));
+  const deletion = { start: { line: 0, column: 0 }, end: { line: 1_000_000, column: 0 } };
+  const { ms, result } = await bestOf(() => withoutTokenStyles(runs, [deletion]));
+  expect(result).toEqual([]);
+  expectWithinBudget("token styles under a long deletion", ms, 16);
+});

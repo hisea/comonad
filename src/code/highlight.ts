@@ -144,9 +144,21 @@ function subtractRange(range: Range, cut: Range): Range[] {
 export function withoutTokenStyles(decorations: readonly EditorDecoration[], ranges: readonly Range[]): EditorDecoration[] {
   if (ranges.length === 0) return [...decorations];
   // Nearly every run is on a line no range is on: it stays the object it is.
-  // This runs over thousands of runs at each new window of a scroll.
+  // This runs over thousands of runs at each new window of a scroll, so its
+  // work follows the runs' lines, never a range's length: a deletion can be
+  // most of a large file.
+  let first = Infinity;
+  let last = -1;
+  for (const { range } of decorations) {
+    first = Math.min(first, range.start.line);
+    last = Math.max(last, range.end.line);
+  }
+  const near = ranges.filter((range) => range.end.line >= first && range.start.line <= last);
   const touched = new Set<number>();
-  for (const range of ranges) for (let line = range.start.line; line <= range.end.line; line++) touched.add(line);
+  for (const range of near) {
+    const to = Math.min(range.end.line, last);
+    for (let line = Math.max(range.start.line, first); line <= to; line++) touched.add(line);
+  }
   const out: EditorDecoration[] = [];
   for (const decoration of decorations) {
     const { start, end } = decoration.range;
@@ -157,7 +169,7 @@ export function withoutTokenStyles(decorations: readonly EditorDecoration[], ran
       continue;
     }
     let parts = [decoration.range];
-    for (const range of ranges) {
+    for (const range of near) {
       if (range.end.line < start.line || range.start.line > end.line) continue;
       parts = parts.flatMap((part) => subtractRange(part, range));
     }
