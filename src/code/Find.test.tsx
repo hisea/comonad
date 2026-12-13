@@ -13,6 +13,7 @@ import {
   timed,
   median,
   expectWithinBudget,
+  expectStays,
 } from "../testing/testing";
 
 // Find in the open file (cmd+F): one bar for the code view and the rendered
@@ -375,6 +376,72 @@ test("rendered: a later match stays below the card as it is gone to and as the z
   } finally {
     await removeCopy(dir);
   }
+});
+
+/** A rendered view gone to a match on line `line` of a code block; `check` sees where it is. */
+async function deepInCode(name: string, line: number, check: (app: App, shown: () => boolean) => Promise<void>): Promise<void> {
+  const dir = await copyFixture(name);
+  try {
+    const filler = (from: number) => Array.from({ length: 30 }, (_, i) => `filler ${from + i}`).join("\n\n");
+    const code = Array.from({ length: line + 10 }, (_, i) => (i === line ? "needle in code" : `line ${i}`)).join("\n");
+    await fs.writeFile(`${dir}/long.md`, [filler(0), "```", code, "```", filler(30)].join("\n\n") + "\n");
+    const app = await openFolder(dir);
+    await app.press("text:long.md");
+    await app.waitFor("id:markdown-view");
+    await find(app, "needle");
+    await countIs(app, "1 of 1");
+    // In view: under the card's foot and above the view's.
+    const shown = () => {
+      const at = app.layout("text:needle in code");
+      const card = app.layout("id:find-bar");
+      const view = app.layout("id:markdown-list");
+      if (!at || !card || !view) return false;
+      return at.y >= card.y + card.height && at.y + at.height <= view.y + view.height;
+    };
+    await app.waitUntil(shown);
+    await check(app, shown);
+  } finally {
+    await removeCopy(dir);
+  }
+}
+
+test("rendered: zooming brings the match back into view, unless the reader scrolled away from it", async () => {
+  await deepInCode("find-zoom", 70, async (app, shown) => {
+    const zoom = async (key: string) => {
+      for (let i = 0; i < 6; i++) await app.keyboard.press(key);
+    };
+    for (const key of ["mod+minus", "mod+plus", "mod+minus"]) {
+      await zoom(key);
+      await app.waitUntil(shown);
+    }
+    await expectStays(shown, { app, what: "the match in view" });
+
+    // Read on past the match: a zoom leaves the reader there.
+    await app.scroll("id:markdown-list", 2000);
+    await app.waitUntil(() => !shown());
+    await expectStays(() => !shown(), { app, what: "the reader's place" });
+    await zoom("mod+plus");
+    await expectStays(() => !shown(), { app, what: "the reader's place" });
+  });
+});
+
+test("rendered: a smaller code font does not take the match behind the card", async () => {
+  // So far down the block that one point of line height takes the match out of the view.
+  await deepInCode("find-code-font", 190, async (app, shown) => {
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-part:fonts");
+    await app.waitFor("id:settings-code-size:down");
+    for (let i = 0; i < 4; i++) {
+      await app.press("id:settings-code-size:down");
+      await app.press("id:settings-code-line-height:down");
+    }
+    await app.keyboard.press("escape");
+    await app.waitFor("id:settings-view", { state: "gone" });
+    await app.waitFor("id:find-bar");
+    await app.waitUntil(shown);
+    await expectStays(shown, { app, what: "the match in view" });
+  });
 });
 
 test("a 5,000-line file stays responsive while a query is typed, and opens as fast as before", async () => {

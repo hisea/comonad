@@ -58,7 +58,7 @@ import type { MarkdownSplitter } from "./split";
 import { taskLineOf } from "./tasks";
 import { highlighter } from "../app/settings";
 import { zoomLevel } from "../app/zoom";
-import { codeFontLine, readingColumnWidth, readingFontLine, readingTextStyles } from "../app/fonts";
+import { codeFontLine, codeFontSize, readingColumnWidth, readingFontLine, readingFontSize, readingTextStyles } from "../app/fonts";
 
 /**
  * The event a test sends (`app.send`) to select text in the rendered view, as
@@ -420,6 +420,7 @@ export function MarkdownView(props: {
   // of either is that scroll, however late it arrives, and not the reader.
   let synced: readonly number[] = [];
   const measure = () => {
+    void noteAway();
     const at = untracked(blocks);
     void list?.measureScrollPosition().then((p) => {
       if (!p || untracked(blocks) !== at) return;
@@ -466,6 +467,7 @@ export function MarkdownView(props: {
     // Typed on, the match stays on the line in view: the view stays.
     if (!force && revealed?.block === m.block && revealed.line === line) return;
     revealed = { block: m.block, line };
+    away = false;
     placeMatch(m.block, line);
     settle(3);
   };
@@ -475,14 +477,14 @@ export function MarkdownView(props: {
   const margin = () => Math.max(FOUND_MARGIN * untracked(zoomLevel), untracked(covered) + CARD_GAP);
   const placeMatch = (block: number, line: number) =>
     list?.scrollToIndex({ index: block, viewOffset: margin() - line * lineHeightOf(block), animated: false });
-  /** How far down the view the match's line is now; `null` while its block is not shown. */
+  /** How far down the view the match's line is now, and the view's height; `null` while its block is not shown. */
   const matchTop = async (at: { block: number; line: number }) => {
     const key = untracked(blocks)[at.block]?.key;
     const column = [...columns].find((c) => untracked(c.key) === key);
     if (!column || !list) return null;
     const [row, view] = await Promise.all([column.view.measure(), list.measure()]);
     if (!row || !view) return null;
-    return row.pagePosition.y - view.pagePosition.y + at.line * lineHeightOf(at.block);
+    return { y: row.pagePosition.y - view.pagePosition.y + at.line * lineHeightOf(at.block), height: view.bounds.size.height };
   };
   // The list places a block it has not measured yet by a guess at its height
   // (a long code block lands far off): once it is shown, it is placed again.
@@ -492,30 +494,52 @@ export function MarkdownView(props: {
     clearTimeout(settling);
     const at = revealed;
     settling = setTimeout(async () => {
-      if (!at) return;
-      const y = await matchTop(at);
-      if (revealed !== at || (y !== null && Math.abs(y - margin()) <= lineHeightOf(at.block))) return;
-      placeMatch(at.block, at.line);
-      if (tries > 1) settle(tries - 1);
+      const shown = at ? await matchTop(at) : null;
+      if (at && revealed === at && !(shown && Math.abs(shown.y - margin()) <= lineHeightOf(at.block))) {
+        placeMatch(at.block, at.line);
+        if (tries > 1) return settle(tries - 1);
+      }
+      settling = undefined;
     }, 50);
   };
-  /** Goes to the current match again if the card has come to be over it. */
+  // Whether the reader scrolled the match gone to out of view: it is then left
+  // where it is. Scrolls of the view's own (placing it, a zoom or font change
+  // laying the view out again) say nothing about the reader.
+  let away = false;
+  let relaying = false;
+  const noteAway = async () => {
+    const at = revealed;
+    if (!at) return;
+    const shown = await matchTop(at);
+    if (revealed !== at || relaying || settling !== undefined) return;
+    away = !shown || shown.y < -lineHeightOf(at.block) || shown.y > shown.height;
+  };
+  /** Goes to the current match again if the card is over it, or a relayout took it out of view. */
   const keepClear = async () => {
     const i = untracked(current);
     const clear = untracked(covered);
     const at = revealed;
-    if (i === null || !at || !clear) return;
-    const y = await matchTop(at);
-    // Scrolled off above, it is the reader's place: left as it is.
-    if (y !== null && revealed === at && y > -lineHeightOf(at.block) && y < clear) goToMatch(i, true);
+    if (i === null || !at || !clear || away) return;
+    const shown = await matchTop(at);
+    if (revealed !== at) return;
+    if (!shown || shown.y < clear || shown.y > shown.height - lineHeightOf(at.block)) goToMatch(i, true);
   };
   // The card changes height, or the zoom or fonts change under it.
+  let relayout: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(relayout));
   effect(() => {
     covered();
     zoomLevel();
+    codeFontSize();
+    codeFontLine();
+    readingFontSize();
     readingFontLine();
-    const timer = setTimeout(() => void keepClear(), 0);
-    return () => clearTimeout(timer);
+    relaying = true;
+    clearTimeout(relayout);
+    relayout = setTimeout(() => {
+      relaying = false;
+      void keepClear();
+    }, 50);
   });
   const step = (dir: 1 | -1) => {
     const n = untracked(found)?.matches.length ?? 0;
