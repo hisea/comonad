@@ -627,7 +627,7 @@ export function FileTree(props: {
     return (
       <View
         testID={`tree-row:${item.label}`}
-        class="relative h-[26px] flex-row items-center gap-1.5 py-0 pr-1"
+        class="relative h-[26px] flex-row items-center gap-1.5 py-0 pr-2"
         style={{ paddingLeft: item.depth * 18 }}
         ref={(ref) => {
           if (ref) rows.set(id, { ref, folder: item.folder });
@@ -700,12 +700,14 @@ export function FileTree(props: {
             />
           </If>
           <If when={!isNew && !renaming && !item.folder && (props.unsaved?.has(id) ?? false) && !(props.conflict?.has(id) ?? false)}>
-            <View
-              testID={`unsaved:${item.label}`}
-              accessibilityLabel="Unsaved changes"
-              class="flex-none rounded-full bg-muted-foreground"
-              style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
-            />
+            <View class="w-2.5 flex-none items-center justify-center">
+              <View
+                testID={`unsaved:${item.label}`}
+                accessibilityLabel="Unsaved changes"
+                class="flex-none rounded-full bg-muted-foreground"
+                style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+              />
+            </View>
           </If>
           <If when={!isNew && !renaming && !item.folder && (props.conflict?.has(id) ?? false)}>
             <Text
@@ -717,12 +719,14 @@ export function FileTree(props: {
             </Text>
           </If>
           <If when={!isNew && !renaming && !item.folder && recent().has(id)}>
-            <View
-              testID={`recent:${item.label}`}
-              accessibilityLabel="Changed in the last minute"
-              class="flex-none rounded-full bg-change-modified"
-              style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
-            />
+            <View class="w-2.5 flex-none items-center justify-center">
+              <View
+                testID={`recent:${item.label}`}
+                accessibilityLabel="Changed in the last minute"
+                class="flex-none rounded-full bg-change-modified"
+                style={{ width: iconSize() * 0.375, height: iconSize() * 0.375 }}
+              />
+            </View>
           </If>
           <If when={!isNew && !renaming ? changeKind({ ...item, id }) : undefined}>
             {(kind) => (
