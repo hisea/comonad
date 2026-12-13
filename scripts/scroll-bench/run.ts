@@ -45,7 +45,8 @@ if (/<key>IOConsoleLocked<\/key>\s*<true\/>/.test(execFileSync("ioreg", ["-n", "
 
 // A busy machine drops frames whatever the app does, so a run only starts when
 // the 1-minute load average is under this.
-const MAX_LOAD = 4;
+// (--max-load raises it, to profile on a busy machine: such numbers are not to be recorded.)
+const MAX_LOAD = Number(option("max-load", "4"));
 const maxWaitMs = Number(option("max-wait", "30")) * 60_000;
 
 /** Waits for a quiet machine, for at most `--max-wait` in all; a run that cannot get one is refused. */
@@ -165,6 +166,8 @@ interface Scroll {
   movedFrames: number;
   /** One more flick after the measured ones changed the picture under the pointer. */
   contentMoved: boolean;
+  /** The turns over 16 ms: when they ended, in seconds since the first flick, and how long they took (ms). */
+  longTurns: { at: number; ms: number; cpuMs: number }[];
 }
 
 interface Result {
@@ -304,6 +307,11 @@ for (const view of targets) {
       frames: s.layerDisplays,
       cpu: s.cpuMs,
     };
+    for (const [run, result] of results.entries()) {
+      for (const t of result.scrolls[0].longTurns) {
+        console.log(`  long turn, run ${run}: ${t.ms.toFixed(1)} ms (${t.cpuMs.toFixed(1)} ms CPU) at ${t.at.toFixed(2)} s`);
+      }
+    }
     rows.push(row);
     console.log(
       `${name.padEnd(18)} ${theme.padEnd(5)} gap ${s.gap.p50.toFixed(1)}/${s.gap.p95.toFixed(1)}/${s.gap.max.toFixed(1)} ms, ` +
