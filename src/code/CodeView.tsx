@@ -34,6 +34,7 @@ import { VimStatusLine } from "../vim/StatusLine";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import type { ChangeKind } from "../diff/changes";
 import { useVim } from "../vim/useVim";
+import { editSwitch } from "./editSwitch";
 import type { FindQuery } from "./find";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
@@ -1584,31 +1585,23 @@ function FileView(props: {
     }
   };
 
-  // How often editing was switched: a permission asked before a switch is stale.
-  let switches = 0;
-  const toggle = () => {
-    if (!s.canEdit()) return;
-    switches++;
-    // Editing is in the source; a split keeps its preview beside it.
-    if (!s.editable() && s.mode() === "rendered") {
-      void setMode("source");
-      askForNotifications();
-    }
-    s.setEditable(!s.editable());
-  };
+  const edit = editSwitch({
+    canEdit: () => s.canEdit(),
+    editable: () => s.editable(),
+    flip: () => {
+      // Editing is in the source; a split keeps its preview beside it.
+      if (!s.editable() && s.mode() === "rendered") {
+        void setMode("source");
+        askForNotifications();
+      }
+      s.setEditable(!s.editable());
+    },
+    writable: () => Files.writable(s.file),
+  });
+  const toggle = edit.toggle;
   // Vim's commands that change the text turn editing on the same way.
-  const unlock = async (): Promise<string | null> => {
-    if (props.branch) return `editing is off: at ${props.short ?? ""}`;
-    if (!s.canEdit()) return "This view is read-only";
-    const asked = switches;
-    // Asked with editing on too: the pencil does not look at permissions.
-    if (!(await Files.writable(s.file))) return s.editable() ? "no write permission" : "editing is off: no write permission";
-    if (s.editable()) return null;
-    // Turned off meanwhile, by the pencil or the Edit key: that stands.
-    if (switches !== asked) return "editing is off";
-    toggle();
-    return null;
-  };
+  const unlock = async (): Promise<string | null> =>
+    props.branch ? `editing is off: at ${props.short ?? ""}` : edit.unlock();
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
   const find = s.find;
   const replaceOptions = () => ({

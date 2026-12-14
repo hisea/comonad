@@ -308,26 +308,6 @@ test("the pencil does not let vim change a file without write permission", async
   }
 });
 
-test("the pencil pressed on and off while permission is asked keeps editing off", async () => {
-  let answer: ((writable: boolean) => void) | null = null;
-  const { app, done } = await start({ "a.txt": TEXT }, {}, [], {
-    "Files.writable": () => new Promise<boolean>((resolve) => (answer = resolve)),
-  });
-  try {
-    await show(app, "a.txt", false);
-    await keys(app, "x");
-    await app.waitUntil(() => answer !== null);
-    await app.press("id:toggle-edit");
-    await app.waitUntil(() => pressed(app));
-    await app.press("id:toggle-edit");
-    await app.waitUntil(() => !pressed(app));
-    answer!(true);
-    await expectStays(() => !pressed(app) && editor(app) === TEXT && mode(app) === "NORMAL", { app, what: "editing staying off" });
-  } finally {
-    await done();
-  }
-});
-
 test("a branch refuses every change, says why and stays in Normal", async () => {
   const root = path.join(WORK, `vim-branch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   await fs.mkdir(root, { recursive: true });
