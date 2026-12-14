@@ -24,7 +24,6 @@ See `docs/nsh-issues/editor-gutter.md` and `editor-completion.md`.
   closed) does not.
 - Diff header: the change count, the file stepper and "Open in the code view", which the mocks
   leave out. They are how one walks a review, and the tests use them.
-- Diff: three lines of context around a change (the mock draws two).
 - Unsaved files: a toolbar button and a row naming them while anything is unsaved (Edit).
 - Sent annotations keep "Set back to pending" and "Mark handled"; the panel keeps its MCP button.
 - Links: references in the open file's folder come first, and the other lists are in path order;

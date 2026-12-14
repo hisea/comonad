@@ -10,6 +10,9 @@ import type { DiffHunk, DiffLineRange, DiffSide } from "nsh/base";
 import { annotationLine } from "../annotations/draw";
 import { type Annotation, type Position, type Range, isRemoved } from "../annotations/model";
 
+/** Unchanged lines shown around each change. */
+export const DIFF_CONTEXT_LINES = 2;
+
 /** What a line of one side is in the diff: kept (and its line on the other side), or changed (in which change). */
 export type LineFate = { kind: "kept"; line: number } | { kind: "changed"; hunk: number };
 
@@ -140,7 +143,7 @@ export function diffPlace(a: Annotation, hunks: readonly DiffHunk[], oldText: st
  * whose collapsed lines hide one of `places`: a new line farther than
  * `context` lines from every change. Removed lines are never collapsed.
  */
-export function hiddenGaps(hunks: readonly DiffHunk[], places: readonly DiffPlace[], context = 3): number[] {
+export function hiddenGaps(hunks: readonly DiffHunk[], places: readonly DiffPlace[], context = DIFF_CONTEXT_LINES): number[] {
   if (hunks.length === 0) return [];
   const gaps = new Set<number>();
   for (const p of places) {
