@@ -188,6 +188,29 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   await cleanup(root, agent);
 });
 
+test("a branch that cannot be compared lists nothing, not the worktree's own changes", async () => {
+  const { root, agent } = await fixture("branch-compare-fails");
+  const status = "1 .M N... 100644 100644 100644 abc abc readme.txt\0";
+  const modules = appModules(root, fakeGit(status, []));
+  Object.assign(modules["comonad-native"], {
+    "GitRepo.compare": () => {
+      throw new Error("cannot compare");
+    },
+  });
+  const app = await open("../App.tsx", { platform: "macos", width: 1200, height: 760, modules });
+  await app.waitFor("id:file-tree");
+  await app.waitFor("id:changed:readme.txt");
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:changes-panel");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("cannot compare")));
+  await expectStays(() => !app.shows("id:branch-changes") && !app.shows("id:changed:readme.txt"), { app });
+  await cleanup(root, agent);
+});
+
 test("an annotation made on a branch records the branch and commit", () => {
   const made = createAnnotation({
     path: "src/main.txt",

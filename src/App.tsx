@@ -141,6 +141,9 @@ import { vaultFor } from "./markdown/vault";
 import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
 
+/** A comparison with nothing to list. */
+const NO_CHANGES: readonly Change[] = [];
+
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
 const mainRequest = signal<OpenTarget | null>(null);
@@ -766,23 +769,15 @@ function FolderView(props: {
     }
   };
 
-  const activeChangeList = computed(() => {
-    const b = browsing();
+  // A branch shows its own comparison only: while that is being read, or when it
+  // failed, it lists nothing rather than the checked-out worktree's changes.
+  const activeChangeList = computed((): readonly Change[] => {
+    if (!browsing()) return changeList();
     const r = branchChangesResult();
-    return b && r?.state === "ok" ? r.changes : changeList();
+    return r?.state === "ok" ? r.changes : NO_CHANGES;
   });
-  const activeChanged = computed(() => {
-    const b = browsing();
-    const r = branchChangesResult();
-    if (!b || r?.state !== "ok") return changesByPath(props.path, changeList());
-    return changesByPath(b.root, r.changes);
-  });
-  const activeChangedFolders = computed(() => {
-    const b = browsing();
-    const r = branchChangesResult();
-    if (!b || r?.state !== "ok") return changedFolders(changesByPath(props.path, changeList()), props.path);
-    return changedFolders(changesByPath(b.root, r.changes), b.root);
-  });
+  const activeChanged = computed(() => changesByPath(branchRoot(), activeChangeList()));
+  const activeChangedFolders = computed(() => changedFolders(activeChanged(), branchRoot()));
   const branchBaseLabel = computed(() => {
     const base = branchBase();
     if (base.kind === "head") return "HEAD";
@@ -856,6 +851,12 @@ function FolderView(props: {
       if (markDiff() && markDiff()!.path !== p) markDiff.set(null);
     });
   });
+  // Why a branch's comparison says nothing about a file yet, or `null` when it does.
+  const uncompared = (): string | null => {
+    const r = branchChangesResult();
+    if (!browsing() || r?.state === "ok") return null;
+    return r?.state === "error" ? r.message : "Comparing…";
+  };
   // Shown while it is in the list; a file no longer changed shows a note. A mark may be of unsaved edits
   // only, which git does not list.
   const diffChange = computed(
@@ -2325,7 +2326,7 @@ function FolderView(props: {
               else={
                 <View class="flex-1 items-center justify-center bg-background p-6">
                   <Text testID="diff-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-                    {`${p()} has no changes against the base now.`}
+                    {uncompared() ?? `${p()} has no changes against the base now.`}
                   </Text>
                 </View>
               }
