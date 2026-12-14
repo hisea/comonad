@@ -735,6 +735,12 @@ function FolderView(props: {
     const b = browsing();
     if (!b) return;
     const base = branchBase();
+    // The last result is of another base or commit: nothing shows it as this one's.
+    batch(() => {
+      branchChangesResult.set(null);
+      branchAhead.set(null);
+      branchBaseSha.set(null);
+    });
     const commit = await branchBaseCommit(base, b);
     if (mine !== branchChangesGeneration) return;
     if ("message" in commit) {

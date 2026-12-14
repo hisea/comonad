@@ -211,6 +211,34 @@ test("a branch that cannot be compared lists nothing, not the worktree's own cha
   await cleanup(root, agent);
 });
 
+test("a new comparison lists nothing of the one before it while it reads", async () => {
+  const { root, agent } = await fixture("branch-compare-again");
+  const modules = appModules(root, fakeGit("", []));
+  let compared = 0;
+  Object.assign(modules["comonad-native"], {
+    "GitRepo.compare": () => {
+      compared++;
+      if (compared === 1) return [{ path: "old.txt", kind: "modified" }];
+      // The second comparison never answers, so it stays being read.
+      return new Promise(() => {});
+    },
+  });
+  const app = await open("../App.tsx", { platform: "macos", width: 1200, height: 760, modules });
+  await app.waitFor("id:file-tree");
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:branch-change:old.txt");
+  await app.press("id:base-toggle");
+  await app.waitFor("id:base:head");
+  await app.press("id:base:head");
+  await app.waitUntil(() => compared === 2);
+  await expectStays(() => !app.shows("id:branch-change:old.txt"), { app });
+  await cleanup(root, agent);
+});
+
 test("an annotation made on a branch records the branch and commit", () => {
   const made = createAnnotation({
     path: "src/main.txt",
