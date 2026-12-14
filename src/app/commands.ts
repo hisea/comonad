@@ -26,6 +26,9 @@ export const QUICK_OPEN_KEY = "mod+p";
 /** Open a folder. */
 export const OPEN_FOLDER_KEY = "mod+o";
 
+/** Switch to a recent folder. Off macOS not ctrl+r (vim's redo), nor ctrl+alt+r (the find bar's regex toggle). */
+export const SWITCH_FOLDER_KEY = platform.os === "macos" ? "mod+r" : "ctrl+shift+r";
+
 /** Open the Settings view. */
 export const SETTINGS_KEY = "mod+,";
 
