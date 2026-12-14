@@ -1,6 +1,8 @@
 # Where the app still differs from the screen mocks
 
-The pairs beside this file were retaken after T-0087 (`scripts/mock-compare/`). The Diff and
+The pairs beside this file were retaken after T-0087 (`scripts/mock-compare/`); those that show
+the Changes count were retaken after T-0088, with the screen locked, so their app shots are drawn
+in process and lack the traffic lights. The Diff and
 DiffSplit pairs have a second app shot, scrolled sideways, which shows the number columns staying
 over the code.
 
