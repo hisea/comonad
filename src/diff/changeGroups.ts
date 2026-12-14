@@ -1,6 +1,7 @@
 // The Changes list's groups: the files under their folder, the folder written
 // once. A folder with a single file under an already listed folder joins it,
-// written as `sub/name`; files at the top come last, under "Root".
+// written as `sub/name`. Folders of untracked files only come after the others,
+// and files at the top come last, under "Root".
 
 import type { Change } from "./changes";
 
@@ -41,7 +42,12 @@ export function groupChanges(changes: readonly Change[]): ChangeGroup[] {
       break;
     }
   }
+  const untracked = new Set(
+    [...folders].filter(([, entries]) => entries.every((e) => e.change.kind === "untracked")).map(([folder]) => folder),
+  );
+  /** 0 for a folder with a tracked change, 1 for one without, 2 for the top. */
+  const rank = (folder: string) => (folder === "" ? 2 : untracked.has(folder) ? 1 : 0);
   return [...folders]
-    .sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a < b ? -1 : 1))
+    .sort(([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : 1))
     .map(([folder, entries]) => ({ folder, entries }));
 }
