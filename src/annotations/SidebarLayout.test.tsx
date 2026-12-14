@@ -155,6 +155,8 @@ test("a sent annotation's row keeps its status text whole at the minimum width",
   const { app, dir, data } = await openPanel("sidebar-layout-sent", true, "sent");
   try {
     await setWidth(app, 220);
+    await app.press("id:sent-section");
+    await app.waitFor("id:sent:src/main.rs:3");
     expect(app.texts()).toContain("sent");
     // The action buttons are icons, so the row's own text is not squeezed.
     const row = app.layout("id:panel:src/main.rs:3")!;

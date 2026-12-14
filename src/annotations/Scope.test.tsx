@@ -126,6 +126,8 @@ test("the panel names the branch, and a browsed branch shows its own annotations
     await app.press("id:branch-back");
     await app.waitFor("id:branch-banner", { state: "gone" });
     await app.waitFor("label:Annotations of main");
+    // Copied above, so it is among the sent ones.
+    await app.press("id:sent-section");
     await app.waitFor("text:On the main branch.");
   } finally {
     await GitRepo.fixtureCleanup(`${root}-agent`);

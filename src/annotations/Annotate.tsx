@@ -714,6 +714,7 @@ export function AnnotationsPanel(props: {
                       </If>
                     </View>
   );
+  const sentOpen = signal(false);
   const scopeMenu = signal(false);
   const shownScope = computed(() => props.notes.scope());
   const scopeName = computed(() => (shownScope() ? scopeLabel(shownScope()!) : "the folder"));
@@ -884,10 +885,22 @@ export function AnnotationsPanel(props: {
             )}
           </Each>
           <If when={sent().length > 0}>
-            <Text testID="sent-section" class="px-3 pt-3 pb-1.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-              {`Sent to agent · ${sent().length}`}
-            </Text>
-            <Each of={sent()}>{(a) => row(a)}</Each>
+            {/* The agent has these: folded to their count until asked for. */}
+            <Button
+              testID="sent-section"
+              accessibilityLabel={`Sent to agent · ${sent().length}`}
+              accessibilityState={{ expanded: sentOpen() }}
+              onPress={() => sentOpen.update((open) => !open)}
+              class="flex-row items-center gap-1 px-3 pt-3 pb-1.5 hover:bg-accent"
+            >
+              <Icon name={sentOpen() ? "chevron-down" : "chevron-right"} size={iconSize() * 0.75} />
+              <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+                {`Sent to agent · ${sent().length}`}
+              </Text>
+            </Button>
+            <If when={sentOpen()}>
+              <Each of={sent()}>{(a) => row(a)}</Each>
+            </If>
           </If>
         </Scroll>
       </If>
