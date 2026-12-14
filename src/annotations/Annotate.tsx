@@ -2,6 +2,7 @@
 // annotation's block in the editor, the bar of stale annotations and the
 // panel of all of them. Text colors are set on every Text (see App.tsx).
 
+import type { Intent } from "./model";
 import { batch, Clipboard, cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Tooltip } from "nsh/base";
 import { Icon, iconSize, type IconTone } from "../app/Icon";
@@ -92,6 +93,12 @@ export function SelectionActions(props: {
   );
 }
 
+const INTENT_CHOICES: { intent: Intent | null; label: string }[] = [
+  { intent: null, label: "Comment" },
+  { intent: "question", label: "Question" },
+  { intent: "change", label: "Change request" },
+];
+
 /** The form to write or change an annotation: Save (cmd+Enter) and Cancel (Escape). */
 export function AnnotationForm(props: {
   title: string;
@@ -99,6 +106,9 @@ export function AnnotationForm(props: {
   placeholder: string;
   code: boolean;
   canSave: boolean;
+  /** A comment's kind, chosen in its form; absent for a suggestion's. */
+  intent?: Intent | null;
+  onIntent?: (intent: Intent | null) => void;
   onChange: (value: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -111,6 +121,24 @@ export function AnnotationForm(props: {
   return (
     <View testID="annotation-form" class="m-1 flex-1 gap-1.5 rounded-md border border-sky-500 bg-background p-2">
       <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-sky-700 dark:text-sky-300">{props.title}</Text>
+      <If when={props.onIntent}>
+        {(choose) => (
+          <View class="flex-row gap-1">
+            <Each of={INTENT_CHOICES}>
+              {(choice) => (
+                <Button
+                  testID={`annotation-intent:${choice().intent ?? "comment"}`}
+                  accessibilityState={{ selected: (props.intent ?? null) === choice().intent }}
+                  onPress={() => choose()(choice().intent)}
+                  class={`rounded-sm px-2 py-0.5 ${(props.intent ?? null) === choice().intent ? "bg-accent" : "hover:bg-accent"}`}
+                >
+                  <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{choice().label}</Text>
+                </Button>
+              )}
+            </Each>
+          </View>
+        )}
+      </If>
       <Input
         testID="annotation-input"
         accessibilityLabel={props.title}
@@ -332,6 +360,7 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
   const draft = signal<Draft | null>(null);
   const editing = signal<string | null>(null);
   const body = signal("");
+  const intent = signal<Intent | null>(null);
 
   // Where the draft is in the text as it is now.
   const draftRange = computed(() => {
@@ -362,6 +391,7 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
     batch(() => {
       editing.set(null);
       body.set("");
+      intent.set(null);
       draft.set({ kind, base, prefix });
     });
   };
@@ -370,7 +400,7 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
     const d = draft();
     const notes = props.notes;
     if (!d || !notes) return;
-    const content = draftContent(d.kind, body(), d.prefix);
+    const content = draftContent(d.kind, body(), d.prefix, intent() ?? undefined);
     const found = anchor(d.base, props.text);
     // Gone from the text while it was written: it is kept, and listed as stale.
     const made = found.stale
@@ -392,6 +422,7 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
     batch(() => {
       draft.set(null);
       body.set(editableText(a));
+      intent.set(a.kind === "comment" ? (a.intent ?? null) : null);
       editing.set(a.id);
     });
   };
@@ -400,7 +431,11 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
     const notes = props.notes;
     const a = live().find((x) => x.id === editing());
     if (!notes || !a) return end();
-    const next = withEditedText(a, body());
+    let next = withEditedText(a, body());
+    if (next.kind === "comment") {
+      const { intent: _, ...rest } = next;
+      next = { ...rest, ...(intent() ? { intent: intent()! } : {}) };
+    }
     // Changed after it was sent: the agent has not seen it as it is now.
     const changed = JSON.stringify(next) !== JSON.stringify(a);
     if (changed) notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
@@ -419,6 +454,8 @@ export function annotationForms(props: FileNotes, live: () => readonly Annotatio
       placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
       code={kind === "insertion"}
       canSave={kind === "deletion" || body().trim().length > 0}
+      intent={intent()}
+      onIntent={kind === "comment" ? (next) => intent.set(next) : undefined}
       onChange={(v) => body.set(v)}
       onSave={onSave}
       onCancel={end}
@@ -502,6 +539,15 @@ function byFile(annotations: readonly Annotation[]): { path: string; list: Annot
 }
 
 /** An annotation's id in the panel's test ids: its file and its 1-based line. */
+/** "sent 14:02", with the day for one of an earlier day. */
+function sentLabel(at: string | undefined): string {
+  const date = at ? new Date(at) : null;
+  if (!date || Number.isNaN(date.getTime())) return "sent";
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = date.toDateString() === new Date().toDateString() ? "" : `${date.getMonth() + 1}/${date.getDate()} `;
+  return `sent ${day}${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 const rowId = (a: Annotation) => `${a.path}:${a.range.start.line + 1}`;
 
 const FILTER_NAMES: Record<Filter, string> = { pending: "Pending", handled: "Handled", all: "All" };
@@ -594,6 +640,70 @@ export function AnnotationsPanel(props: {
   const handled = computed(() => props.notes.all().filter(isHandled).length);
   // Pending: neither sent nor handled, what "Copy for agent" copies.
   const pending = computed(() => props.notes.all().filter((a) => a.status === "pending").length);
+  const sent = computed(() => groups().flatMap((g) => g.list.filter((a) => a.status === "sent")));
+  const row = (a: () => Annotation) => (
+                    <View class="mx-1.5 mb-1.5 rounded-lg border border-border">
+                      <View class="flex-row items-center rounded-lg">
+                        <Button
+                          testID={`panel:${rowId(a())}`}
+                          onPress={() => props.onSelect(a())}
+                          class={`min-w-0 flex-1 gap-1 overflow-hidden rounded-lg px-2 py-2 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
+                        >
+                          <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+                            <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
+                            <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 100 }}>{a().status === "sent" ? `· ${a().path.slice(a().path.lastIndexOf("/") + 1)} line ${a().range.start.line + 1}` : `· line ${a().range.start.line + 1}`}</Text>
+                            <If when={a().status === "sent"}>
+                              <Text testID={`sent:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{sentLabel(a().sentAt)}</Text>
+                            </If>
+                            <If when={isHandled(a())}>
+                              <Text testID={`handled:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">handled</Text>
+                            </If>
+                            <If when={props.notes.stale().has(a().id)}>
+                              <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
+                            </If>
+                          </View>
+                          <Text class={`${a().status === "sent" ? "line-clamp-2" : "line-clamp-3"} text-(length:--text-sm) leading-[1.4286] text-foreground`}>
+                            {summary(a()) || `“${firstLine(a().quote)}”`}
+                          </Text>
+                        </Button>
+                        <If when={a().status === "sent"}>
+                          <IconButton
+                            testID={`unsend:${rowId(a())}`}
+                            small
+                            name="arrow-left"
+                            label="Set back to pending"
+                            onPress={() => props.notes.setStatus([a().id], "pending")}
+                          />
+                          <IconButton
+                            testID={`resolve:${rowId(a())}`}
+                            small
+                            name="check"
+                            label="Mark handled"
+                            onPress={() => props.notes.setStatus([a().id], "resolved")}
+                          />
+                        </If>
+                        <If when={isHandled(a())}>
+                          <IconButton
+                            testID={`panel-reopen:${rowId(a())}`}
+                            small
+                            name="refresh-cw"
+                            label="Reopen handled annotation"
+                            onPress={() => props.notes.reopen(a().id)}
+                          />
+                          <IconButton
+                            testID={`panel-delete:${rowId(a())}`}
+                            small
+                            name="x"
+                            label="Delete handled annotation"
+                            onPress={() => props.notes.remove(a().id)}
+                          />
+                        </If>
+                      </View>
+                      <If when={agentReply(a())}>
+                        {(reply) => <Reply testID={`panel-reply:${rowId(a())}`} reply={reply()} class="px-2 pb-1 pl-6" />}
+                      </If>
+                    </View>
+  );
   const scopeMenu = signal(false);
   const shownScope = computed(() => props.notes.scope());
   const scopeName = computed(() => (shownScope() ? scopeLabel(shownScope()!) : "the folder"));
@@ -746,7 +856,7 @@ export function AnnotationsPanel(props: {
           <Each of={groups()}>
             {(g) => (
               <View class="pb-1">
-                <View testID={`panel-file:${g().path}`} class="flex-row items-baseline gap-1.5 px-3 pt-2.5 pb-1">
+                <View testID={`panel-file:${g().path}`} class={g().list.every((a) => a.status === "sent") ? "hidden" : "flex-row items-baseline gap-1.5 px-3 pt-2.5 pb-1"}>
                   <Text class="flex-none text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">
                     {g().path.slice(g().path.lastIndexOf("/") + 1)}
                   </Text>
@@ -754,74 +864,16 @@ export function AnnotationsPanel(props: {
                     {g().path.slice(0, Math.max(0, g().path.lastIndexOf("/")))}
                   </Text>
                 </View>
-                <Each of={g().list}>
-                  {(a) => (
-                    <View class="mx-1.5 mb-1.5 rounded-lg border border-border">
-                      <View class="flex-row items-center rounded-lg">
-                        <Button
-                          testID={`panel:${rowId(a())}`}
-                          onPress={() => props.onSelect(a())}
-                          class={`min-w-0 flex-1 gap-1 overflow-hidden rounded-lg px-2 py-2 hover:bg-accent ${a().status === "pending" ? "" : "opacity-60"}`}
-                        >
-                          <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
-                            <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
-                            <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 100 }}>{`· line ${a().range.start.line + 1}`}</Text>
-                            <If when={a().status === "sent"}>
-                              <Text testID={`sent:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">sent</Text>
-                            </If>
-                            <If when={isHandled(a())}>
-                              <Text testID={`handled:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">handled</Text>
-                            </If>
-                            <If when={props.notes.stale().has(a().id)}>
-                              <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-orange-700 dark:text-orange-300">no longer matches</Text>
-                            </If>
-                          </View>
-                          <Text class="line-clamp-3 text-(length:--text-sm) leading-[1.4286] text-foreground">
-                            {summary(a()) || `“${firstLine(a().quote)}”`}
-                          </Text>
-                        </Button>
-                        <If when={a().status === "sent"}>
-                          <IconButton
-                            testID={`unsend:${rowId(a())}`}
-                            small
-                            name="arrow-left"
-                            label="Set back to pending"
-                            onPress={() => props.notes.setStatus([a().id], "pending")}
-                          />
-                          <IconButton
-                            testID={`resolve:${rowId(a())}`}
-                            small
-                            name="check"
-                            label="Mark handled"
-                            onPress={() => props.notes.setStatus([a().id], "resolved")}
-                          />
-                        </If>
-                        <If when={isHandled(a())}>
-                          <IconButton
-                            testID={`panel-reopen:${rowId(a())}`}
-                            small
-                            name="refresh-cw"
-                            label="Reopen handled annotation"
-                            onPress={() => props.notes.reopen(a().id)}
-                          />
-                          <IconButton
-                            testID={`panel-delete:${rowId(a())}`}
-                            small
-                            name="x"
-                            label="Delete handled annotation"
-                            onPress={() => props.notes.remove(a().id)}
-                          />
-                        </If>
-                      </View>
-                      <If when={agentReply(a())}>
-                        {(reply) => <Reply testID={`panel-reply:${rowId(a())}`} reply={reply()} class="px-2 pb-1 pl-6" />}
-                      </If>
-                    </View>
-                  )}
-                </Each>
+                <Each of={g().list.filter((a) => a.status !== "sent")}>{(a) => row(a)}</Each>
               </View>
             )}
           </Each>
+          <If when={sent().length > 0}>
+            <Text testID="sent-section" class="px-3 pt-3 pb-1.5 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
+              {`Sent to agent · ${sent().length}`}
+            </Text>
+            <Each of={sent()}>{(a) => row(a)}</Each>
+          </If>
         </Scroll>
       </If>
     </View>

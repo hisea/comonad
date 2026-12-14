@@ -35,7 +35,7 @@ const TOOLS: &str = r#"[
   },
   {
     "name": "list_annotations",
-    "description": "List the review annotations of a folder: the annotations of the branch checked out in that folder (or of the commit, on a detached HEAD). Annotations of other branches are not listed, even though they belong to the same repository. Each has an id, a kind (comment, deletion or insertion), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). A comment with 'removed' true is on code a change removed: its quote is that code, no longer in the file, and its lines are the place where it was; 'base' is what the change was measured against (HEAD, a branch or a commit). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says, naming the branch and commit at the top. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
+    "description": "List the review annotations of a folder: the annotations of the branch checked out in that folder (or of the commit, on a detached HEAD). Annotations of other branches are not listed, even though they belong to the same repository. Each has an id, a kind (comment, deletion or insertion; a comment with an 'intent' is a question, or a change request with 'change'), the file (relative to the folder), the lines it is on now (1-based, inclusive), the quoted code, and the comment's body or the suggestion (delete the quoted code, insert text, or replace the quoted code with text). A comment with 'removed' true is on code a change removed: its quote is that code, no longer in the file, and its lines are the place where it was; 'base' is what the change was measured against (HEAD, a branch or a commit). 'stale' is true when the quoted code is no longer in the file; such an annotation has no lines: find where it applies now, if anywhere. 'text' is the same list as Markdown, numbered as 'number' says, naming the branch and commit at the top. Pending annotations listed here are marked as sent to the agent in Comonad. After handling one, call mark_handled with its id.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -338,6 +338,7 @@ impl Server {
                         // Only if still pending: the app may have changed it meanwhile.
                         if a.get("status").and_then(Json::as_string).as_deref() == Some("pending") {
                             a.set("status", Json::str("sent"));
+                            a.set("sentAt", Json::str(&now_iso()));
                             changed = true;
                         }
                     }
@@ -387,6 +388,9 @@ fn describe(a: &Annotation, number: usize, stale: bool) -> Json {
     }
     if let Some(note) = a.note.as_ref().filter(|n| !n.is_empty()) {
         pairs.push(("body", s(note)));
+    }
+    if let Some(intent) = &a.intent {
+        pairs.push(("intent", Json::str(intent)));
     }
     if a.removed {
         // The quote is code the change removed; `lines` is the place where it was.
@@ -541,6 +545,24 @@ pub fn serve(server: &Server, input: impl BufRead, mut output: impl Write) -> st
         }
     }
     Ok(())
+}
+
+/// The time now as the app writes it: ISO 8601 in UTC, to the millisecond.
+fn now_iso() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let (secs, millis) = (since.as_secs() as i64, since.subsec_millis());
+    // Days since the epoch as a calendar date (Howard Hinnant's civil_from_days).
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let t = secs.rem_euclid(86_400);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z", t / 3600, t / 60 % 60, t % 60)
 }
 
 #[cfg(test)]

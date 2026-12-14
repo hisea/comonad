@@ -76,13 +76,14 @@ async function openFile(app: App, file: string): Promise<void> {
 }
 
 /** Comments on line `line` (1-based) of the open file, whose first line reads `first`. */
-async function comment(app: App, first: string, line: number, text: string): Promise<void> {
+async function comment(app: App, first: string, line: number, text: string, intent = "question"): Promise<void> {
   await app.press(`text:${first}`);
   await app.keyboard.press("mod+up");
   for (let i = 1; i < line; i++) await app.keyboard.press("down");
   await app.keyboard.press("home");
   await app.keyboard.press("shift+end");
   await app.keyboard.press("mod+alt+m");
+  await app.press(`id:annotation-intent:${intent}`);
   await app.type("id:annotation-input", text);
   await app.press("id:annotation-save");
   await app.waitFor("id:annotation-form", { state: "gone" });
@@ -140,6 +141,7 @@ test("Diff: the unified diff with Changes", async () => {
     await app.press('text:test("pathRank replacement 3", async () => { expect(rank(3)).toBe(3); });');
     await app.press("id:annotate-comment");
     await app.waitFor("id:annotation-form");
+    await app.press("id:annotation-intent:change");
     await app.type("id:annotation-input", "Twelve near-identical cases. A table-driven test would read better.");
     await app.press("id:annotation-save");
     await app.waitFor("id:annotation-form", { state: "gone" });

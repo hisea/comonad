@@ -258,6 +258,7 @@ export function annotationsAt(live: readonly Annotation[], at: Position): Annota
 export function kindName(a: Annotation | Kind): string {
   if (typeof a !== "string" && isRemoved(a)) return "Comment on removed code";
   const kind = typeof a === "string" ? a : a.kind;
+  if (typeof a !== "string" && a.kind === "comment" && a.intent) return a.intent === "question" ? "Question" : "Change request";
   return kind === "comment" ? "Comment" : kind === "deletion" ? "Suggested deletion" : "Suggested insertion";
 }
 

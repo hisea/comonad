@@ -1,3 +1,4 @@
+import type { Comment } from "./model";
 // Export: annotations as Markdown for a coding agent, to paste into a chat.
 // Grouped by file; each annotation gives its lines, the quoted code and what
 // to do, in plain words. Line numbers in the text are 1-based, as an agent
@@ -83,6 +84,11 @@ function scopeName(scope: Scope): string | null {
     : `Detached HEAD at commit ${inlineCode(at)}.`;
 }
 
+/** What a comment is headed as: its intent's name. */
+function commentName(a: Comment): string {
+  return a.intent === "question" ? "Question" : a.intent === "change" ? "Change request" : "Comment";
+}
+
 function section(n: number, a: Annotation): string {
   const lines = lineSpan(a.range);
   const lang = language(a.path);
@@ -90,8 +96,8 @@ function section(n: number, a: Annotation): string {
   const quoted = () => codeBlock(a.quote, lang);
   switch (a.kind) {
     case "comment":
-      if (a.removed) out.push(`### ${n}. Comment on removed code, ${removedPlace(a.range)}`, `${removedBy(a)}:`, quoted(), a.text.trim());
-      else out.push(`### ${n}. Comment on ${lines.label}`, quoted(), a.text.trim());
+      if (a.removed) out.push(`### ${n}. ${commentName(a)} on removed code, ${removedPlace(a.range)}`, `${removedBy(a)}:`, quoted(), a.text.trim());
+      else out.push(`### ${n}. ${commentName(a)} on ${lines.label}`, quoted(), a.text.trim());
       break;
     case "deletion": {
       const what = wholeLines(a) ? (lines.count === 1 ? "this line" : "these lines") : "this text";
@@ -121,8 +127,8 @@ function staleSection(n: number, a: Annotation): string {
   const what = wholeLines(a) ? "these lines" : "this text";
   switch (a.kind) {
     case "comment":
-      if (a.removed) out.push(`### ${n}. Comment on removed code in ${file}`, `${removedBy(a)}:`, codeBlock(a.quote, lang), a.text.trim());
-      else out.push(`### ${n}. Comment in ${file}`, codeBlock(a.quote, lang), a.text.trim());
+      if (a.removed) out.push(`### ${n}. ${commentName(a)} on removed code in ${file}`, `${removedBy(a)}:`, codeBlock(a.quote, lang), a.text.trim());
+      else out.push(`### ${n}. ${commentName(a)} in ${file}`, codeBlock(a.quote, lang), a.text.trim());
       break;
     case "deletion":
       out.push(`### ${n}. Suggested deletion in ${file}`, codeBlock(a.quote, lang), `Delete ${what}.`);

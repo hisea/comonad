@@ -438,7 +438,7 @@ export function folderAnnotations(folder: string, options: FolderAnnotationsOpti
       const next = untracked(() => list()).map((a) => {
         if (!set.has(a.id) || a.status === status) return a;
         changed = true;
-        return { ...a, status };
+        return { ...a, status, ...(status === "sent" ? { sentAt: new Date().toISOString() } : {}) };
       });
       if (!changed) return;
       list.set(next);

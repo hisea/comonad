@@ -3,6 +3,15 @@
 Product and technical decisions made by the project owner, newest first. They are binding for
 contributors and coding agents: follow them, and propose a change here before working against one.
 
+## 2026-12-13
+
+- **Annotation kinds follow the screen mocks.** A comment can be a plain comment, a question or a
+  change request, chosen in its form; suggested deletions and insertions are unchanged. This widens
+  "three kinds" (2026-12-09). A saved comment keeps `"kind": "comment"` and gains only an optional
+  `intent` (`question` or `change`), so older annotations read as before: comments stay comments and
+  suggestions stay suggestions. Exports and the MCP server name the kind. Sent annotations are listed
+  apart, under "Sent to agent", with the time they were sent (`sentAt`; none for older ones).
+
 ## 2026-12-12
 
 - **Replace stays in one file.** Find and replace works in the open file only, including

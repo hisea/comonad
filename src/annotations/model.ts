@@ -58,6 +58,8 @@ interface Common {
   /** When it was made, as an ISO 8601 string. */
   createdAt: string;
   status: Status;
+  /** When it was last given to the agent; absent for one sent before this was kept. */
+  sentAt?: string;
   /** What the agent said it did, when it marked the annotation handled over MCP. */
   reply?: string;
   /**
@@ -79,10 +81,16 @@ interface Common {
 export interface Comment extends Common {
   kind: "comment";
   text: string;
+  /** What the comment asks for; absent for a plain comment. */
+  intent?: Intent;
   removed?: true;
 }
 
 /** A suggestion to delete a range. */
+export type Intent = "question" | "change";
+
+export const INTENTS: readonly Intent[] = ["question", "change"];
+
 export interface Deletion extends Common {
   kind: "deletion";
   note?: string;
@@ -100,7 +108,7 @@ export type Kind = Annotation["kind"];
 
 /** What only a comment, a deletion or an insertion has. */
 export type Content =
-  | { kind: "comment"; text: string; removed?: true }
+  | { kind: "comment"; text: string; removed?: true; intent?: Intent }
   | { kind: "deletion"; note?: string }
   | { kind: "insertion"; text: string; note?: string };
 
@@ -188,8 +196,8 @@ export function createAnnotation(
  * form, `text`; `prefix` goes before an insertion's text (a line break for
  * new lines). A deletion's empty note is no note.
  */
-export function draftContent(kind: Kind, text: string, prefix = ""): Content {
-  if (kind === "comment") return { kind: "comment", text };
+export function draftContent(kind: Kind, text: string, prefix = "", intent?: Intent): Content {
+  if (kind === "comment") return { kind: "comment", text, ...(intent ? { intent } : {}) };
   if (kind === "deletion") return text.trim() ? { kind: "deletion", note: text } : { kind: "deletion" };
   return { kind: "insertion", text: prefix + text };
 }
