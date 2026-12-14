@@ -129,16 +129,35 @@ fn heads(folder: &str, files: &[&File], mut each: impl FnMut(&File, &[u8])) -> R
     let input: String = files.iter().map(|file| format!("{}\n", file.id)).collect();
     // Written from another thread: git answers while it is still being asked.
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let mut reader = BufReader::new(child.stdout.take().ok_or("no pipe from git")?);
+    let reader = BufReader::new(child.stdout.take().ok_or("no pipe from git")?);
+    let read = blob_heads(reader, files, &mut each);
+    // Its pipe is closed by now, so a failed read leaves neither waiting.
+    let _ = writer.join();
+    let status = child.wait().map_err(|e| e.to_string())?;
+    read?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| format!("git cat-file failed: {status}"))
+}
+
+/// Calls `each` with the head of every one of `files`, from the answers of
+/// `git cat-file --batch`. An answer cut short is an error, never a note.
+fn blob_heads(
+    mut reader: impl BufRead,
+    files: &[&File],
+    each: &mut impl FnMut(&File, &[u8]),
+) -> Result<(), String> {
     let mut head = Vec::new();
     for file in files {
+        let cut = || format!("Cannot read {}", file.path);
         let mut header = String::new();
         reader.read_line(&mut header).map_err(|e| e.to_string())?;
         let size = header
             .split_ascii_whitespace()
             .nth(2)
             .and_then(|s| s.parse::<u64>().ok())
-            .ok_or_else(|| format!("Cannot read {}", file.path))?;
+            .ok_or_else(cut)?;
         head.clear();
         let taken = size.min(FRONT_CAP);
         (&mut reader)
@@ -146,12 +165,19 @@ fn heads(folder: &str, files: &[&File], mut each: impl FnMut(&File, &[u8])) -> R
             .read_to_end(&mut head)
             .map_err(|e| e.to_string())?;
         // What is left of the blob, and the line break after it.
-        io::copy(&mut (&mut reader).take(size - taken + 1), &mut io::sink())
+        let rest = size - taken + 1;
+        let passed = io::copy(&mut (&mut reader).take(rest), &mut io::sink())
             .map_err(|e| e.to_string())?;
+        if head.len() as u64 != taken || passed != rest {
+            return Err(cut());
+        }
+        // A line the cap cut in two says something its note does not.
+        if size > taken {
+            let lines = head.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+            head.truncate(lines);
+        }
         each(file, &head);
     }
-    let _ = writer.join();
-    let _ = child.wait();
     Ok(())
 }
 
@@ -337,6 +363,55 @@ mod tests {
         assert_eq!(aliased(id, "next", ""), Some("Next.md".to_owned()));
         release(id);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_line_the_cap_cuts_gives_no_alias() {
+        let lead = "---\naliases:\n  - whole\nx: ";
+        let item = "\n  - ";
+        // The cap falls after the first five letters of the second alias.
+        let filler = "x".repeat(FRONT_CAP as usize - lead.len() - "\nalias: ".len() - 5);
+        let inline = format!("---\naliases: [whole]\nx: {filler}\nalias: Truncated\n---\n");
+        let listed = format!(
+            "{lead}{}\naliases:{item}Truncated\n---\n",
+            "x".repeat(FRONT_CAP as usize - lead.len() - "\naliases:".len() - item.len() - 5)
+        );
+        let folder = repository(
+            "cut",
+            &[
+                ("Inline.md".to_owned(), inline),
+                ("Listed.md".to_owned(), listed),
+            ],
+        );
+        let at = folder.to_string_lossy().into_owned();
+        let id = read(&at, "notes").unwrap();
+        assert_eq!(aliased(id, "trunc", ""), None);
+        assert_eq!(aliased(id, "whole", ""), Some("Inline.md".to_owned()));
+        release(id);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_answer_cut_short_is_an_error_not_a_note() {
+        let file = File {
+            id: "1".to_owned(),
+            size: 0,
+            path: "A.md".to_owned(),
+        };
+        let long = FRONT_CAP + 10;
+        let answers = [
+            String::new(),
+            "1 blob 20\nshort".to_owned(),
+            // All of it but the line break that ends the answer.
+            "1 blob 5\nwhole".to_owned(),
+            format!("1 blob {long}\n{}", "x".repeat(FRONT_CAP as usize + 2)),
+        ];
+        for answer in answers {
+            let mut read = 0;
+            let result = blob_heads(answer.as_bytes(), &[&file], &mut |_, _| read += 1);
+            assert_eq!((result.is_err(), read), (true, 0), "{}", answer.len());
+        }
+        assert!(blob_heads(&b"1 blob 5\nwhole\n"[..], &[&file], &mut |_, _| {}).is_ok());
     }
 
     #[test]
