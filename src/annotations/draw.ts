@@ -5,6 +5,7 @@
 
 import type { EditorBlock, EditorDecoration } from "nsh/base";
 import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions, isHandled, isRemoved } from "./model";
+import { NUL } from "../app/nul";
 
 // Colors that read on a light background and on a dark one: a tint behind the
 // text and a text color for each scheme.
@@ -61,7 +62,7 @@ export const COLORS = {
 } as const;
 
 /** The id of the draft form's block. */
-export const DRAFT = "\u0000draft";
+export const DRAFT = `${NUL}draft`;
 
 /** The rows `text` takes in a block, about `perRow` characters to a row. */
 export function textRows(text: string, perRow = 100): number {

@@ -10,6 +10,7 @@ import { KeyCap } from "../app/KeyCap";
 import type { SettingRow } from "../app/settingsSchema";
 import { keybindingsFile, keybindings, resetKeybinding, setKeybinding, isKeybindingModified } from "./store";
 import { effectiveKey, hasEntry, keyConflicts, normalizeKeystroke, type KeyedCommand } from "./model";
+import { NUL } from "../app/nul";
 
 /** How a key is shown where the app runs; the raw keystroke when it cannot be drawn. */
 export function keyLabel(key: string | null): string {
@@ -114,7 +115,7 @@ export function KeybindingsSettings(props: { row: SettingRow; onOpenFile: (file:
     return shown;
   });
   const conflictPairs = computed(
-    () => new Set([...conflicts().values()].map((ids) => [...ids].sort().join("\u0000"))).size,
+    () => new Set([...conflicts().values()].map((ids) => [...ids].sort().join(NUL))).size,
   );
 
   const startRecording = (id: string) => {

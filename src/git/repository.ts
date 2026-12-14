@@ -6,6 +6,7 @@
 import { GitRepo } from "comonad-native";
 import path from "path";
 import type { Git, GitOutput } from "../diff/git";
+import { NUL } from "../app/nul";
 
 /** The last commit of a branch or worktree, as the picker shows it. */
 export interface CommitInfo {
@@ -119,7 +120,7 @@ export function isAgentWorktree(folder: string): boolean {
 
 /** A branch as git names it, checked to be a ref and not an option. */
 export function safeBranch(name: string): string | null {
-  if (name.length === 0 || name.startsWith("-") || name.includes("\0")) return null;
+  if (name.length === 0 || name.startsWith("-") || name.includes(NUL)) return null;
   return name;
 }
 

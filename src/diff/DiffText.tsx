@@ -55,6 +55,7 @@ import {
 import { type CollapsedRegion, collapsedRegions, type ExpandedGaps } from "./diffRows";
 import { type DiffWord, diffTexts, type NativeDiff } from "./nativeDiff";
 import { scrollEchoes } from "./scrollEcho";
+import { NUL } from "../app/nul";
 
 type WordRanges = ReadonlyMap<number, readonly DiffWord[]>;
 
@@ -931,7 +932,7 @@ export function DiffText(props: {
   effect(() => {
     const oldText = props.oldValue;
     const newText = props.newValue;
-    const key = `${oldText}\u0000${newText}`;
+    const key = `${oldText}${NUL}${newText}`;
     if (key === currentKey) return;
     currentKey = key;
     result.set(null);

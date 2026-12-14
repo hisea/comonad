@@ -13,6 +13,7 @@ import type { ChangeStats } from "./changeStats";
 import { type Base, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
 import type { FolderChanges } from "./folderChanges";
 import type { Git } from "./git";
+import { NUL } from "../app/nul";
 
 /** The letter and color that mark a change, in the panel and the tree. */
 export const KIND_MARK: Record<ChangeKind, { letter: string; label: string; class: string }> = {
@@ -258,7 +259,7 @@ export function ChangesPanel(props: {
   const rows = computed(() =>
     groupChanges(list()).flatMap(({ folder, entries }): { key: string; folder: string; entry: ChangeEntry | null }[] => [
       // No path holds a NUL, so a heading's key is no file's.
-      { key: `\0${folder}`, folder, entry: null },
+      { key: `${NUL}${folder}`, folder, entry: null },
       ...entries.map((entry) => ({ key: entry.change.path, folder, entry })),
     ]),
   );

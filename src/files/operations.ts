@@ -7,6 +7,7 @@
 import { platform } from "nsh";
 import path from "path";
 import { FileOps } from "comonad-native";
+import { NUL } from "../app/nul";
 
 /** What a name may be, by the operation that takes it. */
 export interface NameRules {
@@ -17,7 +18,7 @@ export interface NameRules {
 /** Why `name` cannot be used, in words, or null when it can. */
 export function nameProblem(name: string, rules: NameRules = { nested: false }): string | null {
   if (name.length === 0) return "Enter a name.";
-  if (name.includes("\u0000")) return "A name cannot contain a null character.";
+  if (name.includes(NUL)) return "A name cannot contain a null character.";
   if (name.startsWith("/") || name.startsWith("\\")) return "A name cannot start with a folder separator.";
   const parts = rules.nested ? name.split("/") : [name];
   if (rules.nested && name.includes("\\")) return "Use / between folders, not \\.";
@@ -30,7 +31,7 @@ export function nameProblem(name: string, rules: NameRules = { nested: false }):
   }
   if (platform.os === "windows") {
     if (/[<>:"|?*]/.test(name)) return 'A name cannot contain < > : " | ? or *.';
-    if (/[\u0000-\u001f]/.test(name)) return "A name cannot contain control characters.";
+    if (/[\u0001-\u001f]/.test(name)) return "A name cannot contain control characters.";
     for (const part of parts) {
       if (/[. ]$/.test(part)) return "A name cannot end with a dot or a space.";
       const stem = part.split(".")[0]?.toUpperCase() ?? "";

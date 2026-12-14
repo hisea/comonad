@@ -9,6 +9,7 @@ import path from "path";
 import { type Base, type Change, baseCommit } from "./changes";
 import type { Git } from "./git";
 import { openFile } from "../files/openFile";
+import { NUL } from "../app/nul";
 
 /** Past this many bytes, or lines, on either side, the diff shows a note instead. */
 export const MAX_DIFF_BYTES = 5 * 1024 * 1024;
@@ -115,7 +116,7 @@ export async function baseBlob(git: Git, base: Base, change: Change): Promise<{ 
 
 /** The id git gives a blob of `text`, in a repository hashing with `algorithm`. */
 function blobId(text: string, algorithm: "sha1" | "sha256"): string {
-  return crypto.createHash(algorithm).update(`blob ${utf8Length(text)}\0`).update(text).digest("hex");
+  return crypto.createHash(algorithm).update(`blob ${utf8Length(text)}${NUL}`).update(text).digest("hex");
 }
 
 /**
@@ -137,7 +138,7 @@ export async function readBlob(git: Git, id: string): Promise<Side> {
   const blob = await git(["cat-file", "blob", id]);
   if (blob.code !== 0) return { kind: "error", message: blob.stderr.trim() || `Cannot read ${id}` };
   const text = blob.stdout;
-  if (text.includes("\0") || utf8Length(text) !== bytes) return { kind: "binary" };
+  if (text.includes(NUL) || utf8Length(text) !== bytes) return { kind: "binary" };
   if (text.includes("\uFFFD") && blobId(text, id.length === 64 ? "sha256" : "sha1") !== id) return { kind: "binary" };
   // A byte order mark is left out, as the working file's reader leaves it out.
   return text.startsWith("\uFEFF") ? textSide(text.slice(1), true) : textSide(text);

@@ -3,6 +3,7 @@
 // own, read from the commit's git objects.
 
 import { type IndexStatus, SymbolIndex } from "comonad-native";
+import { NUL } from "../app/nul";
 
 export interface FolderIndex {
   readonly id: string;
@@ -22,12 +23,12 @@ export function folderIndexes(): FolderIndexes {
   const close = (index: FolderIndex) => void SymbolIndex.close(index.id).catch(() => {});
   return {
     get(root, rev) {
-      const key = `${root}\u0000${rev}`;
+      const key = `${root}${NUL}${rev}`;
       let index = built.get(key);
       if (index) return index;
       // One commit's index at a time: the last branch browsed is not needed again.
       for (const [other, old] of built) {
-        if (rev !== "" && !other.endsWith("\u0000")) {
+        if (rev !== "" && !other.endsWith(NUL)) {
           built.delete(other);
           close(old);
         }
