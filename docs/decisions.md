@@ -5,6 +5,15 @@ contributors and coding agents: follow them, and propose a change here before wo
 
 ## 2026-12-13
 
+- **Annotation kinds follow the screen mocks.** A comment can be a plain comment, a question or a
+  change request, chosen in its form; suggested deletions and insertions are unchanged. This widens
+  "three kinds" (2026-12-09). A saved comment keeps `"kind": "comment"` and gains only an optional
+  `intent` (`question` or `change`), so older annotations read as before: comments stay comments and
+  suggestions stay suggestions. Exports and the MCP server name the kind. Sent annotations are listed
+  apart, under "Sent to agent", with the time they were sent (`sentAt`; none for older ones).
+- **The tree joins single folders, as the screen mocks show.** A folder below the top level that
+  holds one folder only shares its row ("comonad-native/src"); what is done to the row is done to
+  the deepest folder. Top-level folders keep a row each.
 - **Vim's modes and editing are one state.** With vim on, a file still opens read-only, and normal
   mode reads it: motions, search, visual selection, yank, folds and `:` commands that leave the text
   alone. A command that changes the text or enters Insert or Replace (`:s`, `.` and undo included)

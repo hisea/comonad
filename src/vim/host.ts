@@ -34,7 +34,8 @@ export interface VimOptions {
   relativenumber: boolean;
   ignorecase: boolean;
   smartcase: boolean;
-  wrap: boolean;
+  /** `null` until set: the file's own way (Markdown wraps, code does not). */
+  wrap: boolean | null;
 }
 
 export const DEFAULT_OPTIONS: VimOptions = {
@@ -42,7 +43,7 @@ export const DEFAULT_OPTIONS: VimOptions = {
   relativenumber: false,
   ignorecase: true,
   smartcase: true,
-  wrap: false,
+  wrap: null,
 };
 
 /** How a comment is written in a language. */

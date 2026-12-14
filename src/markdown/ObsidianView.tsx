@@ -52,8 +52,8 @@ export interface ObsidianUi {
 }
 
 /** The color of a callout's side and label, from the theme's tokens. */
-const CALLOUT_COLORS: Record<CalloutKind, "chart-1" | "chart-2" | "chart-3" | "chart-4" | "destructive" | "muted-foreground"> = {
-  note: "chart-1",
+const CALLOUT_COLORS: Record<CalloutKind, "primary" | "chart-1" | "chart-2" | "chart-3" | "chart-4" | "destructive" | "muted-foreground"> = {
+  note: "primary",
   abstract: "chart-2",
   info: "chart-2",
   todo: "chart-3",
@@ -66,23 +66,6 @@ const CALLOUT_COLORS: Record<CalloutKind, "chart-1" | "chart-2" | "chart-3" | "c
   bug: "destructive",
   example: "chart-2",
   quote: "muted-foreground",
-};
-
-/** The glyph a callout shows before its name. */
-const CALLOUT_ICONS: Record<CalloutKind, string> = {
-  note: "◆",
-  abstract: "▤",
-  info: "ℹ",
-  todo: "☐",
-  tip: "✦",
-  success: "✓",
-  question: "?",
-  warning: "⚠",
-  failure: "✕",
-  danger: "⚡",
-  bug: "✱",
-  example: "≡",
-  quote: "❝",
 };
 
 /** The name Obsidian gives a callout without a title. */
@@ -162,19 +145,20 @@ function Callout(props: { node: TextViewCustomNode; ui: ObsidianUi }) {
   return (
     <View
       testID="obsidian-callout"
-      class="my-2 rounded-md border border-border bg-muted/30 border-l-4 py-1.5 pl-3 pr-2"
-      style={{ borderLeftColor: color }}
+      class="my-2 rounded-lg border border-border bg-chrome px-4 py-3"
     >
       <View class="flex-row items-center gap-2" onPress={() => open.update((v) => !v)}>
         <Text class="text-(length:--text-sm) font-semibold" style={{ color }}>
-          {`${CALLOUT_ICONS[kind]} ${label}`}
+          {label}
         </Text>
         <If when={title}>
           <Text class="flex-1 text-(length:--text-sm) font-semibold text-foreground">
             {title && title.type === "paragraph" ? inlineText(title.content) : ""}
           </Text>
         </If>
-        <Text class="ml-auto text-(length:--text-xs) text-muted-foreground">{open() ? "▾" : "▸"}</Text>
+        <If when={attributes.fold !== undefined && attributes.fold !== ""}>
+          <Text class="ml-auto text-(length:--text-xs) text-muted-foreground">{open() ? "▾" : "▸"}</Text>
+        </If>
       </View>
       <If when={open() && body.length > 0}>
         <View class="pt-1">

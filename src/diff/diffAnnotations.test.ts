@@ -104,10 +104,10 @@ test("diffPlace: of a removed text that occurs more than once, the one removed n
 });
 
 test("hiddenGaps: the gaps whose collapsed lines hold an annotation", () => {
-  // The first change ends at new line 3 and the second is at 20: lines 6 to 16 are collapsed between them.
+  // The first change ends at new line 3 and the second is at 20: lines 5 to 17 are collapsed between them.
   expect(hiddenGaps(HUNKS, [{ side: "new", line: 11 }])).toEqual([1]);
-  expect(hiddenGaps(HUNKS, [{ side: "new", line: 5 }, { side: "new", line: 17 }])).toEqual([]);
-  expect(hiddenGaps(HUNKS, [{ side: "new", line: 6 }, { side: "new", line: 16 }])).toEqual([1]);
+  expect(hiddenGaps(HUNKS, [{ side: "new", line: 4 }, { side: "new", line: 18 }])).toEqual([]);
+  expect(hiddenGaps(HUNKS, [{ side: "new", line: 5 }, { side: "new", line: 17 }])).toEqual([1]);
   // Before the first change and after the last.
   const late: DiffHunk[] = [{ index: 0, oldStart: 10, oldLines: 1, newStart: 10, newLines: 1, file: 0 }];
   expect(hiddenGaps(late, [{ side: "new", line: 2 }, { side: "new", line: 7 }])).toEqual([0]);
@@ -116,7 +116,7 @@ test("hiddenGaps: the gaps whose collapsed lines hold an annotation", () => {
   expect(hiddenGaps(HUNKS, [{ side: "new", line: 2 }, { side: "old", line: 11 }])).toEqual([]);
   expect(hiddenGaps([], [{ side: "new", line: 11 }])).toEqual([]);
   // Less context, more collapsed.
-  expect(hiddenGaps(HUNKS, [{ side: "new", line: 5 }], 1)).toEqual([1]);
+  expect(hiddenGaps(HUNKS, [{ side: "new", line: 4 }], 1)).toEqual([1]);
 });
 
 test("unifiedReveal maps an old line to its place in the new text, and selects the right side", () => {

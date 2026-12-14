@@ -1,3 +1,4 @@
+import { effect } from "nsh";
 import { expect } from "nsh/test";
 import { GitRepo, Picker } from "comonad-native";
 import fs from "fs/promises";
@@ -118,6 +119,41 @@ test("a branch view reads the commit it opened, not the ref", async () => {
   const listing = await files.listing(root);
   expect(listing.entries.some((e) => e.name === "added.png")).toBe(true);
   expect(await GitRepo.files(root, sha)).toContain("added.png");
+  files.dispose();
+  await removeTree(agent);
+  await removeTree(root);
+});
+
+test("a branch view indexes its notes once asked, and frees the index when closed", async () => {
+  const { root, agent } = await fixture("git-notes");
+  const files = new BranchFiles(await readBranchTree(root, root, "agent"));
+  expect(files.noteNamed("readme")).toBeNull();
+  await waitFor(() => files.notesRead());
+  // The fixture has no Markdown: the index answers, with nothing.
+  expect(files.noteNamed("readme")).toBeNull();
+  expect(files.aliasNamed("readme", "")).toBeNull();
+  files.dispose();
+  expect(files.notesRead()).toBe(false);
+  await removeTree(agent);
+  await removeTree(root);
+});
+
+test("a branch view whose note index could not be read reads it again for whoever asked", async () => {
+  const { root, agent } = await fixture("git-notes-again");
+  const tree = await readBranchTree(root, root, "agent");
+  const files = new BranchFiles(tree);
+  const sha = tree.sha;
+  // The first read asks for a commit that is not there, and fails.
+  tree.sha = "0".repeat(40);
+  // As the open note's links ask: once, and again only when what was read changes.
+  const answers: boolean[] = [];
+  effect(() => {
+    answers.push(files.notesRead());
+  });
+  await waitFor(() => answers.length > 0);
+  tree.sha = sha;
+  await waitFor(() => answers[answers.length - 1]);
+  expect(answers[0]).toBe(false);
   files.dispose();
   await removeTree(agent);
   await removeTree(root);

@@ -602,6 +602,7 @@ function annotationProblem(a: unknown): string | null {
   switch (a.kind) {
     case "comment":
       if (a.removed !== undefined && a.removed !== true) return "a removed mark that is not true";
+      if (a.intent !== undefined && a.intent !== "question" && a.intent !== "change") return "an unknown intent";
       return typeof a.text === "string" ? null : "a comment without text";
     case "deletion":
       return optionalNote ? null : "a note that is not text";

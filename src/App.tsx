@@ -61,6 +61,7 @@ import { openStructure } from "./structure/store";
 import { DiagramEngineView } from "./markdown/Diagram";
 import { BacklinksPanel } from "./notes/BacklinksPanel";
 import { backlinksFor } from "./notes/backlinks";
+import { codeLinksFor } from "./structure/codeLinks";
 import { DiffPane } from "./diff/DiffPane";
 import {
   type AppCommand,
@@ -119,6 +120,7 @@ import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
+import { BranchChanges } from "./git/BranchChanges";
 import { locationLabel } from "./git/locationLabel";
 import { KeyCap } from "./app/KeyCap";
 import { EmptyState } from "./app/EmptyState";
@@ -137,7 +139,11 @@ import {
 } from "./app/folderCache";
 import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
+import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
+
+/** A comparison with nothing to list. */
+const NO_CHANGES: readonly Change[] = [];
 
 // A file the system, a link or the command line asked the main window to
 // show; the folder's view takes it, opens the file at its line, and clears it.
@@ -463,7 +469,7 @@ function RecentSwitcher(props: {
                 <View class="w-3 items-center justify-center">
                   <If when={note()}>{(u) => <StatusMark conflict={u()!.conflict} />}</If>
                 </View>
-                <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{path.basename(rel())}</Text>
+                <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{shownName(props.root, path.basename(rel()))}</Text>
                 <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                   {dir() === "." ? "" : dir()}
                 </Text>
@@ -570,8 +576,6 @@ function FolderView(props: {
     if (sidebarView() !== null) closeSidebar();
     else openSidebarView(lastSidebarView());
   };
-  // The open note's backlinks and unlinked mentions, kept in step with the vault.
-  const backlinks = backlinksFor(() => openFile(), () => props.path);
   const activeSession = computed((): FileSession | null => {
     const file = openFile();
     if (!file) return null;
@@ -617,6 +621,8 @@ function FolderView(props: {
       rememberChanges(props.path, result);
     }
   });
+  // Search's fuzzy toggle: off until asked for, and kept for this window.
+  const searchFuzzy = signal(false);
   const searchQuery = signal<string | null>(null);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
@@ -641,6 +647,12 @@ function FolderView(props: {
   const branchSessionsSignal = signal<ReturnType<BranchFiles["sessions"]> | null>(null);
   const branchBase = signal<Base>(HEAD_BASE);
   const branchChangesResult = signal<ChangesResult | null>(null);
+  // The open note's backlinks and unlinked mentions, kept in step with the vault.
+  // Its outgoing links are read from the text shown: a branch's, or unsaved edits.
+  const backlinks = backlinksFor(() => openFile(), () => props.path, {
+    text: () => activeSession()?.value() ?? "",
+    branch: () => branchFilesSignal(),
+  });
   // Every base change starts a new read. A comparison for a base that is no
   // longer selected must not publish its files over the current one.
   let branchChangesGeneration = 0;
@@ -723,6 +735,12 @@ function FolderView(props: {
     const b = browsing();
     if (!b) return;
     const base = branchBase();
+    // The last result is of another base or commit: nothing shows it as this one's.
+    batch(() => {
+      branchChangesResult.set(null);
+      branchAhead.set(null);
+      branchBaseSha.set(null);
+    });
     const commit = await branchBaseCommit(base, b);
     if (mine !== branchChangesGeneration) return;
     if ("message" in commit) {
@@ -758,23 +776,15 @@ function FolderView(props: {
     }
   };
 
-  const activeChangeList = computed(() => {
-    const b = browsing();
+  // A branch shows its own comparison only: while that is being read, or when it
+  // failed, it lists nothing rather than the checked-out worktree's changes.
+  const activeChangeList = computed((): readonly Change[] => {
+    if (!browsing()) return changeList();
     const r = branchChangesResult();
-    return b && r?.state === "ok" ? r.changes : changeList();
+    return r?.state === "ok" ? r.changes : NO_CHANGES;
   });
-  const activeChanged = computed(() => {
-    const b = browsing();
-    const r = branchChangesResult();
-    if (!b || r?.state !== "ok") return changesByPath(props.path, changeList());
-    return changesByPath(b.root, r.changes);
-  });
-  const activeChangedFolders = computed(() => {
-    const b = browsing();
-    const r = branchChangesResult();
-    if (!b || r?.state !== "ok") return changedFolders(changesByPath(props.path, changeList()), props.path);
-    return changedFolders(changesByPath(b.root, r.changes), b.root);
-  });
+  const activeChanged = computed(() => changesByPath(branchRoot(), activeChangeList()));
+  const activeChangedFolders = computed(() => changedFolders(activeChanged(), branchRoot()));
   const branchBaseLabel = computed(() => {
     const base = branchBase();
     if (base.kind === "head") return "HEAD";
@@ -848,6 +858,12 @@ function FolderView(props: {
       if (markDiff() && markDiff()!.path !== p) markDiff.set(null);
     });
   });
+  // Why a branch's comparison says nothing about a file yet, or `null` when it does.
+  const uncompared = (): string | null => {
+    const r = branchChangesResult();
+    if (!browsing() || r?.state === "ok") return null;
+    return r?.state === "error" ? r.message : "Comparing…";
+  };
   // Shown while it is in the list; a file no longer changed shows a note. A mark may be of unsaved edits
   // only, which git does not list.
   const diffChange = computed(
@@ -1686,6 +1702,12 @@ function FolderView(props: {
   const indexes = folderIndexes();
   cleanup(() => indexes.dispose());
   const shownIndex = () => indexes.get(browsing()?.folder ?? props.path, browsing()?.sha ?? "");
+  const codeLinks = codeLinksFor({
+    shown: () => sidebarView() === "backlinks",
+    structure: () => openStructure(props.windowId),
+    relative: (file) => relativeTo(untracked(branchRoot), file) ?? "",
+    index: () => untracked(shownIndex),
+  });
   const structureNavigation = navigation({
     windowId: props.windowId,
     root: () => untracked(branchRoot),
@@ -2203,6 +2225,14 @@ function FolderView(props: {
         <If when={!layout.focusMode() && layout.treeOpen()}>
           <View testID="tree-pane" class="relative z-10 flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
+              <If when={browsing() && activeChangeList().length > 0}>
+                <BranchChanges
+                  base={branchBaseLabel()}
+                  changes={activeChangeList()}
+                  selected={diffPath()}
+                  onOpen={(p) => void showDiff(p)}
+                />
+              </If>
               <Text
                 testID="tree-title"
                 style={{ textOverflow: "ellipsis-middle" }}
@@ -2293,6 +2323,7 @@ function FolderView(props: {
               onShowOutline={() => openSidebarView("outline")}
               onDefinition={goToDefinition}
               compare={compare}
+              inline={sidebarView() === "changes"}
               onOpenMark={openMark}
               recent={recentFiles().filter((file) => /\.(md|markdown)$/i.test(file))}
               onTopLine={(file, line) => {
@@ -2308,7 +2339,7 @@ function FolderView(props: {
               else={
                 <View class="flex-1 items-center justify-center bg-background p-6">
                   <Text testID="diff-message" class="text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
-                    {`${p()} has no changes against the base now.`}
+                    {uncompared() ?? `${p()} has no changes against the base now.`}
                   </Text>
                 </View>
               }
@@ -2366,6 +2397,7 @@ function FolderView(props: {
                   files={activeFiles()}
                   git={git}
                   source={branchSearch()}
+                  fuzzy={searchFuzzy}
                   initialQuery={searchQuery()}
                   onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
                   onClose={() => {
@@ -2383,6 +2415,10 @@ function FolderView(props: {
               </If>
               <If when={sidebarView() === "backlinks"}>
                 <BacklinksPanel
+                  code={codeLinks}
+                  onReference={(relative, line, column) =>
+                    showFile(absoluteIn(branchRoot(), relative), { line, column, source: true })
+                  }
                   file={openFile()}
                   state={backlinks}
                   structure={openStructure(props.windowId)}

@@ -3,7 +3,7 @@
 // files come in the order of their best match). A result opens its file at its
 // line with the match selected. The search reads the folder and never writes it.
 
-import { batch, cleanup, computed, effect, keymap, platform, Scroll, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, effect, keymap, platform, Scroll, signal, type Signal, Text, View } from "nsh";
 import { Icon, iconSize } from "../app/Icon";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
@@ -139,13 +139,16 @@ export function SearchPanel(props: {
   onClose: () => void;
   /** What is searched instead of the folder on disk (a branch's files). */
   source?: SearchSource;
+  /** The fuzzy toggle: the window's, so it is as it was left when the panel is reopened. */
+  fuzzy?: Signal<boolean>;
 }) {
   const query = signal(props.initialQuery ?? "");
   const matchCase = signal(false);
   const wholeWord = signal(false);
   const regex = signal(false);
-  // Fuzzy is the default: a line matches when the query's characters do.
-  const fuzzy = signal(true);
+  // Exact unless the window has turned fuzzy matching on: then a line matches
+  // when the query's characters do.
+  const fuzzy = props.fuzzy ?? signal(false);
   const include = signal("");
   const exclude = signal("");
   // The files folded away, and the result last opened (else the first one).

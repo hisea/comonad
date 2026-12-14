@@ -4,35 +4,73 @@
 // reports neither for its own marks).
 
 import { effect, signal, Text, View } from "nsh";
-import { type EditorDecoration, type EditorRef, Tooltip } from "nsh/base";
+import { type EditorBlock, type EditorDecoration, type EditorRef, Tooltip } from "nsh/base";
 import { type MarkHunk, markLabel } from "../diff/gutterMarks";
+import { codeFontLine } from "../app/fonts";
 
 const COLOR = { added: "bg-mark-added", modified: "bg-mark-modified", deleted: "bg-mark-removed" } as const;
 
 /** The editor's marks for `marks`, in the text whose lines are `lines`. */
-export function markDecorations(marks: readonly MarkHunk[], lines: readonly string[]): EditorDecoration[] {
+export function markDecorations(marks: readonly MarkHunk[], lines: readonly string[], inline = false): EditorDecoration[] {
   const last = Math.max(0, lines.length - 1);
-  return marks.map((mark) => {
+  return marks.flatMap((mark) => {
     const from = Math.min(mark.from, last);
     const overviewRuler = { lane: "left" as const, class: COLOR[mark.kind] };
     if (mark.kind === "deleted") {
       const at = { line: from, column: 0 };
+      if (inline) return [...removedGutter(mark, lines.length), { range: { start: at, end: at }, overviewRuler }];
       return { range: { start: at, end: at }, gutter: { placement: "before" as const, class: COLOR.deleted, style: DELETED_LINE }, overviewRuler };
     }
     const end = Math.max(from, Math.min(mark.to - 1, last));
-    return {
+    // Reviewed inline, a modified line is the old one removed (shown above it)
+    // and a new one added.
+    const color = inline ? COLOR.added : COLOR[mark.kind];
+    const changed: EditorDecoration = {
       // Drawn by lines: an end just inside the last line stays where it is as
       // that line is typed on.
       range: { start: { line: from, column: 0 }, end: { line: end, column: Math.min(1, lines[end]?.length ?? 0) } },
-      gutter: { class: COLOR[mark.kind] },
-      overviewRuler,
+      gutter: inline ? { class: "bg-diff-added border-l-[3px] border-mark-added", style: { width: GUTTER_WIDTH } } : { class: color },
+      overviewRuler: { ...overviewRuler, class: color },
+      ...(inline ? { lineClass: "bg-diff-added" } : {}),
     };
+    return inline && mark.oldLines > 0 ? [...removedGutter(mark, lines.length), changed] : changed;
   });
+}
+
+/**
+ * What the gutter shows beside a mark's removed lines, which have no numbers:
+ * their tint and a minus sign each. The editor gives a block no gutter, so
+ * these are marks on the line below the block, drawn upwards over it.
+ */
+function removedGutter(mark: MarkHunk, lineCount: number): EditorDecoration[] {
+  const rows = Math.min(mark.oldLines, REMOVED_SHOWN);
+  if (mark.from >= lineCount || rows === 0) return [];
+  const at = { line: mark.from, column: 0 };
+  const range = { start: at, end: at };
+  const lineHeight = codeFontLine();
+  const height = (rows + (mark.oldLines > REMOVED_SHOWN ? 1 : 0)) * lineHeight;
+  return [
+    { range, gutter: { placement: "before", class: "bg-diff-removed", style: { width: GUTTER_WIDTH, height, marginTop: -height } } },
+    ...Array.from({ length: rows }, (_, row) => ({
+      range,
+      gutter: {
+        placement: "before" as const,
+        class: "bg-change-deleted",
+        style: { width: 7, height: 1, marginLeft: GUTTER_WIDTH - 27, marginTop: -height + row * lineHeight + lineHeight / 2 },
+      },
+    })),
+  ];
 }
 
 // How far into the editor a press still counts as on a mark: the strip of marks
 // starts after the gutter's 12 points of padding, and the line numbers after it.
 const TARGET_WIDTH = 16;
+/** How many removed lines one block shows; a longer removal says how many more. */
+export const REMOVED_SHOWN = 200;
+
+/** The gutter's width, from the editor's edge to the text: what a row's tint covers. */
+export const GUTTER_WIDTH = 64;
+
 // The line that stands for deleted lines: longer than the strip is wide, or it
 // reads as a dot.
 const DELETED_LINE = { width: 9, height: 2 };
@@ -112,5 +150,55 @@ export function GutterMarkTargets(props: {
         />
       )}
     </Each>
+  );
+}
+
+/** The id a removed-lines block starts with. */
+export const REMOVED = "\u0000removed:";
+
+/** The blocks that show the base's removed lines above the lines that replace them. */
+export function removedBlocks(marks: readonly MarkHunk[], lineCount: number, lineHeight: number): EditorBlock[] {
+  const last = Math.max(0, lineCount - 1);
+  return marks
+    .filter((mark) => mark.oldLines > 0)
+    .map((mark) => ({
+      id: `${REMOVED}${mark.from}`,
+      line: Math.min(mark.from, last),
+      // Lines removed at the end stand below the last one.
+      placement: mark.from > last ? ("below" as const) : ("above" as const),
+      height: (Math.min(mark.oldLines, REMOVED_SHOWN) + (mark.oldLines > REMOVED_SHOWN ? 1 : 0)) * lineHeight,
+    }));
+}
+
+/** The removed lines of one change, as the code view shows them in place. */
+export function RemovedLines(props: {
+  lines: readonly string[];
+  lineHeight: number;
+  fontFamily: string | null;
+  fontSize: number;
+}) {
+  const style = () => ({
+    height: props.lineHeight,
+    lineHeight: props.lineHeight,
+    fontSize: props.fontSize,
+    ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
+  });
+  const rows = () => {
+    const shown = props.lines.slice(0, REMOVED_SHOWN);
+    const more = props.lines.length - shown.length;
+    return more > 0 ? [...shown, `… ${more} more removed lines`] : shown;
+  };
+  return (
+    <View testID="removed-lines" class="bg-diff-removed">
+      <Each of={rows()}>
+        {(row) => (
+          <View class="flex-row" style={{ height: props.lineHeight }}>
+            <Text class="text-change-deleted" style={{ ...style(), }}>
+              {row() || " "}
+            </Text>
+          </View>
+        )}
+      </Each>
+    </View>
   );
 }

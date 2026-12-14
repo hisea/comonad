@@ -1,4 +1,4 @@
-// Where the app's own diff view hides unchanged lines: three unchanged lines
+// Where the app's own diff view hides unchanged lines: two unchanged lines
 // around each change, with a gap between two changes (0 before the first, the
 // change count after the last). A gap the reader expanded, wholly or by a few
 // lines from either side, shows that much. A hidden gap is one separator row,
@@ -6,10 +6,9 @@
 // the view draws the separator over that first line.
 
 import type { DiffHunk, DiffSide } from "nsh/base";
-import { lineFate } from "./diffAnnotations";
+import { DIFF_CONTEXT_LINES, lineFate } from "./diffAnnotations";
 
-/** Unchanged lines shown around each change. */
-export const DIFF_CONTEXT_LINES = 3;
+export { DIFF_CONTEXT_LINES };
 
 /** How many lines of a gap are shown from above and below it. */
 export interface GapExpansion {

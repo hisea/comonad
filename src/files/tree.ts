@@ -53,6 +53,16 @@ export function arrange(dir: string, raw: readonly RawEntry[], truncated = false
   return { entries, truncated };
 }
 
+/**
+ * `listing` of `dir` without the vault's own `.obsidian`: the one directly in
+ * the opened folder `root`. Any other folder of the name is listed.
+ */
+export function withoutVaultConfig(root: string, dir: string, listing: Listing): Listing {
+  if (dir !== root) return listing;
+  const entries = listing.entries.filter((e) => !(e.isDirectory && e.name === ".obsidian"));
+  return entries.length === listing.entries.length ? listing : { ...listing, entries };
+}
+
 /** Whether two listings of a directory show the same entries. */
 export function sameListing(a: Listing, b: Listing): boolean {
   if (a.truncated !== b.truncated || a.entries.length !== b.entries.length) return false;

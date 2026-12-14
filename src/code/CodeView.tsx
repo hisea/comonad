@@ -26,11 +26,13 @@ import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { DiffText } from "../diff/DiffText";
 import { type Compare, followGutterMarks, type MarkHunk } from "../diff/gutterMarks";
-import { GutterMarkTargets, markDecorations } from "./GutterMarks";
+import { shownName } from "../markdown/title";
+import { GutterMarkTargets, markDecorations, REMOVED, removedBlocks, RemovedLines } from "./GutterMarks";
 import { editorText } from "../files/edit";
 import type { VimFile } from "../vim/controller";
 import { VimGutter } from "../vim/Gutter";
-import { VimStatusLine } from "../vim/StatusLine";
+import { VimCommandLine, VimMode } from "../vim/StatusLine";
+import type { VimStatus } from "../vim/host";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import type { ChangeKind } from "../diff/changes";
 import { useVim } from "../vim/useVim";
@@ -148,6 +150,9 @@ export interface GoTo {
 }
 
 /** The keys that make the open file editable, or read-only again. */
+/** Room above the first line, as the screen mocks leave. */
+const TOP_PADDING = 14;
+
 export const EDIT_KEY = "mod+shift+e";
 /** The keys that save the open file. */
 export const SAVE_KEY = "mod+s";
@@ -176,6 +181,9 @@ function TextView(props: {
   marks: MarkHunk[];
   markBase: string;
   onOpenMark: (mark: MarkHunk) => void;
+  /** The changes are being reviewed: they show in the text, removed lines too. */
+  inline: boolean;
+  removedLines: (mark: MarkHunk) => string[];
   notes: FolderAnnotations | null;
   reveal: Reveal | null;
   /** Which annotations are drawn. */
@@ -213,6 +221,8 @@ function TextView(props: {
   onDefinition?: (at: Place) => void;
   /** The file's session, which vim saves, undoes and reverts; `null` in a branch. */
   vimFile: VimFile | null;
+  /** Vim's mode here, for the file's header; `null` while vim is off. */
+  onVimStatus?: (status: VimStatus | null) => void;
 }) {
   let editor: EditorRef | undefined;
   const mounted = signal<EditorRef | null>(null);
@@ -299,9 +309,11 @@ function TextView(props: {
     setTimeout(() => {
       const ed = editor;
       if (!ed) return;
+      // Wrapped rows have no fixed height per line: the editor finds the line.
+      if (untracked(wraps) && line > 0) return ed.scrollToLine(line);
       void ed
         .scrollOffset()
-        .then((offset) => ed.setScrollOffset({ x: offset.x, y: Math.max(0, line * lineHeight) }))
+        .then((offset) => ed.setScrollOffset({ x: offset.x, y: line > 0 ? TOP_PADDING + line * lineHeight : 0 }))
         .catch(() => {});
     }, 0);
   });
@@ -367,7 +379,7 @@ function TextView(props: {
     return [
       ...withoutTokenStyles(colored(), deletions),
       ...props.decorations,
-      ...markDecorations(props.marks, lines()),
+      ...markDecorations(props.marks, lines(), props.inline),
       ...findScopeDecorations(props.find, lines()),
       ...annotationDecorations(live(), lines(), draftRange()),
     ];
@@ -375,7 +387,10 @@ function TextView(props: {
   const blocks = computed(() => {
     const d = draft();
     const r = draftRange();
-    return annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
+    const annotated = annotationBlocks(live(), open(), editing(), d && r ? { kind: d.kind, range: r } : null);
+    if (!props.inline) return annotated;
+    // Removed lines first: what is said under a line stays under it.
+    return [...removedBlocks(props.marks, lines().length, editorLine()), ...annotated];
   });
 
   // A Markdown file's source: Return continues its list, Tab indents an item,
@@ -864,7 +879,14 @@ function TextView(props: {
     },
   });
   const vimOptionsNow = () => vim.status()?.options ?? null;
+  effect(() => {
+    const status = vim.status();
+    untracked(() => props.onVimStatus?.(status));
+  });
+  cleanup(() => props.onVimStatus?.(null));
   const relativeNumbers = () => vimOptionsNow()?.relativenumber === true;
+  /** Markdown's long lines wrap unless `:set nowrap`; relative numbers go by unwrapped rows. */
+  const wraps = () => vimOptionsNow()?.wrap ?? (!!props.markdown && !relativeNumbers());
 
   const vimHighlight = (): EditorSearch | null => {
     const q = vimSearch();
@@ -877,6 +899,21 @@ function TextView(props: {
 
   const renderBlock = (block: EditorBlock) => {
     if (block.id === DRAFT) return forms.draftForm();
+    if (block.id.startsWith(REMOVED)) {
+      const from = Number(block.id.slice(REMOVED.length));
+      return (
+        <If when={props.marks.find((mark) => mark.from === from && mark.oldLines > 0)}>
+          {(mark) => (
+            <RemovedLines
+              lines={props.removedLines(mark())}
+              lineHeight={editorLine()}
+              fontFamily={codeFontFamily()}
+              fontSize={editorFont()}
+            />
+          )}
+        </If>
+      );
+    }
     return <If when={live().find((a) => a.id === block.id)}>{(a) => forms.card(a)}</If>;
   };
 
@@ -945,8 +982,9 @@ function TextView(props: {
             }, 0);
           }}
           class="flex-1"
+          indentGuides={false}
           lineNumbers={vimOptionsNow() === null || (vimOptionsNow()!.number && !vimOptionsNow()!.relativenumber)}
-          softWrap={vimOptionsNow()?.wrap === true}
+          softWrap={wraps()}
           fontFamily={codeFontFamily()}
           fontSize={editorFont()}
           lineHeight={editorLine()}
@@ -962,10 +1000,13 @@ function TextView(props: {
           styles={{
             ...codeEditorStyles(),
             ...codeSelectionStyles(),
+            // The mocks' columns: numbers end 44 points in, the text starts at 64.
+            gutter: { paddingLeft: 23, paddingRight: 0 },
             content: {
               ...codeEditorStyles().content,
+              paddingLeft: 0,
               ...(highlight.info() ? { color: highlightTextColor(highlight.info()!, colorScheme() === "dark") } : {}),
-              ...(headroom() > 0 ? { paddingTop: headroom() } : {}),
+              paddingTop: TOP_PADDING + headroom(),
             },
           }}
           readOnly={!props.editable}
@@ -1089,7 +1130,7 @@ function TextView(props: {
           <SelectionActions onAction={startDraft} />
         </If>
       </View>
-      <If when={vim.status()}>{(status) => <VimStatusLine status={status()} />}</If>
+      <If when={vim.status()}>{(status) => <VimCommandLine status={status()} />}</If>
     </View>
   );
 }
@@ -1174,13 +1215,22 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
               <Text class={`${HEADER_SMALL} text-muted-foreground opacity-50`}>/</Text>
             </If>
             <View
+              tooltip={
+                shownName(props.root, part()) === part() ? undefined : (
+                  <Tooltip delay={300}>
+                    <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                      <Text class={`${HEADER_SMALL} text-popover-foreground`}>{part()}</Text>
+                    </View>
+                  </Tooltip>
+                )
+              }
               role="link"
               accessibilityLabel={`Reveal ${parts().slice(0, index() + 1).join("/")} in the tree`}
               onPress={() => reveal(index())}
               class="hover:underline"
             >
               <Text testID={index() === parts().length - 1 ? "file-path" : undefined} class={partClass(index())}>
-                {part()}
+                {shownName(props.root, part())}
               </Text>
             </View>
           </>
@@ -1211,6 +1261,8 @@ function FileHeader(props: {
   onMode: (mode: MarkdownMode) => void;
   /** The mode control has a Split button (a Markdown file; an SVG preview has none). */
   split?: boolean;
+  /** Vim's mode and the caret's place, while vim edits the file. */
+  vim?: { status: VimStatus; place: string } | null;
   /** A read-only branch file: the line that says why it cannot be edited. */
   readOnly?: string | null;
   /** A breadcrumb was pressed: show that path in the tree. */
@@ -1256,7 +1308,7 @@ function FileHeader(props: {
                   </View>
                 </Tooltip>
               }
-              class="ml-1 flex-none flex-row items-center gap-1.5 rounded px-0.5 py-0"
+              class={`flex-none flex-row items-center gap-1.5 rounded px-0.5 py-0 ${state() === "inStep" ? "absolute left-0 opacity-0" : "ml-1"}`}
             >
               <View
                 testID={`status:${state()}`}
@@ -1286,6 +1338,7 @@ function FileHeader(props: {
           )}
         </If>
       </View>
+      <If when={props.vim}>{(vim) => <VimMode status={vim().status} place={vim().place} />}</If>
       <If when={props.onShowOutline && props.mode === null}>
         <IconButton testID="file-outline" name="list" label="Outline" onPress={() => props.onShowOutline?.()} />
       </If>
@@ -1430,6 +1483,7 @@ function FileView(props: {
   onDefinition?: (at: Place) => void;
   compare: Compare | null;
   onOpenMark?: (session: FileSession, oldStart: number) => void;
+  inline?: boolean;
 }) {
   const s = props.session;
   const file = s.file;
@@ -1459,6 +1513,7 @@ function FileView(props: {
   // The editor stays while there are edits, even when the file on disk is no longer text.
   const isText = computed(() => open.content()?.kind === "text");
   const showsText = computed(() => isText() || s.unsaved());
+  const vimStatus = signal<VimStatus | null>(null);
   const svg = isSvg(file);
   const image = computed(() => {
     const c = open.content();
@@ -1789,6 +1844,7 @@ function FileView(props: {
         file={file}
         root={props.root}
         state={props.branch ? null : s.state()}
+        vim={vimStatus() && { status: vimStatus()!, place: `${s.selection().end.line + 1}:${s.selection().end.column + 1}` }}
         gone={s.gone()}
         kind={showsImage() ? "image" : "text"}
         edit={{
@@ -1839,6 +1895,8 @@ function FileView(props: {
                       onEdit={(next) => s.edit(next)}
                       decorations={decorations()}
                       marks={marks.marks()}
+                      inline={props.inline === true}
+                      removedLines={marks.removed}
                       markBase={props.compare?.label() ?? ""}
                       onOpenMark={(mark) => props.onOpenMark?.(s, mark.oldStart)}
                       notes={props.notes}
@@ -1864,6 +1922,7 @@ function FileView(props: {
                       structure={structure}
                       onDefinition={props.onDefinition}
                       vimFile={props.branch ? null : s}
+                      onVimStatus={(status) => vimStatus.set(status)}
                     />
                   </View>
                   <If when={previewing() && !comparing()}>
@@ -1894,6 +1953,7 @@ function FileView(props: {
                         splitter={splitter}
                         vault={vault}
                         sync={split() ? syncAsk() : null}
+                        caretLine={split() && s.editable() ? s.selection().start.line : null}
                         activeFind={!split()}
                         onTaskToggle={(line, checked) => {
                           const lines = s.value().split("\n");
@@ -1995,6 +2055,8 @@ export function CodeView(props: {
   recent?: readonly string[];
   /** A name's definition was asked for in the code (mod+click, F12). */
   onDefinition?: (at: Place) => void;
+  /** The changes are being reviewed (the Changes sidebar is open): they show inline. */
+  inline?: boolean;
   /** The base the changed lines are marked against; none, no marks. */
   compare?: Compare | null;
   /** A change mark was pressed: show the file's diff at the change starting at this line of the base. */
@@ -2030,6 +2092,7 @@ export function CodeView(props: {
                 recent={props.recent}
                 onDefinition={props.onDefinition}
                 compare={props.compare ?? null}
+                inline={props.inline}
                 onOpenMark={props.onOpenMark}
               />
             )}

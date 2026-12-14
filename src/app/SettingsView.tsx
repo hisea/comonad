@@ -521,6 +521,7 @@ function control(row: SettingRow): JSX.Element {
           label="Code font"
           value={fontSettings().code.family}
           monoFirst
+          defaultName="JetBrains Mono"
           fallbackText="using the platform's monospaced font."
           onChange={(family) => setCodeFont({ family })}
         />

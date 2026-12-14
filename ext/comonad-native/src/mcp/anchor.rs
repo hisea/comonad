@@ -50,6 +50,8 @@ pub struct Annotation {
     /// A comment on code a change removed: `quote` is the removed text, not in
     /// the file, and `range` the empty place where it was.
     pub removed: bool,
+    /// What a comment asks for: "question" or "change"; none for a plain one.
+    pub intent: Option<String>,
     /// Made in the app's diff view: what the changes were measured against.
     pub base: Option<String>,
     /// Made while browsing a branch read-only: the branch and commit it showed.
@@ -94,6 +96,10 @@ impl Annotation {
             Some(_) => Err(format!("a {key} that is not text")),
         };
         let base = text_field("base")?;
+        let intent = text_field("intent")?;
+        if !matches!(intent.as_deref(), None | Some("question") | Some("change")) {
+            return Err("an unknown intent".into());
+        }
         let branch = text_field("branch")?;
         let commit = text_field("commit")?;
         let text = a.get("text").and_then(Json::as_units).map(<[u16]>::to_vec);
@@ -125,6 +131,7 @@ impl Annotation {
             note,
             reply,
             removed,
+            intent,
             base,
             branch,
             commit,

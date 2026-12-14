@@ -15,3 +15,8 @@ test("changes are grouped by folder, a lone nested file joining its parent, the 
     ["", ["README.md"]],
   ]);
 });
+
+test("a folder of untracked files only follows the ones with tracked changes", () => {
+  const groups = groupChanges([{ path: "docs/ranking.png", kind: "untracked" }, ...["src/search/a.ts", "src/search/b.ts"].map(m)]);
+  expect(groups.map((g) => g.folder)).toEqual(["src/search", "docs"]);
+});

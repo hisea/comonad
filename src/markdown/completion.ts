@@ -82,6 +82,12 @@ function closes(text: string, offset: number, closer: string): boolean {
   return text.slice(offset, offset + closer.length) === closer;
 }
 
+/** `detail` when it is not a note's path; a path's folder. */
+function folderDetail(detail: string | undefined): string | undefined {
+  if (detail === undefined || !/\.(md|markdown)$/i.test(detail)) return detail;
+  return detail.slice(0, Math.max(0, detail.lastIndexOf("/"))) || undefined;
+}
+
 /**
  * The completions for `request`, or an empty list when the caret is not in a
  * place completion knows. Accepting an item inserts the name, tag, heading or
@@ -120,13 +126,14 @@ export async function completionItems(
   if (context.kind === "note" || context.kind === "attachment") {
     const found = await host.vault.suggest(context.kind, query, host.recent);
     const close = closes(text, at, "]]") ? "" : "]]";
-    return found.map((s) => ({
+    const items: EditorCompletionItem[] = found.map((s) => ({
       label: s.label,
-      kind: "file" as const,
-      detail: s.detail ?? undefined,
+      // A note's folder, not its whole path: the name is the label.
+      detail: folderDetail(s.detail ?? undefined),
       insertText: `${s.insertText}${close}`,
       filterText: s.filterText,
     }));
+    return items;
   }
   // A heading or a block of a note: the current one, or the note the link names.
   let path = host.file;

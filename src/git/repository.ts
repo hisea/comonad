@@ -112,9 +112,9 @@ export function worktreeName(folder: string): string {
   return path.basename(folder.replace(/\/+$/, "")) || folder;
 }
 
-/** Whether a worktree is one an agent made under `.operad-worktrees`. */
+/** Whether a worktree is one an agent tool made, in its own folder. */
 export function isAgentWorktree(folder: string): boolean {
-  return folder.includes("/.operad-worktrees/");
+  return ["operad-worktrees", "claude/worktrees", "codex/worktrees", "cursor/worktrees"].some((tool) => folder.includes(`/.${tool}/`));
 }
 
 /** A branch as git names it, checked to be a ref and not an option. */

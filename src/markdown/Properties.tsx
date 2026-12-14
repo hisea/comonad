@@ -3,8 +3,10 @@
 // checkboxes, tags). A block that does not parse as those properties shows as
 // it is written. Reading only.
 
+import fs from "fs/promises";
 import { signal, Text, View, type JSX } from "nsh";
 import { TextView } from "nsh/base";
+import { isVaultFolder } from "./title";
 import type { VaultState } from "./vault";
 
 /** What a property's value is. */
@@ -192,6 +194,7 @@ export function Properties(props: {
     );
   }
   if (parsed.length === 0) return null;
+  if (isVaultFolder(props.vault.root)) return <PropertyRow parsed={parsed} of={props} />;
   return (
     <View testID="md-properties" class="pb-4">
       <View
@@ -220,6 +223,65 @@ export function Properties(props: {
     </View>
   );
 }
+
+/**
+ * A vault note's properties as one row of quiet tags, with when the note was
+ * last written; a press on the row shows the front matter as it is written.
+ */
+function PropertyRow(props: { parsed: Property[]; of: Parameters<typeof Properties>[0] }) {
+  const raw = signal(false);
+  const updated = signal("");
+  void fs.stat(props.of.file).then(
+    (s) => {
+      const at = new Date(s.mtimeMs);
+      updated.set(`Updated ${at.getDate()} ${MONTHS[at.getMonth()]}`);
+    },
+    () => {},
+  );
+  const quiet = "text-(length:--text-xs) leading-[1.3333] text-muted-foreground";
+  return (
+    <View testID="md-properties" class="pb-3.5">
+      <View
+        testID="md-properties-row"
+        accessibilityLabel="Properties: show the front matter"
+        class="flex-row flex-wrap items-center gap-x-3 gap-y-1"
+        onPress={() => raw.update((v) => !v)}
+      >
+        <Each of={props.parsed}>
+          {(p) => (
+            <If
+              when={p().kind === "tags"}
+              else={
+                <View class="flex-row items-center gap-1">
+                  <Text class={quiet}>{p().key}</Text>
+                  {values(p(), props.of)}
+                </View>
+              }
+            >
+              <Each of={p().values}>
+                {(tag) => (
+                  <Text class={quiet} onPress={() => props.of.onOpenTag(tag().startsWith("#") ? tag().slice(1) : tag())}>
+                    {tag().startsWith("#") ? tag() : `#${tag()}`}
+                  </Text>
+                )}
+              </Each>
+            </If>
+          )}
+        </Each>
+        <Text class={quiet}>{updated()}</Text>
+      </View>
+      <If when={raw()}>
+        <View testID="md-properties-source" class="pt-2">
+          <TextView
+            document={{ blocks: [{ type: "codeBlock", language: "yaml", code: props.of.source.split("\n").slice(1, -1).join("\n") }] }}
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function values(p: Property, props: Parameters<typeof Properties>[0]): JSX.Element {
   if (p.kind === "bool") {

@@ -333,7 +333,15 @@ fn parse_ls_files(out: &str) -> Vec<String> {
         .map(|part| part.strip_suffix('\r').unwrap_or(part))
         .filter(|part| !part.is_empty())
         .map(|part| part.replace('\\', "/"))
+        .filter(|path| !in_vault_config(path))
         .collect()
+}
+
+/// Whether `path`, relative to the opened folder, is in the vault's own
+/// `.obsidian` folder, which is never listed or searched. A folder of that name
+/// deeper down is an ordinary folder.
+pub(crate) fn in_vault_config(path: &str) -> bool {
+    path.starts_with(".obsidian/")
 }
 
 fn recreated(changes: Vec<Change>) -> Vec<Change> {
@@ -374,6 +382,13 @@ fn sort_changes(mut changes: Vec<Change>) -> Vec<Change> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_vault_configuration_at_the_top_is_hidden() {
+        assert!(super::in_vault_config(".obsidian/app.json"));
+        assert!(!super::in_vault_config("examples/vault/.obsidian/app.json"));
+        assert!(!super::in_vault_config(".obsidian-notes/a.md"));
+    }
+
     use super::{count_lines, parse_ls_files, parse_numstat, parse_status};
     use crate::testing::{alone, expect_within_budget};
     use std::time::{Duration, Instant};

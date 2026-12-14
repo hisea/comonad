@@ -103,6 +103,20 @@ struct FileSymbols {
     words: Box<[u32]>,
 }
 
+/// A note that names a definition in its prose.
+#[derive(Clone, Debug, JsObject)]
+pub struct NoteMention {
+    /// The note, relative to the folder, with "/" separators.
+    pub path: String,
+    /// The first line naming it, from 0.
+    pub line: u32,
+    /// The heading that line is under; empty above the first one.
+    pub heading: String,
+}
+
+/// The most notes a name's mentions list.
+const MAX_MENTIONS: usize = 20;
+
 /// Where the files are read from.
 enum Source {
     Disk,
@@ -908,6 +922,15 @@ impl SymbolIndex {
         })
     }
 
+    /// The notes that name `name`, by path.
+    pub fn mentions(id: String, name: String) -> Later<Vec<NoteMention>> {
+        Later::new(async move {
+            blocking(move || with(&id, |index| mentions_in(index, &name))?)
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
     /// Builds a repository at `path` for the tests, which cannot run git:
     /// `main` holds `src/lib.rs`, and the branch `feature` adds a file that
     /// is in no working tree. `main` stays checked out. Resolves with `path`.
@@ -991,6 +1014,52 @@ fn references(id: &str, name: &str, path: &str, session: &str) -> Result<Referen
     Ok(References { hits: all, truncated })
 }
 
+/// Only the notes whose words hold `name` are read, and no more than are listed
+/// need to be: the index says which those are.
+fn mentions_in(index: &Index, name: &str) -> Result<Vec<NoteMention>, String> {
+    let wanted = hash(name);
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let names = |line: &str| {
+        line.match_indices(name).any(|(at, _)| {
+            !line[..at].chars().next_back().is_some_and(part)
+                && !line[at + name.len()..].chars().next().is_some_and(part)
+        })
+    };
+    let mut found = Vec::new();
+    for file in index.files.values() {
+        if found.len() == MAX_MENTIONS || name.is_empty() {
+            break;
+        }
+        if file.group != "markdown" || file.words.binary_search(&wanted).is_err() {
+            continue;
+        }
+        let data = match &index.source {
+            Source::Disk => std::fs::read(index.root.join(&file.path)).ok(),
+            Source::Commit(ids) => match ids.get(&file.path) {
+                Some(id) => blobs(&index.root, &[id.as_str()])?.pop(),
+                None => None,
+            },
+        };
+        let Some(data) = data else { continue };
+        let text = String::from_utf8_lossy(&data);
+        let Some(line) = text.lines().position(names) else { continue };
+        let line = line as u32;
+        let heading = file
+            .definitions
+            .iter()
+            .rev()
+            .find(|d| d.kind == "heading" && d.line <= line)
+            .map(|d| d.name.clone())
+            .unwrap_or_default();
+        found.push(NoteMention {
+            path: file.path.clone(),
+            line,
+            heading,
+        });
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -1053,6 +1122,34 @@ mod tests {
             index.refresh();
             done(index)
         })
+    }
+
+    #[test]
+    fn notes_that_name_a_definition_say_under_which_heading() {
+        let folder = Folder::new(
+            "mentions",
+            &[
+                ("src/rank.ts", "export function rankPaths() {}\n"),
+                ("docs/decisions.md", "# Decisions\n\n## Quick Open ranking\n\n`rankPaths` is pure.\n"),
+                ("docs/other.md", "# Other\n\nrankPathsTwice is not it.\n"),
+            ],
+        );
+        let index = folder.index("");
+        let found = mentions_in(&index, "rankPaths").unwrap();
+        let found: Vec<(&str, u32, &str)> = found.iter().map(|m| (m.path.as_str(), m.line, m.heading.as_str())).collect();
+        assert_eq!(found, [("docs/decisions.md", 4, "Quick Open ranking")]);
+    }
+
+    #[test]
+    fn mentions_among_5_000_notes_answer_under_100_ms() {
+        let folder = Folder::new("mentions-bench", &[]);
+        for i in 0..5_000 {
+            folder.write(&format!("notes/d{}/n{i}.md", i % 50), "# Note\n\nNames shared_name here.\n");
+        }
+        let index = folder.index("");
+        let (took, count) = timed(|| mentions_in(&index, "shared_name").unwrap().len());
+        assert_eq!(count, MAX_MENTIONS);
+        expect_within_budget("mentions among 5,000 notes", took, Duration::from_millis(100));
     }
 
     #[test]

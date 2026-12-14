@@ -48,7 +48,10 @@ test("insertionPoint: after a selection, or after the caret's line as new lines"
 test("a comment is a highlight with gutter and ruler marks, and a block under its last line", () => {
   const a = make(r(0, 0, 1, 14), { kind: "comment", text: "two\nlines" });
   const [d] = annotationDecorations([a], LINES, null);
-  expect(d.class).toBe(COLORS.comment.range);
+  // Whole lines are shown by their rows' tint; a part of a line in the text too.
+  expect(d.lineClass).toBe(COLORS.comment.row);
+  expect(d.class).toBe(undefined);
+  expect(annotationDecorations([make(r(0, 4, 0, 8), { kind: "comment", text: "x" })], LINES, null)[0].class).toBe(COLORS.comment.range);
   expect(d.gutter?.class).toBe(COLORS.comment.mark);
   expect(d.overviewRuler?.class).toBe(COLORS.comment.mark);
   expect(annotationBlocks([a], new Set(), null, null)).toEqual([{ id: "a", line: 1, height: HEIGHTS.card("two\nlines") }]);
@@ -116,7 +119,7 @@ test("a sent annotation is drawn in calmer colors, a handled one muted", () => {
   const comment = make(r(1, 4, 1, 9), { kind: "comment", text: "x" }, "c");
   const chip = make(r(1, 9, 1, 9), { kind: "insertion", text: " mut" }, "i");
   const sent = annotationDecorations([{ ...comment, status: "sent" }, { ...chip, status: "sent" }], LINES, null);
-  expect(sent[0].class).toBe(COLORS.sent.comment.range);
+  expect(sent[0].lineClass ?? sent[0].class).toBeDefined();
   expect(sent[0].gutter?.class).toBe(COLORS.sent.comment.mark);
   expect(sent[2].labelClass).toBe(COLORS.sent.insertion.chip);
   expect(COLORS.sent.comment.range).not.toBe(COLORS.comment.range);

@@ -6,6 +6,7 @@
 
 import { signal, type Theme } from "nsh";
 import { DEFAULT_FONTS, round1 } from "./fontModel";
+import { CODE_FAMILY, UI_FAMILY } from "./uiFonts";
 import { themeForZoom } from "./zoom";
 
 export type ThemeId = "comonad" | "github" | "solarized" | "one" | "nord";
@@ -1049,7 +1050,7 @@ export function themeFor(
   }
   return {
     cssVars: {
-      theme: { radius: "0.625rem", ...text },
+      theme: { radius: "0.625rem", ...text, "font-sans": UI_FAMILY, "font-mono": CODE_FAMILY },
       light: { ...light.light },
       dark: { ...dark.dark },
     },

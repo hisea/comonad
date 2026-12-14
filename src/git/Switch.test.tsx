@@ -103,7 +103,7 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
 
   const openPicker = async () => {
     await app.press("id:location-pill");
-    await app.waitFor(`id:location-worktree:${agent(0)}`);
+    await app.waitFor(`id:location-worktree:${normal(0)}`);
   };
   const rows = await bestOf(openPicker, {
     within: PICKER_BUDGET_MS,
@@ -115,9 +115,12 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
   });
   expectWithinBudget("picker rows for six worktrees", rows.ms, PICKER_BUDGET_MS);
 
-  // The agent group starts open with three; collapsing and expanding it again
-  // is what the owner does when agents are at work.
+  // The agent group starts folded; opening and folding it again is what the
+  // owner does when agents are at work.
   const agentRow = "id:location-agent-worktrees";
+  expect(app.shows(`id:location-worktree:${agent(0)}`)).toBe(false);
+  await app.press(agentRow);
+  await app.waitFor(`id:location-worktree:${agent(0)}`);
   const expanding = await bestOf(async () => {
     await app.press(agentRow);
     await app.waitUntil(() => !app.shows(`id:location-worktree:${agent(0)}`));
@@ -133,14 +136,14 @@ test("the picker opens, expands the agent worktrees and switches in a frame", as
   expect(app.texts()).toContain("agent-0");
   // Its tree is there without waiting for a read: the first visit reads the
   // folder in the background, so the tree arrives a step later at most.
-  await app.waitFor("id:file-tree >> text:.obsidian");
+  await app.waitFor("id:file-tree >> text:docs");
   // The first visit of the folder, so there is one sample of it.
   expectWithinBudget("switch to a worktree", sinceClick(), SWITCH_BUDGET_MS);
   // The app holds the click handler to 16 ms and every main-thread task to
   // 50 ms during the switch (params' `switchBudgetMs`): it throws here when
   // one is over, which fails this step.
   await app.wait(200);
-  expect(app.shows("id:file-tree >> text:.obsidian")).toBe(true);
+  expect(app.shows("id:file-tree >> text:docs")).toBe(true);
 }, 240_000);
 
 test("switching back to a worktree shown before shows its tree at once, then refreshes it", async () => {

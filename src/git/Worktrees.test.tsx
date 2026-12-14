@@ -96,7 +96,7 @@ test("the picker lists worktrees, then local branches, with their commits", asyn
   // The dirty main worktree says how many files are uncommitted: the counts
   // are read after the rows show, so opening the picker never waits for a
   // `git status` in every worktree.
-  await app.waitFor("text:1 changed");
+  await app.waitFor(`id:location-dirty:${root}`);
   await app.keyboard.press("escape");
   await app.waitFor("id:location-picker", { state: "gone" });
   await cleanup(root, agent);
@@ -185,6 +185,57 @@ test("a branch opens read-only, from git objects, and changes nothing on disk", 
   expect(await fs.readFile(path.join(root, "src/main.txt"), "utf8")).toBe("main\n");
   await app.press("id:branch-back");
   await app.waitFor("id:branch-banner", { state: "gone" });
+  await cleanup(root, agent);
+});
+
+test("a branch that cannot be compared lists nothing, not the worktree's own changes", async () => {
+  const { root, agent } = await fixture("branch-compare-fails");
+  const status = "1 .M N... 100644 100644 100644 abc abc readme.txt\0";
+  const modules = appModules(root, fakeGit(status, []));
+  Object.assign(modules["comonad-native"], {
+    "GitRepo.compare": () => {
+      throw new Error("cannot compare");
+    },
+  });
+  const app = await open("../App.tsx", { platform: "macos", width: 1200, height: 760, modules });
+  await app.waitFor("id:file-tree");
+  await app.waitFor("id:changed:readme.txt");
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:changes-panel");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("cannot compare")));
+  await expectStays(() => !app.shows("id:branch-changes") && !app.shows("id:changed:readme.txt"), { app });
+  await cleanup(root, agent);
+});
+
+test("a new comparison lists nothing of the one before it while it reads", async () => {
+  const { root, agent } = await fixture("branch-compare-again");
+  const modules = appModules(root, fakeGit("", []));
+  let compared = 0;
+  Object.assign(modules["comonad-native"], {
+    "GitRepo.compare": () => {
+      compared++;
+      if (compared === 1) return [{ path: "old.txt", kind: "modified" }];
+      // The second comparison never answers, so it stays being read.
+      return new Promise(() => {});
+    },
+  });
+  const app = await open("../App.tsx", { platform: "macos", width: 1200, height: 760, modules });
+  await app.waitFor("id:file-tree");
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:branch-change:old.txt");
+  await app.press("id:base-toggle");
+  await app.waitFor("id:base:head");
+  await app.press("id:base:head");
+  await app.waitUntil(() => compared === 2);
+  await expectStays(() => !app.shows("id:branch-change:old.txt"), { app });
   await cleanup(root, agent);
 });
 
@@ -362,5 +413,21 @@ test("the file restored after a switch does not replace a diff chosen meanwhile"
   expect(app.shows("id:diff-view")).toBe(true);
   // The disk answers in real time; then the hold runs out, and the diff stays.
   await expectStays(() => app.shows("id:diff-view"), { app, ms: 300 + HOLD_MS + 100, what: "the diff" });
+  await cleanup(root, agent);
+});
+
+test("a branch view lists what changed against its base, above the tree", async () => {
+  const { root, agent } = await fixture("branch-changes");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:branch-change:src/main.txt");
+  expect(app.texts().join("\n")).toContain("Changed against main");
+  expect(app.shows("id:file-tree")).toBe(true);
+  await app.press("id:branch-change:src/main.txt");
+  await app.waitFor("id:diff-view");
   await cleanup(root, agent);
 });

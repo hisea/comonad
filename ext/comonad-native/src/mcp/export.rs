@@ -100,6 +100,15 @@ fn s(units: &[u16]) -> String {
     String::from_utf16_lossy(units)
 }
 
+/// What a comment is headed as: its intent's name.
+fn comment_name(a: &Annotation) -> &'static str {
+    match a.intent.as_deref() {
+        Some("question") => "Question",
+        Some("change") => "Change request",
+        _ => "Comment",
+    }
+}
+
 fn section(n: usize, a: &Annotation) -> String {
     let lines = line_span(&a.range);
     let lang = language(&a.path);
@@ -107,13 +116,13 @@ fn section(n: usize, a: &Annotation) -> String {
     let mut out: Vec<String> = Vec::new();
     match a.kind {
         Kind::Comment if a.removed => {
-            out.push(format!("### {n}. Comment on removed code, {}", removed_place(&a.range)));
+            out.push(format!("### {n}. {} on removed code, {}", comment_name(a), removed_place(&a.range)));
             out.push(format!("{}:", removed_by(a)));
             out.push(code_block(&quote, lang));
             out.push(js_trim(&s(&a.text)).to_string());
         }
         Kind::Comment => {
-            out.push(format!("### {n}. Comment on {}", lines.0));
+            out.push(format!("### {n}. {} on {}", comment_name(a), lines.0));
             out.push(code_block(&quote, lang));
             out.push(js_trim(&s(&a.text)).to_string());
         }
@@ -170,13 +179,13 @@ fn stale_section(n: usize, a: &Annotation) -> String {
     let mut out: Vec<String> = Vec::new();
     match a.kind {
         Kind::Comment if a.removed => {
-            out.push(format!("### {n}. Comment on removed code in {file}"));
+            out.push(format!("### {n}. {} on removed code in {file}", comment_name(a)));
             out.push(format!("{}:", removed_by(a)));
             out.push(code_block(&quote, lang));
             out.push(js_trim(&s(&a.text)).to_string());
         }
         Kind::Comment => {
-            out.push(format!("### {n}. Comment in {file}"));
+            out.push(format!("### {n}. {} in {file}", comment_name(a)));
             out.push(code_block(&quote, lang));
             out.push(js_trim(&s(&a.text)).to_string());
         }

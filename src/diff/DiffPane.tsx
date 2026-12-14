@@ -18,6 +18,7 @@ import { suppressCustomVerticalScrollbar, themedScrollbar } from "../app/scrollb
 import { anchor, anchorAll } from "../annotations/anchor";
 import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
+import type { Intent } from "../annotations/model";
 import {
   type Annotation,
   type Comment,
@@ -29,7 +30,6 @@ import {
   isRemoved,
   withEditedText,
 } from "../annotations/model";
-import { KIND_MARK } from "./ChangesPanel";
 import { bindCommands } from "../app/commands";
 import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
@@ -341,6 +341,7 @@ export function DiffPane(props: {
   const draft = signal<DiffDraft | null>(null);
   const editing = signal<string | null>(null);
   const body = signal("");
+  const intent = signal<Intent | null>(null);
 
   const places = computed(() => {
     const t = shown();
@@ -412,6 +413,7 @@ export function DiffPane(props: {
     const place: DiffPlace = { side: lines.side, line: Math.max(lines.start, lines.end) };
     batch(() => {
       editing.set(null);
+      intent.set(null);
       body.set("");
       draft.set({ kind, base, prefix, place });
     });
@@ -435,9 +437,9 @@ export function DiffPane(props: {
     const now = new Date().toISOString();
     let made: Annotation;
     if (isRemoved(d.base)) {
-      made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now };
+      made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now, ...(intent() ? { intent: intent()! } : {}) };
     } else {
-      const content = draftContent(d.kind, body(), d.prefix);
+      const content = draftContent(d.kind, body(), d.prefix, intent() ?? undefined);
       // Gone from the file while it was written: it is kept, and listed as stale.
       made = found.stale
         ? ({ ...d.base, ...content } as Annotation)
@@ -451,6 +453,7 @@ export function DiffPane(props: {
     batch(() => {
       draft.set(null);
       body.set(editableText(a));
+      intent.set(a.kind === "comment" ? (a.intent ?? null) : null);
       editing.set(a.id);
     });
   };
@@ -458,7 +461,11 @@ export function DiffPane(props: {
   const saveEdit = () => {
     const a = live().find((x) => x.id === editing());
     if (!a) return endForm();
-    const next = withEditedText(a, body());
+    let next = withEditedText(a, body());
+    if (next.kind === "comment") {
+      const { intent: _, ...rest } = next;
+      next = { ...rest, ...(intent() ? { intent: intent()! } : {}) };
+    }
     // Changed after it was sent: the agent has not seen it as it is now.
     if (JSON.stringify(next) !== JSON.stringify(a)) props.notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
     endForm();
@@ -505,6 +512,8 @@ export function DiffPane(props: {
       placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
       code={kind === "insertion"}
       canSave={kind === "deletion" || body().trim().length > 0}
+      intent={intent()}
+      onIntent={kind === "comment" ? (next) => intent.set(next) : undefined}
       onChange={(v) => body.set(v)}
       onSave={onSave}
       onCancel={endForm}
@@ -524,7 +533,7 @@ export function DiffPane(props: {
         {(a) => (
           <If
             when={editing() === a().id}
-            else={<AnnotationCard annotation={a()} hideRemoved={value.side === "old"} onEdit={() => startEdit(a())} onDelete={() => remove(a().id)} />}
+            else={<AnnotationCard annotation={a()} hideRemoved={value.side === "old"} lineName={value.side === "old" ? "old line" : "new line"} onEdit={() => startEdit(a())} onDelete={() => remove(a().id)} />}
           >
             {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
           </If>
@@ -681,7 +690,6 @@ export function DiffPane(props: {
     const c = current();
     return c === null ? (s.hunks === 1 ? "1 change" : `${s.hunks} changes`) : `Change ${c + 1} of ${s.hunks}`;
   };
-  const mark = () => KIND_MARK[props.change.kind];
 
   return (
     <View
@@ -693,10 +701,17 @@ export function DiffPane(props: {
     >
       <View class="h-9 flex-row items-center gap-1 border-b border-border pl-5 pr-2">
         <View class="flex-1 flex-row items-center gap-2" selectable>
+          {/* The path as breadcrumbs: quiet folders, then the file's name. One text, so it reads as the path. */}
           <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground" style={{ flexShrink: 1, textOverflow: "ellipsis-middle" }}>
-            {props.change.from !== undefined ? `${props.change.from} → ${props.change.path}` : props.change.path}
+            <Text class="text-(length:--text-xs) leading-[1.4286] text-muted-foreground">
+              {props.change.from !== undefined ? `${props.change.from} → ` : ""}
+              {/* "src / search / ": the folders spaced apart. */}
+              {props.change.path.split("/").slice(0, -1).map((folder) => `${folder} / `).join("")}
+            </Text>
+            <Text class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+              {props.change.path.slice(props.change.path.lastIndexOf("/") + 1)}
+            </Text>
           </Text>
-          <Text class={`flex-none text-(length:--text-xs) leading-[1.3333] font-semibold ${mark().class}`}>{mark().letter}</Text>
           <If when={stats()}>
             {(s) => (
               <Text testID="diff-stats" class="flex-none font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">

@@ -247,6 +247,8 @@ export function FontField(props: {
   monoFirst: boolean;
   /** What the row falls back to when no family is installed. */
   fallbackText: string;
+  /** What an empty setting stands for. */
+  defaultName?: string;
   onChange: (value: string) => void;
 }) {
   const picker = signal<null | "primary" | "add">(null);
@@ -278,7 +280,7 @@ export function FontField(props: {
   return (
     <View class="gap-1.5">
       <View testID={`${props.testID}:primary`} class="h-7 flex-row items-center gap-2">
-        <If when={primary()} else={<Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">Platform default</Text>}>
+        <If when={primary()} else={<Text class="flex-1 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">{props.defaultName ?? "Platform default"}</Text>}>
           {(family) => <FamilyName family={family()} />}
         </If>
         <If when={!familyExists(primary()) && primary().length > 0}>

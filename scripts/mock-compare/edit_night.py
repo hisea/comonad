@@ -29,7 +29,7 @@ def drop(path, count):
 
 
 rs = "ext/comonad-native/src/git.rs"
-edit(rs, "    let mut cache", "    let key = normalize(path);\n    let mut cache")
+edit(rs, "    cache.retain", "    let key = normalize(path);\n    let mut cache = self.cache.lock();\n    cache.retain")
 edit(rs, "self.branches(dir)?; // ran twice on an unborn repo", "self.refs_once(dir)?;")
 drop("ext/comonad-native/src/picker.rs", 40)
 append("ext/comonad-native/src/picker.rs", 91, "picked")

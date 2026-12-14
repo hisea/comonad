@@ -21,6 +21,7 @@ import {
 import { fontSettings, activeThemeId } from "./settings";
 import { themeById } from "./theme";
 import { NEWSREADER_FAMILY } from "./readingFonts";
+import { CODE_FAMILY, UI_FAMILY } from "./uiFonts";
 import { zoomLevel } from "./zoom";
 
 /** What the system says it has; `null` until the scan is done. */
@@ -56,7 +57,7 @@ export function familyExists(family: string): boolean {
   if (!list) return true;
   return (
     GENERIC.test(name) ||
-    name.toLowerCase() === NEWSREADER_FAMILY.toLowerCase() ||
+    [NEWSREADER_FAMILY, CODE_FAMILY, UI_FAMILY].some((bundled) => bundled.toLowerCase() === name.toLowerCase()) ||
     list.families.some((known) => known.toLowerCase() === name.toLowerCase())
   );
 }
@@ -72,10 +73,14 @@ export function missingFamilies(family: string): readonly string[] {
   return fontFamilies(family).filter((part) => !familyExists(part));
 }
 
-/** The code font family to use: `null` is the platform's monospaced font. */
+/**
+ * The code font family to use: the bundled face while the setting is the
+ * default, `null` (the platform's monospaced font) for a family not there.
+ */
 export function codeFontFamily(): string | null {
   const family = fontSettings().code.family.trim();
-  return family.length > 0 && fontExists(family) ? family : null;
+  if (family.length === 0) return CODE_FAMILY;
+  return fontExists(family) ? family : null;
 }
 
 /** The reading font family to use: `null` is the system font. */
@@ -133,7 +138,7 @@ export function codeEditorStyles(): { content: { fontFeatureSettings: string }; 
 }
 
 /** The editor's selection, caret and line-number colors, from the theme tokens. */
-export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber" | "currentSearchMatch"> {
+export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber" | "foldMarker" | "currentSearchMatch"> {
   const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
   return {
     // The current find match is outlined as well as filled, as the mocks draw it.
@@ -141,6 +146,8 @@ export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" 
     selection: { backgroundColor: colors.selection },
     caret: { backgroundColor: colors.caret },
     lineNumber: { color: colors["muted-foreground"] },
+    // nsh's gutter has no hover, so the chevrons stay: small and quiet.
+    foldMarker: { color: `${colors["muted-foreground"].slice(0, 7)}99`, fontSize: 10 },
   };
 }
 

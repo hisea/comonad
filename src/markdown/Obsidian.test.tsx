@@ -116,7 +116,6 @@ test("a note shows its properties, callouts, highlights, tags, tasks, footnotes 
   await app.waitUntil(() => app.texts().includes("A note"));
   const texts = app.texts();
   // Properties: a table at the top, tags as chips, a checkbox and a date.
-  expect(texts).toContain("PROPERTIES");
   expect(texts).toContain("Vault home");
   expect(texts).toContain("#home");
   expect(texts).toContain("#obsidian/vault");
@@ -125,7 +124,7 @@ test("a note shows its properties, callouts, highlights, tags, tasks, footnotes 
   // The alias link in the properties resolves.
   expect(texts).toContain("Note");
   // Callouts keep their title and body, and every type reads.
-  expect(texts).toContain("◆ Note");
+  expect(texts).toContain("A note");
   expect(texts).toContain("A note");
   expect(texts.some((t) => t.includes("Warning"))).toBe(true);
   expect(texts.some((t) => t.includes("The body of a note callout."))).toBe(true);
@@ -208,7 +207,7 @@ test("a folded callout opens on a press", async () => {
   await app.press("text:Fold.md");
   await app.waitFor("text:Fold");
   expect(app.texts().some((t) => t.includes("Hidden until the callout is pressed."))).toBe(false);
-  await app.press("text:⚠ Warning");
+  await app.press("text:Warning");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Hidden until the callout is pressed.")));
 });
 

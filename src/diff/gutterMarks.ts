@@ -21,6 +21,8 @@ export interface MarkHunk {
   to: number;
   /** How many lines were added, modified or deleted. */
   count: number;
+  /** How many lines of the base's version it replaces. */
+  oldLines: number;
   /** Where it starts in the base's version, which no edit moves: how the diff view finds it. */
   oldStart: number;
 }
@@ -48,6 +50,7 @@ export function markHunks(
     from: h.newStart,
     to: h.newStart + h.newLines,
     count: h.newLines === 0 ? h.oldLines : h.newLines,
+    oldLines: h.oldLines,
     oldStart: h.oldStart,
   }));
 }
@@ -57,7 +60,7 @@ function sameMarks(a: readonly MarkHunk[], b: readonly MarkHunk[]): boolean {
     a.length === b.length &&
     a.every((m, i) => {
       const n = b[i];
-      return m.kind === n.kind && m.from === n.from && m.to === n.to && m.count === n.count && m.oldStart === n.oldStart;
+      return m.kind === n.kind && m.from === n.from && m.to === n.to && m.count === n.count && m.oldLines === n.oldLines && m.oldStart === n.oldStart;
     })
   );
 }
@@ -106,9 +109,14 @@ export function followGutterMarks(
   relative: string,
   text: () => string,
   extraBytes: () => number,
-): { marks(): MarkHunk[] } {
+): { marks(): MarkHunk[]; removed(mark: MarkHunk): string[] } {
   const baseText = signal<string | null>(null);
-  const marks = signal<MarkHunk[]>([]);
+  // The marks, and the base's text they were diffed against.
+  const none = { list: [] as MarkHunk[], base: "" };
+  const marks = signal(none);
+  // Its lines, split once: only the removed ones shown in the code view ask.
+  let split: { base: string; lines: string[] } | null = null;
+  const baseLines = (base: string) => (split?.base === base ? split : (split = { base, lines: base.split("\n") })).lines;
   let stopped = false;
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -166,7 +174,7 @@ export function followGutterMarks(
       const now = untracked(text);
       // A text has at least as many bytes as UTF-16 units: the longest are not handed over at all.
       if (before === null || now.length > MAX_DIFF_BYTES) {
-        marks.set([]);
+        if (untracked(marks).list.length > 0) marks.set(none);
         continue;
       }
       try {
@@ -177,7 +185,9 @@ export function followGutterMarks(
         if (!stopped && untracked(baseText) === before) {
           const next = result ? markHunks(result.hunks) : [];
           // Most keystrokes change no mark: its drawing is left alone.
-          if (!sameMarks(untracked(marks), next)) marks.set(next);
+          const shown = untracked(marks);
+          const stale = shown.base !== before && next.some((m) => m.oldLines > 0);
+          if (stale || !sameMarks(shown.list, next)) marks.set({ list: next, base: before });
         }
       } catch (e) {
         console.warn("change marks", e);
@@ -192,5 +202,8 @@ export function followGutterMarks(
     void diff();
   });
 
-  return { marks: () => marks() };
+  return {
+    marks: () => marks().list,
+    removed: (mark) => (mark.oldLines > 0 ? baseLines(marks().base).slice(mark.oldStart, mark.oldStart + mark.oldLines) : []),
+  };
 }

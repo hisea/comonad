@@ -231,3 +231,20 @@ test("the + beside a hovered line starts a comment on it", async () => {
   await app.press("id:toggle-annotations");
   await removeCopy(dir);
 });
+
+test("a comment on removed code keeps the kind chosen for it", async () => {
+  const { app, dir } = await openRepo("diff-removed-intent", modified("src/main.rs"), blob("src/main.rs", "aaa1", MAIN_BASE));
+  await app.press("id:toggle-changes");
+  await app.press("id:change:src/main.rs");
+  await app.waitUntil(() => app.texts().includes("+2 −2"));
+  await app.press('text:    let name = "world";');
+  await app.press("id:annotate-comment");
+  await app.waitFor("id:annotation-form");
+  await app.press("id:annotation-intent:question");
+  await write(app, "Why not world?");
+  await app.waitFor("text:Question on removed code");
+  await app.keyboard.press("mod+shift+c");
+  await app.waitFor("text:Copied 1 annotation for the agent");
+  expect(app.clipboard() ?? "").toContain("### 1. Question on removed code, after line 7");
+  await removeCopy(dir);
+});

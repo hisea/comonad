@@ -174,7 +174,7 @@ test("a file pressed in the Changes panel shows its diff, unified by default and
   await app.press("id:change:src/main.rs");
   await app.waitFor("id:diff-view");
   expect(app.shows("id:code-editor")).toBe(false);
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.texts()).toContain("src / main.rs");
   expect(app.texts()).toContain('    let name = "world";');
   expect(app.texts()).toContain('    let name = "reader";');
   await app.waitUntil(() => app.texts().includes("+2 −2"));
@@ -203,7 +203,7 @@ test("the keyboard goes through the changes and the files", async () => {
 
   // The previous file is a deleted one: all of it deleted, and nothing to open.
   await app.keyboard.press("alt+shift+up");
-  await app.waitUntil(() => app.texts().includes("src/gone.rs"));
+  await app.waitUntil(() => app.texts().includes("src / gone.rs"));
   await app.waitUntil(() => app.texts().includes("fn gone() {}"));
   expect(app.texts()).toContain("2 / 3");
   expect(app.shows("id:diff-open")).toBe(false);
@@ -602,21 +602,21 @@ test("a collapsed region is a separator row with its count and range, expanded u
   await fs.writeFile(path.join(dir, "long.txt"), next.join("\n") + "\n");
   await app.press("id:change:long.txt");
   await app.waitUntil(() => app.texts().includes("+2 −2"));
-  await app.waitFor("text:78 unchanged lines");
+  await app.waitFor("text:80 unchanged lines");
 
   // Side by side draws the same full-width separator.
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show unified");
-  await app.waitFor("text:78 unchanged lines");
+  await app.waitFor("text:80 unchanged lines");
   await app.press("id:diff-layout");
   await app.waitUntil(() => app.accessibility("id:diff-layout")?.label === "Show side by side");
 
   // Expanding down shows the lines just above the next change.
   await app.press("id:diff-expand-down:1");
-  await app.waitFor("text:58 unchanged lines");
+  await app.waitFor("text:60 unchanged lines");
   // Expanding up moves the separator down; the lines above it keep their numbers.
   await app.press("id:diff-expand-up:1");
-  await app.waitFor("text:38 unchanged lines");
+  await app.waitFor("text:40 unchanged lines");
   await app.waitUntil(() => app.shows("id:diff-number:new:9"));
   expect(app.accessibility("id:diff-number:old:9")?.label).toBe("Old line 10");
   // Expand all shows the whole gap.

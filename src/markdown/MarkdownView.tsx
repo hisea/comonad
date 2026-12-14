@@ -176,6 +176,8 @@ export function MarkdownView(props: {
   vault?: VaultState | null;
   /** A scroll asked for by the source beside it (`n` tells asks apart). */
   sync?: { line: number; n: number } | null;
+  /** The source line being edited beside it: its block is tinted. */
+  caretLine?: number | null;
   /** A task's box was pressed: the source line to change, and whether it is now done. */
   onTaskToggle?: (line: number, checked: boolean) => void;
   /** The find bar's keys reach the source beside it: this view only marks the matches. */
@@ -192,6 +194,11 @@ export function MarkdownView(props: {
     const next = props.splitter ? props.splitter.blocks(props.text) : splitMarkdown(stripObsidian(props.text));
     docs.update(next);
     return next;
+  });
+
+  const caretBlock = computed(() => {
+    const line = props.caretLine ?? null;
+    return line === null ? null : (blocks()[blockAtLine(blocks(), line)]?.key ?? null);
   });
 
   // Annotations, found in the source as it is now.
@@ -789,6 +796,9 @@ export function MarkdownView(props: {
                 class={`w-full ${rowClass(b(), i() === 0)}`}
                 style={{ maxWidth: readingColumnWidth() }}
               >
+                <If when={caretBlock() === b().key}>
+                  <View testID={`md-caret:${b().startLine}`} class="absolute -left-2 -right-2 top-0 bottom-3 rounded-md bg-accent" />
+                </If>
                 <If
                   when={b().kind === "frontMatter"}
                   else={
