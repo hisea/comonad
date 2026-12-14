@@ -2,6 +2,8 @@ import { Anchors } from "comonad-native";
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
+import { anchor } from "../annotations/anchor";
+import { createRemovedComment } from "../annotations/model";
 import { copyFixture, removeCopy, open, test, expectStays, expectWithinBudget, median, stopwatch, waitFor } from "../testing/testing";
 import { ZOOM_LEVELS } from "../app/zoom";
 
@@ -66,11 +68,46 @@ function answers(where: "commit" | "worktree", text: string): Record<string, Ans
 
 type App = Awaited<ReturnType<typeof open>>;
 
+/** How many searches of a text one anchoring may make here: its context is 64 characters at most. */
+const SEARCHES_BOUND = 1000;
+
+/**
+ * The hang was a loop in `anchor`, which Save calls on the UI thread: a test
+ * that only presses Save would hang with it and grow until the machine ran out
+ * of memory, its time budget never reached. So the same anchoring runs here
+ * first, with `indexOf` throwing past `SEARCHES_BOUND`, which ends such a loop
+ * and what it collects, and the app is not opened.
+ */
+function expectAnchoringEnds(): void {
+  const made = createRemovedComment({
+    path: FILE,
+    text: "",
+    at: { line: 0, column: 0 },
+    removed: "| M0 |\n",
+    comment: "why?",
+    id: "bound",
+    now: new Date(0),
+  });
+  for (const text of ["", table(1)]) anchor(made, counted(text));
+}
+
+/** `text`, its `indexOf` throwing once called more than `SEARCHES_BOUND` times. */
+function counted(text: string): string {
+  let searches = 0;
+  const indexOf = (needle: string, from?: number) => {
+    if (++searches > SEARCHES_BOUND) throw new Error(`anchoring searched more than ${SEARCHES_BOUND} times: it loops`);
+    return text.indexOf(needle, from);
+  };
+  // A String object: the built-in prototype's own `indexOf` is read-only here.
+  return Object.defineProperty(new String(text), "indexOf", { value: indexOf }) as unknown as string;
+}
+
 /** How often the app anchored annotations: what an effect that fed itself would keep doing. */
 let anchorings = 0;
 
 /** The fixture without the table, opened on the table's diff. */
 async function openDeleted(name: string, where: "commit" | "worktree", zoom: number, rows = 40): Promise<{ app: App; dir: string }> {
+  expectAnchoringEnds();
   const dir = await copyFixture(name);
   const all = answers(where, table(rows));
   const run = (command: string, args: string[]) => {
