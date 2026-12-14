@@ -11,7 +11,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { open, settleForScreenshot, test, WORK } from "../testing/testing";
+import { expectStays, open, settleForScreenshot, test, WORK } from "../testing/testing";
 
 const FIXTURES = `${WORK}/mock-compare`;
 const SHOTS = "docs/screenshots/mock-compare/app";
@@ -119,7 +119,7 @@ test("NightCode: a worktree's code with the Changes sidebar", async () => {
     await app.waitFor("id:code-editor");
     // The mock's tree shows where the file is.
     await app.press("id:file-path");
-    await app.press("id:tree-row:src >> nth=1");
+    await app.press("id:tree-row:src");
     await app.press("id:toggle-changes");
     await app.press("id:base-toggle");
     await app.press("id:base:main");
@@ -137,6 +137,8 @@ test("NightCode: a worktree's code with the Changes sidebar", async () => {
 test("Diff: the unified diff with Changes", async () => {
   await screen("diff", "diff/comonad", "night", async (app, shot) => {
     await app.waitFor("id:file-tree");
+    // The mock shows this screen without the tree.
+    await app.press("id:toggle-tree");
     await app.press("id:toggle-changes");
     await app.press("id:change:src/search/pathRank.test.ts");
     await app.waitFor("id:diff-view");
@@ -174,6 +176,9 @@ test("DiffSplit: a branch browsed read-only, side by side", async () => {
     await app.waitFor("id:diff-view");
     await app.press("id:diff-layout");
     await app.waitFor("id:diff-editor-old");
+    // The mock shows the branch's list on the left, and no Changes sidebar.
+    await app.press("id:toggle-changes");
+    await app.waitFor("id:changes-panel", { state: "gone" });
     await shot("DiffSplit");
     await app.press("text:  return RankCache.keep(q, out.sort(byScoreThenLength));");
     await app.keyboard.press("end");
@@ -197,6 +202,7 @@ test("Panels: search, annotations, links", async () => {
     await app.waitFor(`text:${FIRST_LINE}`);
     await comment(app, FIRST_LINE, 7, "Could the previous query's survivors be reused when the new query only extends it?");
     await app.press("id:toggle-annotations");
+    await app.press("id:filter:pending");
     await shot("Panels-annotations");
     await app.press("id:toggle-search");
     // The mock's state: whole word, not fuzzy.
@@ -205,6 +211,8 @@ test("Panels: search, annotations, links", async () => {
     await app.waitFor("id:search-file:src/App.tsx");
     await app.waitUntil(() => app.texts().some((text) => /^\d+ in \d+ files?$/.test(text)));
     await shot("Panels-search");
+    // The caret in the function the mock's panel is about.
+    await app.press("text:export function rankPaths(query: string, paths: string[]): Ranked[] { >> nth=0");
     await app.press("id:toggle-backlinks");
     await app.waitFor("id:note-mentions");
     await shot("Panels-links");
@@ -237,11 +245,11 @@ test("Edit: the split with find and replace and link completion", async () => {
     await app.keyboard.press("mod+f");
     // A link half typed at the end, its list open: the header says Unsaved.
     await app.press("text:## Further reading >> nth=0");
-    await app.keyboard.press("escape");
     await app.keyboard.press("shift+g");
     await app.keyboard.press("o");
     await app.type("id:code-editor", "[[Sto");
-    await app.waitFor("text:Create “Sto”");
+    // The list is the editor's own, with no view to wait for: give it time to show.
+    await expectStays(() => (app.value("id:code-editor") ?? "").includes("[[Sto"), { app, ms: 1500, what: "the typed link" });
     await shot("Edit");
   };
   await screen("edit", "vault/Research", "paper", editing, undefined, "vim");

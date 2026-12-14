@@ -14,6 +14,7 @@ import { anchor, anchorAll } from "./anchor";
 import type { FolderAnnotations } from "./folder";
 import { agentReply, annotationLine, firstLine, insertedLines, insertionAsChip, kindName } from "./draw";
 import { scopeKey, scopeLabel } from "./scope";
+import { lineSpan } from "./export";
 import { themedScrollbar } from "../app/scrollbars";
 import { reserveKeys } from "../keybindings/reserved";
 import {
@@ -521,9 +522,15 @@ export function StaleBar(props: { stale: readonly Annotation[]; onDelete: (id: s
 
 /** What an annotation says, on one line. */
 function summary(a: Annotation): string {
-  if (a.kind === "comment") return firstLine(a.text);
-  if (a.kind === "deletion") return firstLine(a.note ?? "");
-  return firstLine(insertedLines(a));
+  // The row clamps it to its lines: enough characters to fill them.
+  if (a.kind === "comment") return firstLine(a.text, 200);
+  if (a.kind === "deletion") return firstLine(a.note ?? "", 200);
+  return firstLine(insertedLines(a), 200);
+}
+
+/** "line 7", or "lines 10–14" for more; a comment on removed code names where it was. */
+function rowLines(a: Annotation): string {
+  return isRemoved(a) ? `line ${a.range.start.line + 1}` : lineSpan(a.range).label;
 }
 
 /** `annotations` by file, files in path order, annotations in line order. */
@@ -653,8 +660,9 @@ export function AnnotationsPanel(props: {
                         >
                           <View class="min-w-0 flex-row items-center gap-1.5 overflow-hidden">
                             <Text class={`min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold ${isHandled(a()) ? "text-muted-foreground" : "text-foreground"}`}>{kindName(a())}</Text>
-                            <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 100 }}>{a().status === "sent" ? `· ${a().path.slice(a().path.lastIndexOf("/") + 1)} line ${a().range.start.line + 1}` : `· line ${a().range.start.line + 1}`}</Text>
+                            <Text class="min-w-0 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground" style={{ flexShrink: 100 }}>{a().status === "sent" ? `· ${a().path.slice(a().path.lastIndexOf("/") + 1)} ${rowLines(a())}` : `· ${rowLines(a())}`}</Text>
                             <If when={a().status === "sent"}>
+                              <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">·</Text>
                               <Text testID={`sent:${rowId(a())}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{sentLabel(a().sentAt)}</Text>
                             </If>
                             <If when={isHandled(a())}>
@@ -752,6 +760,11 @@ export function AnnotationsPanel(props: {
           >
             {scopeName()}
           </Text>
+          <If when={shownScope()?.branch ? shownScope()!.short : null}>
+            {(short) => (
+              <Text testID="scope-short" class="flex-none font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{short()}</Text>
+            )}
+          </If>
           <If when={!props.notes.viewingCurrent()}>
             <Text testID="scope-older" class="flex-none text-(length:--text-xs) leading-[1.3333] text-muted-foreground">older</Text>
           </If>

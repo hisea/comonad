@@ -82,6 +82,12 @@ function closes(text: string, offset: number, closer: string): boolean {
   return text.slice(offset, offset + closer.length) === closer;
 }
 
+/** `detail` when it is not a note's path; a path's folder. */
+function folderDetail(detail: string | undefined): string | undefined {
+  if (detail === undefined || !/\.(md|markdown)$/i.test(detail)) return detail;
+  return detail.slice(0, Math.max(0, detail.lastIndexOf("/"))) || undefined;
+}
+
 /**
  * The completions for `request`, or an empty list when the caret is not in a
  * place completion knows. Accepting an item inserts the name, tag, heading or
@@ -122,16 +128,11 @@ export async function completionItems(
     const close = closes(text, at, "]]") ? "" : "]]";
     const items: EditorCompletionItem[] = found.map((s) => ({
       label: s.label,
-      kind: "file" as const,
-      detail: s.detail ?? undefined,
+      // A note's folder, not its whole path: the name is the label.
+      detail: folderDetail(s.detail ?? undefined),
       insertText: `${s.insertText}${close}`,
       filterText: s.filterText,
     }));
-    // A name no note has yet, linked as typed: following the link offers the note.
-    const typed = query.trim();
-    if (context.kind === "note" && typed !== "" && !found.some((s) => s.label.toLowerCase() === typed.toLowerCase())) {
-      items.push({ label: `Create “${typed}”`, kind: "text", insertText: `${typed}${close}`, filterText: query });
-    }
     return items;
   }
   // A heading or a block of a note: the current one, or the note the link names.

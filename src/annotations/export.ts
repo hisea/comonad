@@ -184,7 +184,7 @@ function removedBy(a: Annotation): string {
 }
 
 /** The lines a range covers, 1-based; a range ending at the start of a line does not cover that line. */
-function lineSpan(range: Range): { label: string; count: number } {
+export function lineSpan(range: Range): { label: string; count: number } {
   const first = range.start.line + 1;
   const endsAtLineStart = range.end.column === 0 && range.end.line > range.start.line;
   const last = range.end.line + (endsAtLineStart ? 0 : 1);
