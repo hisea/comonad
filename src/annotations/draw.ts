@@ -1,11 +1,15 @@
 // How annotations are drawn in the code view: the editor's decorations (a
 // highlight, a gutter mark, a label) and its blocks (room under a line for a
-// comment, an insertion of several lines or a form). Pure functions of the
-// annotations and the text, so they can be tested without the editor.
+// comment, an insertion of several lines or a form). Functions of the
+// annotations, the text and the interface's text size, so they can be tested
+// without the editor.
 
 import type { EditorBlock, EditorDecoration } from "nsh/base";
 import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions, isHandled, isRemoved } from "./model";
 import { NUL } from "../app/nulChar";
+import { DEFAULT_FONTS, round1 } from "../app/fontModel";
+import { fontSettings } from "../app/settings";
+import { themeForZoom, zoomLevel } from "../app/zoom";
 
 // Colors that read on a light background and on a dark one: a tint behind the
 // text and a text color for each scheme.
@@ -80,8 +84,25 @@ export const HEIGHTS = {
   lines: (text: string) => 50 + BODY_ROW * text.split("\n").length,
   /** The agent's reply under a handled annotation. */
   reply: (reply: string) => 8 + ROW * textRows(reply),
-  form: 152,
+  /**
+   * The form of an annotation of `kind`, from what `AnnotationForm` draws with
+   * text of `size` points (`text-xs`): margin, border, padding, then the title,
+   * a comment's row of intents, the 64 pt input and the Save row, 6 apart.
+   * Each of its texts stays on one line.
+   */
+  form: (kind: Kind, size = formTextSize()) => {
+    const line = Math.ceil(size * 1.3333);
+    const around = 2 * (4 + 1 + 8);
+    const intents = kind === "comment" ? line + 4 + 6 : 0;
+    return around + line + 6 + intents + 64 + 6 + (line + 8);
+  },
 } as const;
+
+/** The size of the form's text: the theme's `text-xs`, as the zoom and the interface size make it (reactive). */
+function formTextSize(): number {
+  const points = parseFloat(String(themeForZoom(zoomLevel()).cssVars.theme?.["text-xs"]));
+  return round1(points * (fontSettings().uiSize / DEFAULT_FONTS.uiSize));
+}
 
 /** Where a selection goes: from `start` to `end`, in order. */
 export function ordered(range: Range): Range {
@@ -218,7 +239,7 @@ export function hasOwnBlock(a: Annotation): boolean {
 
 /** The height of the block `a` takes, or the form while it is edited. */
 export function blockHeight(a: Annotation, editing: boolean): number {
-  if (editing) return HEIGHTS.form;
+  if (editing) return HEIGHTS.form(a.kind);
   const height =
     a.kind === "insertion" && !insertionAsChip(a)
       ? HEIGHTS.lines(insertedLines(a))
@@ -245,7 +266,7 @@ export function annotationBlocks(
   }
   if (draft) {
     const line = draft.kind === "insertion" ? draft.range.start.line : blockLine(draft.range);
-    out.push({ id: DRAFT, line, height: HEIGHTS.form });
+    out.push({ id: DRAFT, line, height: HEIGHTS.form(draft.kind) });
   }
   return out;
 }

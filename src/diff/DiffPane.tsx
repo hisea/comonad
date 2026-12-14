@@ -355,7 +355,10 @@ export function DiffPane(props: {
   });
   /** The room an annotation's block takes in the diff: the same card the code view draws. */
   const annotationHeight = (value: DiffAnnotation): number => {
-    if (value.id === DRAFT) return HEIGHTS.form;
+    if (value.id === DRAFT) {
+      const d = draft();
+      return d ? HEIGHTS.form(d.kind) : 0;
+    }
     const a = live().find((x) => x.id === value.id);
     return a ? blockHeight(a, editing() === a.id) : 0;
   };

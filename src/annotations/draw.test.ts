@@ -101,8 +101,8 @@ test("the draft is a highlighted range with a form under it; an edited annotatio
     { range: r(1, 4, 1, 9), class: COLORS.draft.range, gutter: { class: COLORS.draft.mark }, overviewRuler: { class: COLORS.draft.mark } },
   ]);
   expect(annotationBlocks([a], new Set(), "a", { kind: "comment", range: r(3, 0, 3, 3) })).toEqual([
-    { id: "a", line: 0, height: HEIGHTS.form },
-    { id: DRAFT, line: 3, height: HEIGHTS.form },
+    { id: "a", line: 0, height: HEIGHTS.form("comment") },
+    { id: DRAFT, line: 3, height: HEIGHTS.form("comment") },
   ]);
 });
 

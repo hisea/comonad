@@ -121,7 +121,8 @@ export function AnnotationForm(props: {
   keymap.bind("mod+enter", () => props.canSave && props.onSave(), { when: "always", overFocused: true });
   return (
     <View testID="annotation-form" class="m-1 flex-1 gap-1.5 rounded-md border border-sky-500 bg-background p-2">
-      <Text class="text-(length:--text-xs) leading-[1.3333] font-medium text-sky-700 dark:text-sky-300">{props.title}</Text>
+      {/* Each text of the form keeps to one line: its block's height counts on it (`HEIGHTS.form`). */}
+      <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-medium text-sky-700 dark:text-sky-300">{props.title}</Text>
       <If when={props.onIntent}>
         {(choose) => (
           <View class="flex-row gap-1">
@@ -133,7 +134,7 @@ export function AnnotationForm(props: {
                   onPress={() => choose()(choice().intent)}
                   class={`rounded-sm px-2 py-0.5 ${(props.intent ?? null) === choice().intent ? "bg-accent" : "hover:bg-accent"}`}
                 >
-                  <Text class="text-(length:--text-xs) leading-[1.3333] text-foreground">{choice().label}</Text>
+                  <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{choice().label}</Text>
                 </Button>
               )}
             </Each>
@@ -163,7 +164,7 @@ export function AnnotationForm(props: {
           <Text class="text-(length:--text-xs) leading-[1.3333] text-primary-fill-foreground">Save</Text>
         </Button>
         <SmallButton testID="annotation-cancel" label="Cancel" onPress={props.onCancel} />
-        <Text class="text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌘↩ to save, Esc to cancel</Text>
+        <Text class="line-clamp-1 min-w-0 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">⌘↩ to save, Esc to cancel</Text>
       </View>
     </View>
   );

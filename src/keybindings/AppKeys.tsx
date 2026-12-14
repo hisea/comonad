@@ -18,6 +18,20 @@ export function AppKeys(props: { scope: string }) {
   let signature: string | null = null;
   // Counts the app's binding passes: vim's keys are bound again after each.
   const bound = signal(0);
+  // Bound in a microtask, never inside the effect: what the bindings depend on
+  // can change while a component renders (an annotation's form reserves its
+  // keys), the effect then runs inside that render, and a key bound there is
+  // removed with that component. The editor renders the form's block again, and
+  // every shortcut of the app went with the first one.
+  let pending = false;
+  let gone = false;
+  const rebind = () => {
+    pending = false;
+    if (gone) return;
+    unbind?.();
+    unbind = bindAppKeys(props.scope);
+    bound.set(untracked(bound) + 1);
+  };
   effect(() => {
     // A window's bindings are live in that window; binding again when it
     // takes the keyboard focus keeps them so after another window had it.
@@ -25,11 +39,11 @@ export function AppKeys(props: { scope: string }) {
     const next = bindingsSignature(props.scope, focused);
     // Nothing the bindings depend on changed: leave the bindings (and any
     // newer ones a focused bar made) as they are.
-    if (unbind !== null && next === signature) return;
+    if (next === signature) return;
     signature = next;
-    unbind?.();
-    unbind = bindAppKeys(props.scope);
-    bound.set(untracked(bound) + 1);
+    if (pending) return;
+    pending = true;
+    queueMicrotask(rebind);
   });
   effect(() => {
     bound();
@@ -41,6 +55,7 @@ export function AppKeys(props: { scope: string }) {
     return untracked(() => bindVimKeys(target, insert));
   });
   cleanup(() => {
+    gone = true;
     unbind?.();
     unbind = null;
   });
