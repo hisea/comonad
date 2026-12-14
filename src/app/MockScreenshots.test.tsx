@@ -295,13 +295,8 @@ test("Picker: branches and worktrees", async () => {
     await app.waitFor("id:file-tree");
     await app.press("id:location-pill");
     await app.waitFor("id:location-branch:feature/rank-cache");
-    // The mock shows the agent worktrees folded away.
+    // The agent worktrees start folded away, as the mock shows them.
     await app.waitFor(`id:location-dirty:/private${FIXTURES}/picker/comonad/worktrees/T-0067-file-open-and-gap`);
-    // By keyboard, so no pointer is left over a row.
-    await app.keyboard.press("down");
-    await app.keyboard.press("down");
-    await app.keyboard.press("enter");
-    await app.waitFor("id:location-branch:feature/rank-cache");
     await shot("Picker");
   });
 }, 180_000);

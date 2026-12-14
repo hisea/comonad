@@ -80,8 +80,7 @@ pub struct PickerListing {
     pub fetched: f64,
     /// The rows the empty search field shows.
     pub rows: Vec<PickerRow>,
-    /// The agent worktrees start folded; a group of more than [`AGENT_SHOWN`]
-    /// starts collapsed.
+    /// Whether the agent worktrees start expanded: they start folded.
     pub agent_open: bool,
     /// Every worktree's dirty state is already in `rows`, so the first query
     /// need not reload them. Only a repository without worktrees is ready at
