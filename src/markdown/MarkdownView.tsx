@@ -497,11 +497,15 @@ export function MarkdownView(props: {
   // (a long code block lands far off): once it is shown, it is placed again.
   let settling: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(settling));
+  // How many times the reader has scrolled: a settling started before one ends.
+  let readerScrolls = 0;
   const settle = (tries: number) => {
     clearTimeout(settling);
     const at = revealed;
+    const since = readerScrolls;
     settling = setTimeout(async () => {
       const shown = at ? await matchTop(at) : null;
+      if (since !== readerScrolls) return;
       if (at && revealed === at && !(shown && Math.abs(shown.y - margin()) <= lineHeightOf(at.block))) {
         placeMatch(at.block, at.line);
         if (tries > 1) return settle(tries - 1);
@@ -520,6 +524,12 @@ export function MarkdownView(props: {
     const shown = await matchTop(at);
     if (revealed !== at || relaying || settling !== undefined) return;
     away = !shown || shown.y < -lineHeightOf(at.block) || shown.y > shown.height;
+  };
+  /** The reader scrolls (the wheel, or a drag): the view is theirs, and the match is not placed again. */
+  const readerScrolled = () => {
+    readerScrolls++;
+    clearTimeout(settling);
+    settling = undefined;
   };
   /** Goes to the current match again if the card is over it, or a relayout took it out of view. */
   const keepClear = async () => {
@@ -766,6 +776,9 @@ export function MarkdownView(props: {
         selectable
         class="flex-1"
         ref={(r) => (selectable = r)}
+        // Around the list, so it only observes the wheel.
+        // Sideways is a code block's own scroll, which moves no match.
+        onWheel={(e) => e.delta.y !== 0 && readerScrolled()}
         onSelectionChange={(e) => select(e.text ? { text: e.text, anchor: e.anchor, focus: e.focus } : null, e.dragging)}
       >
         <List
@@ -783,6 +796,7 @@ export function MarkdownView(props: {
           footer={<View class="h-16" />}
           scrollEventThrottle={100}
           onScroll={measure}
+          onScrollDragStart={readerScrolled}
         >
           {(b, i) => (
             <View class="w-full items-center px-10">
