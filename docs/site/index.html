@@ -750,7 +750,7 @@
   <div class="container">
     <div class="eyebrow">
       <span class="eyebrow-dot"></span>
-      <span data-i18n="hero.eyebrow">Native · Tested at 120 Hz · macOS, Linux &amp; Windows</span>
+      <span data-i18n="hero.eyebrow">Native · Tested at 120 Hz · macOS · Linux &amp; Windows coming soon</span>
     </div>
 
     <h1 class="serif" id="hero-title">Agents write.<br><em>Comonad reads.</em></h1>
@@ -761,11 +761,11 @@
     </p>
 
     <div class="hero-cta">
-      <button class="btn-primary lg" id="btn-dl" onclick="fakeDownload()">
+      <a class="btn-primary lg" id="btn-dl" href="https://github.com/hisea/comonad/releases/latest/download/Comonad.dmg">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span data-i18n="hero.dl">Download for macOS</span>
-      </button>
-      <button class="btn-ghost lg mono" id="btn-copy-cli" onclick="copyCli()">brew install --cask comonad</button>
+      </a>
+      <button class="btn-ghost lg mono" id="btn-copy-cli" onclick="copyCli()">brew install --cask hisea/tap/comonad</button>
     </div>
 
     <div class="hero-meta" data-i18n="hero.meta">Apple Silicon &amp; Intel · Includes comonad CLI &amp; comonad-mcp · Zero Electron</div>
@@ -1289,7 +1289,7 @@ Delete this line.</div>
       “A monad models computations that produce effects. A <em>comonad</em> is its dual: a value read from a focus within a context. Agents write; Comonad reads.”
     </blockquote>
     <p data-i18n="col.sub">Built natively in Rust and nsh. Open a folder, review what changed, keep your hands clean.</p>
-    <a href="#download" class="btn-primary lg" data-i18n="col.cta">Download Comonad</a>
+    <a href="https://github.com/hisea/comonad/releases/latest/download/Comonad.dmg" class="btn-primary lg" data-i18n="col.cta">Download Comonad</a>
   </div>
 </section>
 
@@ -1311,7 +1311,7 @@ const I18N = {
     'nav.speed': '120 Hz',
     'nav.themes': 'Themes',
     'nav.download': 'Download',
-    'hero.eyebrow': 'Native · Tested at 120 Hz · macOS, Linux & Windows',
+    'hero.eyebrow': 'Native · Tested at 120 Hz · macOS · Linux & Windows coming soon',
     'hero.titleHtml': 'Agents write.<br><em>Comonad reads.</em>',
     'hero.sub': 'A lightweight, reading-first code browser for the age of AI coding agents. Review what changed, annotate without touching files, and hand structured feedback back over MCP.',
     'hero.dl': 'Download for macOS',
@@ -1384,7 +1384,7 @@ const I18N = {
     'nav.speed': '120 Hz 丝滑实测',
     'nav.themes': '主题系统',
     'nav.download': '下载',
-    'hero.eyebrow': '原生构建 · 120 Hz 满帧实测 · macOS / Linux / Windows',
+    'hero.eyebrow': '原生构建 · 120 Hz 满帧实测 · macOS · Linux 与 Windows 即将推出',
     'hero.titleHtml': 'Agent 写代码。<br><em>Comonad 用来读。</em>',
     'hero.sub': '为 AI Coding Agent 时代打造的轻量级阅读优先代码浏览器。一眼看清改动、批注无文件改动，并通过剪贴板或 MCP 精准把反馈送回给 Agent。',
     'hero.dl': '下载 macOS 版',
@@ -1551,18 +1551,10 @@ function simulateLiveEdit() {
 
 function copyCli() {
   const btn = document.getElementById('btn-copy-cli');
-  const orig = 'brew install --cask comonad';
+  const orig = 'brew install --cask hisea/tap/comonad';
   if (navigator.clipboard) navigator.clipboard.writeText(orig).catch(() => {});
   btn.innerHTML = `<span style="color:var(--primary)">✓ ${state.lang === 'zh' ? '已复制' : 'Copied'}</span>`;
   setTimeout(() => { btn.textContent = orig; }, 1500);
-}
-
-function fakeDownload() {
-  const btn = document.getElementById('btn-dl');
-  const label = btn.querySelector('span');
-  const prev = label.textContent;
-  label.textContent = state.lang === 'zh' ? '准备下载 Comonad-0.1.0-arm64.dmg…' : 'Preparing Comonad-0.1.0-arm64.dmg…';
-  setTimeout(() => { label.textContent = prev; }, 1800);
 }
 
 function syncTheme() {
