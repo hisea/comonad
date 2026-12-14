@@ -13,6 +13,8 @@ mount(() => (
       {COUNTS.map((count) => (
         <IconButton testID={`button-${count}`} name="file-diff" label="Changes" badge={count} onPress={() => {}} />
       ))}
+      {/* An icon taller than the button, as at a large interface size and zoom. */}
+      <IconButton testID="button-large" name="file-diff" label="Changes" badge={7} size={32} onPress={() => {}} />
     </View>
   </Window>
 ));

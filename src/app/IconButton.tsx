@@ -69,12 +69,14 @@ export function IconButton(props: {
           </View>
         </Tooltip>
       }
-      class={`relative ${props.small ? `h-[18px] ${badge() === null ? "w-[22px]" : "min-w-[22px]"} p-0` : `${props.segment ? "h-[22px]" : "h-7"} ${props.showLabel ? "" : badge() === null ? "w-7" : "min-w-7"} p-1`} items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
+      // With a count the button grows with its icon (a larger interface size or zoom), to hold the raised number.
+      class={`relative ${props.small ? `h-[18px] ${badge() === null ? "w-[22px]" : "min-w-[22px]"} p-0` : `${badge() === null ? `${props.segment ? "h-[22px]" : "h-7"} p-1` : `${props.segment ? "min-h-[22px]" : "min-h-7"} px-1 py-0`} ${props.showLabel ? "" : badge() === null ? "w-7" : "min-w-7"}`} items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
         reduceMotion() ? "" : "transition-colors duration-150 ease-out"
       } ${props.pressed ? (props.segment ? "bg-background" : "bg-accent") : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
     >
       {/* The count is beside the icon, so it covers no stroke, and the button grows with it. */}
-      <View class="flex-none flex-row items-start">
+      {/* The raise is inside the row, and repeated below it so the icon stays centered. */}
+      <View class={`flex-none flex-row items-start ${badge() === null ? "" : "py-[3px]"}`}>
         <Icon
           name={props.name}
           tone={props.pressed && !props.quiet && !props.segment ? "primary" : (props.tone ?? "muted")}

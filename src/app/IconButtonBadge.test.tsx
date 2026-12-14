@@ -45,3 +45,14 @@ for (const [count, text] of [
     await app.waitFor(`text:${full}`);
   });
 }
+
+test("a count on a large icon stays inside its button", async () => {
+  const app = await open("../../fixtures/badge/Harness.tsx", { platform: "macos", width: 600, height: 120 });
+  await app.waitFor("id:button-large-badge");
+  const button = app.layout("id:button-large")!;
+  const icon = app.layout("id:button-large-icon")!;
+  const label = app.layout("id:button-large-badge-text")!;
+  expect(label.y).toBeLessThan(icon.y);
+  expect(label.y).toBeGreaterThanOrEqual(button.y);
+  expect(icon.y + icon.height).toBeLessThanOrEqual(button.y + button.height);
+});
