@@ -80,7 +80,7 @@ pub struct PickerListing {
     pub fetched: f64,
     /// The rows the empty search field shows.
     pub rows: Vec<PickerRow>,
-    /// The agent worktrees start expanded; a group of more than [`AGENT_SHOWN`]
+    /// The agent worktrees start folded; a group of more than [`AGENT_SHOWN`]
     /// starts collapsed.
     pub agent_open: bool,
     /// Every worktree's dirty state is already in `rows`, so the first query
@@ -415,12 +415,8 @@ fn begin(
     // list kept from a moment ago, and the folder it switches to reuses it.
     let overview = git::overview(folder, true)?;
     let dirty_ready = overview.worktrees.is_empty();
-    let agent_open = overview
-        .worktrees
-        .iter()
-        .filter(|w| is_agent_worktree(&w.path))
-        .count()
-        <= AGENT_SHOWN;
+    // The agent worktrees start folded away.
+    let agent_open = false;
     let listing = PickerListing {
         state: overview.state.clone(),
         message: overview.message.clone(),
@@ -1217,7 +1213,16 @@ fn fetched_at(folder: &str) -> f64 {
         .map_or(0.0, |since| since.as_millis() as f64)
 }
 
-/// Whether a worktree is one an agent made under `.operad-worktrees`.
+/// The folders agent tools make their worktrees in.
+const AGENT_FOLDERS: [&str; 4] = [
+    "/.operad-worktrees/",
+    "/.claude/worktrees/",
+    "/.codex/worktrees/",
+    "/.cursor/worktrees/",
+];
+
+/// Whether a worktree is one an agent tool made.
 fn is_agent_worktree(folder: &str) -> bool {
-    folder.replace('\\', "/").contains("/.operad-worktrees/")
+    let folder = folder.replace('\\', "/");
+    AGENT_FOLDERS.iter().any(|tool| folder.contains(tool))
 }

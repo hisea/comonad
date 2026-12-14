@@ -255,7 +255,7 @@ test("Picker: branches and worktrees", async () => {
     await app.press("id:location-pill");
     await app.waitFor("id:location-branch:feature/rank-cache");
     // The mock shows the agent worktrees folded away.
-    await app.waitFor("text:3 changed");
+    await app.waitFor(`id:location-dirty:/private${FIXTURES}/picker/comonad/worktrees/T-0067-file-open-and-gap`);
     // By keyboard, so no pointer is left over a row.
     await app.keyboard.press("down");
     await app.keyboard.press("down");

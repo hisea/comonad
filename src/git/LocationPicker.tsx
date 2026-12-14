@@ -173,9 +173,11 @@ function RowView(props: { item: () => DisplayItem; places: () => Places; selecte
           </If>
         </View>
         <If when={!unusable && row().dirty > 0}>
-          <Text testID={`location-dirty:${row().key}`} class="flex-none text-(length:--text-xs) leading-[1.3333] text-change-modified">
-            {`${row().dirty} changed`}
-          </Text>
+          <View
+            testID={`location-dirty:${row().key}`}
+            accessibilityLabel="Uncommitted changes"
+            class="h-1.5 w-1.5 flex-none rounded-full bg-change-modified"
+          />
         </If>
         <If when={row().current}>
           <Text class="flex-none text-(length:--text-xs) leading-[1.3333] text-primary">current</Text>
@@ -250,7 +252,7 @@ export function LocationPicker(props: {
     return at > 0 ? `Fetched ${shortAge(Date.now() - at)}` : "";
   });
   const message = signal("");
-  const agentOpen = signal(true);
+  const agentOpen = signal(false);
 
   const session = `location-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   cleanup(() => Picker.finish(session));

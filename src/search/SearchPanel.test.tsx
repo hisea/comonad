@@ -68,8 +68,8 @@ test("exact search groups matches by file and opens one with its match selected"
   const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
-  // Exact mode: the fuzzy toggle is on by default.
-  await app.press("id:search-toggle-fuzzy");
+  // Exact is the default.
+  expect(String(app.accessibility("id:search-toggle-fuzzy")?.checked)).toBe("false");
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-result:search.txt:1");
   await app.waitFor("id:search-file:search.txt");
@@ -104,7 +104,12 @@ test("fuzzy search finds subsequences and selects the whole match", async () => 
   const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
-  // Fuzzy stays on: `ndl` and `hre` are subsequences of "needle here".
+  // Turned on, and still on when the panel is opened again in this window.
+  // `ndl` and `hre` are subsequences of "needle here".
+  await app.press("id:search-toggle-fuzzy");
+  await app.press("id:toggle-search");
+  await app.waitFor("id:search-files-panel", { state: "gone" });
+  await openSearch(app);
   expect(String(app.accessibility("id:search-toggle-fuzzy")?.checked)).toBe("true");
   await app.type("id:search-files-input", "ndl hre");
   await app.waitFor("id:search-result:search.txt:0");
@@ -128,7 +133,6 @@ test("outside git the walk honors match case and include/exclude globs", async (
   const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
-  await app.press("id:search-toggle-fuzzy");
   await app.press("id:search-toggle-case");
   await app.type("id:search-globs-input", "src/a*, !**/*.test.ts");
   await app.type("id:search-files-input", "Needle");
@@ -149,7 +153,6 @@ test("more than 2,000 matches are capped, with a note", async () => {
   const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
-  await app.press("id:search-toggle-fuzzy");
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-files-capped");
   expect(app.texts().some((text) => text.startsWith("2000+ in"))).toBe(true);
@@ -186,7 +189,6 @@ test("every match on a line is a result of its own", async () => {
   const git = fakeGit(dir, { "rev-parse --show-prefix": NOT_REPO });
   const app = await start(dir, git.run);
   await openSearch(app);
-  await app.press("id:search-toggle-fuzzy");
   await app.type("id:search-files-input", "needle");
   await app.waitFor("id:search-result:search.txt:0");
   expect(app.count("id:search-result:search.txt:0")).toBe(2);

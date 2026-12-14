@@ -96,7 +96,7 @@ test("the picker lists worktrees, then local branches, with their commits", asyn
   // The dirty main worktree says how many files are uncommitted: the counts
   // are read after the rows show, so opening the picker never waits for a
   // `git status` in every worktree.
-  await app.waitFor("text:1 changed");
+  await app.waitFor(`id:location-dirty:${root}`);
   await app.keyboard.press("escape");
   await app.waitFor("id:location-picker", { state: "gone" });
   await cleanup(root, agent);
