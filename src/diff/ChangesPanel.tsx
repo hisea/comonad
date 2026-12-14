@@ -3,6 +3,7 @@
 
 import { cleanup, computed, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
+import { isImage } from "../images/image";
 import { Button, Input, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "../app/Icon";
 import { IconButton } from "../app/IconButton";
@@ -138,11 +139,11 @@ function BaseMenu(props: { git: Git; base: Base; onChoose: (base: Base) => void 
 }
 
 /** A file's added and removed lines, in the change colors. */
-function Counts(props: { stat: { added: number; removed: number } | undefined }) {
+function Counts(props: { stat: { added: number; removed: number } | undefined; image: boolean }) {
   return (
     <If when={props.stat}>
       {(s) => (
-        <If when={s().added >= 0} else={<Text class={`flex-none ${SMALL} text-muted-foreground`}>binary</Text>}>
+        <If when={s().added >= 0} else={<Text class={`flex-none ${SMALL} text-muted-foreground`}>{props.image ? "image" : "binary"}</Text>}>
           <If when={s().added > 0}>
             <Text class="flex-none font-mono text-[11px] leading-[14px] tabular-nums text-change-added">{`+${s().added}`}</Text>
           </If>
@@ -188,7 +189,7 @@ function ChangeRow(props: {
       >
         {props.entry.name}
       </Text>
-      <Counts stat={props.stat} />
+      <Counts stat={props.stat} image={isImage(change().path)} />
       <Text testID={`change-mark:${change().path}`} class={`w-3 flex-none text-right text-[11px] leading-[14px] font-semibold ${mark().class}`}>
         {mark().letter}
       </Text>

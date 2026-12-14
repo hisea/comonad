@@ -172,9 +172,9 @@ export function AnnotationForm(props: {
 const CARD_TONE: Record<Kind, IconTone> = { comment: "primary", deletion: "destructive", insertion: "added" };
 
 /** "Comment · line 7 · pending": the kind, bold, and where and how it stands, quiet. */
-function cardMeta(a: Annotation): string {
+function cardMeta(a: Annotation, lineName: string): string {
   const state = isHandled(a) ? "handled" : a.status;
-  return ` · line ${annotationLine(a) + 1} · ${state}`;
+  return ` · ${lineName} ${annotationLine(a) + 1} · ${state}`;
 }
 
 /** What the status of `a` adds to its kind's name: nothing while pending. */
@@ -206,6 +206,8 @@ export function AnnotationCard(props: {
   onDelete: () => void;
   onReopen?: () => void;
   hideRemoved?: boolean;
+  /** What the line is called: a diff says which side it is of. */
+  lineName?: string;
 }) {
   const a = () => props.annotation;
   // 1-based, for the test ids: the annotation's, which follows the text as it reloads.
@@ -237,7 +239,7 @@ export function AnnotationCard(props: {
             >
               {kindName(a())}
             </Text>
-            <Text class={`min-w-0 flex-1 line-clamp-1 ${CARD_SMALL} text-muted-foreground`} style={{ fontFamily: UI_FAMILY }}>{cardMeta(a())}</Text>
+            <Text class={`min-w-0 flex-1 line-clamp-1 ${CARD_SMALL} text-muted-foreground`} style={{ fontFamily: UI_FAMILY }}>{cardMeta(a(), props.lineName ?? "line")}</Text>
             <View class="flex-row items-center opacity-0 group-hover/card:opacity-100">
             <If
               when={handled()}
@@ -550,7 +552,7 @@ function sentLabel(at: string | undefined): string {
 
 const rowId = (a: Annotation) => `${a.path}:${a.range.start.line + 1}`;
 
-const FILTER_NAMES: Record<Filter, string> = { pending: "Pending", handled: "Handled", all: "All" };
+const FILTER_NAMES: Record<Filter, string> = { pending: "Pending", handled: "Done", all: "All" };
 
 const NONE_SHOWN: Record<Filter, string> = {
   pending: "No pending annotations",
@@ -558,7 +560,7 @@ const NONE_SHOWN: Record<Filter, string> = {
   all: "No annotations yet",
 };
 
-/** Pending / Handled / All: which annotations the panel and the code view show. */
+/** Pending / Done / All: which annotations the panel and the code view show. */
 function FilterBar(props: { filter: Filter; handled: number; onFilter: (f: Filter) => void }) {
   return (
     <View testID="annotation-filter" class="flex-row gap-0.5 rounded-md bg-muted p-0.5">
@@ -571,7 +573,7 @@ function FilterBar(props: { filter: Filter; handled: number; onFilter: (f: Filte
             class={`rounded-sm px-2 py-0.5 ${props.filter === f() ? "bg-background shadow-sm" : "hover:bg-accent"}`}
           >
             <Text class={`text-(length:--text-xs) leading-[1.3333] ${props.filter === f() ? "text-foreground" : "text-muted-foreground"}`}>
-              {f() === "handled" && props.handled > 0 ? `Handled · ${props.handled}` : FILTER_NAMES[f()]}
+              {f() === "handled" && props.handled > 0 ? `Done · ${props.handled}` : FILTER_NAMES[f()]}
             </Text>
           </Button>
         )}

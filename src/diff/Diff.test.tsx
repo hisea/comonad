@@ -174,7 +174,7 @@ test("a file pressed in the Changes panel shows its diff, unified by default and
   await app.press("id:change:src/main.rs");
   await app.waitFor("id:diff-view");
   expect(app.shows("id:code-editor")).toBe(false);
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.texts()).toContain("src / main.rs");
   expect(app.texts()).toContain('    let name = "world";');
   expect(app.texts()).toContain('    let name = "reader";');
   await app.waitUntil(() => app.texts().includes("+2 −2"));
@@ -203,7 +203,7 @@ test("the keyboard goes through the changes and the files", async () => {
 
   // The previous file is a deleted one: all of it deleted, and nothing to open.
   await app.keyboard.press("alt+shift+up");
-  await app.waitUntil(() => app.texts().includes("src/gone.rs"));
+  await app.waitUntil(() => app.texts().includes("src / gone.rs"));
   await app.waitUntil(() => app.texts().includes("fn gone() {}"));
   expect(app.texts()).toContain("2 / 3");
   expect(app.shows("id:diff-open")).toBe(false);

@@ -100,7 +100,7 @@ test("an agent's reply shows up without a restart: muted, under its annotation, 
   expect(app.texts()).toContain("1 pending");
   expect(app.shows("id:handled:src/main.rs:3")).toBe(true);
   expect(app.shows("id:panel-reply:src/main.rs:3")).toBe(true);
-  expect(app.texts()).toContain("Handled · 1");
+  expect(app.texts()).toContain("Done · 1");
 
   // Pending: the handled one is gone from the panel and the text; the other stays.
   await app.press("id:filter:pending");

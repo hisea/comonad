@@ -177,7 +177,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   expect(app.shows("id:edit:3")).toBe(false);
   expect(app.shows("id:reopen:3")).toBe(true);
   expect(app.shows("id:handled:src/main.rs:3")).toBe(true);
-  expect(app.texts()).toContain("Handled · 1");
+  expect(app.texts()).toContain("Done · 1");
   // No reply: the agent did not handle it.
   expect(app.shows("id:reply:3")).toBe(false);
 
@@ -192,7 +192,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   await app.waitFor("id:annotated:main.rs", { state: "gone" });
   expect(app.texts()).not.toContain("Why a String? Really?");
 
-  // Deleted from "Handled".
+  // Deleted from "Done".
   await app.press("id:filter:handled");
   await app.waitFor("id:panel:src/main.rs:3");
   await app.waitFor("id:annotation:3");

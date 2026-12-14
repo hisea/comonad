@@ -30,7 +30,6 @@ import {
   isRemoved,
   withEditedText,
 } from "../annotations/model";
-import { KIND_MARK } from "./ChangesPanel";
 import { bindCommands } from "../app/commands";
 import { type Base, type Change, baseName } from "./changes";
 import { type DiffPlace, diffPlace, diffTarget, hiddenGaps } from "./diffAnnotations";
@@ -534,7 +533,7 @@ export function DiffPane(props: {
         {(a) => (
           <If
             when={editing() === a().id}
-            else={<AnnotationCard annotation={a()} hideRemoved={value.side === "old"} onEdit={() => startEdit(a())} onDelete={() => remove(a().id)} />}
+            else={<AnnotationCard annotation={a()} hideRemoved={value.side === "old"} lineName={value.side === "old" ? "old line" : "new line"} onEdit={() => startEdit(a())} onDelete={() => remove(a().id)} />}
           >
             {form(a().kind, `Edit ${kindName(a()).toLowerCase()}`, saveEdit)}
           </If>
@@ -691,7 +690,6 @@ export function DiffPane(props: {
     const c = current();
     return c === null ? (s.hunks === 1 ? "1 change" : `${s.hunks} changes`) : `Change ${c + 1} of ${s.hunks}`;
   };
-  const mark = () => KIND_MARK[props.change.kind];
 
   return (
     <View
@@ -707,13 +705,13 @@ export function DiffPane(props: {
           <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground" style={{ flexShrink: 1, textOverflow: "ellipsis-middle" }}>
             <Text class="text-(length:--text-xs) leading-[1.4286] text-muted-foreground">
               {props.change.from !== undefined ? `${props.change.from} → ` : ""}
-              {props.change.path.slice(0, props.change.path.lastIndexOf("/") + 1)}
+              {/* "src / search / ": the folders spaced apart. */}
+              {props.change.path.split("/").slice(0, -1).map((folder) => `${folder} / `).join("")}
             </Text>
             <Text class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
               {props.change.path.slice(props.change.path.lastIndexOf("/") + 1)}
             </Text>
           </Text>
-          <Text class={`flex-none text-(length:--text-xs) leading-[1.3333] font-semibold ${mark().class}`}>{mark().letter}</Text>
           <If when={stats()}>
             {(s) => (
               <Text testID="diff-stats" class="flex-none font-mono text-(length:--text-xs) leading-[1.3333] text-muted-foreground">

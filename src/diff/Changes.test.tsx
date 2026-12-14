@@ -101,10 +101,10 @@ test("lists the changes against HEAD, marks them in the tree, and opens a file",
   await app.press("id:change:src/main.rs");
   await app.waitFor("id:diff-view");
   expect(app.texts()).toContain("fn main() {");
-  expect(app.texts()).toContain("src/main.rs");
+  expect(app.texts()).toContain("src / main.rs");
   expect(app.accessibility("id:change:src/main.rs")?.selected).toBe(true);
   await app.press("id:change:src/removed.rs");
-  await app.waitUntil(() => app.texts().includes("src/removed.rs"));
+  await app.waitUntil(() => app.texts().includes("src / removed.rs"));
   expect(app.accessibility("id:change:src/main.rs")?.selected).toBe(false);
   // The tree goes back to the code view.
   await app.press("id:file-tree >> text:README.md");

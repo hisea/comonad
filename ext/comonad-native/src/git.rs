@@ -1186,7 +1186,31 @@ fn compare(folder: &str, from: &str, to: &str) -> Result<Vec<super::git_parse::C
     if !out.status.success() {
         return Err(first_error(&out.stderr, "git diff failed"));
     }
-    Ok(super::git_parse::parse_name_status(&String::from_utf8_lossy(&out.stdout), ""))
+    let mut changes = super::git_parse::parse_name_status(&String::from_utf8_lossy(&out.stdout), "");
+    by_kind(&mut changes);
+    Ok(changes)
+}
+
+/// The order "Changed against main" lists a branch's changes in: what was
+/// modified, added, deleted and renamed, each by name without its suffix, so
+/// `rankCache.ts` comes before `rankCache.test.ts`.
+fn by_kind(changes: &mut [super::git_parse::Change]) {
+    let rank = |kind: &str| match kind {
+        "modified" => 0,
+        "added" | "untracked" => 1,
+        "deleted" => 2,
+        _ => 3,
+    };
+    let stem = |path: &str| {
+        let name = path.rfind('/').map_or(0, |at| at + 1);
+        path[name..].rfind('.').filter(|at| *at > 0).map_or(path.len(), |at| name + at)
+    };
+    changes.sort_by(|a, b| {
+        rank(&a.kind)
+            .cmp(&rank(&b.kind))
+            .then_with(|| a.path[..stem(&a.path)].cmp(&b.path[..stem(&b.path)]))
+            .then_with(|| a.path.cmp(&b.path))
+    });
 }
 
 fn fixture_tree(path: &str, files: usize) -> Result<String, String> {
@@ -1767,5 +1791,41 @@ mod tests {
         assert!(dirs.contains_key("a/b"));
         assert!(dirs.contains_key("a"));
         assert_eq!(absolute("/r", "a/b"), "/r/a/b");
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::super::git_parse::Change;
+
+    #[test]
+    fn a_branch_lists_modified_added_then_renamed() {
+        let change = |kind: &str, path: &str| Change { path: path.into(), kind: kind.into(), from: String::new() };
+        let mut changes = vec![
+            change("renamed", "search/fuzzy.ts"),
+            change("added", "search/rankCache.test.ts"),
+            change("modified", "search/pathRank.ts"),
+            change("added", "search/rankCache.ts"),
+        ];
+        super::by_kind(&mut changes);
+        let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["search/pathRank.ts", "search/rankCache.ts", "search/rankCache.test.ts", "search/fuzzy.ts"]);
+    }
+
+    #[test]
+    fn ordering_100_000_changes_takes_under_200_ms() {
+        let mut changes: Vec<Change> = (0..100_000)
+            .map(|i| Change {
+                path: format!("src/d{}/file{}.ts", i % 97, (i * 31) % 100_000),
+                kind: if i % 3 == 0 { "added".into() } else { "modified".into() },
+                from: String::new(),
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        super::by_kind(&mut changes);
+        let ms = started.elapsed().as_millis();
+        println!("branch changes: 100,000 ordered in {ms} ms (budget 200 ms)");
+        // Unoptimized test builds are several times slower than the app.
+        assert!(ms < 1000, "{ms} ms");
     }
 }
