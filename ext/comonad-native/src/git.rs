@@ -263,9 +263,6 @@ impl GitRepo {
                     let kind = fields.next().unwrap_or_default();
                     let id = fields.next().unwrap_or_default().to_owned();
                     let name = String::from_utf8_lossy(&record[tab + 1..]).replace('\\', "/");
-                    if name == ".obsidian" {
-                        continue;
-                    }
                     if kind != "blob" {
                         if kind == "tree" {
                             entries.push(GitDirEntry {

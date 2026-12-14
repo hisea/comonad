@@ -19,7 +19,7 @@ import {
   pathForName,
   stemLength,
 } from "./operations";
-import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing } from "./tree";
+import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing, withoutVaultConfig } from "./tree";
 import { cachedTree, rememberTree } from "../app/folderCache";
 
 /** The id of the note under a directory whose list `readdir` cut. */
@@ -165,7 +165,8 @@ export function FileTree(props: {
   /** Reads `dir` (again), keeping its listing when nothing in it changed. */
   const load = async (dir: string) => {
     try {
-      const listing = props.list ? await props.list(dir) : await listDirectory(dir);
+      const read = props.list ? await props.list(dir) : await listDirectory(dir);
+      const listing = withoutVaultConfig(props.root, dir, read);
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
       const known = listings().get(dir);
       if (!known || !sameListing(known, listing)) {
@@ -200,7 +201,7 @@ export function FileTree(props: {
         failed.update((m) => new Map(m).set(d.dir, d.error));
         continue;
       }
-      const listing: Listing = { entries: [...d.entries], truncated: d.truncated };
+      const listing = withoutVaultConfig(props.root, d.dir, { entries: [...d.entries], truncated: d.truncated });
       for (const e of listing.entries) if (e.isDirectory) folders.add(e.path);
       const known = listings().get(d.dir);
       if (!known || !sameListing(known, listing)) {

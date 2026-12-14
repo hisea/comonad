@@ -29,7 +29,7 @@ export interface RawEntry {
 }
 
 /** Names the tree never shows. */
-const HIDDEN = new Set([".git", ".obsidian"]);
+const HIDDEN = new Set([".git"]);
 
 function compareNames(a: string, b: string): number {
   const la = a.toLowerCase();
@@ -51,6 +51,16 @@ export function arrange(dir: string, raw: readonly RawEntry[], truncated = false
     a.isDirectory !== b.isDirectory ? (a.isDirectory ? -1 : 1) : compareNames(a.name, b.name),
   );
   return { entries, truncated };
+}
+
+/**
+ * `listing` of `dir` without the vault's own `.obsidian`: the one directly in
+ * the opened folder `root`. Any other folder of the name is listed.
+ */
+export function withoutVaultConfig(root: string, dir: string, listing: Listing): Listing {
+  if (dir !== root) return listing;
+  const entries = listing.entries.filter((e) => !(e.isDirectory && e.name === ".obsidian"));
+  return entries.length === listing.entries.length ? listing : { ...listing, entries };
 }
 
 /** Whether two listings of a directory show the same entries. */

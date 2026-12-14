@@ -2,7 +2,7 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { removeCopy, WORK, test, bestOf, expectWithinBudget } from "../testing/testing";
-import { arrange, finishTree, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, recentlyChanged, refreshTree, sameListing } from "./tree";
+import { arrange, withoutVaultConfig, finishTree, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, recentlyChanged, refreshTree, sameListing } from "./tree";
 
 const file = (name: string) => ({ name, isDirectory: () => false });
 const dir = (name: string) => ({ name, isDirectory: () => true });
@@ -17,6 +17,13 @@ test("arrange puts folders first, then files, each by name", () => {
 test("arrange leaves .git out", () => {
   const listing = arrange("/r", [dir(".git"), file(".gitignore"), dir(".github")]);
   expect(listing.entries.map((e) => e.name)).toEqual([".github", ".gitignore"]);
+});
+
+test("only the opened folder's own .obsidian is left out", () => {
+  const listing = arrange("/r", [dir(".obsidian"), dir("docs")]);
+  expect(withoutVaultConfig("/r", "/r", listing).entries.map((e) => e.name)).toEqual(["docs"]);
+  const nested = arrange("/r/docs", [dir(".obsidian"), file("a.md")]);
+  expect(withoutVaultConfig("/r", "/r/docs", nested).entries.map((e) => e.name)).toEqual([".obsidian", "a.md"]);
 });
 
 test("listDirectory lists what readdir gives, not cut", async () => {
