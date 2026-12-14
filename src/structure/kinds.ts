@@ -31,3 +31,12 @@ export function kindIcon(kind: string): IconName {
 export function kindGroup(kind: string): string {
   return KINDS[kind]?.group ?? "Symbols";
 }
+
+/** The mark a code file's outline under Links puts before a definition; none for a part of one. */
+export function kindLetter(kind: string): { letter: string; class: string } {
+  const group = KINDS[kind]?.group;
+  if (group === "Functions" || group === "Methods" || group === "Macros") return { letter: "fn", class: "text-sky-700 dark:text-sky-300" };
+  if (group === "Constants" || group === "Variables") return { letter: "c", class: "text-change-modified" };
+  if (["Classes", "Structs", "Enums", "Interfaces", "Traits", "Types"].includes(group ?? "")) return { letter: "T", class: "text-primary" };
+  return { letter: "", class: "" };
+}

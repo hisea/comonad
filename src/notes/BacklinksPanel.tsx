@@ -11,6 +11,8 @@ import type { VaultBacklink, VaultMention } from "comonad-native";
 import { SidebarTitle } from "../app/SidebarTitle";
 import { Outline } from "../structure/OutlinePanel";
 import type { FileStructure } from "../structure/store";
+import { CodeReferences } from "../structure/CodeReferences";
+import type { CodeLinksState } from "../structure/codeLinks";
 import type { BacklinksState } from "./backlinks";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -118,7 +120,7 @@ function MentionListRow(props: { row: MentionRowItem; onOpen: (file: string, lin
 }
 
 /**
- * The open note's backlinks, and its unlinked mentions (collapsed, and found
+ * For a code file, its outline, references and mentions. For a note, its backlinks, and its unlinked mentions (collapsed, and found
  * only when the section is opened). `onOpen` opens a linking note at a line.
  */
 export function BacklinksPanel(props: {
@@ -130,6 +132,9 @@ export function BacklinksPanel(props: {
   /** The open file's definitions, or headings, above its links. */
   structure: FileStructure | null;
   onGo: (file: string, line: number, column: number) => void;
+  /** A code file's references and mentions, and where a press on one goes. */
+  code: CodeLinksState;
+  onReference: (relative: string, line: number, column: number) => void;
 }) {
   const fileName = () => (props.file === null ? null : props.file.slice(props.file.lastIndexOf("/") + 1));
   const outlined = () => props.structure !== null && props.structure.language() !== "";
@@ -178,7 +183,7 @@ export function BacklinksPanel(props: {
       <If
         when={note()}
         else={
-          <If when={!outlined()}>
+          <If when={!outlined()} else={<CodeReferences state={props.code} onOpen={props.onReference} />}>
             <Text testID="backlinks-empty" class="px-3 py-2 text-(length:--text-sm) leading-[1.4286] text-muted-foreground">
               Open a Markdown note to see its backlinks.
             </Text>

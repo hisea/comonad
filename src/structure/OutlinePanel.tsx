@@ -9,7 +9,7 @@ import { type OutlineSymbol, Structure } from "comonad-native";
 import { Icon, iconSize } from "../app/Icon";
 import { themedScrollbar } from "../app/scrollbars";
 import { SidebarTitle } from "../app/SidebarTitle";
-import { kindIcon } from "./kinds";
+import { kindIcon, kindLetter } from "./kinds";
 import { type FileStructure, symbolAt } from "./store";
 
 /** A row's height, by which the compact outline is sized. */
@@ -132,6 +132,9 @@ export function Outline(props: {
   // A note's headings under Links read as a list of names: no marks, no line numbers.
   const plain = () => !!props.compact && /\.(md|markdown)$/i.test(props.structure?.file ?? "");
 
+  // A code file's outline under Links: a letter for what each definition is.
+  const lettered = () => !!props.compact && !plain();
+
   return (
     <View
       class={props.compact ? "flex-none" : "flex-1"}
@@ -172,12 +175,13 @@ export function Outline(props: {
               style={{ paddingLeft: 4 + row().symbol.depth * 12 }}
             >
               <If when={row().parent && !plain()} else={<View style={{ width: plain() ? 6 : iconSize() * 0.75 }} />}>
+                {/* Under Links the chevron shows on hover, or while the branch is folded. */}
                 <Button
                   testID={`outline-toggle:${row().symbol.name}`}
                   accessibilityLabel={`${folded().has(row().path) ? "Expand" : "Collapse"} ${row().symbol.name}`}
                   focusable={false}
                   onPress={() => toggle(row().path)}
-                  class="rounded-sm hover:bg-accent"
+                  class={`rounded-sm hover:bg-accent ${lettered() && !folded().has(row().path) ? "opacity-0 hover:opacity-100" : ""}`}
                 >
                   <Icon name={folded().has(row().path) ? "chevron-right" : "chevron-down"} size={iconSize() * 0.75} />
                 </Button>
@@ -192,7 +196,12 @@ export function Outline(props: {
                 }}
                 class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm py-0.5 hover:bg-accent"
               >
-                <If when={!plain()}>
+                <If when={lettered()}>
+                  <Text class={`w-4 flex-none font-mono text-[10px] leading-[14px] font-semibold ${kindLetter(row().symbol.kind).class}`}>
+                    {kindLetter(row().symbol.kind).letter}
+                  </Text>
+                </If>
+                <If when={!plain() && !lettered()}>
                   <Icon name={kindIcon(row().symbol.kind)} size={iconSize() * 0.85} />
                 </If>
                 <Text class={`min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] ${plain() && i() === current() ? "font-medium text-primary" : "text-foreground"}`}>

@@ -61,6 +61,7 @@ import { openStructure } from "./structure/store";
 import { DiagramEngineView } from "./markdown/Diagram";
 import { BacklinksPanel } from "./notes/BacklinksPanel";
 import { backlinksFor } from "./notes/backlinks";
+import { codeLinksFor } from "./structure/codeLinks";
 import { DiffPane } from "./diff/DiffPane";
 import {
   type AppCommand,
@@ -1695,6 +1696,12 @@ function FolderView(props: {
   const indexes = folderIndexes();
   cleanup(() => indexes.dispose());
   const shownIndex = () => indexes.get(browsing()?.folder ?? props.path, browsing()?.sha ?? "");
+  const codeLinks = codeLinksFor({
+    shown: () => sidebarView() === "backlinks",
+    structure: () => openStructure(props.windowId),
+    relative: (file) => relativeTo(untracked(branchRoot), file) ?? "",
+    index: () => untracked(shownIndex),
+  });
   const structureNavigation = navigation({
     windowId: props.windowId,
     root: () => untracked(branchRoot),
@@ -2402,6 +2409,10 @@ function FolderView(props: {
               </If>
               <If when={sidebarView() === "backlinks"}>
                 <BacklinksPanel
+                  code={codeLinks}
+                  onReference={(relative, line, column) =>
+                    showFile(absoluteIn(branchRoot(), relative), { line, column, source: true })
+                  }
                   file={openFile()}
                   state={backlinks}
                   structure={openStructure(props.windowId)}
