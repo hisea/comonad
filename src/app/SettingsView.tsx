@@ -12,7 +12,7 @@ import { Button, Input, Switch } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 import { Themes } from "comonad-native";
 import path from "path";
-import { installCli, type InstallResult } from "../open/cli";
+import { installCli, installMessage, type InstallResult } from "../open/cli";
 import { FontField } from "./FontPicker";
 import { held, type ReadingWidth } from "./fontModel";
 import {
@@ -394,13 +394,7 @@ function setNumber(key: string, value: number): void {
 async function installCommandLineTool(): Promise<void> {
   try {
     const result: InstallResult = await installCli();
-    pageNotice.set(
-      result.kind === "installed"
-        ? `Installed comonad in ${path.dirname(result.file)}`
-        : result.kind === "declined"
-          ? "Command-line tool not changed."
-          : result.message,
-    );
+    pageNotice.set(installMessage(result));
   } catch (e) {
     pageNotice.set(String((e as Error).message ?? e));
   }
