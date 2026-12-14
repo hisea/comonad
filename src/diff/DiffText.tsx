@@ -1195,7 +1195,9 @@ export function DiffText(props: {
   };
 
   const renderBlock = (block: EditorBlock): JSX.Element => {
-    if (block.id.startsWith("filler:") || block.id.startsWith("spacer:")) return <View />;
+    // Shaded where this side has no line for the other's, as the DiffSplit mock is.
+    if (block.id.startsWith("filler:")) return <View class="bg-muted" style={{ height: block.height }} />;
+    if (block.id.startsWith("spacer:")) return <View />;
     if (block.id.startsWith("removed:")) {
       const index = Number(block.id.slice("removed:".length));
       const h = result()?.hunks[index];

@@ -223,6 +223,9 @@ test("Markdown: a rendered note with Links", async () => {
   await screen("markdown", "vault/Research", "paper", async (app, shot) => {
     await openFile(app, "Reading/Comonads for readers.md");
     await app.waitFor("id:markdown-view");
+    // The mock's tree shows the note open in it.
+    await app.press("id:file-path");
+    await app.waitFor("id:tree-row:Zippers.md");
     await app.press("id:toggle-backlinks");
     await shot("Markdown");
   });
