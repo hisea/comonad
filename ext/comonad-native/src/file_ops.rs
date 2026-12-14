@@ -193,16 +193,21 @@ fn same_entry(a: &Path, b: &Path) -> bool {
             _ => false,
         };
     }
+    // The file index that would identify an entry is unstable in std
+    // (`windows_by_handle`). Two names are one entry when they sit in one
+    // folder, differ only in case, and resolve to one path: canonicalize gives
+    // the name as stored on disk. The name check keeps a link to the file,
+    // which also resolves to it, from counting.
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        return match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
-            (Ok(ma), Ok(mb)) => {
-                ma.volume_serial_number() == mb.volume_serial_number()
-                    && ma.file_index() == mb.file_index()
-            }
-            _ => false,
-        };
+        let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        return a.parent() == b.parent()
+            && lower(a).is_some()
+            && lower(a) == lower(b)
+            && match (fs::canonicalize(a), fs::canonicalize(b)) {
+                (Ok(ca), Ok(cb)) => ca == cb,
+                _ => false,
+            };
     }
     #[cfg(not(any(unix, windows)))]
     {
