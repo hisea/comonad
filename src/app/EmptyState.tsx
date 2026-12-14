@@ -10,7 +10,7 @@ import { fontExists } from "./fonts";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
 import { KeyCap } from "./KeyCap";
-import { loadRecentFolders, recentFolders, type RecentFolder } from "./recentFolders";
+import { loadRecentFolders, RECENT_FOLDERS, recentFolders,type RecentFolder } from "./recentFolders";
 
 const SMALL = "text-(length:--text-xs) leading-[1.3333]";
 const BODY = "text-(length:--text-sm) leading-[1.4286]";
@@ -48,10 +48,11 @@ function FolderRow(props: { item: RecentFolder; index: number }) {
 export function EmptyState(props: { onDrop: (paths: string[]) => void }) {
   const frame = currentWindow();
   void loadRecentFolders(storeDir());
-  for (let i = 0; i < 4; i++) {
+  const listed = () => recentFolders().slice(0, RECENT_FOLDERS);
+  for (let i = 0; i < RECENT_FOLDERS; i++) {
     cleanup(
       keymap.bind(`mod+${i + 1}`, () => {
-        const item = recentFolders()[i];
+        const item = listed()[i];
         if (item) void setOpenFolder(item.folder);
       }),
     );
@@ -105,7 +106,7 @@ export function EmptyState(props: { onDrop: (paths: string[]) => void }) {
           <If when={recentFolders().length > 0}>
             <View testID="recent-folders" class="gap-0.5">
               <Text class={`px-2.5 pb-1.5 ${SMALL} font-medium text-muted-foreground`}>Recent</Text>
-              <Each of={recentFolders()} key={(item) => item.folder}>
+              <Each of={listed()} key={(item) => item.folder}>
                 {(item, index) => <FolderRow item={item()} index={index()} />}
               </Each>
             </View>

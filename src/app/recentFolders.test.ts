@@ -2,9 +2,10 @@ import { expect } from "nsh/test";
 import { test } from "../testing/testing";
 import { folderDetail, shortenHome, touchFolder } from "./recentFolders";
 
-test("the newest folder is first, listed once, and four are kept", () => {
+test("the newest folder is first, listed once, and twenty are kept", () => {
   expect(touchFolder(["/a", "/b", "/c", "/d"], "/c")).toEqual(["/c", "/a", "/b", "/d"]);
-  expect(touchFolder(["/a", "/b", "/c", "/d"], "/e")).toEqual(["/e", "/a", "/b", "/c"]);
+  const full = Array.from({ length: 20 }, (_, i) => `/${i}`);
+  expect(touchFolder(full, "/new")).toEqual(["/new", ...full.slice(0, 19)]);
 });
 
 test("a row says the branch, the repository of a worktree, or the vault", () => {

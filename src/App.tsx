@@ -74,6 +74,7 @@ import {
   PALETTE_KEY,
   QUICK_OPEN_KEY,
   SETTINGS_KEY,
+  SWITCH_FOLDER_KEY,
   ZOOM_COMMANDS,
   ZOOM_IN_SHIFT_KEY,
 } from "./app/commands";
@@ -125,6 +126,7 @@ import { locationLabel } from "./git/locationLabel";
 import { KeyCap } from "./app/KeyCap";
 import { EmptyState } from "./app/EmptyState";
 import { rememberFolder } from "./app/recentFolders";
+import { FolderPicker } from "./app/FolderPicker";
 import { LocationPicker } from "./git/LocationPicker";
 import { type BranchInfo, checkoutBranch, gitError, otherWorktreeFor, placeRecency, readRepository, rememberPlace, type RepositoryResult, worktreeName, type WorktreeInfo } from "./git/repository";
 import { BranchFiles, branchSearchSource, readBranchFile, readBranchTree } from "./git/branch";
@@ -633,6 +635,8 @@ function FolderView(props: {
 
   // The location picker: the pill, Command+Shift+B and the palette open it.
   const choosingLocation = signal(false);
+  // The recent folder picker.
+  const choosingFolder = signal(false);
 
   // A branch read from git objects, in place of the working tree.
   const browsing = signal<BranchView | null>(null);
@@ -1131,6 +1135,19 @@ function FolderView(props: {
       // A file opened here while the disk answered is the newer choice.
       if (!isFile || !props.trail.awaitingFile(worktree.path)) return;
       props.onRequest({ folder: worktree.path, file: target, line, column: 0, restore: true });
+    });
+  };
+
+  /** Switches the window to a recent folder in place, or opens it in a new window. */
+  const switchRecent = (folder: string, newWindow: boolean) => {
+    if (newWindow) {
+      openFolderInNewWindow(folder);
+      return;
+    }
+    props.trail.update(props.path, openFile(), activeSession()?.topLine() ?? 0);
+    void measureSwitch(() => (props.switchFolder ? props.switchFolder(folder) : switchToFolder(folder))).then((done) => {
+      if (done) props.trail.update(folder, null, 0);
+      else cancelSwitch();
     });
   };
 
@@ -1778,7 +1795,25 @@ function FolderView(props: {
         category: "Go",
         key: "mod+shift+b",
         keyOptions: { when: "always", overFocused: true },
-        run: () => choosingLocation.set(true),
+        run: () =>
+          batch(() => {
+            choosingFolder.set(false);
+            choosingLocation.set(true);
+          }),
+      },
+      {
+        id: "folder.switch",
+        title: "Switch Folder…",
+        category: "Go",
+        key: SWITCH_FOLDER_KEY,
+        keywords: ["recent", "project", "folder", "open recent"],
+        keyOptions: { when: "always", overFocused: true },
+        run: () =>
+          batch(() => {
+            closePalette();
+            choosingLocation.set(false);
+            choosingFolder.set(true);
+          }),
       },
       {
         id: "branch.back",
@@ -2461,6 +2496,14 @@ function FolderView(props: {
           onWorktree={(worktree, newWindow) => void switchWorktree(worktree, newWindow)}
           onBranch={(branch, options) => chooseBranch(branch, options)}
           onCheckout={(branch) => void performCheckout(branch.name)}
+        />
+      </If>
+      <If when={choosingFolder()}>
+        <FolderPicker
+          folder={props.path}
+          onClose={() => choosingFolder.set(false)}
+          onFolder={switchRecent}
+          onOpenFolder={() => void commands.run("folder.open", props.windowId)}
         />
       </If>
       <If when={paletteRequest(props.windowId)}>
