@@ -364,3 +364,19 @@ test("the file restored after a switch does not replace a diff chosen meanwhile"
   await expectStays(() => app.shows("id:diff-view"), { app, ms: 300 + HOLD_MS + 100, what: "the diff" });
   await cleanup(root, agent);
 });
+
+test("a branch view lists what changed against its base, above the tree", async () => {
+  const { root, agent } = await fixture("branch-changes");
+  const app = await openApp(root);
+  await app.press("id:location-pill");
+  await app.waitFor("id:location-branch:agent");
+  await app.press("id:location-branch:agent");
+  await app.waitFor("id:branch-banner");
+  await app.press("id:branch-compare");
+  await app.waitFor("id:branch-change:src/main.txt");
+  expect(app.texts().join("\n")).toContain("Changed against main");
+  expect(app.shows("id:file-tree")).toBe(true);
+  await app.press("id:branch-change:src/main.txt");
+  await app.waitFor("id:diff-view");
+  await cleanup(root, agent);
+});

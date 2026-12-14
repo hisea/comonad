@@ -119,6 +119,7 @@ import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
 import { installCli } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
+import { BranchChanges } from "./git/BranchChanges";
 import { locationLabel } from "./git/locationLabel";
 import { KeyCap } from "./app/KeyCap";
 import { EmptyState } from "./app/EmptyState";
@@ -2206,6 +2207,14 @@ function FolderView(props: {
         <If when={!layout.focusMode() && layout.treeOpen()}>
           <View testID="tree-pane" class="relative z-10 flex-row border-r border-border bg-chrome" style={{ width: layout.treeWidth() }}>
             <View class="flex-1">
+              <If when={browsing() && activeChangeList().length > 0}>
+                <BranchChanges
+                  base={branchBaseLabel()}
+                  changes={activeChangeList()}
+                  selected={diffPath()}
+                  onOpen={(p) => void showDiff(p)}
+                />
+              </If>
               <Text
                 testID="tree-title"
                 style={{ textOverflow: "ellipsis-middle" }}
