@@ -175,6 +175,12 @@ export async function readBranchFile(
   }
 }
 
+/**
+ * How long after each failed read of a branch's note index it is read again.
+ * After the last, only a new lookup reads it.
+ */
+const NOTES_RETRY_MS = [200, 1000, 5000];
+
 /** The read-only files of a branch, for the code view, Quick Open and search. */
 export class BranchFiles {
   readonly tree: BranchTree;
@@ -194,24 +200,38 @@ export class BranchFiles {
   private readonly notes = signal<number | null>(null);
   private readingNotes = false;
   private disposed = false;
+  private readonly failedReads = signal(0);
+  private retry: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * Whether the names and aliases of the branch's notes have been indexed
-   * (reactive). The first call starts indexing them, off the UI thread.
+   * (reactive). The first call starts indexing them, off the UI thread; a
+   * failed read changes what was read, so that whoever asked asks again.
    */
   notesRead(): boolean {
+    this.failedReads();
     if (!this.readingNotes && !this.disposed) {
       this.readingNotes = true;
-      // Unindexed, links by name alone or by alias stay unlisted. A read that
-      // fails is made again by the next call.
+      // Unindexed, links by name alone or by alias stay unlisted.
       GitRepo.readNotes(this.tree.folder, this.tree.sha).then(
         (id) => (this.disposed ? GitRepo.releaseNotes(id) : this.notes.set(id)),
-        () => {
-          this.readingNotes = false;
-        },
+        () => this.notesFailed(),
       );
     }
     return this.notes() !== null;
+  }
+
+  private notesFailed(): void {
+    if (this.disposed) return;
+    const failed = untracked(this.failedReads);
+    if (failed >= NOTES_RETRY_MS.length) {
+      this.readingNotes = false;
+      return;
+    }
+    this.retry = setTimeout(() => {
+      this.readingNotes = false;
+      this.failedReads.set(failed + 1);
+    }, NOTES_RETRY_MS[failed]);
   }
 
   /** The first Markdown file named `name` (no suffix), relative to the root. */
@@ -277,6 +297,7 @@ export class BranchFiles {
 
   dispose(): void {
     this.disposed = true;
+    clearTimeout(this.retry);
     const id = untracked(this.notes);
     if (id !== null) GitRepo.releaseNotes(id);
     this.notes.set(null);

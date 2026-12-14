@@ -1,3 +1,4 @@
+import { effect } from "nsh";
 import { expect } from "nsh/test";
 import { GitRepo, Picker } from "comonad-native";
 import fs from "fs/promises";
@@ -137,16 +138,22 @@ test("a branch view indexes its notes once asked, and frees the index when close
   await removeTree(root);
 });
 
-test("a branch view whose note index could not be read reads it again", async () => {
+test("a branch view whose note index could not be read reads it again for whoever asked", async () => {
   const { root, agent } = await fixture("git-notes-again");
   const tree = await readBranchTree(root, root, "agent");
   const files = new BranchFiles(tree);
   const sha = tree.sha;
   // The first read asks for a commit that is not there, and fails.
   tree.sha = "0".repeat(40);
-  expect(files.notesRead()).toBe(false);
+  // As the open note's links ask: once, and again only when what was read changes.
+  const answers: boolean[] = [];
+  effect(() => {
+    answers.push(files.notesRead());
+  });
+  await waitFor(() => answers.length > 0);
   tree.sha = sha;
-  await waitFor(() => files.notesRead());
+  await waitFor(() => answers[answers.length - 1]);
+  expect(answers[0]).toBe(false);
   files.dispose();
   await removeTree(agent);
   await removeTree(root);
