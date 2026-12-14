@@ -5,7 +5,7 @@
 
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import path from "path";
-import type { VaultBacklink, VaultMention } from "comonad-native";
+import { Vault, type VaultBacklink, type VaultMention } from "comonad-native";
 import { vaultFor, type VaultState } from "../markdown/vault";
 
 /** The links of one note, in line order. */
@@ -131,9 +131,11 @@ export function backlinksFor(
   const outgoing = signal<readonly OutgoingLink[]>([]);
   let outgoingTimer: ReturnType<typeof setTimeout> | undefined;
   let outgoingFile: string | null = null;
+  let outgoingGeneration = 0;
   effect(() => {
     const vault = session();
     const open = file();
+    const mine = ++outgoingGeneration;
     clearTimeout(outgoingTimer);
     if (!vault || !open) {
       outgoingFile = null;
@@ -145,15 +147,25 @@ export function backlinksFor(
     const branch = shown.branch();
     // Read again once the branch's notes are indexed.
     branch?.notesRead();
-    const read = () =>
-      untracked(() => outgoing.set(linksFrom(text, open, branch ? inBranch(vault, branch) : vault)));
+    const read = async () => {
+      const current = () => mine === outgoingGeneration;
+      const found = branch
+        ? await branchLinks(text, open, branch, vault, current)
+        : (await vault.outgoing(open, text)).map(linkTo);
+      if (current()) outgoing.set(found);
+    };
     // A new note is read at once; typing waits for a pause.
     if (open !== outgoingFile) {
       outgoingFile = open;
-      read();
-    } else outgoingTimer = setTimeout(read, LINKS_DELAY_MS);
+      // The last note's links are not this one's while it is read.
+      outgoing.set([]);
+      void read();
+    } else outgoingTimer = setTimeout(() => void read(), LINKS_DELAY_MS);
   });
-  cleanup(() => clearTimeout(outgoingTimer));
+  cleanup(() => {
+    clearTimeout(outgoingTimer);
+    outgoingGeneration++;
+  });
 
   const unlinkedOpen = signal(false);
   const mentions = signal<readonly VaultMention[]>([]);
@@ -232,9 +244,12 @@ export interface OutgoingLink {
   name: string;
 }
 
-/** The most of a note read for its links, and the most links listed. */
-const LINKS_READ = 200_000;
-const LINKS_LISTED = 100;
+/** How many links of a branch's note are resolved before the UI thread has a turn. */
+const RESOLVED_AT_ONCE = 200;
+
+function linkTo(file: string): OutgoingLink {
+  return { path: file, name: file.slice(file.lastIndexOf("/") + 1).replace(MARKDOWN, "") };
+}
 
 /** Resolves links among the files of `branch`, which the vault's index of the disk need not have. */
 export function inBranch(vault: Pick<VaultState, "resolve">, branch: NoteBranch): Pick<VaultState, "resolve"> {
@@ -254,9 +269,12 @@ export function inBranch(vault: Pick<VaultState, "resolve">, branch: NoteBranch)
     // The disk's index, for a name only: an alias it knows the branch may not have.
     const indexed = vault.resolve(name, null, from).path;
     const known = indexed ? relative(indexed) : null;
-    if (known && branch.has(known) && stem(known) === stem(name)) return known;
+    // A name written with its suffix is not the other kind of note's.
+    const same = (other: string) =>
+      stem(other) === stem(name) && (!MARKDOWN.test(name) || path.extname(other).toLowerCase() === path.extname(name).toLowerCase());
+    if (known && branch.has(known) && same(known)) return known;
     const named = name.includes("/") ? null : branch.noteNamed(stem(name));
-    if (named) return named;
+    if (named && same(named)) return named;
     const within = folder === "." ? "" : folder;
     return branch.aliasNamed(name, within) ?? branch.aliasNamed(name.replace(MARKDOWN, ""), within);
   };
@@ -268,24 +286,28 @@ export function inBranch(vault: Pick<VaultState, "resolve">, branch: NoteBranch)
   };
 }
 
-/** The notes `text`, the note `file`, links to: by wikilink, embed or Markdown link, each once. */
-export function linksFrom(text: string, file: string, vault: Pick<VaultState, "resolve">): OutgoingLink[] {
-  const prose = text.slice(0, LINKS_READ).replace(/^(```|~~~)[\s\S]*?^\1/gm, "").replace(/`[^`\n]*`/g, "");
+/**
+ * The notes `text`, the note `file` of `branch`, links to, each once. The text
+ * is parsed off the UI thread; its names are resolved here a slice at a time,
+ * for as long as `wanted` says the answer is.
+ */
+export async function branchLinks(
+  text: string,
+  file: string,
+  branch: NoteBranch,
+  disk: Pick<VaultState, "resolve">,
+  wanted: () => boolean = () => true,
+): Promise<OutgoingLink[]> {
+  const root = branch.tree.root.replace(/\/+$/, "");
+  const vault = inBranch(disk, branch);
+  const written = await Vault.writtenLinks(root, file, text);
   const out = new Map<string, OutgoingLink>();
-  const link = /\[\[([^\]|#\n]+)[^\]\n]*\]\]|\]\(([^)#\s]+\.(?:md|markdown))(?:#[^)]*)?\)/gi;
-  for (let m = link.exec(prose); m && out.size < LINKS_LISTED; m = link.exec(prose)) {
-    let name = (m[1] ?? m[2]).trim();
-    if (m[2]) {
-      if (/^[a-z][a-z0-9+.-]*:/i.test(name)) continue;
-      try {
-        name = decodeURIComponent(name);
-      } catch {
-        // As written.
-      }
-    }
-    const path = vault.resolve(name, null, file).path;
-    if (!path || path === file || !MARKDOWN.test(path) || out.has(path)) continue;
-    out.set(path, { path, name: path.slice(path.lastIndexOf("/") + 1).replace(MARKDOWN, "") });
+  for (let i = 0; i < written.length && wanted(); i++) {
+    if (i > 0 && i % RESOLVED_AT_ONCE === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const { name, markdown } = written[i];
+    // A Markdown link names a file; only a wikilink's name is looked for.
+    const found = markdown ? (branch.has(name) ? `${root}/${name}` : null) : vault.resolve(name, null, file).path;
+    if (found && found !== file && MARKDOWN.test(found) && !out.has(found)) out.set(found, linkTo(found));
   }
   return [...out.values()];
 }
