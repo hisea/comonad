@@ -1450,8 +1450,25 @@ const I18N = {
   }
 };
 
+// ?lang=zh|en wins, then the visitor's own choice, then the first of the
+// browser's languages that is Chinese or English; anything else reads English.
+function pickLang() {
+  const asked = new URLSearchParams(location.search).get('lang');
+  if (asked === 'zh' || asked === 'en') return asked;
+  let saved = null;
+  try { saved = localStorage.getItem('comonad-lang'); } catch (e) {}
+  if (saved === 'zh' || saved === 'en') return saved;
+  const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
+  for (const l of langs) {
+    const tag = String(l).toLowerCase();
+    if (tag.startsWith('zh')) return 'zh';
+    if (tag.startsWith('en')) return 'en';
+  }
+  return 'en';
+}
+
 const state = {
-  lang: (localStorage.getItem('comonad-lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en')),
+  lang: pickLang(),
   theme: 'paper',
   previewTheme: 'paper-light'
 };
