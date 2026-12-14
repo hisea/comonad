@@ -64,10 +64,10 @@ function grouped<T extends { rel: string; path: string; name: string }>(items: r
 export interface NoteBranch {
   readonly tree: { root: string };
   has(relative: string): boolean;
+  /** Whether the notes' names and aliases have been read (reactive); the first call reads them. */
+  notesRead(): boolean;
   /** The first Markdown file of that name (lower case, no suffix), relative to the root. */
   noteNamed(name: string): string | null;
-  /** Whether the notes' aliases have been read (reactive); the first call reads them. */
-  aliasesRead(): boolean;
   /** The note with the alias `name` (any case), the one in `folder` first, relative to the root. */
   aliasNamed(name: string, folder: string): string | null;
 }
@@ -143,8 +143,8 @@ export function backlinksFor(
     void vault.version();
     const text = shown.text();
     const branch = shown.branch();
-    // Read again once the branch's aliases are known.
-    branch?.aliasesRead();
+    // Read again once the branch's notes are indexed.
+    branch?.notesRead();
     const read = () =>
       untracked(() => outgoing.set(linksFrom(text, open, branch ? inBranch(vault, branch) : vault)));
     // A new note is read at once; typing waits for a pause.

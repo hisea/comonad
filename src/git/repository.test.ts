@@ -123,6 +123,20 @@ test("a branch view reads the commit it opened, not the ref", async () => {
   await removeTree(root);
 });
 
+test("a branch view indexes its notes once asked, and frees the index when closed", async () => {
+  const { root, agent } = await fixture("git-notes");
+  const files = new BranchFiles(await readBranchTree(root, root, "agent"));
+  expect(files.noteNamed("readme")).toBeNull();
+  await waitFor(() => files.notesRead());
+  // The fixture has no Markdown: the index answers, with nothing.
+  expect(files.noteNamed("readme")).toBeNull();
+  expect(files.aliasNamed("readme", "")).toBeNull();
+  files.dispose();
+  expect(files.notesRead()).toBe(false);
+  await removeTree(agent);
+  await removeTree(root);
+});
+
 test("the picker reads and ranks 2,000 branches off the UI thread in under 500 ms", async () => {
   const root = path.join(WORK, `git-refs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   await fs.mkdir(root, { recursive: true });

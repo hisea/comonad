@@ -235,22 +235,32 @@ impl GitRepo {
         })
     }
 
-    /// Reads the aliases of the notes of commit `sha`, for `alias_named`.
-    /// Resolves with how many distinct aliases there are.
-    pub fn read_aliases(folder: String, sha: String) -> Later<u32> {
+    /// Indexes the names and aliases of the notes of commit `sha`, for
+    /// `note_named` and `alias_named`. Resolves with the index's id, which
+    /// `release_notes` frees.
+    pub fn read_notes(folder: String, sha: String) -> Later<u32> {
         Later::new(async move {
-            let count = blocking(move || crate::branch_aliases::read(&folder, &sha))
+            let id = blocking(move || crate::branch_notes::read(&folder, &sha))
                 .await
                 .map_err(|e| e.to_string())??;
-            Ok::<_, String>(count)
+            Ok::<_, String>(id)
         })
     }
 
-    /// The note of commit `sha` with the alias `name`, the one in `from` (the
-    /// linking note's folder) first, then the shortest path. `None` before
-    /// `read_aliases` answered.
-    pub fn alias_named(folder: String, sha: String, name: String, from: String) -> Option<String> {
-        crate::branch_aliases::find(&folder, &sha, &name, &from)
+    /// The first note of the index `id` named `name` (no suffix).
+    pub fn note_named(id: u32, name: String) -> Option<String> {
+        crate::branch_notes::named(id, &name)
+    }
+
+    /// The note of the index `id` with the alias `name`, the one in `from` (the
+    /// linking note's folder) first, then the shortest path.
+    pub fn alias_named(id: u32, name: String, from: String) -> Option<String> {
+        crate::branch_notes::aliased(id, &name, &from)
+    }
+
+    /// Frees the index `id`, when its branch view closes.
+    pub fn release_notes(id: u32) {
+        crate::branch_notes::release(id)
     }
 
     /// One directory of `rev`: its entries, names relative to it. `path` is

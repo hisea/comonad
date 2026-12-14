@@ -425,7 +425,7 @@ function fakeBranch(files: string[], aliases: Record<string, string> = {}) {
     has: (relative: string) => files.includes(relative),
     noteNamed: (name: string) =>
       files.find((f) => f.slice(f.lastIndexOf("/") + 1).toLowerCase() === `${name}.md`) ?? null,
-    aliasesRead: () => true,
+    notesRead: () => true,
     aliasNamed: (name: string) => aliases[name.toLowerCase()] ?? null,
   };
 }

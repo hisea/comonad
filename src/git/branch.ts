@@ -3,7 +3,7 @@
 // read or written for the branch's files, and a branch with 100,000 files is
 // listed off the UI thread.
 
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import path from "path";
 import { GitRepo, Images } from "comonad-native";
 import { relativeTo } from "../annotations/paths";
@@ -191,44 +191,36 @@ export class BranchFiles {
     this.fileSet = new Set(tree.files);
   }
 
-  private notes: Map<string, string> | null = null;
-  private readonly aliasesKnown = signal(false);
-  private readingAliases = false;
+  private readonly notes = signal<number | null>(null);
+  private readingNotes = false;
+  private disposed = false;
 
   /**
-   * Whether the aliases of the branch's notes have been read (reactive). The
-   * first call starts reading them.
+   * Whether the names and aliases of the branch's notes have been indexed
+   * (reactive). The first call starts indexing them, off the UI thread.
    */
-  aliasesRead(): boolean {
-    if (!this.readingAliases) {
-      this.readingAliases = true;
-      // Unread, links by alias stay unlisted.
-      GitRepo.readAliases(this.tree.folder, this.tree.sha).then(
-        () => this.aliasesKnown.set(true),
+  notesRead(): boolean {
+    if (!this.readingNotes && !this.disposed) {
+      this.readingNotes = true;
+      // Unindexed, links by name alone or by alias stay unlisted.
+      GitRepo.readNotes(this.tree.folder, this.tree.sha).then(
+        (id) => (this.disposed ? GitRepo.releaseNotes(id) : this.notes.set(id)),
         () => {},
       );
     }
-    return this.aliasesKnown();
+    return this.notes() !== null;
+  }
+
+  /** The first Markdown file named `name` (no suffix), relative to the root. */
+  noteNamed(name: string): string | null {
+    const id = untracked(this.notes);
+    return id === null ? null : (GitRepo.noteNamed(id, name) ?? null);
   }
 
   /** The note with the alias `name`, the one in `folder` first, relative to the root. */
   aliasNamed(name: string, folder: string): string | null {
-    return GitRepo.aliasNamed(this.tree.folder, this.tree.sha, name, folder) ?? null;
-  }
-
-  /** The first Markdown file named `name` (lower case, no suffix), relative to the root. */
-  noteNamed(name: string): string | null {
-    if (!this.notes) {
-      // Built once, the first time a note's link needs it.
-      this.notes = new Map();
-      for (const file of this.tree.files) {
-        const match = /([^/]+)\.(?:md|markdown)$/i.exec(file);
-        if (!match) continue;
-        const key = match[1].toLowerCase();
-        if (!this.notes.has(key)) this.notes.set(key, file);
-      }
-    }
-    return this.notes.get(name) ?? null;
+    const id = untracked(this.notes);
+    return id === null ? null : (GitRepo.aliasNamed(id, name, folder) ?? null);
   }
 
   /** Whether the branch has `relative`. */
@@ -281,6 +273,10 @@ export class BranchFiles {
   }
 
   dispose(): void {
+    this.disposed = true;
+    const id = untracked(this.notes);
+    if (id !== null) GitRepo.releaseNotes(id);
+    this.notes.set(null);
     this.blobs.dispose();
   }
 }
