@@ -238,6 +238,16 @@
     flex-wrap: wrap;
     margin-bottom: 14px;
   }
+  .hero-alt {
+    display: inline-block;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    text-decoration: underline;
+    text-decoration-color: var(--border);
+    text-underline-offset: 3px;
+  }
+  .hero-alt:hover { color: var(--fg); }
   .hero-meta {
     font-size: 12px;
     color: var(--muted-2);
@@ -750,7 +760,7 @@
   <div class="container">
     <div class="eyebrow">
       <span class="eyebrow-dot"></span>
-      <span data-i18n="hero.eyebrow">Native · Tested at 120 Hz · macOS · Linux &amp; Windows coming soon</span>
+      <span data-i18n="hero.eyebrow">Native · Tested at 120 Hz · macOS · Windows · Linux coming soon</span>
     </div>
 
     <h1 class="serif" id="hero-title">Agents write.<br><em>Comonad reads.</em></h1>
@@ -768,6 +778,7 @@
       <button class="btn-ghost lg mono" id="btn-copy-cli" onclick="copyCli()">brew install --cask hisea/tap/comonad</button>
     </div>
 
+    <a class="hero-alt" id="dl-alt" href="https://github.com/hisea/comonad/releases/latest/download/Comonad-windows-x86_64.zip" data-i18n="hero.alt.win">Also for Windows (x64)</a>
     <div class="hero-meta" data-i18n="hero.meta">Apple Silicon &amp; Intel · Includes comonad CLI &amp; comonad-mcp · Zero Electron</div>
 
     <!-- Hero Window Overview -->
@@ -1289,7 +1300,7 @@ Delete this line.</div>
       “A monad models computations that produce effects. A <em>comonad</em> is its dual: a value read from a focus within a context. Agents write; Comonad reads.”
     </blockquote>
     <p data-i18n="col.sub">Built natively in Rust and nsh. Open a folder, review what changed, keep your hands clean.</p>
-    <a href="https://github.com/hisea/comonad/releases/latest/download/Comonad.dmg" class="btn-primary lg" data-i18n="col.cta">Download Comonad</a>
+    <a href="https://github.com/hisea/comonad/releases/latest/download/Comonad.dmg" class="btn-primary lg" id="btn-dl-2" data-i18n="col.cta">Download Comonad</a>
   </div>
 </section>
 
@@ -1311,10 +1322,14 @@ const I18N = {
     'nav.speed': '120 Hz',
     'nav.themes': 'Themes',
     'nav.download': 'Download',
-    'hero.eyebrow': 'Native · Tested at 120 Hz · macOS · Linux & Windows coming soon',
+    'hero.eyebrow': 'Native · Tested at 120 Hz · macOS · Windows · Linux coming soon',
     'hero.titleHtml': 'Agents write.<br><em>Comonad reads.</em>',
     'hero.sub': 'A lightweight, reading-first code browser for the age of AI coding agents. Review what changed, annotate without touching files, and hand structured feedback back over MCP.',
     'hero.dl': 'Download for macOS',
+    'hero.dl.win': 'Download for Windows',
+    'hero.alt.win': 'Also for Windows (x64)',
+    'hero.alt.mac': 'Also for macOS 14 or later',
+    'hero.meta.win': 'Windows x64 · Not signed yet: on first launch choose More info, then Run anyway · Zero Electron',
     'hero.meta': 'Apple Silicon & Intel · Includes comonad CLI & comonad-mcp · Zero Electron',
 
     'feat.kicker': 'Seven Things Done Right',
@@ -1384,10 +1399,14 @@ const I18N = {
     'nav.speed': '120 Hz 丝滑实测',
     'nav.themes': '主题系统',
     'nav.download': '下载',
-    'hero.eyebrow': '原生构建 · 120 Hz 满帧实测 · macOS · Linux 与 Windows 即将推出',
+    'hero.eyebrow': '原生构建 · 120 Hz 满帧实测 · macOS · Windows · Linux 即将推出',
     'hero.titleHtml': 'Agent 写代码。<br><em>Comonad 用来读。</em>',
     'hero.sub': '为 AI Coding Agent 时代打造的轻量级阅读优先代码浏览器。一眼看清改动、批注无文件改动，并通过剪贴板或 MCP 精准把反馈送回给 Agent。',
     'hero.dl': '下载 macOS 版',
+    'hero.dl.win': '下载 Windows 版',
+    'hero.alt.win': '也有 Windows 版（x64）',
+    'hero.alt.mac': '也有 macOS 版（14 及以上）',
+    'hero.meta.win': 'Windows x64 · 暂未签名：首次运行点“更多信息”，再点“仍要运行” · 非 Electron',
     'hero.meta': '支持 Apple Silicon 与 Intel · 内置 comonad CLI 与 comonad-mcp · 非 Electron',
 
     'feat.kicker': '七件打磨到位的事',
@@ -1483,6 +1502,22 @@ const THEME_PREVIEWS = [
   { id: 'instrument-dark', name: 'Instrument · Dark', bg: '#13171d', card: '#1a2029', fg: '#e5ebf2', muted: '#8592a3', accent: '#60a5fa', kw: '#c084fc', font: 'Inter, sans-serif' },
   { id: 'night-dark', name: 'Night · Dark', bg: '#14171c', card: '#1c2027', fg: '#e6e8eb', muted: '#8b93a1', accent: '#4cc5a4', kw: '#c4b5fd', font: 'Inter, sans-serif' }
 ];
+
+// A Windows visitor is offered the Windows zip first, macOS second.
+const ON_WINDOWS = /Windows/i.test(navigator.userAgent);
+function applyPlatform() {
+  if (!ON_WINDOWS) return;
+  const mac = 'https://github.com/hisea/comonad/releases/latest/download/Comonad.dmg', win = 'https://github.com/hisea/comonad/releases/latest/download/Comonad-windows-x86_64.zip';
+  document.getElementById('btn-dl').href = win;
+  document.querySelector('#btn-dl [data-i18n]').setAttribute('data-i18n', 'hero.dl.win');
+  document.getElementById('btn-dl-2').href = win;
+  const alt = document.getElementById('dl-alt');
+  alt.href = mac;
+  alt.setAttribute('data-i18n', 'hero.alt.mac');
+  document.querySelector('.hero-meta').setAttribute('data-i18n', 'hero.meta.win');
+  document.getElementById('btn-copy-cli').style.display = 'none';
+}
+applyPlatform();
 
 function applyLang() {
   const dict = I18N[state.lang] || I18N.en;
