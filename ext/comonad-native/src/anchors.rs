@@ -160,6 +160,11 @@ impl<'a> Finder<'a> {
     }
 
     fn best_point(&mut self, input: &AnchorInput) -> Option<usize> {
+        // No context at all: it was made in an empty text, and only an empty
+        // text is still that one.
+        if input.before.is_empty() && input.after.is_empty() {
+            return self.text.is_empty().then_some(0);
+        }
         // Context is counted in characters, not UTF-8 bytes: shortening it must
         // stay on character boundaries for non-ASCII text.
         let before: Vec<char> = input.before.chars().collect();
@@ -179,9 +184,6 @@ impl<'a> Finder<'a> {
                 .collect();
             if !offsets.is_empty() {
                 return self.pick(input, &offsets);
-            }
-            if b + f == 0 {
-                break;
             }
             if b >= f {
                 b -= 1;

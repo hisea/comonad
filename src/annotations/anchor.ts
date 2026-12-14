@@ -9,6 +9,7 @@
 // An insertion at a position quotes nothing; its place is found by its context
 // alone, the longest piece of it around the position that still occurs. So is
 // a comment on removed code: its quote is the removed text, not in the file.
+// One made in an empty text has no context, and is stale once there is text.
 
 import { Anchors } from "comonad-native";
 import {
@@ -84,9 +85,19 @@ function quoteSpan(a: Annotation): number {
 
 /** The offset of the occurrence of the quote that fits best, or null when there is none. */
 function bestOccurrence(a: Annotation, text: string, starts: readonly number[]): number | null {
+  return pick(a, text, starts, occurrences(text, a.quote));
+}
+
+/**
+ * The offsets in `text` where `needle` occurs, in order. None for an empty
+ * needle: `indexOf("", i)` answers for every `i`, past the end too, so a loop
+ * over it never ends.
+ */
+function occurrences(text: string, needle: string): number[] {
   const offsets: number[] = [];
-  for (let i = text.indexOf(a.quote); i !== -1; i = text.indexOf(a.quote, i + 1)) offsets.push(i);
-  return pick(a, text, starts, offsets);
+  if (needle.length === 0) return offsets;
+  for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) offsets.push(i);
+  return offsets;
 }
 
 /**
@@ -95,16 +106,18 @@ function bestOccurrence(a: Annotation, text: string, starts: readonly number[]):
  * (or all of it, when it has fewer), or null when it does not occur.
  */
 function bestPoint(a: Annotation, text: string, starts: readonly number[]): number | null {
+  // No context at all: it was made in an empty text (an empty file, or the
+  // removed lines of a deleted one). Only an empty text is still that one;
+  // nothing places it in any other.
+  if (a.before.length + a.after.length === 0) return text.length === 0 ? 0 : null;
   let b = a.before.length;
   let f = a.after.length;
   const min = Math.min(MIN_POINT_CONTEXT, b + f);
   while (b + f >= min) {
     const left = a.before.slice(a.before.length - b);
     const needle = left + a.after.slice(0, f);
-    const offsets: number[] = [];
-    for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) offsets.push(i + b);
+    const offsets = occurrences(text, needle).map((i) => i + b);
     if (offsets.length > 0) return pick(a, text, starts, offsets);
-    if (b + f === 0) break;
     if (b >= f) b--;
     else f--;
   }
