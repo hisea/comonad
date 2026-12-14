@@ -37,3 +37,6 @@ TypeScript declarations (`EditorProps`, `EditorClasses`, `EditorDecoration`,
 
 A hover event (or a `group-hover` state) for the gutter, a `lineNumberClass` on
 a decoration, and a `renderBlockGutter` for a block.
+
+The split diff's blank filler rows are shaded in the text column only, for the same reason: the
+mock shades their number column too.
