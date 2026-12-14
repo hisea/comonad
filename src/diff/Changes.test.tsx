@@ -141,7 +141,7 @@ test("the toolbar's Changes button counts the changed files, on one line and cap
   const app = await openWith(git);
   await app.waitFor("id:toggle-changes-badge");
   expect(app.shows("id:toggle-changes-badge >> text:99+")).toBe(true);
-  expect(app.layout("id:toggle-changes-badge")!.height).toBe(14);
+  expect(app.layout("id:toggle-changes-badge")!.height).toBe(10);
   expect(app.layout("id:toggle-changes-badge-text")!.height).toBe(10);
   expect(app.accessibility("id:toggle-changes")?.label).toBe("Changes (500)");
   await app.hover("id:toggle-changes");

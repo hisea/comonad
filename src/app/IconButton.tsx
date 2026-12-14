@@ -69,16 +69,30 @@ export function IconButton(props: {
           </View>
         </Tooltip>
       }
-      class={`relative ${props.small ? "h-[18px] w-[22px] p-0" : `${props.segment ? "h-[22px]" : "h-7"} ${props.showLabel ? "" : "w-7"} p-1`} items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
+      class={`relative ${props.small ? `h-[18px] ${badge() === null ? "w-[22px]" : "min-w-[22px]"} p-0` : `${props.segment ? "h-[22px]" : "h-7"} ${props.showLabel ? "" : badge() === null ? "w-7" : "min-w-7"} p-1`} items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-chrome ${
         reduceMotion() ? "" : "transition-colors duration-150 ease-out"
       } ${props.pressed ? (props.segment ? "bg-background" : "bg-accent") : ""} ${props.disabled ? "opacity-40" : ""} ${props.class ?? ""}`}
     >
-      <Icon
-        name={props.name}
-        tone={props.pressed && !props.quiet && !props.segment ? "primary" : (props.tone ?? "muted")}
-        size={props.size}
-        testID={props.testID ? `${props.testID}-icon` : undefined}
-      />
+      {/* The count is beside the icon, so it covers no stroke, and the button grows with it. */}
+      <View class="flex-none flex-row items-start">
+        <Icon
+          name={props.name}
+          tone={props.pressed && !props.quiet && !props.segment ? "primary" : (props.tone ?? "muted")}
+          size={props.size}
+          testID={props.testID ? `${props.testID}-icon` : undefined}
+        />
+        <If when={badge() !== null}>
+          {/* A superscript: raised above the icon's top edge, like an exponent. */}
+          <View class="-mt-[3px]" testID={props.testID ? `${props.testID}-badge` : undefined}>
+            <Text
+              testID={props.testID ? `${props.testID}-badge-text` : undefined}
+              class="whitespace-nowrap text-[10px] leading-[1] font-semibold tabular-nums text-primary"
+            >
+              {capped() ? "99+" : `${badge()}`}
+            </Text>
+          </View>
+        </If>
+      </View>
       <If when={props.showLabel}>
         <Text
           testID={props.testID ? `${props.testID}-label` : undefined}
@@ -88,17 +102,6 @@ export function IconButton(props: {
         >
           {props.label}
         </Text>
-      </If>
-      <If when={badge() !== null}>
-        {/* Above the icon's glyph, so only its blank edge is under the pill. */}
-        <View class="absolute -top-1.5 -right-1 h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary-fill px-1" testID={props.testID ? `${props.testID}-badge` : undefined}>
-          <Text
-            testID={props.testID ? `${props.testID}-badge-text` : undefined}
-            class="whitespace-nowrap text-[10px] leading-[1] font-semibold tabular-nums text-primary-fill-foreground"
-          >
-            {capped() ? "99+" : `${badge()}`}
-          </Text>
-        </View>
       </If>
       <If when={props.dot && badge() === null}>
         <View testID={props.testID ? `${props.testID}-dot` : undefined} class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary" />
