@@ -120,13 +120,19 @@ export async function completionItems(
   if (context.kind === "note" || context.kind === "attachment") {
     const found = await host.vault.suggest(context.kind, query, host.recent);
     const close = closes(text, at, "]]") ? "" : "]]";
-    return found.map((s) => ({
+    const items: EditorCompletionItem[] = found.map((s) => ({
       label: s.label,
       kind: "file" as const,
       detail: s.detail ?? undefined,
       insertText: `${s.insertText}${close}`,
       filterText: s.filterText,
     }));
+    // A name no note has yet, linked as typed: following the link offers the note.
+    const typed = query.trim();
+    if (context.kind === "note" && typed !== "" && !found.some((s) => s.label.toLowerCase() === typed.toLowerCase())) {
+      items.push({ label: `Create “${typed}”`, kind: "text", insertText: `${typed}${close}`, filterText: query });
+    }
+    return items;
   }
   // A heading or a block of a note: the current one, or the note the link names.
   let path = host.file;
