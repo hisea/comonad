@@ -412,7 +412,7 @@ pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option
             size: size as f64,
         }));
     }
-    let out = std::process::Command::new("git")
+    let out = crate::git_command()
         .arg("-C")
         .arg(folder)
         .arg("cat-file")
@@ -441,7 +441,7 @@ pub fn blob(folder: &str, id: &str, allow_large: bool) -> std::io::Result<Option
 
 /// The text `git -C folder <args>` gives, when it succeeds.
 fn git_text(folder: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git_command()
         .arg("-C")
         .arg(folder)
         .args(args)
@@ -457,7 +457,7 @@ fn git_text(folder: &str, args: &[&str]) -> Option<String> {
 /// a huge object is never buffered.
 fn blob_head(folder: &str, id: &str) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut child = std::process::Command::new("git")
+    let mut child = crate::git_command()
         .arg("-C")
         .arg(folder)
         .arg("cat-file")
@@ -594,7 +594,7 @@ mod tests {
         std::fs::write(dir.join("large.bmp"), &bmp).unwrap();
 
         let run = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::git_command()
                 .arg("-C")
                 .arg(&dir)
                 .args(args)
@@ -638,7 +638,7 @@ mod tests {
         std::fs::write(dir.join("large.jpg"), &jpeg).unwrap();
 
         let run = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::git_command()
                 .arg("-C")
                 .arg(&dir)
                 .args(args)

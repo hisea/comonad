@@ -7,7 +7,7 @@
 //! names the store file.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use nsh_core::prelude::*;
 
@@ -157,7 +157,7 @@ fn clean(path: &str) -> String {
 }
 
 fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git")
+    crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -197,7 +197,7 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)

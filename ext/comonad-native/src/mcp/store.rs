@@ -614,7 +614,7 @@ impl Drop for Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     fn scope(folder: &str) -> Scope {
         Scope {
@@ -976,7 +976,7 @@ mod tests {
         let repo = root.join("repo");
         fs::create_dir_all(&repo).unwrap();
         let git = |args: &[&str]| {
-            assert!(Command::new("git").arg("-C").arg(&repo).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+            assert!(crate::git_command().arg("-C").arg(&repo).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
         };
         git(&["init", "-q", "-b", "main"]);
         git(&["config", "user.email", "t@example.com"]);

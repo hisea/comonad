@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -76,7 +76,7 @@ struct File {
 
 /// The Markdown files of `sha`, in tree order.
 fn markdown(folder: &str, sha: &str) -> Result<Vec<File>, String> {
-    let out = Command::new("git")
+    let out = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -115,7 +115,7 @@ fn markdown(folder: &str, sha: &str) -> Result<Vec<File>, String> {
 /// through one `git cat-file`; the rest of a blob is passed over, so only one
 /// head is held at a time.
 fn heads(folder: &str, files: &[&File], mut each: impl FnMut(&File, &[u8])) -> Result<(), String> {
-    let mut child = Command::new("git")
+    let mut child = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -247,7 +247,7 @@ mod tests {
     const FIND_BUDGET: Duration = Duration::from_millis(5);
 
     fn git(folder: &Path, args: &[&str]) {
-        let status = Command::new("git")
+        let status = crate::git_command()
             .arg("-C")
             .arg(folder)
             .args(args)
@@ -263,7 +263,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         git(&folder, &["init", "-q"]);
-        let mut import = Command::new("git")
+        let mut import = crate::git_command()
             .arg("-C")
             .arg(&folder)
             .args(["fast-import", "--quiet"])

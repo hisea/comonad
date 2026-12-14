@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -300,7 +300,7 @@ fn read_disk(root: &Path, files: &[(PathBuf, u64, u128)]) -> Vec<FileSymbols> {
 
 /// What `git` prints for `args`, run in `folder`.
 fn git_output(folder: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git")
+    let out = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -441,7 +441,7 @@ fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String
 
 /// The contents of the objects `ids` name, in order, through one `git cat-file`.
 fn blobs(folder: &Path, ids: &[&str]) -> Result<Vec<Vec<u8>>, String> {
-    let mut child = Command::new("git")
+    let mut child = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -811,7 +811,7 @@ fn fixture(path: &str) -> Result<(), String> {
     let dir = Path::new(path);
     std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
     let git = |args: &[&str]| -> Result<(), String> {
-        let out = Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(["-c", "user.name=Test User", "-c", "user.email=test@example.com"])
@@ -1088,7 +1088,7 @@ mod tests {
         }
 
         fn git(&self, args: &[&str]) {
-            let done = Command::new("git")
+            let done = crate::git_command()
                 .arg("-C")
                 .arg(&self.0)
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])

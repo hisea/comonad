@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -507,7 +507,7 @@ fn git_runs() -> u64 {
 
 fn run(folder: &str, args: &[&str]) -> Result<std::process::Output, String> {
     GIT_RUNS.fetch_add(1, Ordering::Relaxed);
-    Command::new("git")
+    crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -873,7 +873,7 @@ pub(crate) fn worktree_dirty_or_cancel(path: &str, cancel: &std::sync::atomic::A
         return 0;
     }
     GIT_RUNS.fetch_add(1, Ordering::Relaxed);
-    let child = Command::new("git")
+    let child = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(path)
@@ -1143,7 +1143,7 @@ fn blobs(folder: &str, ids: &[String]) -> Result<Vec<GitObject>, String> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut child = Command::new("git")
+    let mut child = crate::git_command()
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
@@ -1246,7 +1246,7 @@ fn fixture_tree(path: &str, files: usize) -> Result<String, String> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let git = |args: &[&str]| -> Result<std::process::Output, String> {
-        Command::new("git")
+        crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -1255,7 +1255,7 @@ fn fixture_tree(path: &str, files: usize) -> Result<String, String> {
             .map_err(|e| format!("Cannot run git: {e}"))
     };
     let input = |args: &[&str], text: &str| -> Result<std::process::Output, String> {
-        let mut child = Command::new("git")
+        let mut child = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -1339,7 +1339,7 @@ fn fixture(path: &str) -> Result<String, String> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let git = |args: &[&str]| -> Result<(), String> {
-        let out = Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -1394,7 +1394,7 @@ fn fixture(path: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     std::fs::write(agent.join("added.png"), &png).map_err(|e| e.to_string())?;
     std::fs::write(agent.join("pic.png"), png).map_err(|e| e.to_string())?;
-    let out = Command::new("git")
+    let out = crate::git_command()
         .arg("-C")
         .arg(&agent)
         .args(["add", "."])
@@ -1403,7 +1403,7 @@ fn fixture(path: &str) -> Result<String, String> {
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
-    let out = Command::new("git")
+    let out = crate::git_command()
         .arg("-C")
         .arg(&agent)
         .args(["commit", "-q", "-m", "Agent changes"])
@@ -1423,7 +1423,7 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let git = |args: &[&str]| -> Result<(), String> {
-        let out = Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -1448,7 +1448,7 @@ fn fixture_branches(path: &str, count: usize) -> Result<String, String> {
     git(&["add", "."])?;
     git(&["commit", "-q", "-m", "First commit"])?;
     let sha = text(&run(&dir.to_string_lossy(), &["rev-parse", "HEAD"])?.stdout);
-    let mut child = Command::new("git")
+    let mut child = crate::git_command()
         .arg("-C")
         .arg(dir)
         .args(["update-ref", "--stdin"])
@@ -1501,7 +1501,7 @@ fn fixture_switch(path: &str, files: usize, normal: usize, agent: usize) -> Resu
     std::fs::create_dir_all(&linked).map_err(|e| e.to_string())?;
 
     let git = |folder: &Path, args: &[&str]| -> Result<(), String> {
-        let out = Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(folder)
             .args(args)
@@ -1613,7 +1613,7 @@ fn fixture_worktrees(path: &str, normal: usize, agent: usize) -> Result<String, 
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let git = |args: &[&str]| -> Result<(), String> {
-        let out = Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -1724,7 +1724,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("comonad-unborn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        let out = std::process::Command::new("git")
+        let out = crate::git_command()
             .arg("-C")
             .arg(&path)
             .args(["init", "-q", "-b", "main"])
@@ -1772,7 +1772,7 @@ mod tests {
         let main = base.join("z-main");
         std::fs::create_dir_all(&main).unwrap();
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = crate::git_command()
                 .arg("-C")
                 .arg(&main)
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])

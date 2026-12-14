@@ -34,6 +34,21 @@ pub mod tree_watch;
 pub mod vault;
 pub mod vim;
 
+/// `git`, started without a console window of its own on Windows: a console
+/// program a windowed app starts there otherwise opens one each time, and the
+/// app runs git for nearly everything it shows.
+pub(crate) fn git_command() -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
