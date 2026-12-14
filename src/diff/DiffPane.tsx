@@ -18,6 +18,7 @@ import { suppressCustomVerticalScrollbar, themedScrollbar } from "../app/scrollb
 import { anchor, anchorAll } from "../annotations/anchor";
 import { blockHeight, blockLine, DRAFT, HEIGHTS, kindName } from "../annotations/draw";
 import type { FolderAnnotations } from "../annotations/folder";
+import type { Intent } from "../annotations/model";
 import {
   type Annotation,
   type Comment,
@@ -341,6 +342,7 @@ export function DiffPane(props: {
   const draft = signal<DiffDraft | null>(null);
   const editing = signal<string | null>(null);
   const body = signal("");
+  const intent = signal<Intent | null>(null);
 
   const places = computed(() => {
     const t = shown();
@@ -412,6 +414,7 @@ export function DiffPane(props: {
     const place: DiffPlace = { side: lines.side, line: Math.max(lines.start, lines.end) };
     batch(() => {
       editing.set(null);
+      intent.set(null);
       body.set("");
       draft.set({ kind, base, prefix, place });
     });
@@ -437,7 +440,7 @@ export function DiffPane(props: {
     if (isRemoved(d.base)) {
       made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now };
     } else {
-      const content = draftContent(d.kind, body(), d.prefix);
+      const content = draftContent(d.kind, body(), d.prefix, intent() ?? undefined);
       // Gone from the file while it was written: it is kept, and listed as stale.
       made = found.stale
         ? ({ ...d.base, ...content } as Annotation)
@@ -451,6 +454,7 @@ export function DiffPane(props: {
     batch(() => {
       draft.set(null);
       body.set(editableText(a));
+      intent.set(a.kind === "comment" ? (a.intent ?? null) : null);
       editing.set(a.id);
     });
   };
@@ -458,7 +462,11 @@ export function DiffPane(props: {
   const saveEdit = () => {
     const a = live().find((x) => x.id === editing());
     if (!a) return endForm();
-    const next = withEditedText(a, body());
+    let next = withEditedText(a, body());
+    if (next.kind === "comment") {
+      const { intent: _, ...rest } = next;
+      next = { ...rest, ...(intent() ? { intent: intent()! } : {}) };
+    }
     // Changed after it was sent: the agent has not seen it as it is now.
     if (JSON.stringify(next) !== JSON.stringify(a)) props.notes.replace(a.status === "sent" ? { ...next, status: "pending" } : next);
     endForm();
@@ -505,6 +513,8 @@ export function DiffPane(props: {
       placeholder={kind === "comment" ? "Write a comment" : kind === "deletion" ? "Why (optional)" : "The text to insert"}
       code={kind === "insertion"}
       canSave={kind === "deletion" || body().trim().length > 0}
+      intent={intent()}
+      onIntent={kind === "comment" ? (next) => intent.set(next) : undefined}
       onChange={(v) => body.set(v)}
       onSave={onSave}
       onCancel={endForm}
