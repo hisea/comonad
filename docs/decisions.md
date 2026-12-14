@@ -11,6 +11,9 @@ contributors and coding agents: follow them, and propose a change here before wo
   `intent` (`question` or `change`), so older annotations read as before: comments stay comments and
   suggestions stay suggestions. Exports and the MCP server name the kind. Sent annotations are listed
   apart, under "Sent to agent", with the time they were sent (`sentAt`; none for older ones).
+- **The tree joins single folders, as the screen mocks show.** A folder below the top level that
+  holds one folder only shares its row ("comonad-native/src"); what is done to the row is done to
+  the deepest folder. Top-level folders keep a row each.
 
 ## 2026-12-12
 

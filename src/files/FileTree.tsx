@@ -20,6 +20,7 @@ import {
   stemLength,
 } from "./operations";
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing, withoutVaultConfig } from "./tree";
+import { chainFrom, PROBE_LIMIT } from "./compact";
 import { cachedTree, rememberTree } from "../app/folderCache";
 
 /** The id of the note under a directory whose list `readdir` cut. */
@@ -141,6 +142,9 @@ export function FileTree(props: {
   const rows = new Map<string, { ref: ViewRef; folder: boolean }>();
   let tree: TreeRef | null = null;
   const folders = new Set<string>();
+  /** The folders read to see whether rows join, and those a joined row goes through. */
+  const probed = new Set<string>();
+  const reading = new Set<string>();
   const watcher = `tree-${Date.now()}-${nextWatcher++}`;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -185,10 +189,38 @@ export function FileTree(props: {
     }
   };
 
+  // Reads ahead the folders in each open one, to join those that hold one folder
+  // only. A folder that was expanded before it joined its child passes that on.
+  effect(() => {
+    const map = listings();
+    const open = new Set(expanded());
+    untracked(() => {
+      probed.clear();
+      const joined = new Map<string, string>();
+      for (const [dir, listing] of map) {
+        if (dir === props.root || !open.has(dir)) continue;
+        let left = PROBE_LIMIT;
+        for (const entry of listing.entries) {
+          if (!entry.isDirectory || left-- <= 0) continue;
+          const chain = chainFrom(entry.path, entry.name, map);
+          for (const d of [...chain.through, chain.path]) probed.add(d);
+          if (!map.has(chain.path) && !failed().has(chain.path) && !reading.has(chain.path)) {
+            reading.add(chain.path);
+            void load(chain.path).finally(() => reading.delete(chain.path));
+          }
+          for (const d of chain.through) if (open.has(d)) joined.set(d, chain.path);
+        }
+      }
+      if (joined.size > 0) {
+        expanded.update((current) => [...new Set(current.map((d) => joined.get(d) ?? d))]);
+      }
+    });
+  });
+
   /** Reads the root and the expanded folders again, and which of their files changed lately. */
   const refresh = async () => {
     const open = new Set(expanded());
-    const dirs = [props.root, ...[...listings().keys()].filter((d) => open.has(d))];
+    const dirs = [props.root, ...[...listings().keys()].filter((d) => open.has(d) || probed.has(d))];
     // The directory reads, the listing comparisons and the mtime checks run in
     // Rust: an idle tree only takes back what changed.
     const update = await refreshTree(watcher, dirs, READDIR_LIMIT, Date.now(), RECENT_MS, RECENT_STAT_LIMIT);
@@ -533,6 +565,12 @@ export function FileTree(props: {
     return current && current.kind !== "rename" && current.dir === dir ? current : null;
   };
 
+  /** A name is being typed for `dir`, or for something new in it: it needs its own row. */
+  const namedNow = (dir: string): boolean => {
+    const current = editing();
+    return !!current && (current.kind === "rename" ? current.path === dir : current.dir === dir);
+  };
+
   const childrenOf = (dir: string): TreeItem[] | undefined => {
     const error = failed().get(dir);
     if (error) return [{ id: dir + CUT, label: `Cannot read this folder: ${error}`, disabled: true }];
@@ -542,9 +580,15 @@ export function FileTree(props: {
     const renaming = editing()?.kind === "rename" ? editing()!.path : null;
     const items: TreeItem[] = (listing?.entries ?? []).map((e) => {
       const id = renaming === e.path ? RENAME + e.path : e.path;
-      return e.isDirectory
-        ? { id, label: e.name, children: childrenOf(e.path), expandable: true }
-        : { id, label: e.name };
+      if (!e.isDirectory) return { id, label: e.name };
+      const chain =
+        dir === props.root ? { path: e.path, label: e.name } : chainFrom(e.path, e.name, listings(), namedNow);
+      return {
+        id: renaming === chain.path ? RENAME + chain.path : chain.path,
+        label: chain.label,
+        children: childrenOf(chain.path),
+        expandable: true,
+      };
     });
     if (fresh) {
       items.unshift({
@@ -676,7 +720,7 @@ export function FileTree(props: {
         <If when={!id.endsWith(CUT)}>
           <FileIcon
             testID={`icon:${item.label}`}
-            name={isNew ? (current?.value || item.label) : item.label}
+            name={isNew ? (current?.value || item.label) : item.label.slice(item.label.lastIndexOf("/") + 1)}
             folder={item.folder}
             open={() => item.folder && expanded().includes(id)}
           />
