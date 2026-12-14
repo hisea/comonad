@@ -49,7 +49,7 @@ EOF
 main="$root/main/comonad"
 new_repo "$main"
 mkdir -p "$main/docs" "$main/ext" "$main/src/app" "$main/src/diff" "$main/src/search" "$main/src/notes"
-echo "# Decisions" > "$main/docs/decisions.md"
+printf '# Decisions\n\n## Quick Open ranking\n\n`rankPaths` is pure: it reads no disk.\n' > "$main/docs/decisions.md"
 echo "x" > "$main/ext/lib.rs"
 # The third result of QuickOpen.html's "prank".
 mkdir -p "$main/ext/comonad-native/src"
@@ -57,14 +57,21 @@ echo "pub fn picker_rank() {}" > "$main/ext/comonad-native/src/pickerRank.rs"
 for d in app diff notes; do echo "export {};" > "$main/src/$d/index.ts"; done
 path_rank | sed 's/MAX_RESULTS = 200/MAX_RESULTS = 100/' > "$main/src/search/pathRank.ts"
 echo "export function fuzzyScore(q: string, s: string) { return s.includes(q) ? 1 : 0; }" > "$main/src/search/fuzzy.ts"
-echo "export function SearchPanel() {}" > "$main/src/search/SearchPanel.tsx"
+# Panels.html: the files the Links view's references name.
+printf 'export function SearchPanel(q: string, paths: string[]) {\n  return rankPaths(q, paths).slice(0, 50);\n}\n' > "$main/src/search/SearchPanel.tsx"
+printf 'export function QuickOpen(query: string, files: string[]) {\n  const hits = rankPaths(query, files);\n  return hits;\n}\n' > "$main/src/app/QuickOpen.tsx"
 echo "export {};" > "$main/src/App.tsx"
 echo "# Comonad" > "$main/README.md"
 echo '{ "name": "Comonad" }' > "$main/nsh.json"
 commit "$main" "Start"
 path_rank > "$main/src/search/pathRank.ts"
 echo 'import { rankPaths } from "./search/pathRank";' > "$main/src/App.tsx"
-echo 'test("ranks", () => {});' > "$main/src/search/pathRank.test.ts"
+{
+  echo 'test("ranks", () => {'
+  for q in a b c; do echo "  rankPaths(\"$q\", []);"; done
+  echo '});'
+  for i in $(seq 1 12); do echo "test(\"case $i\", () => {});"; done
+} > "$main/src/search/pathRank.test.ts"
 
 # NightCode.html: a linked worktree three commits ahead of main.
 base="$root/night/comonad"

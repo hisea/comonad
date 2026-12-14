@@ -26,8 +26,8 @@ LABEL = 24
 PAIRS = [
     ("Main", 1280, ["Main"]),
     ("NightCode", 1280, ["NightCode"]),
-    ("Diff", 1280, ["Diff"]),
-    ("DiffSplit", 1280, ["DiffSplit"]),
+    ("Diff", 1280, ["Diff", "Diff-scrolled"]),
+    ("DiffSplit", 1280, ["DiffSplit", "DiffSplit-scrolled"]),
     ("Markdown", 1280, ["Markdown"]),
     ("Edit", 1280, ["Edit"]),
     ("QuickOpen", 1280, ["QuickOpen-files", "QuickOpen-commands"]),

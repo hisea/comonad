@@ -27,6 +27,7 @@ async function screen(
   theme: "paper" | "night",
   run: (app: App, shot: (file: string) => Promise<void>) => Promise<void>,
   appearance?: "system",
+  keys?: "vim",
 ): Promise<void> {
   if (!(await fs.stat(FIXTURES).catch(() => null))) return;
   const data = path.join(WORK, `mock-shot-${name}-${Date.now()}`);
@@ -34,7 +35,7 @@ async function screen(
   const scheme = theme === "paper" ? "light" : "dark";
   await fs.writeFile(
     `${data}/settings.json`,
-    JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: appearance ?? scheme, fileIcons: "comonad" }) + "\n",
+    JSON.stringify({ themeLight: "paper", themeDark: "night", appearance: appearance ?? scheme, fileIcons: "comonad", ...(keys ? { keymap: keys } : {}) }) + "\n",
   );
   if (folder === null) {
     // The folders Empty.html lists as recent, newest first.
@@ -75,12 +76,13 @@ async function openFile(app: App, file: string): Promise<void> {
   await app.press(`id:quick:${file}`);
 }
 
-/** Comments on line `line` (1-based) of the open file, whose first line reads `first`. */
-async function comment(app: App, first: string, line: number, text: string, intent = "question"): Promise<void> {
+/** Comments on `count` lines from line `line` (1-based) of the open file, whose first line reads `first`. */
+async function comment(app: App, first: string, line: number, text: string, intent = "question", count = 1): Promise<void> {
   await app.press(`text:${first}`);
   await app.keyboard.press("mod+up");
   for (let i = 1; i < line; i++) await app.keyboard.press("down");
   await app.keyboard.press("home");
+  for (let i = 1; i < count; i++) await app.keyboard.press("shift+down");
   await app.keyboard.press("shift+end");
   await app.keyboard.press("mod+alt+m");
   await app.press(`id:annotation-intent:${intent}`);
@@ -152,6 +154,10 @@ test("Diff: the unified diff with Changes", async () => {
     await app.press("id:change:src/search/pathRank.test.ts");
     await app.waitFor("id:annotation:13");
     await shot("Diff");
+    // The end of a long line: the view goes sideways under the number columns.
+    await app.press('text:test("pathRank replacement 3", async () => { expect(rank(3)).toBe(3); });');
+    for (let i = 0; i < 3; i++) await app.keyboard.press("end");
+    await shot("Diff-scrolled");
   });
 }, 180_000);
 
@@ -169,13 +175,26 @@ test("DiffSplit: a branch browsed read-only, side by side", async () => {
     await app.press("id:diff-layout");
     await app.waitFor("id:diff-editor-old");
     await shot("DiffSplit");
+    await app.press("text:  return RankCache.keep(q, out.sort(byScoreThenLength));");
+    await app.keyboard.press("end");
+    await shot("DiffSplit-scrolled");
   });
 }, 180_000);
 
 test("Panels: search, annotations, links", async () => {
   await screen("panels", "main/comonad", "night", async (app, shot) => {
-    await openFile(app, "src/search/pathRank.ts");
+    // One already sent to the agent, then two waiting.
+    await openFile(app, "src/App.tsx");
     await app.waitFor("id:code-editor");
+    await comment(app, 'import { rankPaths } from "./search/pathRank";', 1, "open() returns true even when showFile drops the request.", "comment");
+    await app.press("id:toggle-annotations");
+    await app.press("id:copy-for-agent");
+    await app.waitFor("text:Sent to agent · 1");
+    await app.press("id:toggle-annotations");
+    await openFile(app, "src/search/pathRank.test.ts");
+    await comment(app, 'test("ranks", () => {', 10, "Twelve near-identical cases. A table-driven test would read better.", "change", 5);
+    await openFile(app, "src/search/pathRank.ts");
+    await app.waitFor(`text:${FIRST_LINE}`);
     await comment(app, FIRST_LINE, 7, "Could the previous query's survivors be reused when the new query only extends it?");
     await app.press("id:toggle-annotations");
     await shot("Panels-annotations");
@@ -187,6 +206,7 @@ test("Panels: search, annotations, links", async () => {
     await app.waitUntil(() => app.texts().some((text) => /^\d+ in \d+ files?$/.test(text)));
     await shot("Panels-search");
     await app.press("id:toggle-backlinks");
+    await app.waitFor("id:note-mentions");
     await shot("Panels-links");
   });
 }, 180_000);
@@ -201,7 +221,7 @@ test("Markdown: a rendered note with Links", async () => {
 }, 180_000);
 
 test("Edit: the split with find and replace and link completion", async () => {
-  await screen("edit", "vault/Research", "paper", async (app, shot) => {
+  const editing = async (app: App, shot: (file: string) => Promise<void>) => {
     await openFile(app, "Reading/Comonads for readers.md");
     await app.waitFor("id:markdown-view");
     await app.press("id:view-split");
@@ -215,8 +235,16 @@ test("Edit: the split with find and replace and link completion", async () => {
     await app.keyboard.press("mod+g");
     await app.waitFor("text:2 of 3");
     await app.keyboard.press("mod+f");
+    // A link half typed at the end, its list open: the header says Unsaved.
+    await app.press("text:## Further reading >> nth=0");
+    await app.keyboard.press("escape");
+    await app.keyboard.press("shift+g");
+    await app.keyboard.press("o");
+    await app.type("id:code-editor", "[[Sto");
+    await app.waitFor("text:Create “Sto”");
     await shot("Edit");
-  });
+  };
+  await screen("edit", "vault/Research", "paper", editing, undefined, "vim");
 }, 180_000);
 
 test("QuickOpen: files and commands", async () => {
