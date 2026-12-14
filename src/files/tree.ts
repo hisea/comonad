@@ -29,7 +29,7 @@ export interface RawEntry {
 }
 
 /** Names the tree never shows. */
-const HIDDEN = new Set([".git"]);
+const HIDDEN = new Set([".git", ".obsidian"]);
 
 function compareNames(a: string, b: string): number {
   const la = a.toLowerCase();

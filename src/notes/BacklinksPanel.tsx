@@ -6,9 +6,8 @@
 
 import { computed, List, Text, View } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
-import { Button } from "nsh/base";
+import { Button, Tooltip } from "nsh/base";
 import type { VaultBacklink, VaultMention } from "comonad-native";
-import { Icon, iconSize } from "../app/Icon";
 import { SidebarTitle } from "../app/SidebarTitle";
 import { Outline } from "../structure/OutlinePanel";
 import type { FileStructure } from "../structure/store";
@@ -16,13 +15,14 @@ import type { BacklinksState } from "./backlinks";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 
-/** A line with its match picked out: the link's syntax, or the name's words. */
+/** A line with its match picked out: the link's words, without its brackets. */
 function Excerpt(props: { text: string; start: number; end: number; testID?: string }) {
-  const before = () => props.text.slice(0, props.start);
-  const match = () => props.text.slice(props.start, props.end);
-  const after = () => props.text.slice(props.end);
+  const bare = (text: string) => text.replace(/!?\[\[|\]\]/g, "");
+  const before = () => bare(props.text.slice(0, props.start));
+  const match = () => bare(props.text.slice(props.start, props.end));
+  const after = () => bare(props.text.slice(props.end));
   return (
-    <Text testID={props.testID} class="min-w-0 line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-foreground">
+    <Text testID={props.testID} class="min-w-0 line-clamp-2 text-(length:--text-xs) leading-[1.45] text-muted-foreground">
       {before()}
       <Text class="rounded-sm bg-find text-foreground">{match()}</Text>
       {after()}
@@ -36,11 +36,8 @@ function LinkRow(props: { link: VaultBacklink; onOpen: (file: string, line: numb
       testID={`backlink:${props.link.rel}:${props.link.line}:${props.link.matchStart}`}
       accessibilityLabel={`${props.link.rel}, line ${props.link.line + 1}`}
       onPress={() => props.onOpen(props.link.path, props.link.line)}
-      class="mx-1 flex-row items-start gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+      class="mx-1 items-stretch rounded-sm px-2.5 py-0.5 hover:bg-accent"
     >
-      <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {`${props.link.line + 1}`}
-      </Text>
       <Excerpt testID={`backlink-text:${props.link.rel}:${props.link.line}:${props.link.matchStart}`} text={props.link.excerpt} start={props.link.matchStart} end={props.link.matchEnd} />
     </Button>
   );
@@ -52,29 +49,54 @@ function MentionRow(props: { mention: VaultMention; onOpen: (file: string, line:
       testID={`mention:${props.mention.rel}:${props.mention.line}:${props.mention.matchStart}`}
       accessibilityLabel={`${props.mention.rel}, line ${props.mention.line + 1}`}
       onPress={() => props.onOpen(props.mention.path, props.mention.line)}
-      class="mx-1 flex-row items-start gap-1.5 rounded-sm px-2 py-0.5 hover:bg-accent"
+      class="mx-1 items-stretch rounded-sm px-2.5 py-0.5 hover:bg-accent"
     >
-      <Text class="w-7 shrink-0 text-right text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
-        {`${props.mention.line + 1}`}
-      </Text>
       <Excerpt testID={`mention-text:${props.mention.rel}:${props.mention.line}:${props.mention.matchStart}`} text={props.mention.excerpt} start={props.mention.matchStart} end={props.mention.matchEnd} />
     </Button>
   );
 }
 
-/** The note a group is in: its name, then its folder. */
+/** The note a group is in, by its name; its path is the tooltip's. */
 function GroupHeader(props: { rel: string; testIDPrefix: string }) {
   const slash = props.rel.lastIndexOf("/");
   const name = (slash < 0 ? props.rel : props.rel.slice(slash + 1)).replace(MARKDOWN, "");
-  const folder = slash < 0 ? "" : props.rel.slice(0, slash);
   return (
-    <View testID={`${props.testIDPrefix}:${props.rel}`} class="flex-row items-baseline gap-1.5 px-3 pt-2 pb-0.5">
-      <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] font-semibold text-foreground">{name}</Text>
-      <If when={folder !== ""}>
-        <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{folder}</Text>
+    <View
+      testID={`${props.testIDPrefix}:${props.rel}`}
+      accessibilityLabel={props.rel}
+      tooltip={
+        <Tooltip delay={300}>
+          <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-popover-foreground">{props.rel}</Text>
+          </View>
+        </Tooltip>
+      }
+      class="px-3.5 pt-1.5"
+    >
+      <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] font-medium text-foreground">{name}</Text>
+    </View>
+  );
+}
+
+/** A section's quiet title, with its count at the right. */
+function SectionTitle(props: { title: string; count: number; countTestID: string }) {
+  return (
+    <View class="flex-row items-center px-3.5 pt-2.5 pb-0.5">
+      <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">{props.title}</Text>
+      <If when={props.count > 0}>
+        <Text testID={props.countTestID} class="text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
+          {`${props.count}`}
+        </Text>
       </If>
     </View>
   );
+}
+
+/** What the rows of the linked notes take, for a list only as tall as they are. */
+function listHeight(rows: readonly BacklinkRow[]): number {
+  let height = 8;
+  for (const row of rows) height += row.kind === "group" ? 26 : row.link.excerpt.length > 44 ? 39 : 22;
+  return height;
 }
 
 type BacklinkRow =
@@ -171,14 +193,7 @@ export function BacklinksPanel(props: {
             </Text>
           }
         >
-          <View class="flex-row items-center px-3 pt-2">
-            <Text class="flex-1 text-(length:--text-xs) leading-[1.3333] font-medium text-muted-foreground">Linked here</Text>
-            <If when={props.state.count() > 0}>
-              <Text testID="backlinks-count" class="text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
-                {props.state.count() === 1 ? "1 link" : `${props.state.count()} links`}
-              </Text>
-            </If>
-          </View>
+          <SectionTitle title="Linked here" count={props.state.count()} countTestID="backlinks-count" />
           <If
             when={backlinkRows().length > 0}
             else={
@@ -192,12 +207,30 @@ export function BacklinksPanel(props: {
               scrollbar={themedScrollbar()}
               each={backlinkRows()}
               keyExtractor={(row) => row.key}
-              class="flex-1"
+              class="shrink grow-0"
+              style={{ height: listHeight(backlinkRows()) }}
               contentClass="py-1"
             >
               {(row) => <BacklinkListRow row={row()} onOpen={props.onOpen} />}
             </List>
           </If>
+        </If>
+        <If when={props.state.outgoing().length > 0}>
+          <View testID="links-from" class="flex-none border-t border-border pb-1">
+            <SectionTitle title="Links from here" count={props.state.outgoing().length} countTestID="links-from-count" />
+            <Each of={props.state.outgoing()}>
+              {(link) => (
+                <Button
+                  testID={`link-to:${link().name}`}
+                  accessibilityLabel={`Open ${link().name}`}
+                  onPress={() => props.onOpen(link().path, 0)}
+                  class="mx-1 items-stretch rounded-sm px-2.5 py-0.5 hover:bg-accent"
+                >
+                  <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{link().name}</Text>
+                </Button>
+              )}
+            </Each>
+          </View>
         </If>
         <View class={`border-t border-border ${props.state.unlinkedOpen() ? "flex-1" : ""}`}>
           <Button
@@ -205,10 +238,10 @@ export function BacklinksPanel(props: {
             accessibilityLabel={unlinkedText()}
             accessibilityState={{ expanded: props.state.unlinkedOpen() }}
             onPress={() => props.state.toggleUnlinked()}
-            class="w-full flex-row items-center gap-1.5 px-3 py-1.5 hover:bg-accent"
+            class="w-full flex-row items-center gap-1.5 px-3.5 py-2 hover:bg-accent"
           >
-            <Icon name={props.state.unlinkedOpen() ? "chevron-down" : "chevron-right"} size={iconSize() * 0.75} class="flex-none" />
-            <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-foreground">{unlinkedText()}</Text>
+            <Text class="line-clamp-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">{`${unlinkedText()} ·`}</Text>
+            <Text class="text-(length:--text-xs) leading-[1.3333] text-primary">{props.state.unlinkedOpen() ? "Hide" : "Show"}</Text>
           </Button>
           <If when={props.state.unlinkedOpen()}>
             <If

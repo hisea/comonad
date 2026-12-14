@@ -137,6 +137,7 @@ import {
 } from "./app/folderCache";
 import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/switchTiming";
 import { vaultFor } from "./markdown/vault";
+import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
 
 // A file the system, a link or the command line asked the main window to
@@ -463,7 +464,7 @@ function RecentSwitcher(props: {
                 <View class="w-3 items-center justify-center">
                   <If when={note()}>{(u) => <StatusMark conflict={u()!.conflict} />}</If>
                 </View>
-                <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{path.basename(rel())}</Text>
+                <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{shownName(props.root, path.basename(rel()))}</Text>
                 <Text class="line-clamp-1 flex-1 text-(length:--text-xs) leading-[1.3333] text-muted-foreground">
                   {dir() === "." ? "" : dir()}
                 </Text>

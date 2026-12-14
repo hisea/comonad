@@ -129,6 +129,9 @@ export function Outline(props: {
     return "No matching symbols";
   };
 
+  // A note's headings under Links read as a list of names: no marks, no line numbers.
+  const plain = () => !!props.compact && /\.(md|markdown)$/i.test(props.structure?.file ?? "");
+
   return (
     <View
       class={props.compact ? "flex-none" : "flex-1"}
@@ -165,10 +168,10 @@ export function Outline(props: {
         >
           {(row, i) => (
             <View
-              class={`mx-1 flex-row items-center gap-1 rounded-sm pr-2 ${i() === current() ? "bg-accent" : ""}`}
+              class={`mx-1 flex-row items-center gap-1 rounded-sm pr-2 ${i() === current() && !plain() ? "bg-accent" : ""}`}
               style={{ paddingLeft: 4 + row().symbol.depth * 12 }}
             >
-              <If when={row().parent} else={<View style={{ width: iconSize() * 0.75 }} />}>
+              <If when={row().parent && !plain()} else={<View style={{ width: plain() ? 6 : iconSize() * 0.75 }} />}>
                 <Button
                   testID={`outline-toggle:${row().symbol.name}`}
                   accessibilityLabel={`${folded().has(row().path) ? "Expand" : "Collapse"} ${row().symbol.name}`}
@@ -189,13 +192,17 @@ export function Outline(props: {
                 }}
                 class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm py-0.5 hover:bg-accent"
               >
-                <Icon name={kindIcon(row().symbol.kind)} size={iconSize() * 0.85} />
-                <Text class="min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">
+                <If when={!plain()}>
+                  <Icon name={kindIcon(row().symbol.kind)} size={iconSize() * 0.85} />
+                </If>
+                <Text class={`min-w-0 flex-1 line-clamp-1 text-(length:--text-sm) leading-[1.4286] ${plain() && i() === current() ? "font-medium text-primary" : "text-foreground"}`}>
                   {row().symbol.name}
                 </Text>
-                <Text class="flex-none text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
-                  {`${row().symbol.line + 1}`}
-                </Text>
+                <If when={!plain()}>
+                  <Text class="flex-none text-(length:--text-xs) leading-[1.3333] tabular-nums text-muted-foreground">
+                    {`${row().symbol.line + 1}`}
+                  </Text>
+                </If>
               </Button>
             </View>
           )}

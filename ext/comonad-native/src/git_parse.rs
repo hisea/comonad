@@ -333,7 +333,13 @@ fn parse_ls_files(out: &str) -> Vec<String> {
         .map(|part| part.strip_suffix('\r').unwrap_or(part))
         .filter(|part| !part.is_empty())
         .map(|part| part.replace('\\', "/"))
+        .filter(|path| !in_vault_config(path))
         .collect()
+}
+
+/// Whether `path` is in a vault's own `.obsidian` folder, which is never listed or searched.
+pub(crate) fn in_vault_config(path: &str) -> bool {
+    path.split('/').any(|part| part == ".obsidian")
 }
 
 fn recreated(changes: Vec<Change>) -> Vec<Change> {

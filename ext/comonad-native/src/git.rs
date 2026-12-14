@@ -225,6 +225,7 @@ impl GitRepo {
                         .split(|b| *b == 0)
                         .filter(|p| !p.is_empty())
                         .map(|p| String::from_utf8_lossy(p).replace('\\', "/"))
+                        .filter(|path| !crate::git_parse::in_vault_config(path))
                         .collect(),
                 )
             })
@@ -262,6 +263,9 @@ impl GitRepo {
                     let kind = fields.next().unwrap_or_default();
                     let id = fields.next().unwrap_or_default().to_owned();
                     let name = String::from_utf8_lossy(&record[tab + 1..]).replace('\\', "/");
+                    if name == ".obsidian" {
+                        continue;
+                    }
                     if kind != "blob" {
                         if kind == "tree" {
                             entries.push(GitDirEntry {
@@ -1028,6 +1032,9 @@ fn tree(folder: &str, root: &str, rev: &str) -> Result<GitTree, String> {
         let id = fields.next().unwrap_or_default().to_owned();
         let size = fields.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
         let path = String::from_utf8_lossy(&record[tab + 1..]).replace('\\', "/");
+        if crate::git_parse::in_vault_config(&path) {
+            continue;
+        }
         if kind != "blob" || path.is_empty() {
             continue;
         }

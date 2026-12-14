@@ -169,6 +169,7 @@ impl Search {
                     .split('\0')
                     .filter(|part| !part.is_empty())
                     .map(|path| path.replace('\\', "/"))
+                    .filter(|path| !crate::git_parse::in_vault_config(path))
                     .collect(),
             )
         })
@@ -245,6 +246,7 @@ fn parse_grep(output: &str) -> Vec<GrepLine> {
             file = Some(next.replace('\\', "/"));
         }
     }
+    lines.retain(|line| !crate::git_parse::in_vault_config(&line.file));
     lines
 }
 

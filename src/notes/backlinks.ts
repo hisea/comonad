@@ -4,6 +4,7 @@
 // open file and the index as files change on disk. Reading only.
 
 import { cleanup, computed, effect, signal, untracked } from "nsh";
+import fs from "fs/promises";
 import type { VaultBacklink, VaultMention } from "comonad-native";
 import { vaultFor, type VaultState } from "../markdown/vault";
 
@@ -24,6 +25,8 @@ export interface MentionGroup {
 }
 
 export interface BacklinksState {
+  /** The notes the open one links to. */
+  outgoing(): readonly OutgoingLink[];
   /** The notes that link to the open note. */
   groups: () => readonly BacklinkGroup[];
   /** How many links point at the open note. */
@@ -96,6 +99,28 @@ export function backlinksFor(file: () => string | null, root: () => string | nul
     });
   });
 
+  // The notes this one links to, in the order it names them.
+  const outgoing = signal<readonly OutgoingLink[]>([]);
+  let outgoingGeneration = 0;
+  effect(() => {
+    const vault = session();
+    const open = file();
+    const mine = ++outgoingGeneration;
+    if (!vault || !open) {
+      outgoing.set([]);
+      return;
+    }
+    void vault.version();
+    void fs.readFile(open, "utf8").then(
+      (text) => {
+        if (mine === outgoingGeneration) outgoing.set(untracked(() => linksFrom(text, open, vault)));
+      },
+      () => {
+        if (mine === outgoingGeneration) outgoing.set([]);
+      },
+    );
+  });
+
   const unlinkedOpen = signal(false);
   const mentions = signal<readonly VaultMention[]>([]);
   const mentionsLoading = signal(false);
@@ -153,6 +178,7 @@ export function backlinksFor(file: () => string | null, root: () => string | nul
   const mentionCount = computed(() => mentions().length);
 
   return {
+    outgoing: () => outgoing(),
     groups: () => groups(),
     count: () => count(),
     loading: () => loading(),
@@ -164,4 +190,36 @@ export function backlinksFor(file: () => string | null, root: () => string | nul
     setUnlinkedOpen: (open) => unlinkedOpen.set(open),
     toggleUnlinked: () => unlinkedOpen.update((open) => !open),
   };
+}
+
+/** A note the open one links to. */
+export interface OutgoingLink {
+  path: string;
+  name: string;
+}
+
+/** The most of a note read for its links, and the most links listed. */
+const LINKS_READ = 200_000;
+const LINKS_LISTED = 100;
+
+/** The notes `text`, the note `file`, links to: by wikilink, embed or Markdown link, each once. */
+export function linksFrom(text: string, file: string, vault: Pick<VaultState, "resolve">): OutgoingLink[] {
+  const prose = text.slice(0, LINKS_READ).replace(/^(```|~~~)[\s\S]*?^\1/gm, "").replace(/`[^`\n]*`/g, "");
+  const out = new Map<string, OutgoingLink>();
+  const link = /\[\[([^\]|#\n]+)[^\]\n]*\]\]|\]\(([^)#\s]+\.(?:md|markdown))(?:#[^)]*)?\)/gi;
+  for (let m = link.exec(prose); m && out.size < LINKS_LISTED; m = link.exec(prose)) {
+    let name = (m[1] ?? m[2]).trim();
+    if (m[2]) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(name)) continue;
+      try {
+        name = decodeURIComponent(name);
+      } catch {
+        // As written.
+      }
+    }
+    const path = vault.resolve(name, null, file).path;
+    if (!path || path === file || !MARKDOWN.test(path) || out.has(path)) continue;
+    out.set(path, { path, name: path.slice(path.lastIndexOf("/") + 1).replace(MARKDOWN, "") });
+  }
+  return [...out.values()];
 }

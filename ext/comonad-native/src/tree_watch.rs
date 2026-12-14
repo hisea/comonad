@@ -131,7 +131,8 @@ fn watchers() -> &'static Mutex<HashMap<String, Arc<Mutex<WatchState>>>> {
 }
 
 fn is_git(name: &str) -> bool {
-    name == ".git"
+    // `.git`, and a vault's own `.obsidian`: neither is the reader's.
+    name == ".git" || name == ".obsidian"
 }
 
 fn read_listing(dir: &Path, limit: usize) -> Result<Listing, String> {

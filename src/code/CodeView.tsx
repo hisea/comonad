@@ -26,6 +26,7 @@ import { relativeTo } from "../annotations/paths";
 import type { LineChange } from "../diff/diff";
 import { DiffText } from "../diff/DiffText";
 import { type Compare, followGutterMarks, type MarkHunk } from "../diff/gutterMarks";
+import { shownName } from "../markdown/title";
 import { GutterMarkTargets, markDecorations, REMOVED, removedBlocks, RemovedLines } from "./GutterMarks";
 import { editorText } from "../files/edit";
 import type { VimFile } from "../vim/controller";
@@ -1198,13 +1199,22 @@ function Breadcrumbs(props: { file: string; root: string | null; onReveal?: (fil
               <Text class={`${HEADER_SMALL} text-muted-foreground opacity-50`}>/</Text>
             </If>
             <View
+              tooltip={
+                shownName(props.root, part()) === part() ? undefined : (
+                  <Tooltip delay={300}>
+                    <View class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
+                      <Text class={`${HEADER_SMALL} text-popover-foreground`}>{part()}</Text>
+                    </View>
+                  </Tooltip>
+                )
+              }
               role="link"
               accessibilityLabel={`Reveal ${parts().slice(0, index() + 1).join("/")} in the tree`}
               onPress={() => reveal(index())}
               class="hover:underline"
             >
               <Text testID={index() === parts().length - 1 ? "file-path" : undefined} class={partClass(index())}>
-                {part()}
+                {shownName(props.root, part())}
               </Text>
             </View>
           </>

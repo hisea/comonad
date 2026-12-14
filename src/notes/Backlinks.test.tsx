@@ -32,7 +32,7 @@ test("the toolbar opens the Backlinks panel, and a press opens the linking note 
   await app.press("id:toggle-backlinks");
   await app.waitFor("id:backlinks-panel");
   await app.waitFor("id:backlink-group:Home.md");
-  expect(app.texts()).toContain("4 links");
+  expect(app.texts()).toContain("4");
   const home = await fs.readFile(path.join(OBSIDIAN_FIXTURE, "Home.md"), "utf8");
   const line = home.split("\n").findIndex((l) => l.includes("[Standard Markdown]"));
   expect(line).toBeGreaterThan(0);
