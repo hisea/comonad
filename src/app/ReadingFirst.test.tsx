@@ -90,13 +90,12 @@ test("the toolbar is one 40-point row of icon buttons with labels and tooltips",
   expect(app.accessibility("id:toggle-changes")?.pressed).toBe("false");
 
   await app.hover("id:toggle-changes");
-  await app.wait(400);
-  expect(app.texts().some((text) => text === `Changes ${keymap.label("mod+shift+g")}`)).toBe(true);
+  // A tooltip opens after a delay, later still on a loaded machine: wait for it.
+  await app.waitUntil(() => app.texts().includes(`Changes ${keymap.label("mod+shift+g")}`));
   await app.hover("id:toggle-tree");
   await app.wait(400);
   await app.hover("id:toggle-focus");
-  await app.wait(400);
-  expect(app.texts().some((text) => text === `Focus mode ${keymap.label("mod+k")} Z`)).toBe(true);
+  await app.waitUntil(() => app.texts().includes(`Focus mode ${keymap.label("mod+k")} Z`));
 });
 
 test("iconHint names the key, and leaves it out when there is none", () => {
