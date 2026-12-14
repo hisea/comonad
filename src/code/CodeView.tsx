@@ -147,9 +147,6 @@ export interface GoTo {
 }
 
 /** The keys that make the open file editable, or read-only again. */
-/** The gutter's width beside which a removed row's minus sign stands. */
-const GUTTER_WIDTH = 64;
-
 /** Room above the first line, as the screen mocks leave. */
 const TOP_PADDING = 14;
 
@@ -895,7 +892,6 @@ function TextView(props: {
               lineHeight={editorLine()}
               fontFamily={codeFontFamily()}
               fontSize={editorFont()}
-              gutter={GUTTER_WIDTH}
             />
           )}
         </If>
@@ -987,8 +983,11 @@ function TextView(props: {
           styles={{
             ...codeEditorStyles(),
             ...codeSelectionStyles(),
+            // The mocks' columns: numbers end 44 points in, the text starts at 64.
+            gutter: { paddingLeft: 23, paddingRight: 0 },
             content: {
               ...codeEditorStyles().content,
+              paddingLeft: 0,
               ...(highlight.info() ? { color: highlightTextColor(highlight.info()!, colorScheme() === "dark") } : {}),
               paddingTop: TOP_PADDING + headroom(),
             },
@@ -1281,7 +1280,7 @@ function FileHeader(props: {
                   </View>
                 </Tooltip>
               }
-              class="ml-1 flex-none flex-row items-center gap-1.5 rounded px-0.5 py-0"
+              class={`flex-none flex-row items-center gap-1.5 rounded px-0.5 py-0 ${state() === "inStep" ? "absolute left-0 opacity-0" : "ml-1"}`}
             >
               <View
                 testID={`status:${state()}`}

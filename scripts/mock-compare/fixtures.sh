@@ -71,11 +71,10 @@ base="$root/night/comonad"
 work="$root/night/t-0062-worktree-switch-lag"
 new_repo "$base"
 mkdir -p "$base/ext/comonad-native/src" "$base/src/app" "$base/src/git"
-{ numbered "// line" 175; cat <<'EOF'
+{ numbered "// line" 174; echo; cat <<'EOF'
 /// Drops every cached entry for this worktree. No git, no disk:
 /// keys were resolved when the entry was stored.
 pub fn forget(&self, path: &str) {
-    let mut cache = self.cache.lock();
     cache.retain(|_, e| e.worktree != key && e.common_dir != key);
 }
 

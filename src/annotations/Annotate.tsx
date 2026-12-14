@@ -30,6 +30,7 @@ import {
   shownBy,
   withEditedText,
 } from "./model";
+import { UI_FAMILY } from "../app/uiFonts";
 
 /** The keys of the three actions. */
 export const ACTION_KEYS: Record<Kind, string> = {
@@ -153,9 +154,6 @@ function statusName(a: Annotation): string {
   return a.status === "pending" ? kindName(a) : `${kindName(a)} (${isHandled(a) ? "handled" : a.status})`;
 }
 
-/** The platform's own interface font, by the name GPUI gives it. */
-const INTERFACE_FONT = ".SystemUIFont";
-
 const CARD_SMALL = "text-(length:--text-xs) leading-[1.3333]";
 
 /** The agent's reply under a handled annotation, in the editor and in the panel. */
@@ -195,9 +193,9 @@ export function AnnotationCard(props: {
   };
   return (
     // In the interface font: inside an editor the block would take the code's.
-    <View testID={`annotation:${line()}`} class="min-w-0 flex-1 flex-row py-1 pr-10 pl-16">
+    <View testID={`annotation:${line()}`} class="group/card min-w-0 flex-1 flex-row pt-1 pr-10 pb-2">
       <View
-        class={`max-w-[640px] flex-1 flex-row gap-2.5 rounded-lg border border-border px-3 py-[9px] ${lines() && !handled() ? "bg-diff-added" : "bg-chrome"}`}
+        class={`max-w-[666px] flex-1 flex-row gap-2.5 rounded-lg border border-border px-3 py-[9px] ${lines() && !handled() ? "bg-diff-added" : "bg-chrome"}`}
       >
         <View class={`mt-px flex-none ${a().status === "pending" ? "" : "opacity-60"}`}>
           <Icon name="message-square" tone={handled() ? "muted" : CARD_TONE[a().kind]} />
@@ -206,12 +204,13 @@ export function AnnotationCard(props: {
           <View class={`h-[18px] flex-row items-center gap-0 ${a().status === "pending" ? "" : "opacity-60"}`}>
             <Text
               testID={handled() ? `handled:${line()}` : undefined}
-              style={{ fontFamily: INTERFACE_FONT }}
+              style={{ fontFamily: UI_FAMILY }}
               class={`flex-none ${CARD_SMALL} font-semibold ${handled() ? "text-muted-foreground" : "text-foreground"}`}
             >
               {kindName(a())}
             </Text>
-            <Text class={`min-w-0 flex-1 line-clamp-1 ${CARD_SMALL} text-muted-foreground`} style={{ fontFamily: INTERFACE_FONT }}>{cardMeta(a())}</Text>
+            <Text class={`min-w-0 flex-1 line-clamp-1 ${CARD_SMALL} text-muted-foreground`} style={{ fontFamily: UI_FAMILY }}>{cardMeta(a())}</Text>
+            <View class="flex-row items-center opacity-0 group-hover/card:opacity-100">
             <If
               when={handled()}
               else={
@@ -239,6 +238,7 @@ export function AnnotationCard(props: {
               small
               onPress={props.onDelete}
             />
+            </View>
           </View>
           <View class={`gap-0 ${a().status === "pending" ? "" : "opacity-60"}`}>
             <If when={removed()}>
@@ -251,7 +251,7 @@ export function AnnotationCard(props: {
             <If when={body()}>
               <View selectable>
                 <Text
-                  style={lines() ? undefined : { fontFamily: INTERFACE_FONT }}
+                  style={lines() ? undefined : { fontFamily: UI_FAMILY }}
                   class={
                     lines()
                       ? `font-mono text-(length:--text-code-small) ${handled() ? "text-muted-foreground" : "text-foreground"}`

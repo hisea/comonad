@@ -138,7 +138,7 @@ export function codeEditorStyles(): { content: { fontFeatureSettings: string }; 
 }
 
 /** The editor's selection, caret and line-number colors, from the theme tokens. */
-export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber" | "currentSearchMatch"> {
+export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" | "lineNumber" | "foldMarker" | "currentSearchMatch"> {
   const colors = themeById(activeThemeId())[colorScheme() === "dark" ? "dark" : "light"];
   return {
     // The current find match is outlined as well as filled, as the mocks draw it.
@@ -146,6 +146,8 @@ export function codeSelectionStyles(): Pick<EditorStyles, "selection" | "caret" 
     selection: { backgroundColor: colors.selection },
     caret: { backgroundColor: colors.caret },
     lineNumber: { color: colors["muted-foreground"] },
+    // nsh's gutter has no hover, so the chevrons stay: small and quiet.
+    foldMarker: { color: `${colors["muted-foreground"].slice(0, 7)}99`, fontSize: 10 },
   };
 }
 

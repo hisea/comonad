@@ -86,6 +86,7 @@ async function comment(app: App, first: string, line: number, text: string): Pro
   await app.type("id:annotation-input", text);
   await app.press("id:annotation-save");
   await app.waitFor("id:annotation-form", { state: "gone" });
+  await app.press(`text:${first}`);
 }
 
 async function expand(app: App, ...folders: string[]): Promise<void> {
@@ -94,6 +95,8 @@ async function expand(app: App, ...folders: string[]): Promise<void> {
 
 test("Main: reading code with the tree and an annotation", async () => {
   await screen("main", "main/comonad", "paper", async (app, shot) => {
+    await app.waitFor("id:file-tree");
+    await expand(app, "src", "search");
     await openFile(app, "src/search/pathRank.ts");
     await app.waitFor("id:code-editor");
     await comment(
@@ -108,8 +111,12 @@ test("Main: reading code with the tree and an annotation", async () => {
 
 test("NightCode: a worktree's code with the Changes sidebar", async () => {
   await screen("night", "night/t-0062-worktree-switch-lag", "night", async (app, shot) => {
+    await app.waitFor("id:file-tree");
     await openFile(app, "ext/comonad-native/src/git.rs");
     await app.waitFor("id:code-editor");
+    // The mock's tree shows where the file is.
+    await app.press("id:file-path");
+    await app.press("id:tree-row:src >> nth=1");
     await app.press("id:toggle-changes");
     await app.press("id:base-toggle");
     await app.press("id:base:main");
