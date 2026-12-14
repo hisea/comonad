@@ -6,7 +6,7 @@
 import path from "path";
 import { GitParse, type Change as NativeChange } from "comonad-native";
 import type { Git } from "./git";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 export type ChangeKind = "added" | "untracked" | "modified" | "deleted" | "renamed";
 

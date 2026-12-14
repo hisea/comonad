@@ -141,7 +141,7 @@ import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/s
 import { vaultFor } from "./markdown/vault";
 import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
-import { NUL } from "./app/nul";
+import { NUL } from "./app/nulChar";
 
 /** A comparison with nothing to list. */
 const NO_CHANGES: readonly Change[] = [];

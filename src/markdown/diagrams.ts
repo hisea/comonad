@@ -5,7 +5,7 @@
 
 import type { MarkdownExtension } from "nsh/base";
 import { closesFence, fenceOpen, type MdBlock } from "./blocks";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /**
  * The Markdown syntax of a ```mermaid fence wherever it is: at the top level

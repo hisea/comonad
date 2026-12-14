@@ -5,7 +5,7 @@
 
 import type { EditorBlock, EditorDecoration } from "nsh/base";
 import { type Annotation, type Insertion, type Kind, type Position, type Range, comparePositions, isHandled, isRemoved } from "./model";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 // Colors that read on a light background and on a dark one: a tint behind the
 // text and a text color for each scheme.

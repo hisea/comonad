@@ -14,7 +14,7 @@ import { editorHasFocus, editorTarget } from "../editor/target";
 import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
 import { reservedKeys } from "./reserved";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** Whether the code view's keys should be live in `scope`: its editor has the focus and no overlay has taken over. */
 export function editorKeysActive(scope: string): boolean {

@@ -7,7 +7,7 @@
 // where one block ends and the next starts. What is inside a block is left to
 // the renderer.
 
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** What a top-level block is. */
 export type BlockKind =

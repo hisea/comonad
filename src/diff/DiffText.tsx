@@ -55,7 +55,7 @@ import {
 import { type CollapsedRegion, collapsedRegions, type ExpandedGaps } from "./diffRows";
 import { type DiffWord, diffTexts, type NativeDiff } from "./nativeDiff";
 import { scrollEchoes } from "./scrollEcho";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 type WordRanges = ReadonlyMap<number, readonly DiffWord[]>;
 

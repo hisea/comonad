@@ -13,7 +13,7 @@ import type { ChangeStats } from "./changeStats";
 import { type Base, type Branch, type Change, type ChangeKind, type Commit, HEAD_BASE, readBaseChoices, sameBase } from "./changes";
 import type { FolderChanges } from "./folderChanges";
 import type { Git } from "./git";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** The letter and color that mark a change, in the panel and the tree. */
 export const KIND_MARK: Record<ChangeKind, { letter: string; label: string; class: string }> = {

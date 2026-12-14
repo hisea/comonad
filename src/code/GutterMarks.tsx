@@ -7,7 +7,7 @@ import { effect, signal, Text, View } from "nsh";
 import { type EditorBlock, type EditorDecoration, type EditorRef, Tooltip } from "nsh/base";
 import { type MarkHunk, markLabel } from "../diff/gutterMarks";
 import { codeFontLine } from "../app/fonts";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 const COLOR = { added: "bg-mark-added", modified: "bg-mark-modified", deleted: "bg-mark-removed" } as const;
 

@@ -6,7 +6,7 @@
 import { GitRepo } from "comonad-native";
 import path from "path";
 import type { Git, GitOutput } from "../diff/git";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** The last commit of a branch or worktree, as the picker shows it. */
 export interface CommitInfo {

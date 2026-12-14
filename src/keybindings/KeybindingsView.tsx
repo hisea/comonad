@@ -10,7 +10,7 @@ import { KeyCap } from "../app/KeyCap";
 import type { SettingRow } from "../app/settingsSchema";
 import { keybindingsFile, keybindings, resetKeybinding, setKeybinding, isKeybindingModified } from "./store";
 import { effectiveKey, hasEntry, keyConflicts, normalizeKeystroke, type KeyedCommand } from "./model";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** How a key is shown where the app runs; the raw keystroke when it cannot be drawn. */
 export function keyLabel(key: string | null): string {

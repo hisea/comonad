@@ -13,8 +13,10 @@ chunk bundle.js: String contained internal null bytes: nul byte found in provide
 The build fails, so no release can be packaged while any module has such an
 escape.
 
-**Workaround in Comonad:** `src/app/nul.ts` exports `NUL`, made at run time
-with `String.fromCharCode(0)`. Key separators and git's blob header use it
+**Workaround in Comonad:** `src/app/nulChar.ts` exports `NUL`, made at run time
+with `JSON.parse` (the bundler folds `String.fromCharCode(0)` back into a raw
+byte). The module is not named `nul.ts`: NUL is a reserved device name on
+Windows, where git cannot check such a file out. Key separators and git's blob header use it
 instead of an escape. Do not write `\u0000`, `\x00` or `\0` in a literal.
 
 **Expected:** the bundler keeps the escape (or the bytecode step accepts a

@@ -3,7 +3,7 @@
 // own, read from the commit's git objects.
 
 import { type IndexStatus, SymbolIndex } from "comonad-native";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 export interface FolderIndex {
   readonly id: string;

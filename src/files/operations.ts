@@ -7,7 +7,7 @@
 import { platform } from "nsh";
 import path from "path";
 import { FileOps } from "comonad-native";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** What a name may be, by the operation that takes it. */
 export interface NameRules {

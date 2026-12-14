@@ -22,7 +22,7 @@ import {
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing, withoutVaultConfig } from "./tree";
 import { chainFrom, PROBE_LIMIT } from "./compact";
 import { cachedTree, rememberTree } from "../app/folderCache";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** The id of the note under a directory whose list `readdir` cut. */
 const CUT = `${NUL}cut`;

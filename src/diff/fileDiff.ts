@@ -9,7 +9,7 @@ import path from "path";
 import { type Base, type Change, baseCommit } from "./changes";
 import type { Git } from "./git";
 import { openFile } from "../files/openFile";
-import { NUL } from "../app/nul";
+import { NUL } from "../app/nulChar";
 
 /** Past this many bytes, or lines, on either side, the diff shows a note instead. */
 export const MAX_DIFF_BYTES = 5 * 1024 * 1024;
