@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "comonad-native",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "path": "ext/comonad-native",
       "module": "comonad-native"
     }
