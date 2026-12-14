@@ -597,6 +597,12 @@ function DiffGutter(props: {
   origin: () => number;
   geometry: () => GutterGeometry;
   columns: "both" | "single";
+  /** The column's full width, up to where the code starts. */
+  width: number;
+  /** Whether a row's line was added or removed: what tints it here. */
+  changed: (row: DiffRow) => "added" | "removed" | null;
+  /** Draws the "+" / "−" column (unified). */
+  signs?: boolean;
   lineHeight: number;
   fontFamily: string | null;
   fontSize: number;
@@ -655,12 +661,46 @@ function DiffGutter(props: {
     }
     return out;
   });
+  const tinted = computed(() => {
+    const table = props.rows();
+    const top = windowStart();
+    const out: { key: string; top: number; kind: "added" | "removed" }[] = [];
+    for (const row of visibleRows(table, top, top + props.viewport() + bucket + props.lineHeight * 2)) {
+      const kind = props.changed(row);
+      if (kind) out.push({ key: `${kind}:${row.side}:${row.line}`, top: row.top, kind });
+    }
+    return out;
+  });
   return (
     <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+      {/* Opaque: code scrolled sideways goes under the column, not under the numbers. */}
+      <View class="absolute bottom-0 left-0 top-0 bg-background" style={{ width: props.width }} />
       <View
         class="absolute left-0 right-0"
         style={{ top: props.origin() - props.scroll(), height: props.rows().height }}
       >
+        <Each of={tinted()} key={(r) => r.key}>
+          {(r) => (
+            <View
+              class={`absolute left-0 ${r().kind === "added" ? "bg-diff-added" : "bg-diff-removed"}`}
+              style={{ top: r().top, width: props.width, height: props.lineHeight }}
+            >
+              <If when={props.signs}>
+                <Text
+                  class="absolute text-muted-foreground"
+                  style={{
+                    left: props.width - 16,
+                    fontFamily: props.fontFamily ?? undefined,
+                    fontSize: props.fontSize,
+                    lineHeight: props.lineHeight,
+                  }}
+                >
+                  {r().kind === "added" ? "+" : "−"}
+                </Text>
+              </If>
+            </View>
+          )}
+        </Each>
         {/* Kept by key: a bucket's scroll makes only the numbers that came into view. */}
         <Each of={cells()} key={(n) => n.key}>
           {(n) => (
@@ -854,8 +894,30 @@ export function DiffText(props: {
     const column = Math.max(24, Math.ceil(props.fontSize * 0.62 * Math.max(2, digits)) + 12);
     const oldRight = edge + column;
     const newRight = oldRight + column;
-    return { edge, column, oldRight, newRight, unifiedWidth: newRight + 10, singleWidth: oldRight + 10 };
+    return { edge, column, oldRight, newRight, unifiedWidth: newRight + 24, singleWidth: oldRight + 10 };
   });
+  /** Whether the line of `side` is in a change. Hunks are in order: searched by halves. */
+  const inHunk = (side: DiffSide, line: number): boolean => {
+    const hunks = result()?.hunks ?? [];
+    let low = 0;
+    let high = hunks.length - 1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const h = hunks[mid];
+      const start = side === "new" ? h.newStart : h.oldStart;
+      const count = side === "new" ? h.newLines : h.oldLines;
+      if (line < start) high = mid - 1;
+      else if (line >= start + count) low = mid + 1;
+      else return true;
+    }
+    return false;
+  };
+  const changedRow = (row: DiffRow): "added" | "removed" | null => {
+    if (row.kind === "separator") return null;
+    if (row.removed) return "removed";
+    if (!inHunk(row.side, row.line)) return null;
+    return row.side === "new" ? "added" : "removed";
+  };
   effect(() => {
     if (!hovered()) return;
     const at = wrapper;
@@ -1338,6 +1400,8 @@ export function DiffText(props: {
               origin={() => origin().old}
               geometry={() => gutterGeometry()}
               columns="single"
+              width={gutterGeometry().singleWidth}
+              changed={changedRow}
               lineHeight={props.lineHeight}
               fontFamily={props.fontFamily}
               fontSize={props.fontSize}
@@ -1376,6 +1440,8 @@ export function DiffText(props: {
               origin={() => origin().new}
               geometry={() => gutterGeometry()}
               columns="single"
+              width={gutterGeometry().singleWidth}
+              changed={changedRow}
               lineHeight={props.lineHeight}
               fontFamily={props.fontFamily}
               fontSize={props.fontSize}
@@ -1417,6 +1483,9 @@ export function DiffText(props: {
             origin={() => origin().unified}
             geometry={() => gutterGeometry()}
             columns="both"
+            width={gutterGeometry().unifiedWidth}
+            changed={changedRow}
+            signs={props.layout === "unified"}
             lineHeight={props.lineHeight}
             fontFamily={props.fontFamily}
             fontSize={props.fontSize}
