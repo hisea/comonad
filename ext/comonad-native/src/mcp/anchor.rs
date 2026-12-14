@@ -203,6 +203,10 @@ fn best_occurrence(a: &Annotation, text: &[u16], starts: &[usize]) -> Option<usi
 }
 
 fn best_point(a: &Annotation, text: &[u16], starts: &[usize]) -> Option<usize> {
+    // No context at all: it was made in an empty text, and only an empty text is still that one.
+    if a.before.is_empty() && a.after.is_empty() {
+        return text.is_empty().then_some(0);
+    }
     let mut b = a.before.len();
     let mut f = a.after.len();
     let min = MIN_POINT_CONTEXT.min(b + f);
@@ -279,6 +283,16 @@ mod tests {
             ("status", Json::str("pending")),
         ]);
         Annotation::from_json(&json).unwrap()
+    }
+
+    #[test]
+    fn one_made_in_an_empty_text_is_stale_once_there_is_text() {
+        let a = comment("", "", "", 0);
+        let empty = u("");
+        let r = anchor(&a, &empty, &line_starts(&empty)).unwrap();
+        assert_eq!(r.start, Position { line: 0, column: 0 });
+        let written = u("something else\n");
+        assert!(anchor(&a, &written, &line_starts(&written)).is_none());
     }
 
     #[test]

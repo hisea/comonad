@@ -9,6 +9,7 @@
 // An insertion at a position quotes nothing; its place is found by its context
 // alone, the longest piece of it around the position that still occurs. So is
 // a comment on removed code: its quote is the removed text, not in the file.
+// One made in an empty text has no context, and is stale once there is text.
 
 import { Anchors } from "comonad-native";
 import {
@@ -17,7 +18,6 @@ import {
   comparePositions,
   isRemoved,
   lineStarts,
-  offsetAt,
   positionAt,
   quoteAt,
 } from "./model";
@@ -106,9 +106,10 @@ function occurrences(text: string, needle: string): number[] {
  * (or all of it, when it has fewer), or null when it does not occur.
  */
 function bestPoint(a: Annotation, text: string, starts: readonly number[]): number | null {
-  // No context at all: it was made in an empty file (or on the removed lines of
-  // a deleted one), and nothing says where it goes but its old place.
-  if (a.before.length + a.after.length === 0) return offsetAt(text, starts, a.range.start);
+  // No context at all: it was made in an empty text (an empty file, or the
+  // removed lines of a deleted one). Only an empty text is still that one;
+  // nothing places it in any other.
+  if (a.before.length + a.after.length === 0) return text.length === 0 ? 0 : null;
   let b = a.before.length;
   let f = a.after.length;
   const min = Math.min(MIN_POINT_CONTEXT, b + f);

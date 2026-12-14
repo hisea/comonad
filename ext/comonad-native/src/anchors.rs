@@ -150,25 +150,6 @@ impl<'a> Finder<'a> {
         (line, column)
     }
 
-    /// The offset of `line` and `column` (UTF-16 units), clamped to the text.
-    fn offset(&self, line: u32, column: u32) -> usize {
-        let Some(&start) = self.line_starts.get(line as usize) else {
-            return self.text.len();
-        };
-        let end = self
-            .line_starts
-            .get(line as usize + 1)
-            .map_or(self.text.len(), |&next| next - 1);
-        let mut units = 0;
-        for (at, c) in self.text[start..end].char_indices() {
-            units += c.len_utf16() as u32;
-            if units > column {
-                return start + at;
-            }
-        }
-        end
-    }
-
     fn best_occurrence(&mut self, input: &AnchorInput) -> Option<usize> {
         let offsets: Vec<usize> = self
             .text
@@ -179,9 +160,10 @@ impl<'a> Finder<'a> {
     }
 
     fn best_point(&mut self, input: &AnchorInput) -> Option<usize> {
-        // No context at all: its old place, without listing every offset of the text.
+        // No context at all: it was made in an empty text, and only an empty
+        // text is still that one.
         if input.before.is_empty() && input.after.is_empty() {
-            return Some(self.offset(input.start_line, input.start_column));
+            return self.text.is_empty().then_some(0);
         }
         // Context is counted in characters, not UTF-8 bytes: shortening it must
         // stay on character boundaries for non-ASCII text.
