@@ -40,10 +40,19 @@ export function FolderPicker(props: {
   const ranked = signal<{ query: string; texts: readonly string[] }>({ query: "", texts: [] });
 
   const others = computed(() => (loaded() ? recentFolders().filter((item) => item.folder !== props.folder) : []));
+  // What the ranker is asked for. It ranks whole paths, so that the home
+  // directory's parts are found and two users' folders stay two; a leading "~",
+  // as the rows write a home directory, keeps the folders under one.
+  const asked = computed(() => {
+    const text = query().trim();
+    const home = /^~(?=\/|$)/.test(text);
+    return { needle: home ? text.slice(1) : text, home };
+  });
   const rows = computed<readonly RecentFolder[]>(() => {
-    if (query().trim() === "") return others();
-    const byText = new Map(others().map((item) => [shortenHome(item.folder), item]));
-    return ranked().texts.flatMap((text) => byText.get(text) ?? []);
+    const { needle, home } = asked();
+    const byPath = new Map(others().map((item) => [item.folder, item]));
+    const found = needle === "" ? others() : ranked().texts.flatMap((text) => byPath.get(text) ?? []);
+    return home ? found.filter((item) => shortenHome(item.folder) !== item.folder) : found;
   });
   // The row after the folders is "Open Folder…".
   const at = computed(() => Math.min(selected(), rows().length));
@@ -53,7 +62,7 @@ export function FolderPicker(props: {
   let closed = false;
   const ranker = loadRecentFolders(storeDir()).then(() => {
     loaded.set(true);
-    return openPathRanker(others().map((item) => shortenHome(item.folder)));
+    return openPathRanker(others().map((item) => item.folder));
   });
   cleanup(() => {
     closed = true;
@@ -63,15 +72,15 @@ export function FolderPicker(props: {
   /** Settles once the rows are those of the current query. */
   let pending: Promise<unknown> = ranker;
   effect(() => {
-    const text = query().trim();
-    if (text === "") return;
+    const { needle } = asked();
+    if (needle === "") return;
     pending = ranker.then(async (r) => {
-      if (closed || text !== query().trim()) return;
-      const found = await r.rank(text, RECENT_HISTORY);
-      if (!closed && text === query().trim()) ranked.set({ query: text, texts: found.map((entry) => entry.path) });
+      if (closed || needle !== asked().needle) return;
+      const found = await r.rank(needle, RECENT_HISTORY);
+      if (!closed && needle === asked().needle) ranked.set({ query: needle, texts: found.map((entry) => entry.path) });
     });
   });
-  const current = () => loaded() && (query().trim() === "" || ranked().query === query().trim());
+  const current = () => loaded() && (asked().needle === "" || ranked().query === asked().needle);
 
   const move = (step: 1 | -1) => {
     const count = rows().length + 1;

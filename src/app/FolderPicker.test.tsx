@@ -70,6 +70,32 @@ test("lists the recent folders that exist, without the current one, and filters 
   await gone(app);
 });
 
+test("filters by the whole path, home directory and all, and by a leading ~", async () => {
+  // A folder every Mac has under /Users, which the rows write "~".
+  const shared = "/Users/Shared";
+  if (!(await fs.stat(shared).then((s) => s.isDirectory(), () => false))) return;
+  await fs.writeFile(list(), JSON.stringify([shared, folder("beta")]));
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 760,
+    host: { params: { folder: folder("alpha"), storeDir: data } },
+  });
+  await app.waitFor("id:folder-path");
+  const home = `id:switch-folder:${shared}`;
+
+  // Each query goes into a picker of its own: typing adds to what is there.
+  for (const query of ["users/shared", "~", "~/shared"]) {
+    await openPicker(app);
+    await app.waitFor(row("beta"));
+    await app.type("id:folder-input", query);
+    await app.waitFor(row("beta"), { state: "gone" });
+    await app.waitFor(home);
+    await app.keyboard.press("escape");
+    await gone(app);
+  }
+});
+
 test("Enter switches in place, and Back returns to the folder and file", async () => {
   const app = await launch(["beta"]);
   await app.keyboard.press("mod+p");
