@@ -48,3 +48,16 @@ test("the licenses card stays below the title bar in a low window", async () => 
   expect(card.y).toBeGreaterThanOrEqual(LIGHTS.height);
   expect(card.y + card.height).toBeLessThanOrEqual(560);
 });
+
+test("the About card stays below the title bar in a very low window", async () => {
+  const app = await open("../../fixtures/about/Harness.tsx", {
+    platform: "macos",
+    width: 600,
+    height: 200,
+    modules: { "nsh/desktop": { titleBar: LIGHTS } },
+  });
+  await app.waitFor("id:about-card");
+  const card = app.layout("id:about-card")!;
+  expect(card.y).toBeGreaterThanOrEqual(LIGHTS.height);
+  expect(card.y + card.height).toBeLessThanOrEqual(200);
+});

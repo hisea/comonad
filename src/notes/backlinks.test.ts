@@ -6,7 +6,7 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
-import { inBranch, linksFrom } from "./backlinks";
+import { branchLinks } from "./backlinks";
 import {
   OBSIDIAN_FIXTURE,
   WORK,
@@ -430,20 +430,20 @@ function fakeBranch(files: string[], aliases: Record<string, string> = {}) {
   };
 }
 
-test("on a branch, links resolve among the branch's files", () => {
+test("on a branch, links resolve among the branch's files", async () => {
   const branch = fakeBranch(["notes/Here.md", "notes/Near.md", "elsewhere/Branch Only.md"]);
   // The disk's index knows a note the branch does not have.
   const disk = {
     resolve: (name: string) => ({ path: name === "Disk Only" ? "/repo/Disk Only.md" : null, anchor: null, name, note: true }),
   };
   const text = "[[Near]] [[branch only]] [[Disk Only]] [up](../notes/Near.md)\n";
-  expect(linksFrom(text, "/repo/notes/Here.md", inBranch(disk, branch)).map((l) => l.path)).toEqual([
+  expect((await branchLinks(text, "/repo/notes/Here.md", branch, disk)).map((l) => l.path)).toEqual([
     "/repo/notes/Near.md",
     "/repo/elsewhere/Branch Only.md",
   ]);
 });
 
-test("on a branch, aliases are the branch's notes', not the disk's", () => {
+test("on a branch, aliases are the branch's notes', not the disk's", async () => {
   const branch = fakeBranch(["Here.md", "Old.md", "New.md"], { nickname: "New.md" });
   // On disk the alias is still another note's, and one is gone from the branch.
   const disk = {
@@ -454,18 +454,28 @@ test("on a branch, aliases are the branch's notes', not the disk's", () => {
       note: true,
     }),
   };
-  expect(linksFrom("[[Nickname]] [[gone alias]]\n", "/repo/Here.md", inBranch(disk, branch)).map((l) => l.path)).toEqual([
+  expect((await branchLinks("[[Nickname]] [[gone alias]]\n", "/repo/Here.md", branch, disk)).map((l) => l.path)).toEqual([
     "/repo/New.md",
   ]);
 });
 
-test("on a branch, links without a suffix reach .markdown notes, by path too", () => {
+test("on a branch, links without a suffix reach .markdown notes, by path too", async () => {
   const branch = fakeBranch(["notes/Here.md", "notes/Long.markdown", "notes/deep/Far.markdown", "top/Over.markdown"]);
   const disk = { resolve: (name: string) => ({ path: null, anchor: null, name, note: true }) };
   const text = "[[Long]] [[deep/Far]] [[top/Over]]\n";
-  expect(linksFrom(text, "/repo/notes/Here.md", inBranch(disk, branch)).map((l) => l.path)).toEqual([
+  expect((await branchLinks(text, "/repo/notes/Here.md", branch, disk)).map((l) => l.path)).toEqual([
     "/repo/notes/Long.markdown",
     "/repo/notes/deep/Far.markdown",
     "/repo/top/Over.markdown",
+  ]);
+});
+
+test("on a branch, a link written with a suffix is not the other kind of note", async () => {
+  const branch = fakeBranch(["Here.md", "a/Both.md", "b/Both.markdown"]);
+  const disk = { resolve: (name: string) => ({ path: "/repo/a/Both.md", anchor: null, name, note: true }) };
+  expect(await branchLinks("[[Both.markdown]] [gone](Both.md)\n", "/repo/Here.md", branch, disk)).toEqual([]);
+  expect((await branchLinks("[[Both.md]] [it](b/Both.markdown)\n", "/repo/Here.md", branch, disk)).map((l) => l.path)).toEqual([
+    "/repo/a/Both.md",
+    "/repo/b/Both.markdown",
   ]);
 });

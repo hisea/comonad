@@ -56,6 +56,8 @@ export interface VaultState {
   resolveAttachment(name: string, from: string): WikiTarget;
   /** The notes that link to `path`, in line order; the note itself is not one. */
   backlinks(path: string): Promise<VaultBacklink[]>;
+  /** The notes that `text`, the note `path`, links to, in the order it names them. */
+  outgoing(path: string, text: string): Promise<string[]>;
   /** The notes that mention `path`'s name or aliases as plain text. */
   unlinked(path: string): Promise<VaultMention[]>;
   /** The text of a note, once it has been read: for an embed. */
@@ -240,6 +242,10 @@ export function vaultFor(root: string | null, file: string): VaultState {
       backlinks(path) {
         if (!current.id) return Promise.resolve([]);
         return Vault.backlinks(current.id, path).catch(() => []);
+      },
+      outgoing(path, text) {
+        if (!current.id) return Promise.resolve([]);
+        return Vault.outgoing(current.id, path, text).catch(() => []);
       },
       unlinked(path) {
         if (!current.id) return Promise.resolve([]);

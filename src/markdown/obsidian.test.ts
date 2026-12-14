@@ -43,6 +43,7 @@ function fakeVault(notes: Record<string, string>): VaultState {
     },
     backlinks: async () => [],
     unlinked: async () => [],
+    outgoing: async () => [],
     text: () => null,
     load: async () => null,
     refresh: () => {},

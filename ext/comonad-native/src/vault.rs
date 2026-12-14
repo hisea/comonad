@@ -152,6 +152,15 @@ pub struct VaultBacklink {
     pub anchor: Option<String>,
 }
 
+/// A note that a link of a text names.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct VaultWritten {
+    /// A wikilink's or embed's name, or a Markdown link's path from the root.
+    pub name: String,
+    /// The link is a standard Markdown one, so `name` is that very file.
+    pub markdown: bool,
+}
+
 /// A plain-text occurrence of the open note's name or alias.
 #[derive(Clone, Debug, JsObject)]
 pub struct VaultMention {
@@ -208,6 +217,8 @@ enum RawTarget {
 
 #[derive(Clone, Debug)]
 struct RawLink {
+    /// Where the link starts in its note, in bytes.
+    at: usize,
     line: u32,
     start: u32,
     end: u32,
@@ -350,6 +361,32 @@ impl Vault {
             path: found.as_ref().map(|entry| entry.path.clone()),
             note: found.map(|entry| entry.note).unwrap_or(false),
         }
+    }
+
+    /// The notes that `text`, the note at `from`, links to, by wikilink, embed
+    /// or Markdown link: each once, in the order the text names them, itself
+    /// left out. The text is the one shown, which need not be the disk's.
+    pub fn outgoing(id: String, from: String, text: String) -> Later<Vec<String>> {
+        Later::new(async move {
+            blocking(move || outgoing(&id, &from, &text))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// The same links as they are written, unresolved, for a branch browsed
+    /// from git objects, whose files the index does not have. `root` and `from`
+    /// are the branch view's.
+    pub fn written_links(root: String, from: String, text: String) -> Later<Vec<VaultWritten>> {
+        Later::new(async move {
+            let written = blocking(move || {
+                let rel = rel_from_root(&root, &from);
+                written_links(&text, Path::new(&root), &rel)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(written)
+        })
     }
 
     /// The notes that link to the note at `path`: wikilinks, embeds and
@@ -1482,34 +1519,25 @@ fn resolve_entry(lookup: &Lookup, name: &str, from: &str, notes_only: bool) -> O
     }
     if notes_only {
         let stem = note_stem(&lower);
-        choose(
-            lookup
-                .notes_by_stem
-                .get(&stem)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]),
-            folder,
-        )
-        .or_else(|| {
-            choose(
-                lookup
-                    .notes_by_alias
-                    .get(&lower)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]),
-                folder,
-            )
-        })
-        .or_else(|| {
-            choose(
-                lookup
-                    .notes_by_alias
-                    .get(&stem)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]),
-                folder,
-            )
-        })
+        let stemmed = lookup
+            .notes_by_stem
+            .get(&stem)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        // A name written with its suffix is that file's, not the other kind's.
+        let suffixed: Vec<VaultEntry> = stemmed
+            .iter()
+            .filter(|entry| stem != lower && entry.name.to_lowercase() == lower)
+            .cloned()
+            .collect();
+        let aliased = |alias: &str| {
+            let notes = lookup.notes_by_alias.get(alias);
+            choose(notes.map(Vec::as_slice).unwrap_or(&[]), folder)
+        };
+        choose(&suffixed, folder)
+            .or_else(|| choose(stemmed, folder))
+            .or_else(|| aliased(&lower))
+            .or_else(|| aliased(&stem))
     } else {
         choose(
             lookup
@@ -1832,6 +1860,7 @@ fn rewrite_links(
         // A link is updated only when it resolved to this note: `[[Note]]`
         // in another folder may name that folder's note.
         let link = RawLink {
+            at: 0,
             line: 0,
             start: 0,
             end: 0,
@@ -2125,6 +2154,55 @@ fn resolve_raw(link: &RawLink, lookup: &Lookup, attachment: &str, from: &str) ->
             resolve_attachment(lookup, attachment, name, from).map(|entry| entry.path)
         }
     }
+}
+
+/// What the links of `text`, the note at `rel` under `root`, name: each once,
+/// in the order the text has them.
+fn written_links(text: &str, root: &Path, rel: &str) -> Vec<VaultWritten> {
+    let (mut links, _) = parse_links(text, root, rel);
+    links.sort_by_key(|link| link.at);
+    let root = root.to_string_lossy();
+    let mut seen = HashSet::new();
+    let mut written = Vec::new();
+    for link in links {
+        let (name, markdown) = match link.target {
+            RawTarget::Wiki(name) | RawTarget::Embed(name) => (name.trim().to_owned(), false),
+            RawTarget::Markdown(path) => (rel_from_root(&root, &path), true),
+        };
+        // `[[#Heading]]` names no other note.
+        if !name.is_empty() && seen.insert((markdown, name.to_lowercase())) {
+            written.push(VaultWritten { name, markdown });
+        }
+    }
+    written
+}
+
+/// The notes of the index `id` that `text`, the note at `path`, links to.
+fn outgoing(id: &str, path: &str, text: &str) -> Result<Vec<String>, String> {
+    let root = with_index(id, |index| index.root.clone())?;
+    let from = rel_from_root(&root, path);
+    // Parsed outside the lock, which the UI thread's lookups wait for.
+    let written = written_links(text, Path::new(&root), &from);
+    with_index(id, |index| {
+        let mut seen = HashSet::new();
+        written
+            .into_iter()
+            .filter_map(|link| {
+                if link.markdown {
+                    // The very file, as the Markdown view opens it.
+                    index
+                        .lookup
+                        .files_by_rel
+                        .get(&link.name.to_lowercase())
+                        .filter(|entry| entry.note)
+                        .map(|entry| entry.path.clone())
+                } else {
+                    resolve_entry(&index.lookup, &link.name, &from, true).map(|entry| entry.path)
+                }
+            })
+            .filter(|found| found != path && seen.insert(found.clone()))
+            .collect()
+    })
 }
 
 fn backlinks(id: &str, path: &str) -> Result<Vec<VaultBacklink>, String> {
@@ -2493,6 +2571,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         };
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
         links.push(RawLink {
+            at: whole.start(),
             line: line_at(&lines, whole.start()),
             start,
             end,
@@ -2520,6 +2599,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         let (start, end, excerpt) = excerpt_of(text, &lines, link.start, link.end);
         let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
+            at: link.start,
             line: line_at(&lines, link.start),
             start,
             end,
@@ -2552,6 +2632,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
         let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
+            at: whole.start(),
             line: line_at(&lines, whole.start()),
             start,
             end,
@@ -2600,6 +2681,7 @@ fn parse_links(text: &str, root: &Path, rel: &str) -> (Vec<RawLink>, Vec<(u32, u
         let (start, end, excerpt) = excerpt_of(text, &lines, whole.start(), whole.end());
         let key = format!("md:{}", path_key(&path));
         links.push(RawLink {
+            at: whole.start(),
             line: line_at(&lines, whole.start()),
             start,
             end,
@@ -3284,4 +3366,32 @@ mod tests {
         assert_eq!(count, 1);
         assert_eq!(next, "[read](New.md \"title\")\n");
     }
+
+    #[test]
+    fn written_links_are_each_listed_once_in_the_texts_order() {
+        let text = "[b](../B%20note.md) [[A]] ![[C]] [[a]] [[#Here]]\n\n```\n[[Code]]\n```\n[r][ref]\n\n[ref]: D.markdown\n";
+        let written = written_links(text, Path::new("/vault"), "notes/Here.md");
+        let names: Vec<(&str, bool)> = written.iter().map(|l| (l.name.as_str(), l.markdown)).collect();
+        assert_eq!(
+            names,
+            [("B note.md", true), ("A", false), ("C", false), ("notes/D.markdown", true)]
+        );
+    }
+
+    #[test]
+    fn the_links_of_a_26_000_line_note_are_read_within_budget() {
+        /// Off the UI thread, before the panel lists them.
+        const BUDGET: Duration = Duration::from_secs(2);
+        let text: String = (0..26_000)
+            .map(|i| format!("Line {i} names [[note {i}]] and [one](n/{i}.md).\n"))
+            .collect();
+        let started = Instant::now();
+        let written = written_links(&text, Path::new("/vault"), "Long.md");
+        let taken = started.elapsed();
+        eprintln!("26,000 lines: {} links read in {taken:?}", written.len());
+        // All of them: none is dropped from a long note.
+        assert_eq!(written.len(), 52_000);
+        assert!(taken < BUDGET, "{taken:?}");
+    }
+
 }

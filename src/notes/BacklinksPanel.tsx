@@ -101,6 +101,10 @@ function listHeight(rows: readonly BacklinkRow[]): number {
   return height;
 }
 
+/** A link from here's height, and the most its list takes before it scrolls. */
+const OUTGOING_ROW = 23;
+const OUTGOING_HEIGHT = 230;
+
 type BacklinkRow =
   | { kind: "group"; key: string; rel: string }
   | { kind: "link"; key: string; link: VaultBacklink };
@@ -223,7 +227,15 @@ export function BacklinksPanel(props: {
         <If when={props.state.outgoing().length > 0}>
           <View testID="links-from" class="flex-none border-t border-border pb-1">
             <SectionTitle title="Links from here" count={props.state.outgoing().length} countTestID="links-from-count" />
-            <Each of={props.state.outgoing()}>
+            {/* A list: a long note may link to thousands. */}
+            <List
+              testID="links-from-list"
+              scrollbar={themedScrollbar()}
+              each={props.state.outgoing()}
+              keyExtractor={(link) => link.path}
+              class="grow-0"
+              style={{ height: Math.min(props.state.outgoing().length * OUTGOING_ROW, OUTGOING_HEIGHT) }}
+            >
               {(link) => (
                 <Button
                   testID={`link-to:${link().name}`}
@@ -234,7 +246,7 @@ export function BacklinksPanel(props: {
                   <Text class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground">{link().name}</Text>
                 </Button>
               )}
-            </Each>
+            </List>
           </View>
         </If>
         <View class={`border-t border-border ${props.state.unlinkedOpen() ? "flex-1" : ""}`}>

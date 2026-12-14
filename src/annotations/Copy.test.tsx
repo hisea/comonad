@@ -123,7 +123,11 @@ test("Copy for agent copies the pending annotations, stale ones apart, and marks
   // Sent: still drawn, left out of the next copy.
   expect(app.shows("id:pending-count")).toBe(false);
   expect(app.enabled("id:copy-for-agent")).toBe(false);
-  expect(app.shows("id:sent:src/main.rs:3")).toBe(true);
+  // The panel folds what was sent to its count until asked for.
+  expect(app.shows("id:sent-section")).toBe(true);
+  expect(app.shows("id:sent:src/main.rs:3")).toBe(false);
+  await app.press("id:sent-section");
+  await app.waitFor("id:sent:src/main.rs:3");
   expect(app.shows("id:annotation:3")).toBe(true);
   expect(app.texts()).toContain(" · line 3 · sent");
 
@@ -163,6 +167,7 @@ test("a sent annotation goes back to pending, or is marked handled: muted, and f
   expect(app.clipboard()).toContain("Why a String? Really?");
 
   // Back to pending.
+  await app.press("id:sent-section");
   await app.press("id:unsend:src/main.rs:3");
   await app.waitFor("text:1 pending");
   expect(app.shows("id:sent:src/main.rs:3")).toBe(false);
