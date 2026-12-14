@@ -440,7 +440,7 @@ fn list_commit(folder: &Path, rev: &str) -> Result<Vec<(String, String)>, String
 }
 
 /// The contents of the objects `ids` name, in order, through one `git cat-file`.
-pub(crate) fn blobs(folder: &Path, ids: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+fn blobs(folder: &Path, ids: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     let mut child = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")

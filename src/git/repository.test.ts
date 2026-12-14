@@ -137,6 +137,21 @@ test("a branch view indexes its notes once asked, and frees the index when close
   await removeTree(root);
 });
 
+test("a branch view whose note index could not be read reads it again", async () => {
+  const { root, agent } = await fixture("git-notes-again");
+  const tree = await readBranchTree(root, root, "agent");
+  const files = new BranchFiles(tree);
+  const sha = tree.sha;
+  // The first read asks for a commit that is not there, and fails.
+  tree.sha = "0".repeat(40);
+  expect(files.notesRead()).toBe(false);
+  tree.sha = sha;
+  await waitFor(() => files.notesRead());
+  files.dispose();
+  await removeTree(agent);
+  await removeTree(root);
+});
+
 test("the picker reads and ranks 2,000 branches off the UI thread in under 500 ms", async () => {
   const root = path.join(WORK, `git-refs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   await fs.mkdir(root, { recursive: true });

@@ -202,10 +202,13 @@ export class BranchFiles {
   notesRead(): boolean {
     if (!this.readingNotes && !this.disposed) {
       this.readingNotes = true;
-      // Unindexed, links by name alone or by alias stay unlisted.
+      // Unindexed, links by name alone or by alias stay unlisted. A read that
+      // fails is made again by the next call.
       GitRepo.readNotes(this.tree.folder, this.tree.sha).then(
         (id) => (this.disposed ? GitRepo.releaseNotes(id) : this.notes.set(id)),
-        () => {},
+        () => {
+          this.readingNotes = false;
+        },
       );
     }
     return this.notes() !== null;

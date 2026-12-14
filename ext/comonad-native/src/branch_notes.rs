@@ -1,24 +1,58 @@
 //! The names and aliases of the notes of a commit, so that links resolve on a
 //! branch being browsed: the vault's index knows the working tree's notes only.
-//! The tree is listed, every note's blob read in batches and its front matter
-//! parsed here, off the engine thread; a lookup is then one map read. Each
-//! branch view holds its own index until it releases it.
+//! The tree is listed and the front matter of each note's blob read and parsed
+//! here, off the engine thread; a lookup is then a map read. Each branch view
+//! holds its own index until it releases it.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::process::Command;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-/// How many blobs one `git cat-file` is asked for.
-const BATCH: usize = 2000;
+/// A larger note is not read: it has a name but gives no aliases.
+const SIZE_LIMIT: u64 = 1 << 20;
+
+/// How much of a note is read, from its start, for its front matter.
+const FRONT_CAP: u64 = 64 << 10;
 
 #[derive(Default)]
 struct Notes {
     /// Name without suffix, in lower case, to the first note of that name.
     names: HashMap<String, String>,
-    /// Alias, in lower case, to the notes that have it.
-    aliases: HashMap<String, Vec<String>>,
+    /// Alias, in lower case, to the notes chosen for it.
+    aliases: HashMap<String, Aliased>,
+}
+
+/// The notes a lookup of one alias can answer with.
+struct Aliased {
+    /// The one with the shortest path.
+    best: String,
+    /// The one with the shortest path in each folder that has any.
+    by_folder: HashMap<String, String>,
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+fn shorter(a: &str, b: &str) -> bool {
+    (a.len(), a) < (b.len(), b)
+}
+
+impl Aliased {
+    fn add(&mut self, path: &str) {
+        if shorter(path, &self.best) {
+            path.clone_into(&mut self.best);
+        }
+        let kept = self
+            .by_folder
+            .entry(parent(path).to_owned())
+            .or_insert_with(|| path.to_owned());
+        if shorter(path, kept) {
+            path.clone_into(kept);
+        }
+    }
 }
 
 /// The indexes held, by the id `read` answered.
@@ -33,13 +67,20 @@ fn get(id: u32) -> Option<Arc<Notes>> {
     held().get(&id).cloned()
 }
 
-/// The blob ids and paths of the Markdown files of `sha`, in tree order.
-fn markdown(folder: &str, sha: &str) -> Result<Vec<(String, String)>, String> {
+/// A Markdown file of a commit.
+struct File {
+    id: String,
+    size: u64,
+    path: String,
+}
+
+/// The Markdown files of `sha`, in tree order.
+fn markdown(folder: &str, sha: &str) -> Result<Vec<File>, String> {
     let out = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(folder)
-        .args(["ls-tree", "-r", "-z", sha])
+        .args(["ls-tree", "-r", "-l", "-z", sha])
         .output()
         .map_err(|e| format!("Cannot run git: {e}"))?;
     if !out.status.success() {
@@ -49,18 +90,69 @@ fn markdown(folder: &str, sha: &str) -> Result<Vec<(String, String)>, String> {
         .stdout
         .split(|b| *b == 0)
         .filter_map(|record| {
-            // `<mode> <type> <id>\t<path>`
+            // `<mode> <type> <id> <size>\t<path>`
             let record = String::from_utf8_lossy(record);
             let (meta, path) = record.split_once('\t')?;
-            let mut meta = meta.split(' ').skip(1);
-            let (kind, id) = (meta.next()?, meta.next()?);
             let lower = path.to_ascii_lowercase();
-            let note = kind == "blob"
-                && (lower.ends_with(".md") || lower.ends_with(".markdown"))
-                && !crate::git_parse::in_vault_config(path);
-            note.then(|| (id.to_owned(), path.to_owned()))
+            if !(lower.ends_with(".md") || lower.ends_with(".markdown"))
+                || crate::git_parse::in_vault_config(path)
+            {
+                return None;
+            }
+            let mut meta = meta.split_ascii_whitespace().skip(1);
+            let (kind, id, size) = (meta.next()?, meta.next()?, meta.next()?);
+            (kind == "blob").then_some(())?;
+            Some(File {
+                id: id.to_owned(),
+                size: size.parse().ok()?,
+                path: path.to_owned(),
+            })
         })
         .collect())
+}
+
+/// Calls `each` with the first `FRONT_CAP` bytes of every one of `files`,
+/// through one `git cat-file`; the rest of a blob is passed over, so only one
+/// head is held at a time.
+fn heads(folder: &str, files: &[&File], mut each: impl FnMut(&File, &[u8])) -> Result<(), String> {
+    let mut child = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(folder)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Cannot run git: {e}"))?;
+    let mut stdin = child.stdin.take().ok_or("no pipe to git")?;
+    let input: String = files.iter().map(|file| format!("{}\n", file.id)).collect();
+    // Written from another thread: git answers while it is still being asked.
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let mut reader = BufReader::new(child.stdout.take().ok_or("no pipe from git")?);
+    let mut head = Vec::new();
+    for file in files {
+        let mut header = String::new();
+        reader.read_line(&mut header).map_err(|e| e.to_string())?;
+        let size = header
+            .split_ascii_whitespace()
+            .nth(2)
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or_else(|| format!("Cannot read {}", file.path))?;
+        head.clear();
+        let taken = size.min(FRONT_CAP);
+        (&mut reader)
+            .take(taken)
+            .read_to_end(&mut head)
+            .map_err(|e| e.to_string())?;
+        // What is left of the blob, and the line break after it.
+        io::copy(&mut (&mut reader).take(size - taken + 1), &mut io::sink())
+            .map_err(|e| e.to_string())?;
+        each(file, &head);
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    Ok(())
 }
 
 /// Indexes the notes of `sha`; the id to ask and release it by.
@@ -68,7 +160,7 @@ pub(crate) fn read(folder: &str, sha: &str) -> Result<u32, String> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let files = markdown(folder, sha)?;
     let mut notes = Notes::default();
-    for (_, path) in &files {
+    for File { path, .. } in &files {
         let file = path.rsplit('/').next().unwrap_or(path);
         if let Some((name, _)) = file.rsplit_once('.') {
             notes
@@ -78,22 +170,23 @@ pub(crate) fn read(folder: &str, sha: &str) -> Result<u32, String> {
         }
     }
     // A hidden folder's notes give no aliases, as in the vault's index.
-    let shown: Vec<&(String, String)> = files
+    let read: Vec<&File> = files
         .iter()
-        .filter(|(_, path)| !path.split('/').any(|part| part.starts_with('.')))
+        .filter(|file| file.size <= SIZE_LIMIT)
+        .filter(|file| !file.path.split('/').any(|part| part.starts_with('.')))
         .collect();
-    for batch in shown.chunks(BATCH) {
-        let ids: Vec<&str> = batch.iter().map(|(id, _)| id.as_str()).collect();
-        let texts = crate::structure::index::blobs(Path::new(folder), &ids)?;
-        for ((_, path), text) in batch.iter().copied().zip(texts) {
-            for alias in crate::vault::parse_aliases(&String::from_utf8_lossy(&text)) {
-                let paths = notes.aliases.entry(alias.to_lowercase()).or_default();
-                if paths.last() != Some(path) {
-                    paths.push(path.clone());
-                }
-            }
+    heads(folder, &read, |file, head| {
+        for alias in crate::vault::parse_aliases(&String::from_utf8_lossy(head)) {
+            notes
+                .aliases
+                .entry(alias.to_lowercase())
+                .or_insert_with(|| Aliased {
+                    best: file.path.clone(),
+                    by_folder: HashMap::new(),
+                })
+                .add(&file.path);
         }
-    }
+    })?;
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     held().insert(id, Arc::new(notes));
     Ok(id)
@@ -107,15 +200,9 @@ pub(crate) fn named(id: u32, name: &str) -> Option<String> {
 /// The note with the alias `name`: in the folder `from` first, then the
 /// shortest path.
 pub(crate) fn aliased(id: u32, name: &str, from: &str) -> Option<String> {
-    get(id)?
-        .aliases
-        .get(&name.to_lowercase())?
-        .iter()
-        .min_by_key(|path| {
-            let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
-            (parent != from, path.len(), path.as_str())
-        })
-        .cloned()
+    let notes = get(id)?;
+    let found = notes.aliases.get(&name.to_lowercase())?;
+    Some(found.by_folder.get(from).unwrap_or(&found.best).clone())
 }
 
 pub(crate) fn release(id: u32) {
@@ -125,8 +212,7 @@ pub(crate) fn release(id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use std::process::Stdio;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
     /// How long indexing 100,000 notes may take, off the UI thread.
@@ -202,7 +288,10 @@ mod tests {
             aliased(id, "shared", "far/deeper"),
             Some("far/deeper/A.md".to_owned())
         );
-        assert_eq!(aliased(id, "only a", ""), Some("far/deeper/A.md".to_owned()));
+        assert_eq!(
+            aliased(id, "only a", ""),
+            Some("far/deeper/A.md".to_owned())
+        );
         assert_eq!(aliased(id, "hidden", ""), None);
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -218,6 +307,61 @@ mod tests {
         assert_eq!(aliased(id, "first", ""), None);
         assert_eq!(named(others[0], "a"), Some("A.md".to_owned()));
         others.into_iter().for_each(release);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn large_notes_are_read_to_their_front_matter_or_not_at_all() {
+        let filler = |bytes: u64| "x".repeat(bytes as usize);
+        let folder = repository(
+            "large",
+            &[
+                ("After.md".to_owned(), note("after")),
+                ("Big.md".to_owned(), note("big") + &filler(SIZE_LIMIT)),
+                (
+                    "Late.md".to_owned(),
+                    format!("---\nx: {}\naliases: [late]\n---\n", filler(FRONT_CAP)),
+                ),
+                ("Long.md".to_owned(), note("long") + &filler(FRONT_CAP * 3)),
+                ("Next.md".to_owned(), note("next")),
+            ],
+        );
+        let at = folder.to_string_lossy().into_owned();
+        let id = read(&at, "notes").unwrap();
+        assert_eq!(aliased(id, "big", ""), None);
+        assert_eq!(named(id, "big"), Some("Big.md".to_owned()));
+        assert_eq!(aliased(id, "late", ""), None);
+        // The notes read around them keep their place in the stream.
+        assert_eq!(aliased(id, "after", ""), Some("After.md".to_owned()));
+        assert_eq!(aliased(id, "long", ""), Some("Long.md".to_owned()));
+        assert_eq!(aliased(id, "next", ""), Some("Next.md".to_owned()));
+        release(id);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_alias_that_very_many_notes_share_is_looked_up_at_once() {
+        let notes: Vec<(String, String)> = (0..50_000)
+            .map(|i| (format!("notes/{}/note {i}.md", i % 10), note("shared")))
+            .collect();
+        let folder = repository("shared", &notes);
+        let at = folder.to_string_lossy().into_owned();
+        let id = read(&at, "notes").unwrap();
+        let started = Instant::now();
+        for _ in 0..100 {
+            assert_eq!(
+                aliased(id, "shared", "notes/7"),
+                Some("notes/7/note 7.md".to_owned())
+            );
+            assert_eq!(
+                aliased(id, "shared", ""),
+                Some("notes/0/note 0.md".to_owned())
+            );
+        }
+        let finding = started.elapsed();
+        // All 200 lookups within one lookup's budget.
+        assert!(finding < FIND_BUDGET, "{finding:?}");
+        release(id);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
