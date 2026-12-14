@@ -1,5 +1,5 @@
-// The folders opened lately, for the empty state: remembered across launches in
-// the app's own data directory, never in a folder. What a row says about its
+// The folders opened lately, for the empty state and Switch Folder: remembered
+// across launches in the app's own data directory, never in a folder. What a row says about its
 // folder (its branch, the repository it is a worktree of, a vault) is read
 // from a few files when the list is shown, without running git.
 
@@ -9,6 +9,8 @@ import path from "path";
 
 /** How many folders the empty state lists. */
 export const RECENT_FOLDERS = 4;
+/** How many folders are remembered, for Switch Folder. */
+export const RECENT_HISTORY = 20;
 const FILE = "recent-folders.json";
 
 export interface RecentFolder {
@@ -21,7 +23,7 @@ export interface RecentFolder {
 
 /** `folders` with `folder` first and once. */
 export function touchFolder(folders: readonly string[], folder: string): string[] {
-  return [folder, ...folders.filter((f) => f !== folder)].slice(0, RECENT_FOLDERS);
+  return [folder, ...folders.filter((f) => f !== folder)].slice(0, RECENT_HISTORY);
 }
 
 /** `dir` with a home directory written `~`. */
@@ -95,10 +97,10 @@ export function loadRecentFolders(dir: string | null): Promise<void> {
   });
 }
 
-/** Puts `folder` first in the list, and keeps it in `dir`. */
-export function rememberFolder(folder: string, dir: string | null): Promise<void> {
+/** Changes the list, keeps it in `dir` and shows it. */
+function change(dir: string | null, to: (folders: readonly string[]) => string[]): Promise<void> {
   return enqueue(async () => {
-    paths = touchFolder(dir === null ? paths : await stored(dir), folder);
+    paths = to(dir === null ? paths : await stored(dir));
     if (dir !== null) {
       await fs.mkdir(dir, { recursive: true });
       const file = path.join(dir, FILE);
@@ -108,4 +110,14 @@ export function rememberFolder(folder: string, dir: string | null): Promise<void
     }
     await show();
   });
+}
+
+/** Puts `folder` first in the list, and keeps it in `dir`. */
+export function rememberFolder(folder: string, dir: string | null): Promise<void> {
+  return change(dir, (folders) => touchFolder(folders, folder));
+}
+
+/** Drops `folder` from the list; the folder itself is left alone. */
+export function forgetFolder(folder: string, dir: string | null): Promise<void> {
+  return change(dir, (folders) => folders.filter((f) => f !== folder));
 }
