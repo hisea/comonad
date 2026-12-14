@@ -222,6 +222,17 @@ impl Files {
         })
     }
 
+    /// Whether the user may write the file at `path`: it is opened for
+    /// writing, which changes nothing in it. A missing file, which a save
+    /// creates, is writable only when the user may create it in its
+    /// directory (of a dangling link, the target's); with no such directory
+    /// it is not.
+    pub fn writable(path: String) -> Later<bool> {
+        Later::new(async move {
+            blocking(move || writable(&path)).await.map_err(|e| e.to_string())
+        })
+    }
+
     /// Creates the file at `path` with `text` (UTF-8), as the user's save of
     /// a file that was deleted: the text goes to a temporary file in the
     /// directory, which is then hard-linked at the path, so no partial file
@@ -255,6 +266,63 @@ fn readable(path: &str) -> bool {
         Ok(meta) if meta.is_file() => std::fs::File::open(path).is_ok(),
         _ => false,
     }
+}
+
+/// `Files.writable`.
+fn writable(path: &str) -> bool {
+    match std::fs::OpenOptions::new().write(true).open(path) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            link_end(std::path::Path::new(path))
+                .is_some_and(|end| end.parent().is_some_and(can_create_in))
+        }
+        Err(_) => false,
+    }
+}
+
+/// Where `path` leads: the end of its chain of symbolic links, which need not
+/// exist. `None` for a chain too long to be followed.
+fn link_end(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        match std::fs::read_link(&path) {
+            // A relative target starts from the link's directory.
+            Ok(target) => path = path.parent()?.join(target),
+            Err(_) => return Some(path),
+        }
+    }
+    None
+}
+
+/// Whether `dir` is a directory the user may create a file in, asked of the
+/// system so that nothing is written there.
+#[cfg(unix)]
+fn can_create_in(dir: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(name) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `name` is a NUL-terminated string that outlives the call.
+    dir.is_dir() && unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) } == 0
+}
+
+/// Windows says by the directory's access list (its read-only attribute does
+/// not stop files being made in it): the directory is opened asking for the
+/// right to add a file, which writes nothing.
+#[cfg(windows)]
+fn can_create_in(dir: &std::path::Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_ADD_FILE: u32 = 0x0002;
+    /// What `CreateFileW` needs to open a directory.
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    dir.is_dir()
+        && std::fs::OpenOptions::new()
+            .access_mode(FILE_ADD_FILE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir)
+            .is_ok()
 }
 
 /// `Files.create`.
@@ -532,7 +600,7 @@ fn put_back(aside: &std::path::Path, target: &std::path::Path) -> Result<Option<
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{Expected, Step, create, readable, save, save_with};
+    use super::{Expected, Step, create, readable, save, save_with, writable};
     use std::os::unix::fs::PermissionsExt;
 
     /// The file's size and mtime now, as a caller that just read it has them.
@@ -639,6 +707,52 @@ mod tests {
         assert!(readable(file.to_str().unwrap()));
         assert!(readable(dir.to_str().unwrap()));
         assert!(!readable(dir.join("missing.txt").to_str().unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn writable_follows_the_permission_and_changes_nothing() {
+        let dir = temp_dir("writable");
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "text\n").unwrap();
+        let shut = dir.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        let path = |p: &std::path::Path| writable(p.to_str().unwrap());
+        let mode = |p: &std::path::Path, mode: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        assert!(path(&file));
+        assert!(path(&dir.join("missing.txt")));
+        assert!(!path(&dir.join("no-such-dir").join("missing.txt")));
+        assert!(!path(&file.join("under-a-file.txt")));
+        // Asking wrote nothing.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "text\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        // A link to a missing file is created where it points.
+        let link = |name: &str, to: &str| {
+            std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
+            dir.join(name)
+        };
+        let open_link = link("open-link", "not-there.txt");
+        let shut_link = link("shut-link", "shut/not-there.txt");
+        let chain = link("chain", "shut-link");
+        let nowhere = link("nowhere", "no-such-dir/not-there.txt");
+        let circle = link("circle", "circle");
+        assert!(path(&open_link));
+        assert!(path(&shut_link));
+        assert!(!path(&nowhere));
+        assert!(!path(&circle));
+
+        mode(&file, 0o444);
+        mode(&shut, 0o555);
+        // Root may write whatever the mode says.
+        let root = std::fs::File::create(shut.join("probe")).is_ok();
+        assert_eq!(path(&file), root);
+        assert_eq!(path(&shut.join("missing.txt")), root);
+        assert_eq!(path(&shut_link), root);
+        assert_eq!(path(&chain), root);
+        assert!(path(&open_link));
+        mode(&shut, 0o755);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
