@@ -179,6 +179,10 @@ test("a tag opens Search in Files with the tag", async () => {
 
 test("a note embed shows the note's section in a framed box, and an image embed shows the image", async () => {
   const app = await openHome();
+  // The embeds load in the background, each on its own.
+  await app.waitUntil(() =>
+    ["The note at the vault's top level.", "A heading an embed can show."].every((text) => app.texts().includes(text)),
+  );
   // The full-note embed shows the note's heading and text, with its name as the link.
   expect(app.texts()).toContain("The note at the vault's top level.");
   expect(app.shows("id:obsidian-note-embed")).toBe(true);

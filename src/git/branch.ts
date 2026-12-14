@@ -175,11 +175,10 @@ export async function readBranchFile(
   }
 }
 
-/**
- * How long after each failed read of a branch's note index it is read again.
- * After the last, only a new lookup reads it.
- */
+/** How long after each of the first failed reads of a branch's note index it is read again. */
 const NOTES_RETRY_MS = [200, 1000, 5000];
+/** The delay after each later failed read, for as long as the branch view is open. */
+const NOTES_SLOW_RETRY_MS = 10_000;
 
 /** The read-only files of a branch, for the code view, Quick Open and search. */
 export class BranchFiles {
@@ -224,14 +223,10 @@ export class BranchFiles {
   private notesFailed(): void {
     if (this.disposed) return;
     const failed = untracked(this.failedReads);
-    if (failed >= NOTES_RETRY_MS.length) {
-      this.readingNotes = false;
-      return;
-    }
     this.retry = setTimeout(() => {
       this.readingNotes = false;
       this.failedReads.set(failed + 1);
-    }, NOTES_RETRY_MS[failed]);
+    }, NOTES_RETRY_MS[failed] ?? NOTES_SLOW_RETRY_MS);
   }
 
   /** The first Markdown file named `name` (no suffix), relative to the root. */

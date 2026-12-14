@@ -1,10 +1,11 @@
-import { effect } from "nsh";
+import { effect, signal } from "nsh";
 import { expect } from "nsh/test";
 import { GitRepo, Picker } from "comonad-native";
 import fs from "fs/promises";
 import path from "path";
 import { readRepository } from "./repository";
 import { BranchFiles, readBranchTree } from "./branch";
+import { backlinksFor } from "../notes/backlinks";
 import { WORK, test, bestOf, expectWithinBudget, waitFor } from "../testing/testing";
 
 /** A repository with `main`, `agent`, two worktrees and a dirty main worktree. */
@@ -157,6 +158,29 @@ test("a branch view whose note index could not be read reads it again for whoeve
   files.dispose();
   await removeTree(agent);
   await removeTree(root);
+});
+
+test("a branch alias link appears in the open note when reads succeed only after the scheduled retries", async () => {
+  const root = path.join(WORK, `git-notes-late-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await GitRepo.fixtureFile(root, "target.md", "---\naliases: [Nickname]\n---\n");
+  // The note with the alias is the branch's only: the disk's index cannot resolve it.
+  await fs.unlink(path.join(root, "target.md"));
+  await fs.writeFile(path.join(root, "index.md"), "[[Nickname]]\n");
+  const tree = await readBranchTree(root, root, "main");
+  const sha = tree.sha;
+  // Each read of the note index takes the commit once. The first, the three
+  // scheduled retries and one retry after those ask for one that is not there.
+  let reads = 0;
+  Object.defineProperty(tree, "sha", { get: () => (++reads <= 5 ? "0".repeat(40) : sha) });
+  const files = new BranchFiles(tree);
+  const file = signal<string | null>(path.join(root, "index.md"));
+  const links = backlinksFor(() => file(), () => root, { text: () => "[[Nickname]]\n", branch: () => files });
+  await waitFor(() => links.outgoing().length > 0, { timeout: 60_000, what: "the alias link" });
+  expect(links.outgoing().map((l) => l.path)).toEqual([path.join(root, "target.md")]);
+  expect(reads).toBe(6);
+  file.set(null);
+  files.dispose();
+  await GitRepo.fixtureCleanup(root);
 });
 
 test("the picker reads and ranks 2,000 branches off the UI thread in under 500 ms", async () => {
