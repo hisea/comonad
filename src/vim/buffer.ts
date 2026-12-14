@@ -46,6 +46,8 @@ export class Buffer {
   private tail = 0;
   private before = 0;
   private beforeLast = 0;
+  /** Editing was turned off: nothing changes the lines until vim has taken that in. */
+  frozen = false;
   /** Told about every splice, so marks follow their lines. */
   onSplice: ((line: number, removed: number, added: number) => void) | null = null;
 
@@ -83,6 +85,7 @@ export class Buffer {
 
   /** Replaces `removed` lines at `at` with `added`. */
   splice(at: number, removed: number, added: readonly string[]): void {
+    if (this.frozen) throw new Error("editing is off");
     const oldLength = this.lines.length;
     if (this.from < 0) {
       this.from = at;

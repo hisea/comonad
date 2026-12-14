@@ -1,5 +1,5 @@
 import { batch, cleanup, Clipboard, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
-import { Replace } from "comonad-native";
+import { Files, Replace } from "comonad-native";
 import {
   AlertDialog,
   Button,
@@ -34,6 +34,7 @@ import { VimStatusLine } from "../vim/StatusLine";
 import { KIND_MARK } from "../diff/ChangesPanel";
 import type { ChangeKind } from "../diff/changes";
 import { useVim } from "../vim/useVim";
+import { editSwitch } from "./editSwitch";
 import type { FindQuery } from "./find";
 import { type FileContent, READ_LIMIT } from "../files/file";
 import { ImageView } from "../images/ImageView";
@@ -167,6 +168,8 @@ function TextView(props: {
   value: string;
   text: string;
   editable: boolean;
+  /** Turns editing on, as the Edit key does; why not, when it is not allowed. */
+  onUnlock: () => Promise<string | null>;
   onEdit: (value: string) => void;
   decorations: EditorDecoration[];
   /** The lines that differ from the comparison base, how it is named, and a press on a mark. */
@@ -826,6 +829,7 @@ function TextView(props: {
     file: props.file,
     text: () => held,
     editable: () => props.editable,
+    unlock: () => props.onUnlock(),
     show: (value) => {
       if (value === held) return;
       held = value;
@@ -1581,15 +1585,23 @@ function FileView(props: {
     }
   };
 
-  const toggle = () => {
-    if (!s.canEdit()) return;
-    // Editing is in the source; a split keeps its preview beside it.
-    if (!s.editable() && s.mode() === "rendered") {
-      void setMode("source");
-      askForNotifications();
-    }
-    s.setEditable(!s.editable());
-  };
+  const edit = editSwitch({
+    canEdit: () => s.canEdit(),
+    editable: () => s.editable(),
+    flip: () => {
+      // Editing is in the source; a split keeps its preview beside it.
+      if (!s.editable() && s.mode() === "rendered") {
+        void setMode("source");
+        askForNotifications();
+      }
+      s.setEditable(!s.editable());
+    },
+    writable: () => Files.writable(s.file),
+  });
+  const toggle = edit.toggle;
+  // Vim's commands that change the text turn editing on the same way.
+  const unlock = async (): Promise<string | null> =>
+    props.branch ? `editing is off: at ${props.short ?? ""}` : edit.unlock();
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.
   const find = s.find;
   const replaceOptions = () => ({
@@ -1823,6 +1835,7 @@ function FileView(props: {
                       value={s.value()}
                       text={s.text()}
                       editable={s.editable()}
+                      onUnlock={unlock}
                       onEdit={(next) => s.edit(next)}
                       decorations={decorations()}
                       marks={marks.marks()}

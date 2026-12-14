@@ -3,6 +3,18 @@
 Product and technical decisions made by the project owner, newest first. They are binding for
 contributors and coding agents: follow them, and propose a change here before working against one.
 
+## 2026-12-13
+
+- **Vim's modes and editing are one state.** With vim on, a file still opens read-only, and normal
+  mode reads it: motions, search, visual selection, yank, folds and `:` commands that leave the text
+  alone. A command that changes the text or enters Insert or Replace (`:s`, `.` and undo included)
+  turns editing on first, as the Edit key does, and then runs, so no keystroke is lost. Where
+  editing is not allowed (a branch or commit, a diff, a file the user may not write) it changes
+  nothing and the status line says why. Turning editing off cancels a command still running or waiting and puts
+  vim back in Normal; `Escape` out of Insert leaves editing on. `:w`
+  writes unsaved edits whether editing is on or off, as the Save key does. With vim off nothing
+  changes.
+
 ## 2026-12-12
 
 - **Replace stays in one file.** Find and replace works in the open file only, including

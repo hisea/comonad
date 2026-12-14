@@ -96,6 +96,8 @@ export class Vim {
   private insertOnce = false;
   private replaced: (string | null)[] = [];
   private grouped = false;
+  /** The command being run was let change the text. */
+  private permitted = false;
   private rendered = "";
   private readonly session = `vim-${Date.now()}-${nextSession++}`;
   private loaded = -1;
@@ -170,6 +172,7 @@ export class Vim {
       this.typed = [];
       this.operatorPending = false;
       const key = await this.next();
+      this.permitted = false;
       try {
         await this.command(key);
       } catch (e) {
@@ -252,11 +255,54 @@ export class Vim {
     return this.mode === "visual" || this.mode === "vline" || this.mode === "vblock";
   }
 
-  /** Whether the text can be changed; says so when it cannot. */
-  writable(): boolean {
-    if (this.host.editable()) return true;
-    this.fail("This view is read-only");
+  /**
+   * Whether the text can be changed, turning editing on for the command that
+   * is about to change it; says why when it cannot.
+   */
+  async writable(): Promise<boolean> {
+    // A command begun before editing was turned off does not turn it on again.
+    if (this.buffer.frozen) return false;
+    // Asked once a command: `:%normal` comes here for every line.
+    if (this.permitted && this.host.editable()) return true;
+    const why = await this.host.unlock();
+    // Turned off while the answer was on its way.
+    if (this.buffer.frozen) return false;
+    this.permitted = why === null;
+    if (why === null) return true;
+    this.fail(why);
     return false;
+  }
+
+  /** Editing is being turned off: the commands under way change nothing more. */
+  cancel(): void {
+    this.buffer.frozen = true;
+  }
+
+  /**
+   * Editing was turned off: back to normal mode. `text` is the editor's, which
+   * stays; what a cancelled command changed and never handed over is dropped.
+   */
+  stop(text: string): void {
+    this.buffer.frozen = false;
+    if (this.buffer.text() !== text) {
+      this.buffer.reset(text);
+      this.cursors = this.cursors.map((c) => {
+        const head = this.clamp(c.head);
+        return { head, anchor: this.clamp(c.anchor), goal: null };
+      });
+      this.rendered = "";
+      this.flush();
+    }
+    if (this.insert || this.insertOnce || this.mode === "insert" || this.mode === "replace") {
+      // No count typed again, no blank line cleared: nothing changes a read-only text.
+      if (this.insert) this.insert = { ...this.insert, count: 1, opened: false };
+      this.leaveInsert();
+      this.rest();
+      this.flush();
+    } else if (this.visual() || this.operatorPending || this.commandLine !== null || this.typed.length > 0) {
+      // Leaves the command being read, or the selection.
+      void this.key("<Esc>");
+    }
   }
 
   group(): void {
@@ -493,13 +539,16 @@ export class Vim {
 
   /** Hands what changed to the host. */
   flush(): void {
-    const change = this.buffer.takeChange();
-    if (change) this.host.edit(change);
-    const selections = this.selections();
-    const rendered = this.key_(selections);
-    if (change || rendered !== this.rendered) {
-      this.rendered = rendered;
-      this.host.select(selections);
+    // A cancelled command's changes and selections are not the editor's: see `stop`.
+    if (!this.buffer.frozen) {
+      const change = this.buffer.takeChange();
+      if (change) this.host.edit(change);
+      const selections = this.selections();
+      const rendered = this.key_(selections);
+      if (change || rendered !== this.rendered) {
+        this.rendered = rendered;
+        this.host.select(selections);
+      }
     }
     if (this.grouped && this.queue.length === 0 && this.mode !== "insert" && this.mode !== "replace" && !this.insertOnce) {
       this.grouped = false;
@@ -682,7 +731,8 @@ export class Vim {
       this.setCursors(this.cursors.map((c) => c.head));
       return;
     }
-    if (!this.writable()) return;
+    // Editing was turned off under this insert: a key does not turn it back on.
+    if (!this.host.editable()) return;
     if (key === "<C-r>") {
       const name = charOf(await this.next());
       const register = name ? await this.registers.get(name) : null;
