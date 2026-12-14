@@ -17,6 +17,7 @@ import {
   comparePositions,
   isRemoved,
   lineStarts,
+  offsetAt,
   positionAt,
   quoteAt,
 } from "./model";
@@ -84,9 +85,19 @@ function quoteSpan(a: Annotation): number {
 
 /** The offset of the occurrence of the quote that fits best, or null when there is none. */
 function bestOccurrence(a: Annotation, text: string, starts: readonly number[]): number | null {
+  return pick(a, text, starts, occurrences(text, a.quote));
+}
+
+/**
+ * The offsets in `text` where `needle` occurs, in order. None for an empty
+ * needle: `indexOf("", i)` answers for every `i`, past the end too, so a loop
+ * over it never ends.
+ */
+function occurrences(text: string, needle: string): number[] {
   const offsets: number[] = [];
-  for (let i = text.indexOf(a.quote); i !== -1; i = text.indexOf(a.quote, i + 1)) offsets.push(i);
-  return pick(a, text, starts, offsets);
+  if (needle.length === 0) return offsets;
+  for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) offsets.push(i);
+  return offsets;
 }
 
 /**
@@ -95,16 +106,17 @@ function bestOccurrence(a: Annotation, text: string, starts: readonly number[]):
  * (or all of it, when it has fewer), or null when it does not occur.
  */
 function bestPoint(a: Annotation, text: string, starts: readonly number[]): number | null {
+  // No context at all: it was made in an empty file (or on the removed lines of
+  // a deleted one), and nothing says where it goes but its old place.
+  if (a.before.length + a.after.length === 0) return offsetAt(text, starts, a.range.start);
   let b = a.before.length;
   let f = a.after.length;
   const min = Math.min(MIN_POINT_CONTEXT, b + f);
   while (b + f >= min) {
     const left = a.before.slice(a.before.length - b);
     const needle = left + a.after.slice(0, f);
-    const offsets: number[] = [];
-    for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) offsets.push(i + b);
+    const offsets = occurrences(text, needle).map((i) => i + b);
     if (offsets.length > 0) return pick(a, text, starts, offsets);
-    if (b + f === 0) break;
     if (b >= f) b--;
     else f--;
   }

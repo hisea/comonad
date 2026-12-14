@@ -189,3 +189,29 @@ test("an insertion and a removed comment with non-ASCII context do not panic whe
   const found = await anchorAll([insertion, removed], changed);
   expect(found.length).toBe(2);
 });
+
+// Made on a file with no text (a comment on the removed lines of a deleted
+// file, an insertion into an empty one): no context at all. Looking for that
+// empty context once looped without end, filling the memory.
+test("an annotation made in an empty text is found again at once, at its old place", async () => {
+  const at = { line: 0, column: 0 };
+  const removed = createRemovedComment({ path: "gone.md", text: "", at, removed: "| a | b |\n", comment: "why?", id: "r", now: new Date(0) });
+  const insertion = createAnnotation({
+    path: "gone.md",
+    text: "",
+    range: { start: at, end: at },
+    content: { kind: "insertion", text: "x" },
+    id: "i",
+    now: new Date(0),
+  });
+  for (const text of ["", "written since\nand more\n"]) {
+    for (const a of [removed, insertion]) {
+      const found = anchor(a, text);
+      expect(found.stale).toBe(false);
+      expect(found.annotation.range).toEqual({ start: at, end: at });
+    }
+    const found = await anchorAll([removed, insertion], text);
+    expect(found.map((r) => r.stale)).toEqual([false, false]);
+    expect(found.map((r) => r.annotation.range)).toEqual([{ start: at, end: at }, { start: at, end: at }]);
+  }
+});
