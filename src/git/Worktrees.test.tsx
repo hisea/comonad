@@ -431,3 +431,19 @@ test("a branch view lists what changed against its base, above the tree", async 
   await app.waitFor("id:diff-view");
   await cleanup(root, agent);
 });
+
+test("the fuzzy search toggle stays on as the window switches worktrees", async () => {
+  const { root, agent } = await fixture("switch-fuzzy");
+  const app = await openApp(root);
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:search-toggle-fuzzy");
+  await app.press("id:search-toggle-fuzzy");
+  await app.press("id:location-pill");
+  await app.waitFor(`id:location-worktree:${agent}`);
+  await app.press(`id:location-worktree:${agent}`);
+  await app.waitUntil(() => app.texts().includes(path.basename(agent)));
+  if (!app.shows("id:search-toggle-fuzzy")) await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:search-toggle-fuzzy");
+  expect(String(app.accessibility("id:search-toggle-fuzzy")?.checked)).toBe("true");
+  await cleanup(root, agent);
+});

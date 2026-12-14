@@ -616,8 +616,6 @@ function FolderView(props: {
       rememberChanges(props.path, result);
     }
   });
-  // Search's fuzzy toggle: off until asked for, and kept for this window.
-  const searchFuzzy = signal(false);
   const searchQuery = signal<string | null>(null);
   // Quick Open reads its file list on first use, and the tree keeps it current.
   const files = fileIndex(props.path, git);
@@ -2392,7 +2390,7 @@ function FolderView(props: {
                   files={activeFiles()}
                   git={git}
                   source={branchSearch()}
-                  fuzzy={searchFuzzy}
+                  fuzzy={layout.searchFuzzy}
                   initialQuery={searchQuery()}
                   onOpen={(file, line, selection) => showFile(file, { line, source: true, selection })}
                   onClose={() => {

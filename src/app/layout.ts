@@ -31,6 +31,8 @@ export interface WindowLayout {
   treeOpen: Signal<boolean>;
   /** Focus mode: the tree, the sidebar and the toolbar are hidden. */
   focusMode: Signal<boolean>;
+  /** Search's fuzzy toggle: off until asked for, and the same whatever folder the window shows. */
+  searchFuzzy: Signal<boolean>;
 }
 
 const layouts = new Map<string, WindowLayout>();
@@ -44,6 +46,7 @@ export function windowLayout(id: string): WindowLayout {
       sidebarWidth: signal(SIDEBAR_DEFAULT),
       treeOpen: signal(true),
       focusMode: signal(false),
+      searchFuzzy: signal(false),
     };
     layouts.set(id, layout);
   }
