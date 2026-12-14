@@ -572,8 +572,6 @@ function FolderView(props: {
     if (sidebarView() !== null) closeSidebar();
     else openSidebarView(lastSidebarView());
   };
-  // The open note's backlinks and unlinked mentions, kept in step with the vault.
-  const backlinks = backlinksFor(() => openFile(), () => props.path);
   const activeSession = computed((): FileSession | null => {
     const file = openFile();
     if (!file) return null;
@@ -645,6 +643,12 @@ function FolderView(props: {
   const branchSessionsSignal = signal<ReturnType<BranchFiles["sessions"]> | null>(null);
   const branchBase = signal<Base>(HEAD_BASE);
   const branchChangesResult = signal<ChangesResult | null>(null);
+  // The open note's backlinks and unlinked mentions, kept in step with the vault.
+  // Its outgoing links are read from the text shown: a branch's, or unsaved edits.
+  const backlinks = backlinksFor(() => openFile(), () => props.path, {
+    text: () => activeSession()?.value() ?? "",
+    branch: () => branchFilesSignal(),
+  });
   // Every base change starts a new read. A comparison for a base that is no
   // longer selected must not publish its files over the current one.
   let branchChangesGeneration = 0;

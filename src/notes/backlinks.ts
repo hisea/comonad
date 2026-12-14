@@ -4,7 +4,7 @@
 // open file and the index as files change on disk. Reading only.
 
 import { cleanup, computed, effect, signal, untracked } from "nsh";
-import fs from "fs/promises";
+import path from "path";
 import type { VaultBacklink, VaultMention } from "comonad-native";
 import { vaultFor, type VaultState } from "../markdown/vault";
 
@@ -60,11 +60,35 @@ function grouped<T extends { rel: string; path: string; name: string }>(items: r
   return [...groups.values()];
 }
 
+/** The files of the branch being browsed. */
+export interface NoteBranch {
+  readonly tree: { root: string };
+  has(relative: string): boolean;
+  /** The first Markdown file of that name (lower case, no suffix), relative to the root. */
+  noteNamed(name: string): string | null;
+}
+
+/** The note as the window shows it, which need not be what the disk has. */
+export interface ShownNote {
+  /** Its text, unsaved edits included (reactive). */
+  text(): string;
+  /** The branch it is read from, or `null` for the working tree (reactive). */
+  branch(): NoteBranch | null;
+}
+
+/** How long edits pause before the outgoing links are read again, in milliseconds. */
+const LINKS_DELAY_MS = 200;
+
 /**
  * The open file's backlinks. `file` and `root` are read reactively: a new file
  * asks its vault, and the index's version makes the panel follow edits on disk.
+ * The outgoing links follow `shown`.
  */
-export function backlinksFor(file: () => string | null, root: () => string | null): BacklinksState {
+export function backlinksFor(
+  file: () => string | null,
+  root: () => string | null,
+  shown: ShownNote,
+): BacklinksState {
   const session = signal<VaultState | null>(null);
   effect(() => {
     const open = file();
@@ -101,25 +125,29 @@ export function backlinksFor(file: () => string | null, root: () => string | nul
 
   // The notes this one links to, in the order it names them.
   const outgoing = signal<readonly OutgoingLink[]>([]);
-  let outgoingGeneration = 0;
+  let outgoingTimer: ReturnType<typeof setTimeout> | undefined;
+  let outgoingFile: string | null = null;
   effect(() => {
     const vault = session();
     const open = file();
-    const mine = ++outgoingGeneration;
+    clearTimeout(outgoingTimer);
     if (!vault || !open) {
+      outgoingFile = null;
       outgoing.set([]);
       return;
     }
     void vault.version();
-    void fs.readFile(open, "utf8").then(
-      (text) => {
-        if (mine === outgoingGeneration) outgoing.set(untracked(() => linksFrom(text, open, vault)));
-      },
-      () => {
-        if (mine === outgoingGeneration) outgoing.set([]);
-      },
-    );
+    const text = shown.text();
+    const branch = shown.branch();
+    const read = () =>
+      untracked(() => outgoing.set(linksFrom(text, open, branch ? inBranch(vault, branch) : vault)));
+    // A new note is read at once; typing waits for a pause.
+    if (open !== outgoingFile) {
+      outgoingFile = open;
+      read();
+    } else outgoingTimer = setTimeout(read, LINKS_DELAY_MS);
   });
+  cleanup(() => clearTimeout(outgoingTimer));
 
   const unlinkedOpen = signal(false);
   const mentions = signal<readonly VaultMention[]>([]);
@@ -201,6 +229,29 @@ export interface OutgoingLink {
 /** The most of a note read for its links, and the most links listed. */
 const LINKS_READ = 200_000;
 const LINKS_LISTED = 100;
+
+/** Resolves links among the files of `branch`, which the vault's index of the disk need not have. */
+export function inBranch(vault: Pick<VaultState, "resolve">, branch: NoteBranch): Pick<VaultState, "resolve"> {
+  const root = branch.tree.root.replace(/\/+$/, "");
+  const relative = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : null);
+  const find = (name: string, from: string): string | null => {
+    const wanted = MARKDOWN.test(name) ? name : `${name}.md`;
+    const folder = path.dirname(relative(from) ?? "");
+    for (const candidate of [path.join(folder, wanted), path.join(wanted)]) {
+      if (branch.has(candidate)) return candidate;
+    }
+    const indexed = vault.resolve(name, null, from).path;
+    const known = indexed ? relative(indexed) : null;
+    if (known && branch.has(known)) return known;
+    return name.includes("/") ? null : branch.noteNamed(name.replace(MARKDOWN, "").toLowerCase());
+  };
+  return {
+    resolve: (name, anchor, from) => {
+      const found = find(name, from);
+      return { path: found === null ? null : `${root}/${found}`, anchor, name, note: true };
+    },
+  };
+}
 
 /** The notes `text`, the note `file`, links to: by wikilink, embed or Markdown link, each once. */
 export function linksFrom(text: string, file: string, vault: Pick<VaultState, "resolve">): OutgoingLink[] {

@@ -6,6 +6,7 @@ import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
 import { Vault } from "comonad-native";
+import { inBranch, linksFrom } from "./backlinks";
 import {
   OBSIDIAN_FIXTURE,
   WORK,
@@ -415,4 +416,23 @@ test("20,000 notes and 200,000 links index under 2 s, backlinks show under 50 ms
   } finally {
     await removeCopy(dir);
   }
+});
+
+test("on a branch, links resolve among the branch's files", () => {
+  const files = ["notes/Here.md", "notes/Near.md", "elsewhere/Branch Only.md"];
+  const branch = {
+    tree: { root: "/repo" },
+    has: (relative: string) => files.includes(relative),
+    noteNamed: (name: string) =>
+      files.find((f) => f.slice(f.lastIndexOf("/") + 1).toLowerCase() === `${name}.md`) ?? null,
+  };
+  // The disk's index knows a note the branch does not have.
+  const disk = {
+    resolve: (name: string) => ({ path: name === "Disk Only" ? "/repo/Disk Only.md" : null, anchor: null, name, note: true }),
+  };
+  const text = "[[Near]] [[branch only]] [[Disk Only]] [up](../notes/Near.md)\n";
+  expect(linksFrom(text, "/repo/notes/Here.md", inBranch(disk, branch)).map((l) => l.path)).toEqual([
+    "/repo/notes/Near.md",
+    "/repo/elsewhere/Branch Only.md",
+  ]);
 });

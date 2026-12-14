@@ -191,6 +191,23 @@ export class BranchFiles {
     this.fileSet = new Set(tree.files);
   }
 
+  private notes: Map<string, string> | null = null;
+
+  /** The first Markdown file named `name` (lower case, no suffix), relative to the root. */
+  noteNamed(name: string): string | null {
+    if (!this.notes) {
+      // Built once, the first time a note's link needs it.
+      this.notes = new Map();
+      for (const file of this.tree.files) {
+        const match = /([^/]+)\.(?:md|markdown)$/i.exec(file);
+        if (!match) continue;
+        const key = match[1].toLowerCase();
+        if (!this.notes.has(key)) this.notes.set(key, file);
+      }
+    }
+    return this.notes.get(name) ?? null;
+  }
+
   /** Whether the branch has `relative`. */
   has(relative: string): boolean {
     return this.fileSet.has(relative);

@@ -138,3 +138,25 @@ test("the panel follows a note added and renamed on disk within a second", async
     await removeCopy(dir);
   }
 });
+
+test("Links from here follows edits that are not saved", async () => {
+  const dir = await copyFixture("backlinks-unsaved-links", OBSIDIAN_FIXTURE);
+  const file = path.join(dir, "Note With Spaces.md");
+  const before = await fs.readFile(file, "utf8");
+  const app = await openVault(dir);
+  try {
+    await app.press("text:Note With Spaces.md");
+    await app.waitFor("text:A note whose name has spaces.");
+    await app.press("id:toggle-backlinks");
+    await app.waitFor("id:backlinks-panel");
+    expect(app.shows("id:link-to:Aliased")).toBe(false);
+    await app.press("id:toggle-edit");
+    await app.waitFor("id:code-editor");
+    await app.type("id:code-editor", "[[Aliased]]\n");
+    await app.waitFor("id:link-to:Aliased");
+    expect(await fs.readFile(file, "utf8")).toBe(before);
+  } finally {
+    app.dispose();
+    await removeCopy(dir);
+  }
+});
