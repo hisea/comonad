@@ -14,6 +14,7 @@ import { editorHasFocus, editorTarget } from "../editor/target";
 import { effectiveKey, groupByKey, type KeybindingEntry } from "./model";
 import { keybindings } from "./store";
 import { reservedKeys } from "./reserved";
+import { NUL } from "../app/nul";
 
 /** Whether the code view's keys should be live in `scope`: its editor has the focus and no overlay has taken over. */
 export function editorKeysActive(scope: string): boolean {
@@ -99,7 +100,7 @@ export function bindingsSignature(scope: string, focused = false): string {
   const list = commands.unique(scope);
   const parts: string[] = [scope, `${commands.generation()}`, focused ? "1" : "0", active ? "1" : "0", ...[...reservedKeys()].sort()];
   for (const command of list) {
-    parts.push(`${command.id}\u0000${effectiveKey(command, entries) ?? ""}\u0000${command.when?.() ?? true ? "1" : "0"}`);
+    parts.push(`${command.id}${NUL}${effectiveKey(command, entries) ?? ""}${NUL}${command.when?.() ?? true ? "1" : "0"}`);
   }
   const groups = bindingsFor(
     list,

@@ -162,8 +162,8 @@ contributors and coding agents: follow them, and propose a change here before wo
   network, a theme that follows light and dark mode, a rounded card, the diagram scaled to fit,
   "show source" and "copy", and the source shown with the error when a diagram cannot be drawn.
 - **Name:** Comonad, at comonad.app.
+- **License:** MIT, the bundled syntax themes included; the repository is public.
 
 ## Open
 
 - A terminal (TUI) version through nsh's terminal target: not decided.
-- Open-source license and when to make the repository public: not decided.

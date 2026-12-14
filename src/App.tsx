@@ -141,6 +141,7 @@ import { cancelSwitch, holdRestore, measureSwitch, switchSettled } from "./app/s
 import { vaultFor } from "./markdown/vault";
 import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
+import { NUL } from "./app/nul";
 
 /** A comparison with nothing to list. */
 const NO_CHANGES: readonly Change[] = [];
@@ -2240,7 +2241,7 @@ function FolderView(props: {
               >
                 {path.basename(branchRoot())}
               </Text>
-              <Each of={[`${branchRoot()}\u0000${browsing()?.sha ?? "disk"}`]}>
+              <Each of={[`${branchRoot()}${NUL}${browsing()?.sha ?? "disk"}`]}>
                 {() => (
                   <FileTree
                     root={branchRoot()}

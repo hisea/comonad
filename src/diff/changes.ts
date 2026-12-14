@@ -6,6 +6,7 @@
 import path from "path";
 import { GitParse, type Change as NativeChange } from "comonad-native";
 import type { Git } from "./git";
+import { NUL } from "../app/nul";
 
 export type ChangeKind = "added" | "untracked" | "modified" | "deleted" | "renamed";
 
@@ -168,7 +169,7 @@ export async function readChanges(git: Git, base: Base, cache?: ChangesCache): P
     if (base.kind === "head") {
       const out = await git(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", "."]);
       if (out.code !== 0) return { state: "error", message: firstError(out.stderr, "git status failed") };
-      const signature = `head\0${prefix}\0${out.stdout}`;
+      const signature = `head${NUL}${prefix}${NUL}${out.stdout}`;
       const known = unchanged(signature);
       if (known) return known;
       return remember(signature, { state: "ok", changes: await parseStatus(out.stdout, prefix) });
@@ -181,7 +182,7 @@ export async function readChanges(git: Git, base: Base, cache?: ChangesCache): P
       git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", "."]),
     ]);
     if (diff.code !== 0) return { state: "error", message: firstError(diff.stderr, "git diff failed") };
-    const signature = `${baseName(base)}\0${prefix}\0${commit.hash}\0${diff.stdout}\0${untracked.stdout}`;
+    const signature = `${baseName(base)}${NUL}${prefix}${NUL}${commit.hash}${NUL}${diff.stdout}${NUL}${untracked.stdout}`;
     const known = unchanged(signature);
     if (known) return known;
     const tracked = await parseNameStatus(diff.stdout, prefix);

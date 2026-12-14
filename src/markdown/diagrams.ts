@@ -5,6 +5,7 @@
 
 import type { MarkdownExtension } from "nsh/base";
 import { closesFence, fenceOpen, type MdBlock } from "./blocks";
+import { NUL } from "../app/nul";
 
 /**
  * The Markdown syntax of a ```mermaid fence wherever it is: at the top level
@@ -64,7 +65,7 @@ export function diagramQueue(engine: DiagramEngine): DiagramQueue {
 
   return {
     draw(source, dark, theme = "") {
-      const key = `${dark ? "d" : "l"}\u0000${theme}\u0000${source}`;
+      const key = `${dark ? "d" : "l"}${NUL}${theme}${NUL}${source}`;
       const hit = cache.get(key);
       if (hit) {
         // Most recently used last.

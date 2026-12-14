@@ -7,6 +7,7 @@ import { effect, signal, Text, View } from "nsh";
 import { type EditorBlock, type EditorDecoration, type EditorRef, Tooltip } from "nsh/base";
 import { type MarkHunk, markLabel } from "../diff/gutterMarks";
 import { codeFontLine } from "../app/fonts";
+import { NUL } from "../app/nul";
 
 const COLOR = { added: "bg-mark-added", modified: "bg-mark-modified", deleted: "bg-mark-removed" } as const;
 
@@ -154,7 +155,7 @@ export function GutterMarkTargets(props: {
 }
 
 /** The id a removed-lines block starts with. */
-export const REMOVED = "\u0000removed:";
+export const REMOVED = `${NUL}removed:`;
 
 /** The blocks that show the base's removed lines above the lines that replace them. */
 export function removedBlocks(marks: readonly MarkHunk[], lineCount: number, lineHeight: number): EditorBlock[] {

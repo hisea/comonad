@@ -22,13 +22,14 @@ import {
 import { type Listing, listDirectory, READDIR_LIMIT, RECENT_MS, RECENT_STAT_LIMIT, refreshTree, finishTree, sameListing, withoutVaultConfig } from "./tree";
 import { chainFrom, PROBE_LIMIT } from "./compact";
 import { cachedTree, rememberTree } from "../app/folderCache";
+import { NUL } from "../app/nul";
 
 /** The id of the note under a directory whose list `readdir` cut. */
-const CUT = "\u0000cut";
+const CUT = `${NUL}cut`;
 /** The id of the inline row a New File or New Folder is being named in. */
-const NEW = "\u0000new:";
+const NEW = `${NUL}new:`;
 /** The temporary id of the row being renamed, so the tree makes the row again with its input. */
-const RENAME = "\u0000rename:";
+const RENAME = `${NUL}rename:`;
 /** How far the pointer moves before a press in the tree becomes a drag. */
 const DRAG_THRESHOLD = 4;
 /** How long the pointer rests on a folder while dragging before it opens. */

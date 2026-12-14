@@ -11,7 +11,7 @@ mount(() => (
   <Window id="main" title="Badges">
     <View class="flex-1 flex-row gap-8 bg-chrome p-4">
       {COUNTS.map((count) => (
-        <IconButton testID={`button-${count}`} name="diff" label="Changes" badge={count} onPress={() => {}} />
+        <IconButton testID={`button-${count}`} name="file-diff" label="Changes" badge={count} onPress={() => {}} />
       ))}
     </View>
   </Window>

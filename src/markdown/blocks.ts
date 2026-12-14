@@ -7,6 +7,8 @@
 // where one block ends and the next starts. What is inside a block is left to
 // the renderer.
 
+import { NUL } from "../app/nul";
+
 /** What a top-level block is. */
 export type BlockKind =
   | "frontMatter"
@@ -428,7 +430,7 @@ export function splitMarkdown(text: string): MdBlock[] {
 }
 
 /** What tells two blocks apart for following one: its kind and source. */
-const contentOf = (b: MdBlock) => `${b.kind}\u0000${b.source}`;
+const contentOf = (b: MdBlock) => `${b.kind}${NUL}${b.source}`;
 
 /**
  * Where the block `key` of `before` is in `after`, the blocks of the file as
@@ -567,9 +569,9 @@ export function splitMarkdownIncremental(previous: SplitState | null, text: stri
   // window: a paragraph after a blank line would join it if so. When the
   // sentinel joins the last block, the rest of the file is split again too.
   if (endLine < next.length - 1) {
-    const sentinel = splitMarkdown(`${windowText}\n\n\u0000sentinel`);
+    const sentinel = splitMarkdown(`${windowText}\n\n${NUL}sentinel`);
     const last = sentinel[sentinel.length - 1];
-    const closes = last !== undefined && last.source.trim() === "\u0000sentinel";
+    const closes = last !== undefined && last.source.trim() === `${NUL}sentinel`;
     if (!closes) {
       return { text, blocks: splitMarkdown(text), lines: next };
     }
