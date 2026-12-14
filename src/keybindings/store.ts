@@ -12,6 +12,7 @@ import { openFile } from "../files/openFile";
 import { createSettingsWriter } from "../app/settingsWriter";
 import {
   hasEntry,
+  isVimEntry,
   keybindingsText,
   type KeybindingEntry,
   parseKeybindings,
@@ -159,12 +160,12 @@ export function isKeybindingModified(commandId: string): boolean {
   return hasEntry(entries(), commandId);
 }
 
-/** Whether the user changed any shortcut. */
+/** Whether the user changed any shortcut. A vim mapping is not one. */
 export function hasKeybindingChanges(): boolean {
-  return entries().length > 0;
+  return entries().some((entry) => !isVimEntry(entry));
 }
 
-/** Removes every user shortcut, putting every default key back. */
+/** Removes every user shortcut, putting every default key back; vim mappings stay. */
 export function resetAllKeybindings(): void {
-  change([]);
+  change(untracked(entries).filter(isVimEntry));
 }

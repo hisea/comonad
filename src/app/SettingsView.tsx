@@ -308,7 +308,7 @@ function firstRowHeight(row: SettingRow): string {
 }
 
 /** A row that writes its setting at once, with its default and reset. */
-function Row(props: { row: SettingRow; onOpenFile: (file: string) => void }) {
+function Row(props: { row: SettingRow }) {
   const row = props.row;
   const changed = () => row.changed?.() ?? false;
   return (
@@ -337,7 +337,7 @@ function Row(props: { row: SettingRow; onOpenFile: (file: string) => void }) {
           </Text>
         </If>
       </View>
-      <View testID={`settings-control:${row.key}`} class="items-end gap-1.5">{control(row, props.onOpenFile)}</View>
+      <View testID={`settings-control:${row.key}`} class="items-end gap-1.5">{control(row)}</View>
       <If when={changed() && row.reset !== undefined}>
         <Button
           testID={`settings-reset:${row.key}`}
@@ -430,7 +430,7 @@ const NUMBER_TEST_IDS: Record<string, string> = {
 };
 
 /** The control of one row, by what the row holds. */
-function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Element {
+function control(row: SettingRow): JSX.Element {
   switch (row.key) {
     case "appearance":
       return (
@@ -514,8 +514,6 @@ function control(row: SettingRow, onOpenFile: (file: string) => void): JSX.Eleme
           onChange={(on) => setVimClipboard(on)}
         />
       );
-    case "keybindings.list":
-      return <KeybindingsSettings onOpenFile={onOpenFile} />;
     case "fonts.code.family":
       return (
         <FontField
@@ -805,7 +803,14 @@ export function Settings(props: { onOpenFile: (file: string) => void }) {
                     {partTitle(group().part)}
                   </Text>
                   <Each of={group().rows}>
-                    {(row) => <Row row={row()} onOpenFile={props.onOpenFile} />}
+                    {(row) =>
+                      // The list of every command takes the page's width, not one row's control column.
+                      row().control === "shortcuts" ? (
+                        <KeybindingsSettings row={row()} onOpenFile={props.onOpenFile} />
+                      ) : (
+                        <Row row={row()} />
+                      )
+                    }
                   </Each>
                 </View>
               )}

@@ -69,6 +69,21 @@ for (const variant of VARIANTS) {
       } catch {
         // As above.
       }
+      // The list of shortcuts, with the pointer on one row for its actions.
+      // A headless run has no popup open, and Escape would close Settings.
+      if (app.shows("id:settings-theme-light:list")) {
+        await app.keyboard.press("escape");
+        await app.waitFor("id:settings-theme-light:list", { state: "gone" });
+      }
+      await app.press("id:settings-part:keybindings");
+      await app.waitFor("id:keybindings-settings");
+      await app.hover("id:keybinding:annotations.copy");
+      await settleForScreenshot(app);
+      try {
+        await app.screenshot(`${SHOTS}/${variant.theme}-${variant.scheme}-shortcuts.png`);
+      } catch {
+        // As above.
+      }
     } finally {
       app.dispose();
       await removeCopy(folder);
