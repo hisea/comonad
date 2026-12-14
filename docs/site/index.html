@@ -1,0 +1,1568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comonad — Agents write. Comonad reads.</title>
+<meta name="description" content="A lightweight, reading-first code browser for the age of AI coding agents. 120 Hz native speed, out-of-band annotations, Markdown & Mermaid, zero-checkout branches, and MCP.">
+<meta name="theme-color" content="#fbf8f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111419" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://comonad.app/">
+<meta property="og:title" content="Comonad — Agents write. Comonad reads.">
+<meta property="og:description" content="A lightweight, reading-first code browser for the age of AI coding agents. Tested at 120 Hz.">
+<meta property="og:image" content="https://comonad.app/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Comonad — Agents write. Comonad reads.">
+<meta name="twitter:description" content="Agents write. Comonad reads. 120 Hz native code browser with out-of-band annotations and MCP.">
+<meta name="twitter:image" content="https://comonad.app/assets/og-image.png">
+<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+<link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  [data-theme="paper"] {
+    --bg: #fbf8f2;
+    --bg-elev: #f4efe6;
+    --bg-card: #f1ebe0;
+    --bg-code: #faf6ee;
+    --border: #e2d9ca;
+    --border-soft: #ece4d6;
+    --fg: #2b2722;
+    --fg-soft: #54493d;
+    --muted: #6a5f51;
+    --muted-2: #9b8e7d;
+    --hover: #ede6d9;
+    --active: #e8dcc8;
+    --primary: #9a4a2b;
+    --primary-fill: #9a4a2b;
+    --primary-fill-hover: #823c21;
+    --primary-fill-fg: #fbf8f2;
+    --added: #346840;
+    --added-bg: #eaf3eb;
+    --added-strong: #cde4d0;
+    --deleted: #a33b35;
+    --deleted-bg: #f9ebe9;
+    --deleted-strong: #f0cbc7;
+    --modified: #8a5a1f;
+    --modified-bg: rgba(168, 108, 22, 0.10);
+    --line-hi: #f3ead9;
+    --mermaid-node: #f4efe6;
+    --mermaid-stroke: #b5a38d;
+    --win-shadow: 0 28px 72px rgba(45, 34, 20, 0.12), 0 0 0 1px rgba(43, 39, 34, 0.08);
+    --fig-shadow: 0 16px 44px rgba(45, 34, 20, 0.08), 0 0 0 1px rgba(43, 39, 34, 0.08);
+    --syn-kw: #8a4a6a;
+    --syn-fn: #9a4a2b;
+    --syn-str: #3f6b45;
+    --syn-num: #8a5a1f;
+    --syn-type: #3d5f86;
+    --syn-cm: #7d7163;
+  }
+
+  [data-theme="night"] {
+    --bg: #111419;
+    --bg-elev: #0b0d10;
+    --bg-card: #181c22;
+    --bg-code: #14171c;
+    --border: #20252e;
+    --border-soft: #1a1e26;
+    --fg: #e6e8eb;
+    --fg-soft: #b3bac5;
+    --muted: #8b93a1;
+    --muted-2: #5b6370;
+    --hover: #1d222b;
+    --active: #1b2b2b;
+    --primary: #4cc5a4;
+    --primary-fill: #235a4c;
+    --primary-fill-hover: #2a6b5b;
+    --primary-fill-fg: #e6f2ef;
+    --added: #6ee7b7;
+    --added-bg: #122b23;
+    --added-strong: #1f5444;
+    --deleted: #fca5a5;
+    --deleted-bg: #2e1b1d;
+    --deleted-strong: #5a2a2e;
+    --modified: #fbbf24;
+    --modified-bg: rgba(251, 191, 36, 0.10);
+    --line-hi: rgba(76, 197, 164, 0.09);
+    --mermaid-node: #1c222c;
+    --mermaid-stroke: #3f5568;
+    --win-shadow: 0 34px 88px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --fig-shadow: 0 20px 52px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --syn-kw: #c4b5fd;
+    --syn-fn: #7dd3fc;
+    --syn-str: #a7f3d0;
+    --syn-num: #fbbf24;
+    --syn-type: #93c5fd;
+    --syn-cm: #6b7484;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "SF Pro Text", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    transition: background .25s ease, color .25s ease;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  .serif { font-family: "Newsreader", "Noto Serif SC", Georgia, "Songti SC", serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; }
+
+  .container {
+    width: 100%;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 28px;
+  }
+
+  /* Navigation */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 60px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .nav-inner {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 19px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .nav-links a:hover { color: var(--fg); }
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn-ghost {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--fg-soft);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .14s, color .14s;
+  }
+  .btn-ghost:hover { background: var(--hover); color: var(--fg); }
+  .btn-primary {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 7px;
+    background: var(--primary-fill);
+    color: var(--primary-fill-fg);
+    font-size: 13px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: background .14s, transform .1s;
+  }
+  .btn-primary:hover { background: var(--primary-fill-hover); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary.lg { height: 42px; padding: 0 18px; border-radius: 9px; font-size: 14px; }
+  .btn-ghost.lg { height: 42px; padding: 0 15px; border-radius: 9px; font-size: 13px; }
+
+  /* Hero */
+  .hero {
+    padding: 72px 0 60px;
+    text-align: center;
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+  .eyebrow-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .hero h1 {
+    margin: 0 auto 18px;
+    font-size: clamp(42px, 6vw, 66px);
+    font-weight: 400;
+    line-height: 1.08;
+    letter-spacing: -0.022em;
+    max-width: 820px;
+  }
+  .hero h1 em {
+    font-style: italic;
+    color: var(--primary);
+  }
+  html[lang="zh-CN"] .hero h1 em { font-style: normal; }
+  .hero-sub {
+    margin: 0 auto 30px;
+    max-width: 610px;
+    font-size: 16.5px;
+    line-height: 1.66;
+    color: var(--muted);
+  }
+  .hero-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .hero-meta {
+    font-size: 12px;
+    color: var(--muted-2);
+    margin-bottom: 42px;
+  }
+
+  /* Hero Overview Frame */
+  .app-frame {
+    width: 100%;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--bg-code);
+    box-shadow: var(--win-shadow);
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+  }
+  .app-tb {
+    height: 36px;
+    flex: none;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .tl { display: flex; gap: 6px; margin-right: 6px; }
+  .tl span { width: 10px; height: 10px; border-radius: 50%; }
+  .pill {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-code);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+
+  /* Feature Showcase Rows (7 core capabilities with figures) */
+  section.block {
+    padding: 84px 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .sec-head {
+    max-width: 620px;
+    margin-bottom: 48px;
+  }
+  .sec-kicker {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--primary);
+    margin-bottom: 10px;
+  }
+  .sec-head h2 {
+    margin: 0 0 12px;
+    font-size: clamp(28px, 3.6vw, 40px);
+    font-weight: 400;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+  .sec-head p {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.66;
+    color: var(--muted);
+  }
+
+  .feat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .feat-row {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 44px;
+    align-items: center;
+    padding: 52px 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .feat-row:first-child { border-top: 0; padding-top: 8px; }
+  .feat-row.flip { grid-template-columns: 1fr 360px; }
+  .feat-row.flip .feat-copy { order: 2; }
+  .feat-row.flip .feat-fig { order: 1; }
+  .feat-num {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--primary);
+    margin-bottom: 10px;
+    display: block;
+  }
+  .feat-copy h3 {
+    margin: 0 0 12px;
+    font-size: clamp(22px, 2.5vw, 27px);
+    font-weight: 400;
+    line-height: 1.24;
+    letter-spacing: -0.015em;
+  }
+  .feat-copy p {
+    margin: 0 0 16px;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--muted);
+  }
+  .feat-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 12px;
+    color: var(--fg-soft);
+  }
+  .feat-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .feat-meta span::before {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+
+  /* Figure Frame */
+  .fig {
+    border-radius: 11px;
+    overflow: hidden;
+    background: var(--bg-code);
+    box-shadow: var(--fig-shadow);
+    font-size: 12px;
+  }
+  .fig-body {
+    display: flex;
+    min-height: 290px;
+  }
+  .f-tree {
+    width: 158px;
+    flex: none;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11.5px;
+  }
+  .f-tr {
+    height: 23px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    border-radius: 5px;
+    color: var(--fg-soft);
+  }
+  .f-tr.sel { background: var(--active); color: var(--fg); font-weight: 500; }
+  .f-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .f-head {
+    height: 32px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border-soft);
+    font-size: 11.5px;
+  }
+  .f-code {
+    flex: 1;
+    padding: 10px 0;
+    font-size: 11.5px;
+    position: relative;
+  }
+  .f-side {
+    width: 196px;
+    flex: none;
+    background: var(--bg-elev);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    font-size: 11.5px;
+  }
+  .cl {
+    display: flex;
+    align-items: center;
+    height: 21px;
+    line-height: 21px;
+    padding-right: 12px;
+    position: relative;
+    white-space: pre;
+    overflow: hidden;
+  }
+  .cl.hi { background: var(--line-hi); }
+  .cl.add { background: var(--added-bg); }
+  .cl.del { background: var(--deleted-bg); }
+  .cl.mod { background: var(--modified-bg); transition: background .35s ease; }
+  .cl.flash { animation: reloadFlash 1.1s ease-out; }
+  @keyframes reloadFlash {
+    0% { background: color-mix(in srgb, var(--modified) 28%, transparent); }
+    100% { background: var(--modified-bg); }
+  }
+  .ln {
+    width: 34px;
+    flex: none;
+    text-align: right;
+    padding-right: 10px;
+    color: var(--muted-2);
+  }
+  .gm {
+    position: absolute;
+    left: 28px;
+    top: 1px;
+    bottom: 1px;
+    width: 3px;
+    border-radius: 1px;
+  }
+  .gm.a { background: var(--added); }
+  .gm.m { background: var(--modified); }
+  .gm.p { background: var(--primary); }
+  .gm-del {
+    position: absolute;
+    left: 26px;
+    bottom: -1px;
+    width: 7px;
+    height: 2px;
+    background: var(--deleted);
+  }
+  .ruler {
+    position: absolute;
+    right: 5px;
+    top: 12px;
+    bottom: 12px;
+    width: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .anno-mini {
+    margin: 5px 14px 6px 40px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    font-family: Inter, -apple-system, "PingFang SC", sans-serif;
+    font-size: 11.5px;
+    line-height: 1.48;
+  }
+  .anno-mini .ah {
+    display: flex;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 10.5px;
+    margin-bottom: 2px;
+  }
+  .anno-mini .ah strong { color: var(--fg); }
+
+  /* Markdown figure table & Mermaid card */
+  .md-fig {
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .md-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  .md-tbl th, .md-tbl td {
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .md-tbl th { color: var(--muted); font-weight: 500; background: var(--bg-elev); }
+  .mermaid-card {
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    padding: 12px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mermaid-foot {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .mermaid-btn {
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg-code);
+    color: var(--fg-soft);
+    font-size: 10.5px;
+  }
+
+  /* 120 Hz Performance Section */
+  .perf-hero {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 32px;
+  }
+  .perf-stat {
+    padding: 26px 22px 26px 0;
+  }
+  .perf-stat + .perf-stat {
+    padding-left: 24px;
+    border-left: 1px solid var(--border);
+  }
+  .perf-val {
+    font-size: clamp(30px, 3.6vw, 42px);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+    color: var(--fg);
+    margin-bottom: 6px;
+  }
+  .perf-val em { font-style: normal; color: var(--primary); }
+  .perf-lbl {
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 3px;
+  }
+  .perf-sub {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.48;
+  }
+
+  .bench-wrap {
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    background: var(--bg-elev);
+  }
+  .bench-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .bench-tbl th, .bench-tbl td {
+    padding: 11px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .bench-tbl tr:last-child td { border-bottom: 0; }
+  .bench-tbl th {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--bg-card);
+  }
+  .bench-ok { color: var(--added); font-weight: 500; }
+  .bench-note {
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+
+  /* Theme Studio */
+  .theme-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 22px;
+  }
+  .theme-swatch {
+    padding: 9px 13px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .theme-swatch.on { border-color: var(--primary); background: var(--bg); }
+  .sw-chip {
+    width: 26px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid rgba(128,128,128,0.22);
+    position: relative;
+  }
+  .sw-chip::after {
+    content: "";
+    position: absolute;
+    left: 4px; top: 4px; bottom: 4px;
+    width: 3px; border-radius: 2px;
+    background: var(--sw-accent);
+  }
+  .theme-stage {
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .theme-pane { padding: 24px 26px; }
+  .theme-pane + .theme-pane { border-left: 1px solid rgba(128,128,128,0.18); }
+
+  /* Colophon & Footer */
+  .colophon {
+    text-align: center;
+    padding: 92px 0 84px;
+    border-top: 1px solid var(--border-soft);
+  }
+  .colophon blockquote {
+    margin: 0 auto 22px;
+    max-width: 700px;
+    font-size: clamp(23px, 2.9vw, 31px);
+    line-height: 1.48;
+    font-weight: 400;
+  }
+  .colophon blockquote em { color: var(--primary); }
+  html[lang="zh-CN"] .colophon blockquote em { font-style: normal; }
+  .colophon p {
+    margin: 0 auto 28px;
+    max-width: 500px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  footer {
+    border-top: 1px solid var(--border-soft);
+    padding: 26px 0 40px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .foot-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .foot-links { display: flex; gap: 20px; }
+  .foot-links a:hover { color: var(--fg); }
+
+  /* Syntax colors */
+  .kw { color: var(--syn-kw); }
+  .fn { color: var(--syn-fn); }
+  .str { color: var(--syn-str); }
+  .num { color: var(--syn-num); }
+  .ty { color: var(--syn-type); }
+  .cm { color: var(--syn-cm); font-style: italic; }
+
+  @media (max-width: 920px) {
+    .feat-row, .feat-row.flip { grid-template-columns: 1fr; gap: 24px; padding: 38px 0; }
+    .feat-row.flip .feat-copy { order: 1; }
+    .feat-row.flip .feat-fig { order: 2; }
+    .perf-hero { grid-template-columns: repeat(2, 1fr); }
+    .perf-stat:nth-child(3) { padding-left: 0; border-left: 0; border-top: 1px solid var(--border); }
+    .perf-stat:nth-child(4) { border-top: 1px solid var(--border); }
+    .theme-stage { grid-template-columns: 1fr; }
+    .f-tree, .f-side { display: none; }
+    .nav-links { display: none; }
+  }
+</style>
+</head>
+<body data-theme="paper">
+
+<!-- Navigation -->
+<header class="nav">
+  <div class="container nav-inner">
+    <a href="#" class="brand serif">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <rect x="4.5" y="5.5" width="2.4" height="13" rx="1.2" fill="var(--primary)"/>
+        <rect x="9.6" y="7.8" width="9.9" height="2.4" rx="1.2" fill="currentColor"/>
+        <rect x="9.6" y="13.6" width="7.2" height="2.4" rx="1.2" fill="currentColor" opacity="0.42"/>
+      </svg>
+      <span>Comonad</span>
+    </a>
+
+    <nav class="nav-links">
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#speed" data-i18n="nav.speed">120 Hz</a>
+      <a href="#themes" data-i18n="nav.themes">Themes</a>
+    </nav>
+
+    <div class="nav-actions">
+      <button class="btn-ghost" id="btn-lang" title="Switch language">中文</button>
+      <button class="btn-ghost" id="btn-theme" title="Switch Paper Light / Night Dark">☾ Night</button>
+      <a href="#download" class="btn-primary" data-i18n="nav.download">Download</a>
+    </div>
+  </div>
+</header>
+
+<!-- Hero -->
+<section class="hero" id="download">
+  <div class="container">
+    <div class="eyebrow">
+      <span class="eyebrow-dot"></span>
+      <span data-i18n="hero.eyebrow">Native · Tested at 120 Hz · macOS, Linux &amp; Windows</span>
+    </div>
+
+    <h1 class="serif" id="hero-title">Agents write.<br><em>Comonad reads.</em></h1>
+
+    <p class="hero-sub" data-i18n="hero.sub">
+      A lightweight, reading-first code browser for the age of AI coding agents.
+      Review what changed, annotate without touching files, and hand structured feedback back over MCP.
+    </p>
+
+    <div class="hero-cta">
+      <button class="btn-primary lg" id="btn-dl" onclick="fakeDownload()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span data-i18n="hero.dl">Download for macOS</span>
+      </button>
+      <button class="btn-ghost lg mono" id="btn-copy-cli" onclick="copyCli()">brew install --cask comonad</button>
+    </div>
+
+    <div class="hero-meta" data-i18n="hero.meta">Apple Silicon &amp; Intel · Includes comonad CLI &amp; comonad-mcp · Zero Electron</div>
+
+    <!-- Hero Window Overview -->
+    <div class="app-frame">
+      <div class="app-tb">
+        <div class="tl"><span style="background:#e0796b"></span><span style="background:#e3b45a"></span><span style="background:#8fba6a"></span></div>
+        <div class="pill"><strong>main</strong><span style="color:var(--muted)">comonad</span></div>
+        <div style="flex:1;text-align:center;color:var(--muted);font-size:11.5px">Go to file <span class="mono" style="padding:1px 5px;border:1px solid var(--border);border-radius:4px;margin-left:4px">⌘P</span></div>
+        <div class="mono" style="font-size:11px;color:var(--primary)">120 Hz · 8.3 ms</div>
+      </div>
+      <div class="fig-body" style="min-height:360px">
+        <div class="f-tree" style="width:196px">
+          <div style="font-size:11px;color:var(--muted);padding:4px 7px 6px;font-weight:500">comonad</div>
+          <div class="f-tr">▸ docs</div>
+          <div class="f-tr">▸ ext</div>
+          <div class="f-tr">▾ src <span style="margin-left:auto;width:5px;height:5px;border-radius:50%;background:var(--modified)"></span></div>
+          <div class="f-tr" style="padding-left:16px">▾ search</div>
+          <div class="f-tr" style="padding-left:28px">fuzzy.ts</div>
+          <div class="f-tr sel" style="padding-left:28px">pathRank.ts <span style="margin-left:auto;color:var(--modified);font-weight:600">M</span></div>
+          <div class="f-tr" style="padding-left:28px">pathRank.test.ts <span style="margin-left:auto;color:var(--added);font-weight:600">U</span></div>
+          <div class="f-tr" style="padding-left:16px">App.tsx</div>
+          <div class="f-tr">README.md</div>
+        </div>
+        <div class="f-main">
+          <div class="f-head">
+            <span style="color:var(--muted)">src / search /</span>
+            <strong>pathRank.ts</strong>
+            <span style="color:var(--modified);font-weight:600;font-size:11px;margin-left:4px">Reloaded</span>
+          </div>
+          <div class="f-code mono">
+            <div class="cl"><span class="ln">1</span><span><span class="kw">import</span> { fuzzyScore } <span class="kw">from</span> <span class="str">"./fuzzy"</span>;</span></div>
+            <div class="cl"><span class="ln">2</span><span></span></div>
+            <div class="cl"><span class="ln">3</span><span class="cm">/** Ranks paths for Quick Open: name hits first, then shorter paths. */</span></div>
+            <div class="cl"><span class="gm a"></span><span class="ln">4</span><span><span class="kw">export function</span> <span class="fn">rankPaths</span>(query: <span class="ty">string</span>, paths: <span class="ty">string</span>[]): <span class="ty">Ranked</span>[] {</span></div>
+            <div class="cl"><span class="ln">5</span><span>  <span class="kw">const</span> q = query.<span class="fn">toLowerCase</span>();</span></div>
+            <div class="cl hi"><span class="gm p"></span><span class="ln" style="color:var(--fg)">6</span><span>  <span class="kw">const</span> pool = q.<span class="fn">startsWith</span>(prev) ? survivors : paths;</span></div>
+            <div class="anno-mini">
+              <div class="ah"><strong>Change request</strong><span>· line 6 · agent replied</span></div>
+              <div>Reuse previous query survivors when the new query only extends it.</div>
+              <div style="margin-top:5px;padding-top:5px;border-top:1px solid var(--border);color:var(--fg-soft)"><strong style="color:var(--primary)">Agent</strong> Added prefix-extension fast path; median 6.4 ms → 0.9 ms.</div>
+            </div>
+            <div class="cl"><span class="gm m"></span><span class="ln">7</span><span>  <span class="kw">for</span> (<span class="kw">const</span> path <span class="kw">of</span> pool) {</span></div>
+            <div class="cl"><span class="ln">8</span><span>    <span class="kw">const</span> score = <span class="fn">fuzzyScore</span>(q, name) * <span class="num">2</span> + <span class="fn">fuzzyScore</span>(q, path);</span></div>
+            <div class="cl"><span class="ln">9</span><span>    <span class="kw">if</span> (score &gt; <span class="num">0</span>) out.<span class="fn">push</span>({ path, score });</span></div>
+            <div class="cl"><span class="ln">10</span><span>  }</span></div>
+          </div>
+        </div>
+        <div class="f-side" style="width:220px">
+          <div style="height:32px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--border)"><strong>Changes</strong><span style="color:var(--muted)">3 files</span></div>
+          <div style="padding:7px 12px;border-bottom:1px solid var(--border-soft);color:var(--muted)">Against <strong style="color:var(--fg)">HEAD</strong> · uncommitted</div>
+          <div style="padding:8px 12px 3px;color:var(--muted)">src/search</div>
+          <div style="padding:5px 12px;display:flex;gap:6px;background:var(--active)"><span style="flex:1;font-weight:500">pathRank.ts</span><span class="mono" style="color:var(--added)">+12</span><span class="mono" style="color:var(--deleted)">−3</span><span style="color:var(--modified);font-weight:600">M</span></div>
+          <div style="padding:5px 12px;display:flex;gap:6px"><span style="flex:1">pathRank.test.ts</span><span class="mono" style="color:var(--added)">+14</span><span class="mono" style="color:var(--deleted)">−4</span><span style="color:var(--added);font-weight:600">U</span></div>
+          <div style="padding:10px 12px 3px;color:var(--muted)">docs</div>
+          <div style="padding:5px 12px;display:flex;gap:6px"><span style="flex:1">architecture.md</span><span class="mono" style="color:var(--added)">+28</span><span style="color:var(--modified);font-weight:600">M</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 Core Features, Each Illustrated -->
+<section class="block" id="features">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-kicker" data-i18n="feat.kicker">Seven Things Done Right</div>
+      <h2 class="serif" data-i18n="feat.title">Everything you need to read after an agent. Nothing else.</h2>
+      <p data-i18n="feat.sub">No tabs, no plugin runtime, no checkout ceremonies. Each piece stays quiet until you ask for it.</p>
+    </div>
+
+    <div class="feat-list">
+
+      <!-- 1. Fast & Light -->
+      <article class="feat-row">
+        <div class="feat-copy">
+          <span class="feat-num mono">01</span>
+          <h3 class="serif" data-i18n="f1.title">Opens fast, stays light.</h3>
+          <p data-i18n="f1.desc">A file tree, the text, and a single right sidebar—that is the entire window. No tab bar, no plugin system, no workspace overhead. Press ⌘K Z to hide everything and read in silence.</p>
+          <div class="feat-meta">
+            <span data-i18n="f1.m1">No tabs</span>
+            <span data-i18n="f1.m2">No plugins</span>
+            <span data-i18n="f1.m3">40 px single toolbar</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="app-tb">
+              <div class="tl"><span style="background:#e0796b"></span><span style="background:#e3b45a"></span><span style="background:#8fba6a"></span></div>
+              <div class="pill"><strong>main</strong><span style="color:var(--muted)">comonad</span></div>
+              <div style="flex:1;text-align:center;color:var(--muted);font-size:11px">⌘P Quick Open · No tabs</div>
+              <span style="color:var(--muted);font-size:11px">⌘K Z</span>
+            </div>
+            <div class="fig-body" style="min-height:245px">
+              <div class="f-tree" style="width:142px;justify-content:space-between">
+                <div>
+                  <div style="font-size:10.5px;color:var(--primary);padding:4px 7px;font-weight:600" data-i18n="fig1.tree">File Tree</div>
+                  <div class="f-tr">▾ src</div>
+                  <div class="f-tr sel" style="padding-left:16px">App.tsx</div>
+                  <div class="f-tr" style="padding-left:16px">theme.ts</div>
+                  <div class="f-tr">README.md</div>
+                </div>
+                <div style="padding:6px 7px;font-size:10.5px;color:var(--muted)">180–480 px</div>
+              </div>
+              <div class="f-main">
+                <div class="f-head"><span style="color:var(--primary);font-weight:600" data-i18n="fig1.text">Reading Surface</span><span style="margin-left:auto;color:var(--muted)">src / App.tsx</span></div>
+                <div class="f-code mono">
+                  <div class="cl"><span class="ln">1</span><span><span class="kw">export function</span> <span class="fn">Window</span>(props: <span class="ty">Props</span>) {</span></div>
+                  <div class="cl"><span class="ln">2</span><span>  <span class="cm">// Code first; panels appear on demand</span></span></div>
+                  <div class="cl"><span class="ln">3</span><span>  <span class="kw">return</span> &lt;<span class="ty">CodeView</span> session={session()} /&gt;;</span></div>
+                  <div class="cl"><span class="ln">4</span><span>}</span></div>
+                </div>
+              </div>
+              <div class="f-side" style="width:152px;padding:10px 12px;gap:8px">
+                <div style="font-size:10.5px;color:var(--primary);font-weight:600" data-i18n="fig1.side">One Sidebar</div>
+                <div style="color:var(--fg)">Changes</div>
+                <div style="color:var(--muted)">Search</div>
+                <div style="color:var(--muted)">Links</div>
+                <div style="color:var(--muted)">Annotations</div>
+                <div style="margin-top:auto;font-size:10.5px;color:var(--muted)" data-i18n="fig1.one">One at a time</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 2. Changes & Gutter Marks -->
+      <article class="feat-row flip">
+        <div class="feat-copy">
+          <span class="feat-num mono">02</span>
+          <h3 class="serif" data-i18n="f2.title">See what changed at a glance.</h3>
+          <p data-i18n="f2.desc">Changes are grouped by folder with exact added and removed line counts. While reading any file, the gutter and overview ruler mark every added, modified, and deleted line—click a mark to jump straight to its diff.</p>
+          <div class="feat-meta">
+            <span data-i18n="f2.m1">Grouped by folder</span>
+            <span data-i18n="f2.m2">Gutter &amp; ruler marks</span>
+            <span data-i18n="f2.m3">Unified &amp; split diff</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="fig-body" style="min-height:265px">
+              <div class="f-main">
+                <div class="f-head"><strong>showcase.rs</strong><span class="mono" style="color:var(--added);margin-left:6px">+6</span><span class="mono" style="color:var(--deleted)">−2</span><span style="margin-left:auto;color:var(--muted)">Against HEAD</span></div>
+                <div class="f-code mono">
+                  <div class="cl"><span class="ln">3</span><span>#[derive(Debug, Clone)]</span></div>
+                  <div class="cl"><span class="gm m"></span><span class="ln">4</span><span><span class="kw">pub struct</span> <span class="ty">Config</span> { <span class="cm">// modified</span></span></div>
+                  <div class="cl"><span class="ln">5</span><span>  <span class="kw">pub</span> name: <span class="ty">String</span>,</span></div>
+                  <div class="cl"><span class="ln">6</span><span>  <span class="kw">pub</span> retries: <span class="ty">u32</span>,</span></div>
+                  <div class="cl"><span class="ln">7</span><span>}</span></div>
+                  <div class="cl"><span class="gm a"></span><span class="ln">9</span><span class="cm">// Added since last commit:</span></div>
+                  <div class="cl"><span class="gm a"></span><span class="ln">10</span><span><span class="kw">pub fn</span> <span class="fn">from_env</span>(name: &amp;<span class="ty">str</span>) -&gt; <span class="ty">Self</span> {</span></div>
+                  <div class="cl"><span class="gm a"></span><span class="ln">11</span><span>  Self { name: name.<span class="fn">into</span>(), retries: <span class="num">3</span> }</span></div>
+                  <div class="cl"><span class="gm-del"></span><span class="ln">12</span><span>}</span></div>
+                  <div class="ruler">
+                    <span style="height:10px;border-radius:2px;background:var(--modified)"></span>
+                    <span style="height:26px;border-radius:2px;background:var(--added);margin-top:20px"></span>
+                    <span style="height:5px;border-radius:2px;background:var(--deleted);margin-top:16px"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="f-side">
+                <div style="height:32px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--border)"><strong>Changes</strong><span style="color:var(--muted)">4 files</span></div>
+                <div style="padding:8px 12px 3px;color:var(--muted)">src/config</div>
+                <div style="padding:5px 12px;display:flex;gap:6px;background:var(--active)"><span style="flex:1;font-weight:500">showcase.rs</span><span class="mono" style="color:var(--added)">+6</span><span class="mono" style="color:var(--deleted)">−2</span><span style="color:var(--modified);font-weight:600">M</span></div>
+                <div style="padding:5px 12px;display:flex;gap:6px"><span style="flex:1">env.rs</span><span class="mono" style="color:var(--added)">+18</span><span style="color:var(--added);font-weight:600">U</span></div>
+                <div style="padding:10px 12px 3px;color:var(--muted)">src/search</div>
+                <div style="padding:5px 12px;display:flex;gap:6px"><span style="flex:1">pathRank.ts</span><span class="mono" style="color:var(--added)">+12</span><span class="mono" style="color:var(--deleted)">−3</span><span style="color:var(--modified);font-weight:600">M</span></div>
+                <div style="padding:5px 12px;display:flex;gap:6px"><span style="flex:1;color:var(--muted);text-decoration:line-through">legacy.ts</span><span class="mono" style="color:var(--deleted)">−44</span><span style="color:var(--deleted);font-weight:600">D</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. Follow Agent Live -->
+      <article class="feat-row">
+        <div class="feat-copy">
+          <span class="feat-num mono">03</span>
+          <h3 class="serif" data-i18n="f3.title">Follow along as the agent works.</h3>
+          <p data-i18n="f3.desc">The file on disk is the single source of truth. Whenever an agent writes to a file you are reading, Comonad reloads it immediately, keeps your scroll position, and highlights the lines that just moved.</p>
+          <div class="feat-meta">
+            <span data-i18n="f3.m1">Instant disk reload</span>
+            <span data-i18n="f3.m2">Changed lines marked</span>
+            <span data-i18n="f3.m3">Explicit conflict view</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="f-head">
+              <span style="color:var(--muted)">src / search /</span><strong>pathRank.ts</strong>
+              <span id="live-status" style="margin-left:6px;color:var(--modified);font-weight:500">Changed on disk · reloaded</span>
+              <span style="flex:1"></span>
+              <button class="mermaid-btn" id="btn-sim-live" onclick="simulateLiveEdit()" data-i18n="fig3.sim">Simulate agent write</button>
+            </div>
+            <div class="f-code mono" id="live-code">
+              <div class="cl"><span class="ln">4</span><span><span class="kw">export function</span> <span class="fn">rankPaths</span>(query: <span class="ty">string</span>, paths: <span class="ty">string</span>[]) {</span></div>
+              <div class="cl"><span class="ln">5</span><span>  <span class="kw">const</span> q = query.<span class="fn">toLowerCase</span>();</span></div>
+              <div class="cl mod" id="live-l1"><span class="gm m"></span><span class="ln">6</span><span>  <span class="kw">const</span> pool = q.<span class="fn">startsWith</span>(prev) ? survivors : paths;</span></div>
+              <div class="cl mod" id="live-l2"><span class="gm m"></span><span class="ln">7</span><span>  <span class="kw">if</span> (pool.length === <span class="num">0</span>) <span class="kw">return</span> [];</span></div>
+              <div class="cl"><span class="ln">8</span><span>  <span class="kw">const</span> out: <span class="ty">Ranked</span>[] = [];</span></div>
+              <div class="cl"><span class="ln">9</span><span>  <span class="kw">for</span> (<span class="kw">const</span> path <span class="kw">of</span> pool) {</span></div>
+              <div class="cl"><span class="ln">10</span><span>    <span class="kw">const</span> score = <span class="fn">fuzzyScore</span>(q, path);</span></div>
+              <div class="cl"><span class="ln">11</span><span>    <span class="kw">if</span> (score &gt; <span class="num">0</span>) out.<span class="fn">push</span>({ path, score });</span></div>
+              <div class="cl"><span class="ln">12</span><span>  }</span></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 4. Markdown, Tables & Mermaid -->
+      <article class="feat-row flip">
+        <div class="feat-copy">
+          <span class="feat-num mono">04</span>
+          <h3 class="serif" data-i18n="f4.title">Markdown, tables &amp; Mermaid rendered right.</h3>
+          <p data-i18n="f4.desc">Agent-written plans, specs, and reports are Markdown. Comonad renders them in calm Newsreader typography—with scrollable tables, bundled offline Mermaid diagrams, Obsidian wikilinks, and a synced split preview.</p>
+          <div class="feat-meta">
+            <span data-i18n="f4.m1">Offline Mermaid diagrams</span>
+            <span data-i18n="f4.m2">Scrollable tables</span>
+            <span data-i18n="f4.m3">Obsidian vaults</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="f-head">
+              <span style="color:var(--muted)">docs /</span><strong>architecture.md</strong>
+              <span style="flex:1"></span>
+              <span style="color:var(--primary);font-weight:500">Preview</span>
+              <span style="color:var(--muted)">· Split · Source</span>
+            </div>
+            <div class="md-fig">
+              <div class="serif" style="font-size:21px;font-weight:500;margin-bottom:-4px">Feedback Architecture</div>
+              <table class="md-tbl">
+                <thead>
+                  <tr><th>Stage</th><th>Runs in</th><th>Budget</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Highlight &amp; parse</td><td class="mono">Rust · giallo</td><td class="mono">&lt; 5 ms</td></tr>
+                  <tr><td>Annotation anchor</td><td class="mono">Rust · native</td><td class="mono">&lt; 50 ms</td></tr>
+                  <tr><td>MCP delivery</td><td class="mono">comonad-mcp</td><td class="mono">&lt; 1 s</td></tr>
+                </tbody>
+              </table>
+              <div class="mermaid-card">
+                <svg viewBox="0 0 560 92" width="100%" height="84" aria-label="Mermaid flowchart">
+                  <defs>
+                    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+                    </marker>
+                  </defs>
+                  <!-- Nodes -->
+                  <rect x="6" y="18" width="108" height="36" rx="6" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.4"/>
+                  <text x="60" y="40" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="var(--fg)">Coding agent</text>
+
+                  <rect x="166" y="18" width="104" height="36" rx="14" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.4"/>
+                  <text x="218" y="40" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="var(--fg)">Working tree</text>
+
+                  <polygon points="326,36 338,18 410,18 422,36 410,54 338,54" fill="var(--mermaid-node)" stroke="var(--primary)" stroke-width="1.5"/>
+                  <text x="374" y="40" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="600" fill="var(--fg)">Comonad</text>
+
+                  <rect x="466" y="18" width="88" height="36" rx="14" fill="var(--mermaid-node)" stroke="var(--mermaid-stroke)" stroke-width="1.4"/>
+                  <text x="510" y="40" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="var(--fg)">Store</text>
+
+                  <!-- Edges -->
+                  <line x1="114" y1="36" x2="162" y2="36" stroke="var(--muted)" stroke-width="1.3" marker-end="url(#arr)"/>
+                  <text x="138" y="30" text-anchor="middle" font-family="Inter,sans-serif" font-size="9.5" fill="var(--muted)">writes</text>
+
+                  <line x1="270" y1="36" x2="322" y2="36" stroke="var(--muted)" stroke-width="1.3" marker-end="url(#arr)"/>
+                  <text x="296" y="30" text-anchor="middle" font-family="Inter,sans-serif" font-size="9.5" fill="var(--muted)">reloads</text>
+
+                  <line x1="422" y1="36" x2="462" y2="36" stroke="var(--muted)" stroke-width="1.3" marker-end="url(#arr)"/>
+                  <text x="442" y="30" text-anchor="middle" font-family="Inter,sans-serif" font-size="9.5" fill="var(--muted)">notes</text>
+
+                  <!-- Return MCP edge -->
+                  <path d="M 510 54 L 510 78 L 60 78 L 60 58" fill="none" stroke="var(--primary)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+                  <text x="285" y="73" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="9.5" fill="var(--primary)">MCP · list_annotations / mark_handled</text>
+                </svg>
+                <div class="mermaid-foot">
+                  <span class="mermaid-btn">Show source</span>
+                  <span class="mermaid-btn">Copy</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Out-of-Band Annotations -->
+      <article class="feat-row">
+        <div class="feat-copy">
+          <span class="feat-num mono">05</span>
+          <h3 class="serif" data-i18n="f5.title">Annotate without touching files.</h3>
+          <p data-i18n="f5.desc">Leave a comment, suggest a deletion, or suggest an insertion—just like reviewing a shared document. Annotations live outside your repository, one set per branch, so they never conflict with an agent’s edits.</p>
+          <div class="feat-meta">
+            <span data-i18n="f5.m1">Comment · Delete · Insert</span>
+            <span data-i18n="f5.m2">Scoped per branch</span>
+            <span data-i18n="f5.m3">Auto re-anchoring</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="f-head">
+              <strong>auth.ts</strong>
+              <span style="margin-left:auto;color:var(--added);font-size:11px" data-i18n="fig5.clean">Working tree untouched · stored per branch</span>
+            </div>
+            <div class="f-code mono">
+              <div class="cl"><span class="ln">18</span><span><span class="kw">export async function</span> <span class="fn">verifyToken</span>(raw: <span class="ty">string</span>) {</span></div>
+              <div class="cl del"><span class="ln">19</span><span style="text-decoration:line-through;color:var(--deleted)">  console.log("debug token:", raw);</span></div>
+              <div class="anno-mini" style="border-left:2px solid var(--deleted)">
+                <div class="ah"><strong>Suggested deletion</strong><span>· line 19 · pending</span></div>
+                <div>Avoid logging raw credentials.</div>
+              </div>
+              <div class="cl"><span class="ln">20</span><span>  <span class="kw">const</span> claims = <span class="fn">decodeJwt</span>(raw);</span></div>
+              <div class="anno-mini" style="background:var(--added-bg);border-color:color-mix(in srgb, var(--added) 35%, var(--border))">
+                <div class="ah"><strong>Suggested insertion</strong><span>· after line 20 · pending</span></div>
+                <div class="mono" style="font-size:11px">if (claims.exp &lt; Date.now() / 1000) return null;</div>
+              </div>
+              <div class="cl"><span class="ln">21</span><span>  <span class="kw">return</span> claims;</span></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6. Send Feedback Back (Clipboard + MCP) -->
+      <article class="feat-row flip">
+        <div class="feat-copy">
+          <span class="feat-num mono">06</span>
+          <h3 class="serif" data-i18n="f6.title">Send feedback straight back to the agent.</h3>
+          <p data-i18n="f6.desc">Copy all pending annotations as clean, line-numbered Markdown to paste into any chat—or connect Claude Code and Codex through comonad-mcp so the agent fetches notes itself and posts its reply right back in Comonad.</p>
+          <div class="feat-meta">
+            <span data-i18n="f6.m1">One-click Copy for agent</span>
+            <span data-i18n="f6.m2">Native comonad-mcp</span>
+            <span data-i18n="f6.m3">Inline agent replies</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="fig-body" style="min-height:260px">
+              <div class="f-main" style="border-right:1px solid var(--border)">
+                <div class="f-head"><strong>Copy for agent</strong><span style="margin-left:auto;color:var(--muted)">Markdown</span></div>
+                <div class="mono" style="padding:12px 14px;font-size:11px;line-height:1.6;color:var(--fg-soft);white-space:pre;overflow:hidden"># Review notes
+Branch `main`, commit `4161332`.
+2 notes on 2 files.
+
+## `src/auth.ts`
+### 1. Suggested deletion, line 19
+```ts
+console.log("debug token:", raw);
+```
+Delete this line.</div>
+              </div>
+              <div class="f-main" style="background:var(--bg-elev)">
+                <div class="f-head"><strong>comonad-mcp</strong><span class="mono" style="margin-left:auto;color:var(--primary);font-size:10.5px">stdio</span></div>
+                <div class="mono" style="padding:12px 14px;font-size:11px;line-height:1.62;color:var(--fg-soft);white-space:pre;overflow:hidden"><span class="fn">list_annotations</span>({
+  folder: <span class="str">"/Users/hai/comonad"</span>,
+  status: <span class="str">"pending"</span>
+})
+
+<span class="fn">mark_handled</span>({
+  id: <span class="str">"ann_8f3a"</span>,
+  reply: <span class="str">"Removed debug log and
+         added expiry check."</span>
+})</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 7. Worktrees & Branches Without Checkout -->
+      <article class="feat-row">
+        <div class="feat-copy">
+          <span class="feat-num mono">07</span>
+          <h3 class="serif" data-i18n="f7.title">Switch worktrees &amp; branches—no checkout.</h3>
+          <p data-i18n="f7.desc">Jump between parallel agent worktrees in place (or open one in a new window with ⌘↵), and browse any local or remote branch read-only directly from git objects. Nothing on disk changes, and your dirty tree stays safe.</p>
+          <div class="feat-meta">
+            <span data-i18n="f7.m1">Zero git checkout</span>
+            <span data-i18n="f7.m2">Multi-agent worktrees</span>
+            <span data-i18n="f7.m3">Per-branch annotations</span>
+          </div>
+        </div>
+        <div class="feat-fig">
+          <div class="fig">
+            <div class="app-tb">
+              <div class="pill" style="border-color:var(--primary)"><strong>main</strong><span style="color:var(--muted)">comonad</span><span style="color:var(--muted)">▴</span></div>
+              <span style="color:var(--muted);font-size:11px;margin-left:4px">⌘⇧B</span>
+              <span style="margin-left:auto;color:var(--muted);font-size:11px" data-i18n="fig7.ro">Browse read-only · nothing touched on disk</span>
+            </div>
+            <div style="padding:10px 12px;display:flex;flex-direction:column;gap:4px">
+              <div style="font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;padding:2px 6px"><span>Worktrees</span><span>↵ switch here · ⌘↵ new window</span></div>
+              <div style="padding:7px 9px;border-radius:7px;background:var(--active);display:flex;align-items:center;gap:8px">
+                <div style="flex:1"><strong>main</strong> <span style="color:var(--muted)">~/Code/comonad</span><div style="font-size:10.5px;color:var(--muted)">Record 120 Hz scroll medians · 2h ago</div></div>
+                <span style="color:var(--primary);font-size:11px;font-weight:500">current</span>
+              </div>
+              <div style="padding:7px 9px;border-radius:7px;display:flex;align-items:center;gap:8px">
+                <div style="flex:1"><strong>work/T-0086-panels</strong> <span style="color:var(--muted)">.operad-worktrees/T-0086</span><div style="font-size:10.5px;color:var(--muted)">Fold Search hits by file · 4m ago</div></div>
+                <span style="color:var(--modified);font-size:11px">3 uncommitted</span>
+              </div>
+              <div style="padding:5px 9px;color:var(--muted);font-size:11px;display:flex;justify-content:space-between"><span>▸ Agent worktrees</span><span>6</span></div>
+              <div style="font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;padding:6px 6px 2px;border-top:1px solid var(--border-soft)"><span>Branches</span><span>↵ browse read-only (git objects)</span></div>
+              <div style="padding:6px 9px;border-radius:7px;display:flex;align-items:center;gap:8px">
+                <strong style="flex:1">feature/rank-cache</strong><span style="color:var(--muted);font-size:11px">↑3 ↓1 · yesterday</span>
+              </div>
+              <div style="padding:6px 9px;border-radius:7px;display:flex;align-items:center;gap:8px">
+                <strong style="flex:1">origin/release-0.3</strong><span style="color:var(--muted);font-size:11px">remote</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- 120 Hz Speed & Benchmarks -->
+<section class="block" id="speed">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-kicker" data-i18n="perf.kicker">Measured, Not Claimed</div>
+      <h2 class="serif" data-i18n="perf.title">Built native. Tested at 120 Hz.</h2>
+      <p data-i18n="perf.sub">Heavy work—syntax highlighting, tree-sitter parsing, line diffs, git queries, and fuzzy ranking—runs off the UI thread in Rust. Every view is benchmarked on a foreground 120 Hz 2× Retina display.</p>
+    </div>
+
+    <div class="perf-hero">
+      <div class="perf-stat">
+        <div class="perf-val serif"><em>120</em> Hz</div>
+        <div class="perf-lbl" data-i18n="p1.lbl">8.3 ms frame budget</div>
+        <div class="perf-sub" data-i18n="p1.sub">Median &amp; p95 frame gap locked to 8.3 ms across code, diff, tree, and Markdown.</div>
+      </div>
+      <div class="perf-stat">
+        <div class="perf-val serif"><em>0.00</em>%</div>
+        <div class="perf-lbl" data-i18n="p2.lbl">Late frames on stress lists</div>
+        <div class="perf-sub" data-i18n="p2.sub">20,000-file folder tree, 500-file Changes, and 5,000-line side-by-side diff.</div>
+      </div>
+      <div class="perf-stat">
+        <div class="perf-val serif"><em>1.2</em> ms</div>
+        <div class="perf-lbl" data-i18n="p3.lbl">Worktree switch click</div>
+        <div class="perf-sub" data-i18n="p3.sub">Instant folder switch from in-memory cache; git status runs off-thread.</div>
+      </div>
+      <div class="perf-stat">
+        <div class="perf-val serif">&lt; <em>2</em> ms</div>
+        <div class="perf-lbl" data-i18n="p4.lbl">Vim keystroke on 26k lines</div>
+        <div class="perf-sub" data-i18n="p4.sub">Incremental tree-sitter &amp; Rust search keep large files effortless.</div>
+      </div>
+    </div>
+
+    <div class="bench-wrap">
+      <table class="bench-tbl">
+        <thead>
+          <tr>
+            <th data-i18n="bt.view">View &amp; Scale</th>
+            <th data-i18n="bt.gap">Frame Gap (p50 / p95)</th>
+            <th data-i18n="bt.late">Late Frames (&gt; 8.3 ms)</th>
+            <th data-i18n="bt.turn">Longest Turn</th>
+          </tr>
+        </thead>
+        <tbody class="mono">
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r1">File tree · 20,000 files in one folder</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.00%</td>
+            <td>7.9 ms</td>
+          </tr>
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r2">Side-by-side diff · 5,000 lines, 200 hunks</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.00%</td>
+            <td>7.4 ms</td>
+          </tr>
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r3">Changes sidebar · 500 modified files</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.00%</td>
+            <td>3.6 ms</td>
+          </tr>
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r4">Quick Open · 100,000 indexed paths</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.00%</td>
+            <td>6.3 ms</td>
+          </tr>
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r5">Rendered Markdown · 5,000-line note</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.18%</td>
+            <td>9.3 ms</td>
+          </tr>
+          <tr>
+            <td style="font-family:inherit" data-i18n="bt.r6">Rust &amp; TypeScript · 26,000 lines (giallo + folding)</td>
+            <td>8.3 / 8.3 ms</td>
+            <td class="bench-ok">0.35%</td>
+            <td>12.1 ms</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="bench-note" data-i18n="bt.note">
+      Measured on macOS (120 Hz 2× Retina, foreground key window, CADisplayLink frame-gap instrumentation, median of three runs). Full methodology and regression budgets are tracked in docs/performance.md.
+    </p>
+  </div>
+</section>
+
+<!-- Crafted Themes -->
+<section class="block" id="themes">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-kicker" data-i18n="th.kicker">Crafted Themes</div>
+      <h2 class="serif" data-i18n="th.title">Three original voices, light and dark.</h2>
+      <p data-i18n="th.sub">Paper for long editorial reading, Instrument for cool precision, Night for deep focus—plus GitHub, Solarized, One, Nord, and VS Code / Zed theme import.</p>
+    </div>
+
+    <div class="theme-bar" id="theme-swatches"></div>
+    <div class="theme-stage" id="theme-stage"></div>
+  </div>
+</section>
+
+<!-- Colophon -->
+<section class="colophon">
+  <div class="container">
+    <blockquote class="serif" id="colophon-quote">
+      “A monad models computations that produce effects. A <em>comonad</em> is its dual: a value read from a focus within a context. Agents write; Comonad reads.”
+    </blockquote>
+    <p data-i18n="col.sub">Built natively in Rust and nsh. Open a folder, review what changed, keep your hands clean.</p>
+    <a href="#download" class="btn-primary lg" data-i18n="col.cta">Download Comonad</a>
+  </div>
+</section>
+
+<footer>
+  <div class="container foot-inner">
+    <div class="serif" style="font-size:15px;color:var(--fg)">Comonad <span class="mono" style="font-size:11.5px;color:var(--muted);margin-left:6px">comonad.app</span></div>
+    <div class="foot-links">
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#speed" data-i18n="nav.speed">120 Hz</a>
+      <a href="#themes" data-i18n="nav.themes">Themes</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const I18N = {
+  en: {
+    'nav.features': 'Features',
+    'nav.speed': '120 Hz',
+    'nav.themes': 'Themes',
+    'nav.download': 'Download',
+    'hero.eyebrow': 'Native · Tested at 120 Hz · macOS, Linux & Windows',
+    'hero.titleHtml': 'Agents write.<br><em>Comonad reads.</em>',
+    'hero.sub': 'A lightweight, reading-first code browser for the age of AI coding agents. Review what changed, annotate without touching files, and hand structured feedback back over MCP.',
+    'hero.dl': 'Download for macOS',
+    'hero.meta': 'Apple Silicon & Intel · Includes comonad CLI & comonad-mcp · Zero Electron',
+
+    'feat.kicker': 'Seven Things Done Right',
+    'feat.title': 'Everything you need to read after an agent. Nothing else.',
+    'feat.sub': 'No tabs, no plugin runtime, no checkout ceremonies. Each piece stays quiet until you ask for it.',
+
+    'f1.title': 'Opens fast, stays light.',
+    'f1.desc': 'A file tree, the text, and a single right sidebar—that is the entire window. No tab bar, no plugin system, no workspace overhead. Press ⌘K Z to hide everything and read in silence.',
+    'f1.m1': 'No tabs', 'f1.m2': 'No plugins', 'f1.m3': '40 px single toolbar',
+    'fig1.tree': 'File Tree', 'fig1.text': 'Reading Surface', 'fig1.side': 'One Sidebar', 'fig1.one': 'One at a time',
+
+    'f2.title': 'See what changed at a glance.',
+    'f2.desc': 'Changes are grouped by folder with exact added and removed line counts. While reading any file, the gutter and overview ruler mark every added, modified, and deleted line—click a mark to jump straight to its diff.',
+    'f2.m1': 'Grouped by folder', 'f2.m2': 'Gutter & ruler marks', 'f2.m3': 'Unified & split diff',
+
+    'f3.title': 'Follow along as the agent works.',
+    'f3.desc': 'The file on disk is the single source of truth. Whenever an agent writes to a file you are reading, Comonad reloads it immediately, keeps your scroll position, and highlights the lines that just moved.',
+    'f3.m1': 'Instant disk reload', 'f3.m2': 'Changed lines marked', 'f3.m3': 'Explicit conflict view',
+    'fig3.sim': 'Simulate agent write',
+
+    'f4.title': 'Markdown, tables & Mermaid rendered right.',
+    'f4.desc': 'Agent-written plans, specs, and reports are Markdown. Comonad renders them in calm Newsreader typography—with scrollable tables, bundled offline Mermaid diagrams, Obsidian wikilinks, and a synced split preview.',
+    'f4.m1': 'Offline Mermaid diagrams', 'f4.m2': 'Scrollable tables', 'f4.m3': 'Obsidian vaults',
+
+    'f5.title': 'Annotate without touching files.',
+    'f5.desc': 'Leave a comment, suggest a deletion, or suggest an insertion—just like reviewing a shared document. Annotations live outside your repository, one set per branch, so they never conflict with an agent’s edits.',
+    'f5.m1': 'Comment · Delete · Insert', 'f5.m2': 'Scoped per branch', 'f5.m3': 'Auto re-anchoring',
+    'fig5.clean': 'Working tree untouched · stored per branch',
+
+    'f6.title': 'Send feedback straight back to the agent.',
+    'f6.desc': 'Copy all pending annotations as clean, line-numbered Markdown to paste into any chat—or connect Claude Code and Codex through comonad-mcp so the agent fetches notes itself and posts its reply right back in Comonad.',
+    'f6.m1': 'One-click Copy for agent', 'f6.m2': 'Native comonad-mcp', 'f6.m3': 'Inline agent replies',
+
+    'f7.title': 'Switch worktrees & branches—no checkout.',
+    'f7.desc': 'Jump between parallel agent worktrees in place (or open one in a new window with ⌘↵), and browse any local or remote branch read-only directly from git objects. Nothing on disk changes, and your dirty tree stays safe.',
+    'f7.m1': 'Zero git checkout', 'f7.m2': 'Multi-agent worktrees', 'f7.m3': 'Per-branch annotations',
+    'fig7.ro': 'Browse read-only · nothing touched on disk',
+
+    'perf.kicker': 'Measured, Not Claimed',
+    'perf.title': 'Built native. Tested at 120 Hz.',
+    'perf.sub': 'Heavy work—syntax highlighting, tree-sitter parsing, line diffs, git queries, and fuzzy ranking—runs off the UI thread in Rust. Every view is benchmarked on a foreground 120 Hz 2× Retina display.',
+    'p1.lbl': '8.3 ms frame budget', 'p1.sub': 'Median & p95 frame gap locked to 8.3 ms across code, diff, tree, and Markdown.',
+    'p2.lbl': 'Late frames on stress lists', 'p2.sub': '20,000-file folder tree, 500-file Changes, and 5,000-line side-by-side diff.',
+    'p3.lbl': 'Worktree switch click', 'p3.sub': 'Instant folder switch from in-memory cache; git status runs off-thread.',
+    'p4.lbl': 'Vim keystroke on 26k lines', 'p4.sub': 'Incremental tree-sitter & Rust search keep large files effortless.',
+
+    'bt.view': 'View & Scale', 'bt.gap': 'Frame Gap (p50 / p95)', 'bt.late': 'Late Frames (> 8.3 ms)', 'bt.turn': 'Longest Turn',
+    'bt.r1': 'File tree · 20,000 files in one folder',
+    'bt.r2': 'Side-by-side diff · 5,000 lines, 200 hunks',
+    'bt.r3': 'Changes sidebar · 500 modified files',
+    'bt.r4': 'Quick Open · 100,000 indexed paths',
+    'bt.r5': 'Rendered Markdown · 5,000-line note',
+    'bt.r6': 'Rust & TypeScript · 26,000 lines (giallo + folding)',
+    'bt.note': 'Measured on macOS (120 Hz 2× Retina, foreground key window, CADisplayLink frame-gap instrumentation, median of three runs). Full methodology and regression budgets are tracked in docs/performance.md.',
+
+    'th.kicker': 'Crafted Themes',
+    'th.title': 'Three original voices, light and dark.',
+    'th.sub': 'Paper for long editorial reading, Instrument for cool precision, Night for deep focus—plus GitHub, Solarized, One, Nord, and VS Code / Zed theme import.',
+
+    'col.quoteHtml': '“A monad models computations that produce effects. A <em>comonad</em> is its dual: a value read from a focus within a context. Agents write; Comonad reads.”',
+    'col.sub': 'Built natively in Rust and nsh. Open a folder, review what changed, keep your hands clean.',
+    'col.cta': 'Download Comonad'
+  },
+
+  zh: {
+    'nav.features': '核心特性',
+    'nav.speed': '120 Hz 实测',
+    'nav.themes': '主题系统',
+    'nav.download': '下载',
+    'hero.eyebrow': '原生构建 · 120 Hz 满帧实测 · macOS / Linux / Windows',
+    'hero.titleHtml': 'Agent 写代码。<br><em>Comonad 用来读。</em>',
+    'hero.sub': '为 AI Coding Agent 时代打造的轻量级阅读优先代码浏览器。一眼看清改动、批注无文件改动，并通过剪贴板或 MCP 精准把反馈送回给 Agent。',
+    'hero.dl': '下载 macOS 版',
+    'hero.meta': '支持 Apple Silicon 与 Intel · 内置 comonad CLI 与 comonad-mcp · 非 Electron',
+
+    'feat.kicker': '七件打磨到位的事',
+    'feat.title': '审阅 Agent 代码所需的一切，不多不少。',
+    'feat.sub': '没有标签页，没有插件体系，没有繁琐的 checkout。默认只呈现代码，其余按需呼出。',
+
+    'f1.title': '打开要快，界面要轻。',
+    'f1.desc': '文件树、正文、一个侧栏——这就是整个窗口。没有标签页，没有插件系统，也没有工作区负担。按下 ⌘K Z 即可收起全部边栏，安静沉浸阅读。',
+    'f1.m1': '没有标签页', 'f1.m2': '没有插件', 'f1.m3': '单行 40px 标题工具栏',
+    'fig1.tree': '文件树', 'fig1.text': '正文阅读区', 'fig1.side': '单一侧栏', 'fig1.one': '一次只开一个',
+
+    'f2.title': '一眼看清改了什么。',
+    'f2.desc': 'Changes 面板按文件夹分组，并带精确的增删行数统计；阅读正文时，左侧 gutter 与右侧概览标尺同步标出新增、修改与删除行，点一下直接跳进对应 Diff。',
+    'f2.m1': '按文件夹分组', 'f2.m2': '正文边栏变更标记', 'f2.m3': 'Unified / Split 双视图',
+
+    'f3.title': '能跟着看。',
+    'f3.desc': '磁盘文件是唯一事实源。当后台 Agent 修改了你正在看的文件，Comonad 立刻重新加载、保持滚动位置不动，并在刚变动的代码行旁给出清晰标记。',
+    'f3.m1': '磁盘变动即刻重载', 'f3.m2': '自动标出刚改过的行', 'f3.m3': '冲突状态明确可见',
+    'fig3.sim': '模拟 Agent 写入文件',
+
+    'f4.title': 'Markdown 要渲染好。',
+    'f4.desc': 'Agent 写的计划、规格书和报告都是 Markdown。Newsreader 衬线排版，宽表格与代码块独立滚动不撑破版面，内置零网络 Mermaid 图表卡片与同步分屏预览，原生兼容 Obsidian 笔记库。',
+    'f4.m1': '离线 Mermaid 图表', 'f4.m2': '表格与代码独立滚动', 'f4.m3': '兼容 Obsidian 笔记库',
+
+    'f5.title': '批注不动文件。',
+    'f5.desc': '评论、建议删除、建议插入，像批阅协作文档一样自然。所有批注都保存在仓库之外、按分支隔离，绝不改动源码文件，永远不跟 Agent 的写入打架，代码移动后还会自动重新锚定。',
+    'f5.m1': '评论 · 建议删 · 建议加', 'f5.m2': '按分支独立存储', 'f5.m3': '代码变动自动重锚定',
+    'fig5.clean': '工作区零改动 · 批注按分支外置存储',
+
+    'f6.title': '批注能送回去。',
+    'f6.desc': '一键「Copy for agent」复制成带行号的结构化 Markdown 贴给任意对话；或接入 comonad-mcp，让 Claude Code、Codex 自己拉取待办批注、处理完后直接把回复写回你的代码视图。',
+    'f6.m1': '一键复制给 Agent', 'f6.m2': '原生 comonad-mcp', 'f6.m3': 'Agent 回复原地可见',
+
+    'f7.title': '多个 worktree 和分支切着读，不用 checkout。',
+    'f7.desc': '在多个并行 Agent 的 worktree 间原地瞬切（⌘↵ 可新开窗口），并直接从 git objects 只读浏览任意本地或远程分支——不用 git checkout、不用 stash，磁盘纹丝不动。',
+    'f7.m1': '零 checkout 只读浏览', 'f7.m2': '多 Agent Worktree 切换', 'f7.m3': '批注自动跟随分支',
+    'fig7.ro': '只读浏览 git objects · 不动磁盘',
+
+    'perf.kicker': '快，是测出来的',
+    'perf.title': '原生构建，120 Hz 满帧实测。',
+    'perf.sub': '高亮解析、tree-sitter 语法树、行级 diff、git 查询与 10 万级模糊排序全部跑在独立 Rust 线程，绝不阻塞 UI。每个核心视图都在 120 Hz 2× Retina 前台窗口上做过帧间隔实测。',
+    'p1.lbl': '8.3 ms 帧预算', 'p1.sub': '代码、Diff、文件树与 Markdown 滚动 p50 / p95 帧间隔稳定锁定 8.3 ms。',
+    'p2.lbl': '高压场景零掉帧', 'p2.sub': '20,000 文件单目录树、500 文件 Changes 与 5,000 行并排 Diff 均 0.00% 晚帧。',
+    'p3.lbl': 'Worktree 切换点击耗时', 'p3.sub': '内存缓存瞬时切换目录，git status 在后台线程异步补齐。',
+    'p4.lbl': '2.6 万行文件 Vim 按键', 'p4.sub': '增量 tree-sitter 与 Rust 搜索让超大文件操作依然丝滑。',
+
+    'bt.view': '测试视图与规模', 'bt.gap': '帧间隔 (p50 / p95)', 'bt.late': '超时帧占比 (> 8.3 ms)', 'bt.turn': '最长主线程 Turn',
+    'bt.r1': '文件树 · 单目录 20,000 个文件',
+    'bt.r2': '并排 Diff · 5,000 行 / 200 处改动',
+    'bt.r3': 'Changes 侧栏 · 500 个改动文件',
+    'bt.r4': 'Quick Open · 100,000 路径索引',
+    'bt.r5': 'Markdown 渲染 · 5,000 行文档',
+    'bt.r6': 'Rust / TypeScript · 26,000 行（giallo + 折叠）',
+    'bt.note': '测试环境：macOS 120 Hz 2× Retina 显示器、屏幕解锁且窗口置前、CADisplayLink 实测帧间隔（三次运行取中位数）。完整方法论与回归预算见仓库内 docs/performance.md。',
+
+    'th.kicker': '精心设计的主题',
+    'th.title': '三套原创视觉气质，浅深皆宜。',
+    'th.sub': 'Paper 适合沉静长文阅读，Instrument 冷静精准，Night 深邃专注；内置 GitHub、Solarized、One、Nord，并支持直接导入 VS Code 与 Zed 主题。',
+
+    'col.quoteHtml': '“Monad 描述产生副作用的计算；<em>Comonad</em> 是它的对偶——从语境的焦点中读取价值。Agent 负责写，Comonad 负责读。”',
+    'col.sub': '使用 Rust 与 nsh 原生打造。打开文件夹，看清改了什么，不碰一行源码。',
+    'col.cta': '下载 Comonad'
+  }
+};
+
+const state = {
+  lang: (localStorage.getItem('comonad-lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en')),
+  theme: 'paper',
+  previewTheme: 'paper-light'
+};
+
+const THEME_PREVIEWS = [
+  { id: 'paper-light', name: 'Paper · Light', bg: '#fbf8f2', card: '#f4efe6', fg: '#2b2722', muted: '#6a5f51', accent: '#9a4a2b', kw: '#8a4a6a', font: '"Newsreader", "Noto Serif SC", Georgia, serif' },
+  { id: 'paper-dark', name: 'Paper · Dark', bg: '#1c1916', card: '#24201c', fg: '#ede6db', muted: '#9c9082', accent: '#d8835f', kw: '#d49ab8', font: '"Newsreader", "Noto Serif SC", Georgia, serif' },
+  { id: 'instrument-light', name: 'Instrument · Light', bg: '#f7f9fb', card: '#eef2f6', fg: '#1d242b', muted: '#5c6875', accent: '#2563eb', kw: '#6d28d9', font: 'Inter, sans-serif' },
+  { id: 'instrument-dark', name: 'Instrument · Dark', bg: '#13171d', card: '#1a2029', fg: '#e5ebf2', muted: '#8592a3', accent: '#60a5fa', kw: '#c084fc', font: 'Inter, sans-serif' },
+  { id: 'night-dark', name: 'Night · Dark', bg: '#14171c', card: '#1c2027', fg: '#e6e8eb', muted: '#8b93a1', accent: '#4cc5a4', kw: '#c4b5fd', font: 'Inter, sans-serif' }
+];
+
+function applyLang() {
+  const dict = I18N[state.lang] || I18N.en;
+  document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (dict[k]) el.textContent = dict[k];
+  });
+  document.getElementById('hero-title').innerHTML = dict['hero.titleHtml'];
+  document.getElementById('colophon-quote').innerHTML = dict['col.quoteHtml'];
+  document.getElementById('btn-lang').textContent = state.lang === 'zh' ? 'EN' : '中文';
+  document.title = state.lang === 'zh'
+    ? 'Comonad — Agent 写代码，Comonad 用来读'
+    : 'Comonad — Agents write. Comonad reads.';
+  renderThemes();
+}
+
+function renderThemes() {
+  const sw = document.getElementById('theme-swatches');
+  sw.innerHTML = THEME_PREVIEWS.map(t => `
+    <button class="theme-swatch ${state.previewTheme===t.id?'on':''}" onclick="state.previewTheme='${t.id}';renderThemes()">
+      <span class="sw-chip" style="background:${t.bg};--sw-accent:${t.accent}"></span>
+      <span>${t.name}</span>
+    </button>
+  `).join('');
+
+  const cur = THEME_PREVIEWS.find(t => t.id === state.previewTheme) || THEME_PREVIEWS[0];
+  const isZh = state.lang === 'zh';
+  document.getElementById('theme-stage').innerHTML = `
+    <div class="theme-pane mono" style="background:${cur.bg};color:${cur.fg};font-size:12.5px;line-height:1.75">
+      <div style="font-family:Inter,sans-serif;font-size:11.5px;color:${cur.muted};margin-bottom:14px">${isZh ? '代码视图' : 'Code view'} · ${cur.name}</div>
+      <div><span style="color:${cur.kw}">export function</span> <span style="color:${cur.accent}">extract</span>&lt;A&gt;(focus: Store&lt;A&gt;): A {</div>
+      <div>&nbsp;&nbsp;<span style="color:${cur.kw}">return</span> focus.peek(focus.pos);</div>
+      <div>}</div>
+      <div style="margin-top:12px;padding:9px 12px;border-radius:7px;background:${cur.card};border:1px solid rgba(128,128,128,0.2);font-family:Inter,sans-serif;font-size:12.5px">
+        <div style="font-size:11px;color:${cur.muted}">${isZh ? '提问 · 第 2 行' : 'Question · line 2'}</div>
+        <div>${isZh ? '在 10 万行文件上 peek 是否仍保持 O(1)？' : 'Does peek stay O(1) across 100k lines?'}</div>
+      </div>
+    </div>
+    <div class="theme-pane" style="background:${cur.bg};color:${cur.fg};font-family:${cur.font}">
+      <div style="font-family:Inter,sans-serif;font-size:11.5px;color:${cur.muted};margin-bottom:14px">${isZh ? 'Markdown 渲染' : 'Rendered Markdown'} · ${cur.name}</div>
+      <h3 style="margin:0 0 10px;font-size:24px;font-weight:500">${isZh ? '阅读优先' : 'Reading first'}</h3>
+      <p style="margin:0 0 12px;font-size:15.5px;line-height:1.7;color:${cur.fg}">${isZh
+        ? 'Paper 默认采用 Newsreader 衬线字体呈现长文档与规格书；Instrument 与 Night 保持利落的无衬线节奏——每个色彩 token 都为长时间阅读而调校。'
+        : 'Paper reads long specs and plans in Newsreader serif. Instrument and Night keep a crisp sans-serif cadence—every token tuned for calm contrast.'}</p>
+      <div style="font-family:Inter,sans-serif;font-size:12px;color:${cur.accent}">→ ${isZh ? '⌘⇧P 实时预览并切换主题' : 'Switch themes live with ⌘⇧P'}</div>
+    </div>
+  `;
+}
+
+let liveTick = 0;
+function simulateLiveEdit() {
+  liveTick += 1;
+  const l1 = document.getElementById('live-l1');
+  const l2 = document.getElementById('live-l2');
+  const st = document.getElementById('live-status');
+  l1.classList.remove('flash');
+  l2.classList.remove('flash');
+  void l1.offsetWidth;
+  l1.classList.add('flash');
+  l2.classList.add('flash');
+  st.textContent = state.lang === 'zh'
+    ? `刚刚重载（第 ${liveTick} 次写入 · 8.8 ms）`
+    : `Reloaded just now (edit #${liveTick} · 8.8 ms)`;
+}
+
+function copyCli() {
+  const btn = document.getElementById('btn-copy-cli');
+  const orig = 'brew install --cask comonad';
+  if (navigator.clipboard) navigator.clipboard.writeText(orig).catch(() => {});
+  btn.innerHTML = `<span style="color:var(--primary)">✓ ${state.lang === 'zh' ? '已复制' : 'Copied'}</span>`;
+  setTimeout(() => { btn.textContent = orig; }, 1500);
+}
+
+function fakeDownload() {
+  const btn = document.getElementById('btn-dl');
+  const label = btn.querySelector('span');
+  const prev = label.textContent;
+  label.textContent = state.lang === 'zh' ? '准备下载 Comonad-0.1.0-arm64.dmg…' : 'Preparing Comonad-0.1.0-arm64.dmg…';
+  setTimeout(() => { label.textContent = prev; }, 1800);
+}
+
+function syncTheme() {
+  document.body.dataset.theme = state.theme;
+  document.getElementById('btn-theme').textContent = state.theme === 'paper' ? '☾ Night' : '☀ Paper';
+}
+
+document.getElementById('btn-theme').addEventListener('click', () => {
+  state.theme = state.theme === 'paper' ? 'night' : 'paper';
+  syncTheme();
+});
+
+document.getElementById('btn-lang').addEventListener('click', () => {
+  state.lang = state.lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem('comonad-lang', state.lang);
+  applyLang();
+});
+
+syncTheme();
+applyLang();
+</script>
+</body>
+</html>

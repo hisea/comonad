@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
+  <!-- Comonad Margin Mark: 24px UI / menu bar / EmptyState glyph -->
+  <rect x="4.5" y="5.5" width="2.4" height="13" rx="1.2" fill="var(--brand-accent, currentColor)"/>
+  <rect x="9.6" y="7.8" width="9.9" height="2.4" rx="1.2" fill="currentColor"/>
+  <rect x="9.6" y="13.6" width="7.2" height="2.4" rx="1.2" fill="currentColor" opacity="0.42"/>
+</svg>

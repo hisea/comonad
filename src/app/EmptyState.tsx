@@ -7,6 +7,7 @@ import { currentWindow } from "nsh/desktop";
 import { chooseFolder, setOpenFolder, storeDir } from "./folder";
 import { OPEN_FOLDER_KEY } from "./commands";
 import { fontExists } from "./fonts";
+import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
 import { KeyCap } from "./KeyCap";
 import { loadRecentFolders, recentFolders, type RecentFolder } from "./recentFolders";
@@ -68,7 +69,7 @@ export function EmptyState(props: { onDrop: (paths: string[]) => void }) {
       <View class="flex-1 items-center justify-center">
         <View class="w-[640px] max-w-full gap-7 px-4">
           <View class="gap-2">
-            <Icon name="book-open" size={34} tone="primary" class="self-start" />
+            <BrandMark size={34} class="self-start" />
             <Text
               class="mt-1.5 text-[34px] leading-[42px] font-medium text-foreground"
               style={{ fontFamily: fontExists("Newsreader") ? "Newsreader" : "Georgia" }}
