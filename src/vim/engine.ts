@@ -96,6 +96,8 @@ export class Vim {
   private insertOnce = false;
   private replaced: (string | null)[] = [];
   private grouped = false;
+  /** The command being run was let change the text. */
+  private permitted = false;
   private rendered = "";
   private readonly session = `vim-${Date.now()}-${nextSession++}`;
   private loaded = -1;
@@ -170,6 +172,7 @@ export class Vim {
       this.typed = [];
       this.operatorPending = false;
       const key = await this.next();
+      this.permitted = false;
       try {
         await this.command(key);
       } catch (e) {
@@ -259,8 +262,12 @@ export class Vim {
   async writable(): Promise<boolean> {
     // A command begun before editing was turned off does not turn it on again.
     if (this.buffer.frozen) return false;
-    if (this.host.editable()) return true;
+    // Asked once a command: `:%normal` comes here for every line.
+    if (this.permitted && this.host.editable()) return true;
     const why = await this.host.unlock();
+    // Turned off while the answer was on its way.
+    if (this.buffer.frozen) return false;
+    this.permitted = why === null;
     if (why === null) return true;
     this.fail(why);
     return false;

@@ -1584,8 +1584,11 @@ function FileView(props: {
     }
   };
 
+  // How often editing was switched: a permission asked before a switch is stale.
+  let switches = 0;
   const toggle = () => {
     if (!s.canEdit()) return;
+    switches++;
     // Editing is in the source; a split keeps its preview beside it.
     if (!s.editable() && s.mode() === "rendered") {
       void setMode("source");
@@ -1597,10 +1600,13 @@ function FileView(props: {
   const unlock = async (): Promise<string | null> => {
     if (props.branch) return `editing is off: at ${props.short ?? ""}`;
     if (!s.canEdit()) return "This view is read-only";
+    const asked = switches;
+    // Asked with editing on too: the pencil does not look at permissions.
+    if (!(await Files.writable(s.file))) return s.editable() ? "no write permission" : "editing is off: no write permission";
     if (s.editable()) return null;
-    if (!(await Files.writable(s.file))) return "editing is off: no write permission";
-    // The Edit key may have been pressed meanwhile.
-    if (!s.editable()) toggle();
+    // Turned off meanwhile, by the pencil or the Edit key: that stands.
+    if (switches !== asked) return "editing is off";
+    toggle();
     return null;
   };
   // Find, in the code or the rendered Markdown, whichever shows: the query stays while the file is open.

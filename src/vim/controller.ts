@@ -36,7 +36,7 @@ export interface VimSurface {
   /** The editor's text, as it last told it. */
   text(): string;
   editable(): boolean;
-  /** Turns editing on, as the Edit key does; why not, when it is not allowed here. */
+  /** Turns editing on if it is off; why the text may not be changed here, when it may not. */
   unlock(): Promise<string | null>;
   /** Puts `value` into the editor. */
   show(value: string): void;

@@ -54,7 +54,10 @@ export interface CommentTokens {
 export interface VimHost {
   /** The text can be changed now. */
   editable(): boolean;
-  /** Turns editing on, as the Edit key does; why not, when this text cannot be edited. */
+  /**
+   * Turns editing on, as the Edit key does, if it is off; why the text may not
+   * be changed, when it may not (editing on or off).
+   */
   unlock(): Promise<string | null>;
   /** The indentation of one level. */
   indentUnit(): string;

@@ -10,7 +10,7 @@ contributors and coding agents: follow them, and propose a change here before wo
   alone. A command that changes the text or enters Insert or Replace (`:s`, `.` and undo included)
   turns editing on first, as the Edit key does, and then runs, so no keystroke is lost. Where
   editing is not allowed (a branch or commit, a diff, a file the user may not write) it changes
-  nothing and the status line says why. Turning editing off cancels a command still running and puts
+  nothing and the status line says why. Turning editing off cancels a command still running or waiting and puts
   vim back in Normal; `Escape` out of Insert leaves editing on. `:w`
   writes unsaved edits whether editing is on or off, as the Save key does. With vim off nothing
   changes.
