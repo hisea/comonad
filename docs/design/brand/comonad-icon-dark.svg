@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep velvety Night surface -->
+    <linearGradient id="night-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1c212a"/>
+      <stop offset="100%" stop-color="#101318"/>
+    </linearGradient>
+    <linearGradient id="night-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5fd6b6"/>
+      <stop offset="100%" stop-color="#3da88b"/>
+    </linearGradient>
+    <filter id="squircle-shadow-dark" x="-15%" y="-12%" width="130%" height="134%">
+      <feDropShadow dx="0" dy="24" stdDeviation="26" flood-color="#000000" flood-opacity="0.48"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Apple HIG 824x824 macOS squircle centered in 1024x1024 canvas -->
+  <g filter="url(#squircle-shadow-dark)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#night-bg)"/>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#night-rim)" stroke-width="3"/>
+  </g>
+
+  <!-- Strictly 3 pill strokes: Margin Mark (Comonad Night) -->
+  <!-- 1. Sea-teal left margin bar -->
+  <rect x="284" y="346" width="54" height="332" rx="27" fill="url(#teal)"/>
+  <!-- 2. Focused passage bar (crisp alabaster) -->
+  <rect x="404" y="408" width="336" height="54" rx="27" fill="#e6e8eb"/>
+  <!-- 3. Secondary quiet line (cool slate) -->
+  <rect x="404" y="556" width="244" height="54" rx="27" fill="#5e6776"/>
+</svg>
