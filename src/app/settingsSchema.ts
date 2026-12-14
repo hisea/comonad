@@ -135,7 +135,7 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     key: "general.cli",
     part: "general",
     title: "Command-line tool",
-    description: "Install the comonad command so a terminal can open a path, line and column.",
+    description: "Install the comonad and como commands so a terminal can open a path, line and column.",
     control: "action",
     keywords: ["terminal", "shell", "command", "install"],
   },

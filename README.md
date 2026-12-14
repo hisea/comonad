@@ -139,11 +139,12 @@ duti -s app.comonad .ts all
 
 Repeat for the other extensions in `nsh.json` (`duti -s app.comonad .py all`, and so on). Terminals open a file link with the default app for that file's type, so with the types set, a path printed by Claude Code, pi or another agent opens in Comonad.
 
-For the terminal, install the `comonad` command from the command palette: **Install command-line tool**. It writes a small shell script into `~/.local/bin` or `/usr/local/bin`, whichever is writable and on `PATH`, asking before it replaces one. Then:
+For the terminal, install the `comonad` command and its short alias `como` from the command palette: **Install command-line tool**. It writes the same small shell script under both names into `/usr/local/bin` or `~/.local/bin`, the first that is writable and on `PATH`. It asks before it replaces a `comonad`, or a `como` that Comonad did not write; keeping your own `como` still installs `comonad`. Then:
 
 ```sh
 comonad path/to/file.rs:12:3   # open at line 12, column 3 (both 1-based)
 comonad path/to/repo           # open a folder
+como .                         # the same command, shorter
 ```
 
 The command hands the path to the running app through the `comonad://` link (or starts it), so it also works for links from other programs. A later command-line launch uses the app's second-instance channel where the platform has one.

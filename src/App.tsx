@@ -118,7 +118,7 @@ import {
 import { loadZoom, zoomIn, zoomLevel, zoomNotice } from "./app/zoom";
 import { type OpenTarget } from "./open/target";
 import { openFiles, openLaunch, openLink, type OpenHost, type OpenWindow } from "./open/windows";
-import { installCli } from "./open/cli";
+import { installCli, installMessage } from "./open/cli";
 import { BranchBanner } from "./git/BranchBanner";
 import { BranchChanges } from "./git/BranchChanges";
 import { locationLabel } from "./git/locationLabel";
@@ -296,13 +296,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     category: "File",
     run: async () => {
       const result = await installCli();
-      showOpenNotice(
-        result.kind === "installed"
-          ? `Installed comonad in ${path.dirname(result.file)}`
-          : result.kind === "declined"
-            ? "Command-line tool not changed."
-            : result.message,
-      );
+      showOpenNotice(installMessage(result));
     },
   },
   {
