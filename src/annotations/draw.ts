@@ -256,9 +256,11 @@ export function annotationsAt(live: readonly Annotation[], at: Position): Annota
 
 /** A short name of an annotation's kind, for the UI. */
 export function kindName(a: Annotation | Kind): string {
-  if (typeof a !== "string" && isRemoved(a)) return "Comment on removed code";
   const kind = typeof a === "string" ? a : a.kind;
-  if (typeof a !== "string" && a.kind === "comment" && a.intent) return a.intent === "question" ? "Question" : "Change request";
+  if (typeof a !== "string" && a.kind === "comment") {
+    const name = a.intent === "question" ? "Question" : a.intent === "change" ? "Change request" : "Comment";
+    return isRemoved(a) ? `${name} on removed code` : name;
+  }
   return kind === "comment" ? "Comment" : kind === "deletion" ? "Suggested deletion" : "Suggested insertion";
 }
 

@@ -438,7 +438,7 @@ export function DiffPane(props: {
     const now = new Date().toISOString();
     let made: Annotation;
     if (isRemoved(d.base)) {
-      made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now };
+      made = { ...((found.stale ? d.base : found.annotation) as Comment), text: body(), createdAt: now, ...(intent() ? { intent: intent()! } : {}) };
     } else {
       const content = draftContent(d.kind, body(), d.prefix, intent() ?? undefined);
       // Gone from the file while it was written: it is kept, and listed as stale.
