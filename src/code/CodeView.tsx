@@ -304,7 +304,7 @@ function TextView(props: {
       if (!ed) return;
       void ed
         .scrollOffset()
-        .then((offset) => ed.setScrollOffset({ x: offset.x, y: Math.max(0, line * lineHeight) }))
+        .then((offset) => ed.setScrollOffset({ x: offset.x, y: line > 0 ? TOP_PADDING + line * lineHeight : 0 }))
         .catch(() => {});
     }, 0);
   });
