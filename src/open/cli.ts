@@ -164,7 +164,16 @@ export async function installCli(options: InstallOptions = {}): Promise<InstallR
   const home = options.home ?? os.homedir();
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
   const writable = options.writable ?? probeWritable;
-  const exists = options.exists ?? (async (file: string) => fs.exists(file));
+  // lstat, so that a symlink whose target is missing counts as being there. An
+  // entry that cannot be looked at counts too: only a missing one is free.
+  const exists = options.exists ?? (async (file: string) => {
+    try {
+      await fs.lstat(file);
+      return true;
+    } catch (e) {
+      return (e as { code?: string }).code !== "ENOENT";
+    }
+  });
   const makeDir = options.makeDir ?? (async (dir: string) => {
     await fs.mkdir(dir, { recursive: true });
   });
@@ -185,8 +194,10 @@ export async function installCli(options: InstallOptions = {}): Promise<InstallR
   const write = options.write ?? (async (file: string, text: string) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     // Writing through a symlink would overwrite what it points at, so the
-    // entry is removed first. There may be none.
-    await fs.unlink(file).catch(() => {});
+    // entry is removed first. There may be none; any other failure stops here.
+    await fs.unlink(file).catch((e: { code?: string }) => {
+      if (e.code !== "ENOENT") throw e;
+    });
     await fs.writeFile(file, text);
     // The shell script runs directly; nsh has no chmod, so the mode is set
     // by the standard tool the platform has.
