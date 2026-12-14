@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "comonad",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "."
+  },
+  "routes": [{ "pattern": "comonad.app", "custom_domain": true }]
+}

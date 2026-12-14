@@ -1,0 +1,5 @@
+.wrangler
+wrangler.jsonc
+.assetsignore
+README.md
+.DS_Store
