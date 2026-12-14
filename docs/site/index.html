@@ -335,6 +335,9 @@
     margin-bottom: 10px;
     display: block;
   }
+  /* Grid items may shrink below their content, so a wide figure scrolls or clips inside its own box. */
+  .feat-row > * { min-width: 0; }
+
   .feat-copy h3 {
     margin: 0 0 12px;
     font-size: clamp(22px, 2.5vw, 27px);
@@ -702,7 +705,7 @@
   .cm { color: var(--syn-cm); font-style: italic; }
 
   @media (max-width: 920px) {
-    .feat-row, .feat-row.flip { grid-template-columns: 1fr; gap: 24px; padding: 38px 0; }
+    .feat-row, .feat-row.flip { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 38px 0; }
     .feat-row.flip .feat-copy { order: 1; }
     .feat-row.flip .feat-fig { order: 2; }
     .perf-hero { grid-template-columns: repeat(2, 1fr); }
