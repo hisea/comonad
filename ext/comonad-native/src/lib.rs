@@ -11,6 +11,7 @@
 //! own. The app reaches it only through `Mcp`, for its tests.
 
 pub mod anchors;
+pub mod branch_aliases;
 pub mod changed_lines;
 pub mod diff;
 pub mod file_ops;

@@ -192,6 +192,29 @@ export class BranchFiles {
   }
 
   private notes: Map<string, string> | null = null;
+  private readonly aliasesKnown = signal(false);
+  private readingAliases = false;
+
+  /**
+   * Whether the aliases of the branch's notes have been read (reactive). The
+   * first call starts reading them.
+   */
+  aliasesRead(): boolean {
+    if (!this.readingAliases) {
+      this.readingAliases = true;
+      // Unread, links by alias stay unlisted.
+      GitRepo.readAliases(this.tree.folder, this.tree.sha).then(
+        () => this.aliasesKnown.set(true),
+        () => {},
+      );
+    }
+    return this.aliasesKnown();
+  }
+
+  /** The note with the alias `name`, the one in `folder` first, relative to the root. */
+  aliasNamed(name: string, folder: string): string | null {
+    return GitRepo.aliasNamed(this.tree.folder, this.tree.sha, name, folder) ?? null;
+  }
 
   /** The first Markdown file named `name` (lower case, no suffix), relative to the root. */
   noteNamed(name: string): string | null {

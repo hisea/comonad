@@ -235,6 +235,24 @@ impl GitRepo {
         })
     }
 
+    /// Reads the aliases of the notes of commit `sha`, for `alias_named`.
+    /// Resolves with how many distinct aliases there are.
+    pub fn read_aliases(folder: String, sha: String) -> Later<u32> {
+        Later::new(async move {
+            let count = blocking(move || crate::branch_aliases::read(&folder, &sha))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok::<_, String>(count)
+        })
+    }
+
+    /// The note of commit `sha` with the alias `name`, the one in `from` (the
+    /// linking note's folder) first, then the shortest path. `None` before
+    /// `read_aliases` answered.
+    pub fn alias_named(folder: String, sha: String, name: String, from: String) -> Option<String> {
+        crate::branch_aliases::find(&folder, &sha, &name, &from)
+    }
+
     /// One directory of `rev`: its entries, names relative to it. `path` is
     /// empty for the root.
     pub fn list_dir(folder: String, rev: String, path: String) -> Later<Vec<GitDirEntry>> {

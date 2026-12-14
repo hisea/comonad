@@ -653,7 +653,7 @@ fn attachment_folder(root: &Path) -> String {
 /// The aliases a note's front matter gives: `aliases:` or `alias:`, inline
 /// (`[a, b]`, `a, b`) or as a list of `- a` lines. `+++` front matter is read
 /// the same way, for the names it may hold.
-fn parse_aliases(text: &str) -> Vec<String> {
+pub(crate) fn parse_aliases(text: &str) -> Vec<String> {
     let mut lines = text.lines();
     let Some(open) = lines.next() else {
         return Vec::new();

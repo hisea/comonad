@@ -66,6 +66,10 @@ export interface NoteBranch {
   has(relative: string): boolean;
   /** The first Markdown file of that name (lower case, no suffix), relative to the root. */
   noteNamed(name: string): string | null;
+  /** Whether the notes' aliases have been read (reactive); the first call reads them. */
+  aliasesRead(): boolean;
+  /** The note with the alias `name` (any case), the one in `folder` first, relative to the root. */
+  aliasNamed(name: string, folder: string): string | null;
 }
 
 /** The note as the window shows it, which need not be what the disk has. */
@@ -139,6 +143,8 @@ export function backlinksFor(
     void vault.version();
     const text = shown.text();
     const branch = shown.branch();
+    // Read again once the branch's aliases are known.
+    branch?.aliasesRead();
     const read = () =>
       untracked(() => outgoing.set(linksFrom(text, open, branch ? inBranch(vault, branch) : vault)));
     // A new note is read at once; typing waits for a pause.
@@ -234,16 +240,25 @@ const LINKS_LISTED = 100;
 export function inBranch(vault: Pick<VaultState, "resolve">, branch: NoteBranch): Pick<VaultState, "resolve"> {
   const root = branch.tree.root.replace(/\/+$/, "");
   const relative = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : null);
+  const stem = (file: string) => file.slice(file.lastIndexOf("/") + 1).replace(MARKDOWN, "").toLowerCase();
   const find = (name: string, from: string): string | null => {
-    const wanted = MARKDOWN.test(name) ? name : `${name}.md`;
+    // A name without a suffix is a note's, of either kind.
+    const wanted = MARKDOWN.test(name) ? [name] : [`${name}.md`, `${name}.markdown`];
     const folder = path.dirname(relative(from) ?? "");
-    for (const candidate of [path.join(folder, wanted), path.join(wanted)]) {
-      if (branch.has(candidate)) return candidate;
+    for (const base of [folder, ""]) {
+      for (const file of wanted) {
+        const candidate = path.join(base, file);
+        if (branch.has(candidate)) return candidate;
+      }
     }
+    // The disk's index, for a name only: an alias it knows the branch may not have.
     const indexed = vault.resolve(name, null, from).path;
     const known = indexed ? relative(indexed) : null;
-    if (known && branch.has(known)) return known;
-    return name.includes("/") ? null : branch.noteNamed(name.replace(MARKDOWN, "").toLowerCase());
+    if (known && branch.has(known) && stem(known) === stem(name)) return known;
+    const named = name.includes("/") ? null : branch.noteNamed(stem(name));
+    if (named) return named;
+    const within = folder === "." ? "" : folder;
+    return branch.aliasNamed(name, within) ?? branch.aliasNamed(name.replace(MARKDOWN, ""), within);
   };
   return {
     resolve: (name, anchor, from) => {
