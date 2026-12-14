@@ -693,8 +693,15 @@ export function DiffPane(props: {
     >
       <View class="h-9 flex-row items-center gap-1 border-b border-border pl-5 pr-2">
         <View class="flex-1 flex-row items-center gap-2" selectable>
+          {/* The path as breadcrumbs: quiet folders, then the file's name. One text, so it reads as the path. */}
           <Text testID="diff-path" class="line-clamp-1 text-(length:--text-sm) leading-[1.4286] text-foreground" style={{ flexShrink: 1, textOverflow: "ellipsis-middle" }}>
-            {props.change.from !== undefined ? `${props.change.from} → ${props.change.path}` : props.change.path}
+            <Text class="text-(length:--text-xs) leading-[1.4286] text-muted-foreground">
+              {props.change.from !== undefined ? `${props.change.from} → ` : ""}
+              {props.change.path.slice(0, props.change.path.lastIndexOf("/") + 1)}
+            </Text>
+            <Text class="text-(length:--text-sm) leading-[1.4286] font-semibold text-foreground">
+              {props.change.path.slice(props.change.path.lastIndexOf("/") + 1)}
+            </Text>
           </Text>
           <Text class={`flex-none text-(length:--text-xs) leading-[1.3333] font-semibold ${mark().class}`}>{mark().letter}</Text>
           <If when={stats()}>
