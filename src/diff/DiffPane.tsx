@@ -833,7 +833,9 @@ export function DiffPane(props: {
                       onRef={(r) => (diff = r)}
                       oldValue={texts().oldText}
                       newValue={texts().newText}
-                      path={props.change.path}
+                      // The path this pane was made for: the change is gone by the time Vim
+                      // reads it on the way out.
+                      path={path}
                       fontFamily={codeFontFamily()}
                       fontSize={codeFontSize()}
                       lineHeight={codeFontLine()}
