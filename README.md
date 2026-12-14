@@ -6,7 +6,7 @@ Agents write the code. You read it, annotate it, and send feedback back — with
 
 Website: [comonad.app](https://comonad.app)
 
-> Status: idea stage. Nothing is built yet.
+> Status: in daily use on macOS; not released yet.
 
 ## Why
 
@@ -397,3 +397,8 @@ The store is in the app's data directory (`~/Library/Application Support/app.com
 ## Name
 
 A monad models computations that produce effects. A comonad is its dual: a value read from a focus within a context. Agents write; Comonad reads.
+
+## License
+
+MIT. See [LICENSE](LICENSE); bundled third-party work keeps its own license, listed in
+[THIRDPARTYNOTICES.md](THIRDPARTYNOTICES.md).

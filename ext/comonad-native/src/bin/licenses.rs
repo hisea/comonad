@@ -70,7 +70,7 @@ fn main() {
             "Comonad syntax themes",
             "1.0.0",
             "theme",
-            "Proprietary",
+            "MIT",
             "https://comonad.app",
             "vendor/themes/LICENSE.comonad.txt",
         ),
