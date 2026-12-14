@@ -1,4 +1,5 @@
 import { expect } from "nsh/test";
+import fs from "fs/promises";
 import { cliDirectories, cliScript, installCli, installMessage, type InstallResult } from "./cli";
 import { test } from "../testing/testing";
 
@@ -144,6 +145,87 @@ test("installCli replaces a como it wrote before without asking", async () => {
   expect(asked).toEqual(["/usr/local/bin/comonad"]);
   expect(writes).toEqual(["/usr/local/bin/comonad", "/usr/local/bin/como"]);
   expect(result).toEqual(installed("/usr/local/bin"));
+});
+
+/**
+ * A bin directory of the test's own, for the installer's real file access.
+ * Headless tests can run no `chmod` and nsh makes no symlinks, so those are
+ * stood in for.
+ */
+async function scratchBin() {
+  const home = `/tmp/comonad-tests/cli-${crypto.randomUUID()}`;
+  const bin = `${home}/.local/bin`;
+  await fs.mkdir(bin, { recursive: true });
+  return { home, bin };
+}
+
+test("installCli installs both commands into an empty directory, and again over its own", async () => {
+  const { home, bin } = await scratchBin();
+  const modes: string[] = [];
+  const asked: string[] = [];
+  const install = () =>
+    installCli({
+      home,
+      pathEnv: bin,
+      files: { chmod: async (file) => void modes.push(file) },
+      confirm: async (file) => {
+        asked.push(file);
+        return true;
+      },
+    });
+  expect(await install()).toEqual(installed(bin));
+  expect(asked).toEqual([]);
+  expect(await install()).toEqual(installed(bin));
+  expect(asked).toEqual([`${bin}/comonad`]);
+  expect(await fs.readFile(`${bin}/como`, "utf8")).toBe(cliScript());
+  expect(modes.length).toBe(4);
+});
+
+test("installCli asks about a como symlink whose target is missing, and keeps it", async () => {
+  const { home, bin } = await scratchBin();
+  const asked: string[] = [];
+  const removed: string[] = [];
+  const result = await installCli({
+    home,
+    pathEnv: bin,
+    files: {
+      // The link is there; following it, as reading does, finds nothing.
+      lstat: async (file) => (file === `${bin}/como` ? {} : fs.lstat(file)),
+      unlink: async (file) => {
+        removed.push(file);
+        await fs.unlink(file);
+      },
+      chmod: async () => {},
+    },
+    confirm: async (file) => {
+      asked.push(file);
+      return false;
+    },
+  });
+  expect(asked).toEqual([`${bin}/como`]);
+  expect(removed).toEqual([`${bin}/comonad`]);
+  expect(result).toEqual({ kind: "installed", file: `${bin}/comonad`, alias: { kind: "skipped" } });
+});
+
+test("installCli writes nothing through an entry it cannot remove", async () => {
+  const written: string[] = [];
+  const result = await installCli({
+    home: "/home/me",
+    pathEnv: "/usr/local/bin",
+    makeDir: async () => {},
+    writable: async () => true,
+    exists: async () => true,
+    confirm: async () => true,
+    files: {
+      unlink: async () => {
+        throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+      },
+      writeFile: async (file) => void written.push(file),
+      chmod: async () => {},
+    },
+  });
+  expect(written).toEqual([]);
+  expect(result).toEqual({ kind: "failed", message: "permission denied" });
 });
 
 test("installCli says what to do when no directory is writable and on PATH", async () => {

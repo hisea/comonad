@@ -117,6 +117,27 @@ export function installMessage(result: InstallResult): string {
   }
 }
 
+/** The file operations behind the default `exists` and `write`. */
+export interface CliFiles {
+  /** Rejects with `ENOENT` when there is no entry; does not follow a symlink. */
+  lstat(file: string): Promise<unknown>;
+  /** Removes the entry itself, not what a symlink points at. */
+  unlink(file: string): Promise<void>;
+  writeFile(file: string, text: string): Promise<void>;
+  /** Makes the script executable. */
+  chmod(file: string): Promise<void>;
+}
+
+const CLI_FILES: CliFiles = {
+  lstat: (file) => fs.lstat(file),
+  unlink: (file) => fs.unlink(file),
+  writeFile: (file, text) => fs.writeFile(file, text),
+  // nsh has no chmod, so the mode is set by the standard tool the platform has.
+  chmod: async (file) => {
+    if (process.platform !== "windows") await process.run("chmod", ["755", file], { timeoutMs: 5_000 });
+  },
+};
+
 /** What installing reads and writes, for tests to stand in for. */
 export interface InstallOptions {
   /** The user's home directory (default `os.homedir()`). */
@@ -135,6 +156,8 @@ export interface InstallOptions {
   confirm?(file: string): Promise<boolean>;
   /** Writes the script. */
   write?(file: string, text: string): Promise<void>;
+  /** Stands in for single file operations; the rest stay the real ones. */
+  files?: Partial<CliFiles>;
 }
 
 /** What went wrong, in words. */
@@ -164,11 +187,12 @@ export async function installCli(options: InstallOptions = {}): Promise<InstallR
   const home = options.home ?? os.homedir();
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
   const writable = options.writable ?? probeWritable;
+  const files = { ...CLI_FILES, ...options.files };
   // lstat, so that a symlink whose target is missing counts as being there. An
   // entry that cannot be looked at counts too: only a missing one is free.
   const exists = options.exists ?? (async (file: string) => {
     try {
-      await fs.lstat(file);
+      await files.lstat(file);
       return true;
     } catch (e) {
       return (e as { code?: string }).code !== "ENOENT";
@@ -195,13 +219,12 @@ export async function installCli(options: InstallOptions = {}): Promise<InstallR
     await fs.mkdir(path.dirname(file), { recursive: true });
     // Writing through a symlink would overwrite what it points at, so the
     // entry is removed first. There may be none; any other failure stops here.
-    await fs.unlink(file).catch((e: { code?: string }) => {
+    await files.unlink(file).catch((e: { code?: string }) => {
       if (e.code !== "ENOENT") throw e;
     });
-    await fs.writeFile(file, text);
-    // The shell script runs directly; nsh has no chmod, so the mode is set
-    // by the standard tool the platform has.
-    if (process.platform !== "windows") await process.run("chmod", ["755", file], { timeoutMs: 5_000 });
+    await files.writeFile(file, text);
+    // The shell script runs directly.
+    await files.chmod(file);
   });
 
   /** Whether `file` is a command an earlier install wrote. */
