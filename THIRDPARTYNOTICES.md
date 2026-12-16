@@ -127,8 +127,8 @@ The license texts follow the component list. This file and
 | normpath | 1.5.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/normpath/1.5.2 |
 | notify | 9.0.0 | crate | CC0-1.0 | https://crates.io/crates/notify/9.0.0 |
 | notify-types | 2.3.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/notify-types/2.3.1 |
-| nsh-core | 0.9.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.9.0 |
-| nsh-macros | 0.9.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.9.0 |
+| nsh-core | 0.10.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.10.0 |
+| nsh-macros | 0.10.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.10.0 |
 | nucleo-matcher | 0.3.1 | crate | MPL-2.0 | https://crates.io/crates/nucleo-matcher/0.3.1 |
 | num-traits | 0.2.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19 |
 | objc2 | 0.6.5 | crate | MIT | https://crates.io/crates/objc2/0.6.5 |

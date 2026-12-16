@@ -46,7 +46,7 @@ const work = mkdtempSync(path.join(tmpdir(), "comonad-typing-"));
 const out = path.resolve(option("out", path.join(work, "out")));
 const given = option("app", "");
 const app = path.join(path.resolve(given || path.join(repo, ".nsh/out/Comonad.app")), "Contents/MacOS/Comonad");
-if (!flag("no-package") && !given) execFileSync("nsh", ["package", "--target", "macos"], { cwd: repo, stdio: "inherit" });
+if (!flag("no-package") && !given) execFileSync("nsh", ["package", "--target", "macos", "--sign", "-"], { cwd: repo, stdio: "inherit" });
 if (!existsSync(app)) throw new Error(`no packaged app at ${app}`);
 
 const probe = path.join(work, "probe.dylib");

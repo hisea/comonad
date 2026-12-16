@@ -19,6 +19,10 @@ export interface PaletteRequest {
 }
 
 const request = signal<PaletteRequest | null>(null);
+// Never restarts: a command picked in the palette closes it and opens it again
+// in one handler, where effects run after it returns (nsh 0.10.0), so the palette
+// stays mounted and tells the new ask apart by its number.
+let asks = 0;
 
 /** What the palette is showing in `windowId`, or null while it is closed there. */
 export function paletteRequest(windowId = "main"): PaletteRequest | null {
@@ -28,7 +32,7 @@ export function paletteRequest(windowId = "main"): PaletteRequest | null {
 
 /** Opens the palette in `mode` in `windowId`, or resets it to `mode` when it is already open there. */
 export function openPalette(mode: PaletteMode, windowId = "main"): void {
-  request.set({ mode, windowId, n: (request()?.n ?? 0) + 1 });
+  request.set({ mode, windowId, n: ++asks });
 }
 
 /** Closes the palette. */

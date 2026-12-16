@@ -11,7 +11,7 @@ import { editorLanguage } from "./language";
 import { parseGoToLine } from "./goToLine";
 import { test } from "../testing/testing";
 
-/** Every EditorCommand nsh 0.9.0 has. */
+/** Every EditorCommand nsh 0.10.0 has. */
 const ALL: readonly EditorCommand[] = [
   "moveLeft", "moveRight", "moveUp", "moveDown", "moveWordLeft", "moveWordRight", "moveLineStart",
   "moveLineEnd", "movePageUp", "movePageDown", "moveDocumentStart", "moveDocumentEnd", "selectLeft",

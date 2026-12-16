@@ -13,4 +13,6 @@ character, because the list is first asked for right after `[[`, with nothing ty
 So the list has no "Create" row. A link to a name no note has is typed as it is and closed with
 `]]`; following it offers the note.
 
+Still so in nsh 0.10.0: the item type has no score, pinned or footer field.
+
 **Asked of nsh:** a way to present a row after the matched items that is never preselected.

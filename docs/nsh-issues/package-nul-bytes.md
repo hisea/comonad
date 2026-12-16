@@ -19,5 +19,8 @@ byte). The module is not named `nul.ts`: NUL is a reserved device name on
 Windows, where git cannot check such a file out. Key separators and git's blob header use it
 instead of an escape. Do not write `\u0000`, `\x00` or `\0` in a literal.
 
+With nsh 0.10.0 (138a434) a small app with `\u0000`, `\0` and `\x00` literals packages without
+the error. The workaround stays: no test runs the packaged bundle to check the strings it holds.
+
 **Expected:** the bundler keeps the escape (or the bytecode step accepts a
 NUL inside a string), as the dev build does.

@@ -79,6 +79,22 @@ async function start(
   return { app, folder, data, done };
 }
 
+/**
+ * Puts the keyboard in the code view. `type` refuses a read-only one (nsh
+ * 0.10.0), which takes a press at the start of its first line, as from a reader.
+ */
+async function focusCode(app: App): Promise<void> {
+  try {
+    await app.type("id:code-editor", "");
+  } catch (e) {
+    if (!String(e).includes("not editable")) throw e;
+    const line = editor(app).split("\n").find((text) => text.trim());
+    // Past the double-click time: a second press here would select a word.
+    await afterInput(app, 600);
+    await app.press(`text:${line}`, { position: { x: 0, y: 2 } });
+  }
+}
+
 /** Opens `file` with the code view focused. */
 async function show(app: App, file: string, edit = true): Promise<void> {
   await app.press(`role:treeitem[${file}]`);
@@ -87,7 +103,7 @@ async function show(app: App, file: string, edit = true): Promise<void> {
     await app.press("id:toggle-edit");
     await app.waitUntil(() => app.accessibility("id:toggle-edit")?.pressed === "true");
   }
-  await app.type("id:code-editor", "");
+  await focusCode(app);
   await app.waitFor("id:vim-status");
   await afterInput(app, 50);
   await keys(app, "gg0");
@@ -150,7 +166,7 @@ const message = (app: App): string => (app.shows("id:vim-message") ? (app.access
 async function pencilOff(app: App): Promise<void> {
   await app.press("id:toggle-edit");
   await app.waitUntil(() => !pressed(app));
-  await app.type("id:code-editor", "");
+  await focusCode(app);
   await afterInput(app, 50);
 }
 
@@ -245,16 +261,16 @@ test("turning editing off puts vim back in Normal, and the edits stay", async ()
     expect(editor(app)).toBe(`-${TEXT}`);
 
     // The Edit key does the same, from Replace.
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await keys(app, "R");
     await app.waitUntil(() => mode(app) === "REPLACE");
     await app.keyboard.press("mod+shift+e");
     await app.waitUntil(() => mode(app) === "NORMAL" && !pressed(app));
 
     // A selection is left too.
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await app.press("id:toggle-edit");
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await keys(app, "v");
     await app.waitUntil(() => mode(app) === "VISUAL");
     await pencilOff(app);
@@ -336,7 +352,7 @@ test("a branch refuses every change, says why and stays in Normal", async () => 
     await app.press("id:file-tree >> text:main.txt");
     const text = "main\nagent\n";
     await app.waitUntil(() => editor(app) === text);
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await app.waitFor("id:vim-status");
     await afterInput(app, 50);
     await keys(app, "ggyy");
@@ -384,7 +400,7 @@ test("with the VS Code keymap there is no vim", async () => {
   try {
     await app.press("text:a.txt");
     await app.waitFor("id:code-editor");
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await expectStays(() => !app.shows("id:vim-status"), { app, what: "no vim status line" });
   } finally {
     await done();
@@ -419,7 +435,7 @@ test("a Markdown file's source takes vim keys, and o does not double its list ma
     await app.press("role:treeitem[n.md]");
     await app.press("id:view-source");
     await app.press("id:toggle-edit");
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await app.waitFor("id:vim-status");
     await keys(app, "ggA<CR>");
     await app.waitUntil(() => editor(app) === "- one\n- ");
@@ -544,7 +560,7 @@ test("n takes the find bar's query, and Ctrl+[ leaves insert mode", async () => 
     await app.type("id:find-input", "line");
     await afterInput(app);
     // Back in the text with the bar still open: n looks for its query.
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await afterInput(app);
     await keys(app, "<Esc>gg0nx");
     await app.waitUntil(() => editor(app).includes("\nsecond ine"));
@@ -554,7 +570,7 @@ test("n takes the find bar's query, and Ctrl+[ leaves insert mode", async () => 
     await app.waitFor("id:find-input");
     await app.waitUntil(() => app.value("id:find-input") === "third");
     await app.keyboard.press("escape");
-    await app.type("id:code-editor", "");
+    await focusCode(app);
     await afterInput(app);
     await keys(app, "<Esc>");
     await keys(app, "i");
@@ -601,7 +617,7 @@ test("a diff takes motions and yank and refuses edits", async () => {
     await app.press("id:toggle-changes");
     await app.press("id:change:a.txt");
     await app.waitFor("id:diff-editor-new");
-    await app.type("id:diff-editor-new", "");
+    await app.press("text:beta changed");
     await app.waitFor("id:vim-status");
     await afterInput(app);
     await keys(app, "ggjyy");
@@ -646,7 +662,7 @@ async function takeDisk(app: App, folder: string, file: string, text: string): P
   await app.waitFor("id:take-disk");
   await app.press("id:take-disk");
   await app.waitUntil(() => editor(app) === text);
-  await app.type("id:code-editor", "");
+  await focusCode(app);
   await afterInput(app);
 }
 
