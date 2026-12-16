@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { PROMPT_ACTIONS } from "../files/edit";
-import { copyFixture, removeCopy, open, test, elapse, expectStays } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, elapse, expectStays, waitFor } from "../testing/testing";
 
 // Quitting: every request is answered, and closing the last window quits.
 
@@ -119,6 +119,84 @@ test("a prompt that fails cancels the quit, and the next Quit asks again", async
   expect(asked).toBe(2);
   expect(await fs.readFile(`${dir}/notes.txt`, "utf8")).toBe("Notes.\n");
   await removeCopy(dir);
+});
+
+test("a prompt never answered holds no Quit request", async () => {
+  const dir = await copyFixture("quit-unanswered");
+  await fs.writeFile(`${dir}/notes.txt`, "Notes.\n");
+  let asked = 0;
+  let cancelled = 0;
+  // Unanswered for as long as the test runs (the harness fails a promise that
+  // nothing can ever resolve).
+  let over = false;
+  const show = async () => {
+    asked++;
+    while (!over) await elapse(20);
+    return { action: "cancel" };
+  };
+  const app = await start(dir, "macos", {
+    "nsh/base": { "AlertDialog.show": show },
+    "nsh/desktop": { "Application.cancelQuitRequest": () => void cancelled++ },
+  });
+  await editNotes(app);
+
+  // The app is never quiet again, so these steps are not waited for.
+  void app.quitRequest().catch(() => {});
+  await waitFor(() => cancelled === 1 && asked === 1);
+  void app.quitRequest().catch(() => {});
+  await waitFor(() => cancelled === 2);
+  expect(asked).toBe(1);
+  expect(app.quit()).toBe(false);
+  expect(await fs.readFile(`${dir}/notes.txt`, "utf8")).toBe("Notes.\n");
+  over = true;
+  await removeCopy(dir);
+});
+
+test("a prompt whose window closed is given up: the next Quit asks again, and its late answer does nothing", async () => {
+  const first = await copyFixture("quit-lost-first");
+  const second = await copyFixture("quit-lost-second");
+  await fs.writeFile(`${first}/notes.txt`, "Notes.\n");
+  await fs.writeFile(`${second}/notes.txt`, "Notes.\n");
+  let asked = 0;
+  // The first prompt is answered only when told to, the second at once.
+  let answerFirst = false;
+  let lateAnswer = false;
+  const show = async () => {
+    if (++asked > 1) return { action: "cancel" };
+    while (!answerFirst) await elapse(20);
+    lateAnswer = true;
+    return { action: "discard" };
+  };
+  const app = await start(first, "macos", { "nsh/base": { "AlertDialog.show": show } });
+  await app.openWithUrl(`comonad://open?target=${encodeURIComponent(`${second}/notes.txt`)}`);
+  await app.waitUntil(() => app.windowIds().length === 2);
+  await app.press("text:notes.txt >> nth=0");
+  await app.press("id:toggle-edit >> nth=0");
+  await app.waitFor("label:Stop editing");
+  await app.keyboard.press("mod+down");
+  await app.type("id:code-editor >> nth=0", "Mine.");
+  await app.waitFor("id:status:unsaved");
+
+  // The app is not quiet while the prompt is up, so these steps are not waited for.
+  void app.quitRequest().catch(() => {});
+  await waitFor(() => asked === 1);
+  // Saved while the prompt is up, so the window closes without asking.
+  void app.keyboard.press("mod+s").catch(() => {});
+  await waitFor(async () => (await fs.readFile(`${first}/notes.txt`, "utf8")) === "Notes.\nMine.");
+  void app.window("main").pressClose().catch(() => {});
+  await waitFor(() => app.windowIds().length === 1);
+
+  void typeIntoOpenFile(app).catch(() => {});
+  await waitFor(() => app.shows("id:status:unsaved"));
+  void app.quitRequest().catch(() => {});
+  await waitFor(() => asked === 2);
+
+  answerFirst = true;
+  await waitFor(() => lateAnswer);
+  await expectStays(() => app.shows("id:status:unsaved") && !app.quit(), { app, ms: 200 });
+  expect(await fs.readFile(`${second}/notes.txt`, "utf8")).toBe("Notes.\n");
+  await removeCopy(first);
+  await removeCopy(second);
 });
 
 test("with the main window closed, quitting still asks about another window's unsaved file", async () => {

@@ -94,7 +94,7 @@ import { QuickOpen } from "./search/QuickOpen";
 import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
-import { confirmUnsaved, unsavedAt, unsavedFiles } from "./files/edit";
+import { abandonPrompt, confirmUnsaved, unsavedAt, unsavedCount, unsavedFiles } from "./files/edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
 import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir, switchToFolder } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
@@ -2712,9 +2712,9 @@ const closeWindow = async () => {
   folderNavigation(openFolder() ?? "")?.save();
   if (await confirmUnsaved()) Window.get("main")?.close();
 };
-// Every quit request is answered, with a quit or a cancel: one left pending
-// would swallow each later Quit too. A second request while the prompt is up
-// shares its answer.
+// Every quit request is answered at once, with a quit or a cancel: one left
+// pending would swallow each later Quit too. A second request while the prompt
+// is up shares its answer.
 Application.on("quitRequest", async () => {
   try {
     for (const window of openWindows()) {
@@ -2725,15 +2725,19 @@ Application.on("quitRequest", async () => {
     // Where each folder was is not worth staying open for.
     console.warn("quit", e);
   }
-  let leave = false;
-  try {
-    leave = await confirmUnsaved();
-  } catch (e) {
-    // Not asked or not saved: stay, so nothing is lost.
-    console.warn("quit", e);
+  let leave = untracked(unsavedCount) === 0;
+  if (!leave) {
+    // Answered before the prompt shows, since the prompt may never answer: the
+    // request is cancelled, and the prompt's answer quits.
+    Application.cancelQuitRequest();
+    try {
+      leave = await confirmUnsaved();
+    } catch (e) {
+      // Not asked or not saved: stay, so nothing is lost.
+      console.warn("quit", e);
+    }
   }
   if (leave) Application.quit();
-  else Application.cancelQuitRequest();
 });
 // A window holds a folder, and with none the app can do nothing: closing the
 // last one quits, on macOS too.
@@ -2778,7 +2782,12 @@ function title(): string {
 // diagrams, once one is shown.
 mount(() => (
   <View class="flex-1">
-    <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false} onClosePress={() => void closeWindow()}>
+    <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false}
+      onClosePress={() => void closeWindow()}
+      onOpenChange={(event) => {
+        if (!event.open) abandonPrompt();
+      }}
+    >
       <View class="flex-1 text-(length:--text-base)">
         <DiagramEngineView />
         <App />
@@ -2798,7 +2807,9 @@ mount(() => (
             })();
           }}
           onOpenChange={(event) => {
-            if (!event.open) closeExtraWindow(window().id);
+            if (event.open) return;
+            abandonPrompt();
+            closeExtraWindow(window().id);
           }}
         >
           <View class="flex-1 text-(length:--text-base)">

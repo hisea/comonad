@@ -88,23 +88,48 @@ export function setUnsaved(file: string, entry: Unsaved | null): void {
 /** The prompt's buttons, by what `AlertDialog.show` reports. */
 export const PROMPT_ACTIONS = { saveAll: "Save all", discardAll: "Discard all", cancel: "Cancel" } as const;
 
-let asking: Promise<boolean> | null = null;
+// The prompt that is up, if any: its answer, and how to give up on it.
+let asking: { answer: Promise<boolean>; abandon(): void } | null = null;
 
 /**
  * Before what would lose unsaved changes (closing the folder, the window, or
  * quitting): one prompt lists every file, with Save all, Discard all or
  * Cancel. Resolves `true` when nothing is unsaved, every file was saved, or
- * the user chose to discard the changes; `false` to stay (Cancel, or a save
- * that failed).
+ * the user chose to discard the changes; `false` to stay (Cancel, a save
+ * that failed, or a prompt given up on).
  */
 export function confirmUnsaved(): Promise<boolean> {
   if (untracked(unsavedCount) === 0) return Promise.resolve(true);
   // Asked once at a time: a second ask (quitting while the prompt is up) shares the answer.
-  asking ??= ask().finally(() => (asking = null));
-  return asking;
+  if (asking) return asking.answer;
+  let abandoned = false;
+  let abandon = () => {};
+  const given = new Promise<boolean>((resolve) => {
+    abandon = () => {
+      abandoned = true;
+      resolve(false);
+    };
+  });
+  const current = { answer: Promise.race([ask(() => abandoned), given]), abandon };
+  asking = current;
+  const done = () => {
+    if (asking === current) asking = null;
+  };
+  void current.answer.then(done, done);
+  return current.answer;
 }
 
-async function ask(): Promise<boolean> {
+/**
+ * Gives up on the prompt that is up, if any: a window closed, and the prompt
+ * may have gone with it without ever answering. The next ask shows a new one,
+ * and an answer to the old one does nothing.
+ */
+export function abandonPrompt(): void {
+  asking?.abandon();
+  asking = null;
+}
+
+async function ask(abandoned: () => boolean): Promise<boolean> {
   const entries = untracked(unsavedFiles);
   if (entries.length === 0) return true;
   const names = entries.map((e) => path.basename(e.file));
@@ -119,6 +144,7 @@ async function ask(): Promise<boolean> {
     ],
     closeOnEscape: true,
   });
+  if (abandoned()) return false;
   if (action === "save") {
     for (const entry of entries) {
       if (!(await entry.save())) return false;
