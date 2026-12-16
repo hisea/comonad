@@ -25,8 +25,8 @@ test("the About part shows the app and opens the third-party licenses", async ()
   await app.press("id:settings-part:about");
   await app.waitFor("id:settings-app-version");
   expect(app.texts()).toContain("Comonad");
-  expect(app.texts().some((text) => text.includes("Version 0.1.2"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("Build 3"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Version 0.1.3"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Build 4"))).toBe(true);
   expect(app.shows("id:settings-file-path")).toBe(true);
   expect(app.shows("id:settings-reveal-file")).toBe(true);
 
