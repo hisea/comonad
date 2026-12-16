@@ -62,6 +62,8 @@ contributors and coding agents: follow them, and propose a change here before wo
   location pill says where the reader is looking, and the Changes panel's base chooser says what
   the changes are compared with. Listing worktrees and branches, and loading a branch of 100,000
   files, run in `ext/comonad-native`, off the UI thread.
+- **The last window quits.** Closing the last window quits the app, on macOS too. A window holds a
+  folder, and with none the app can do nothing, so there is no windowless state to reopen from.
 - **Backlinks.** The Backlinks panel lists the notes that link to the open Markdown note, by
   wikilink, embed or standard Markdown link, grouped by note and with the link's line. Its second
   section lists notes that mention the note's name or aliases as plain text, computed only when

@@ -224,6 +224,27 @@ for (const where of ["commit", "worktree"] as const) {
   }
 }
 
+// Reported: after commenting on a deleted file's removed lines, Quit left the app
+// running with no window. Not reproduced, headless or on macOS; these keep the
+// report's steps covered.
+for (const how of ["saved", "left open"] as const) {
+  for (const by of ["Quit", "closing the window"] as const) {
+    test(`${by} ends the app with a comment on a deleted file's removed lines ${how}`, async () => {
+      const { app, dir } = await openDeleted(`deleted-end-${how.replace(" ", "-")}-${by.length}`, "commit", 1);
+      await writeComment(app, "why is this?");
+      if (how === "saved") {
+        await app.press("id:annotation-save");
+        await expectSaved(app, "why is this?");
+      }
+      if (by === "Quit") await app.quitRequest();
+      else await app.window("main").pressClose();
+      await app.waitUntil(() => app.quit());
+      expect(app.dialogs()).toEqual([]);
+      await removeCopy(dir);
+    });
+  }
+}
+
 test("with the form open on a deleted file's diff, Quick Open and the file tree still switch files", async () => {
   const { app, dir } = await openDeleted("deleted-open-form", "commit", 1);
   await writeComment(app, "why is this?");

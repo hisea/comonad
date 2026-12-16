@@ -101,7 +101,7 @@ import { folderChanges } from "./diff/folderChanges";
 import type { Compare } from "./diff/gutterMarks";
 import { gitIn } from "./diff/git";
 import { fileIndex } from "./search/fileIndex";
-import { folderNavigation, navigationFor } from "./app/recent";
+import { folderNavigation, navigationFor, navigationSaved } from "./app/recent";
 import { fileSessions, type FileSession } from "./files/session";
 import {
   canRestoreFromTrash,
@@ -2712,14 +2712,34 @@ const closeWindow = async () => {
   folderNavigation(openFolder() ?? "")?.save();
   if (await confirmUnsaved()) Window.get("main")?.close();
 };
+// Every quit request is answered, with a quit or a cancel: one left pending
+// would swallow each later Quit too. A second request while the prompt is up
+// shares its answer.
 Application.on("quitRequest", async () => {
-  for (const window of openWindows()) {
-    const folder = window.folder();
-    if (folder) folderNavigation(folder)?.save();
+  try {
+    for (const window of openWindows()) {
+      const folder = window.folder();
+      if (folder) folderNavigation(folder)?.save();
+    }
+  } catch (e) {
+    // Where each folder was is not worth staying open for.
+    console.warn("quit", e);
   }
-  if (await confirmUnsaved()) Application.quit();
+  let leave = false;
+  try {
+    leave = await confirmUnsaved();
+  } catch (e) {
+    // Not asked or not saved: stay, so nothing is lost.
+    console.warn("quit", e);
+  }
+  if (leave) Application.quit();
   else Application.cancelQuitRequest();
 });
+// A window holds a folder, and with none the app can do nothing: closing the
+// last one quits, on macOS too.
+if (isAvailable) Application.setQuitMode("lastWindowClosed");
+// Where each folder was is written before the process ends.
+Application.on("quit", () => navigationSaved());
 
 // Files the system opens the app with, a later launch's path:line:column, and
 // the `comonad://` links the command-line tool opens. One window per folder;
@@ -2773,6 +2793,7 @@ mount(() => (
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {
+              folderNavigation(window().folder() ?? "")?.save();
               if (await confirmUnsaved()) Window.get(window().id)?.close();
             })();
           }}
