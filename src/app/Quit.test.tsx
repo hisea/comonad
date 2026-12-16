@@ -284,7 +284,7 @@ for (const action of ["save", "discard"] as const) {
 
     prompts[0].answer(action);
     // The harness delivers the next prompt to the stub only while a step runs.
-    void app.wait(500).catch(() => {});
+    void app.waitUntil(() => prompts.length === 2).catch(() => {});
     await waitFor(() => prompts.length === 2);
     expect(prompts[1].description).toContain("notes.txt");
     expect(prompts[1].description).not.toContain("other.txt");
