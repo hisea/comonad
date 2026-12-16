@@ -2785,7 +2785,7 @@ mount(() => (
     <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false}
       onClosePress={() => void closeWindow()}
       onOpenChange={(event) => {
-        if (!event.open) abandonPrompt();
+        if (!event.open) abandonPrompt("main");
       }}
     >
       <View class="flex-1 text-(length:--text-base)">
@@ -2808,7 +2808,7 @@ mount(() => (
           }}
           onOpenChange={(event) => {
             if (event.open) return;
-            abandonPrompt();
+            abandonPrompt(window().id);
             closeExtraWindow(window().id);
           }}
         >

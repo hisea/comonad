@@ -5,6 +5,7 @@
 
 import { signal, untracked } from "nsh";
 import { AlertDialog } from "nsh/base";
+import { focusedWindow, Window } from "nsh/desktop";
 import path from "path";
 
 export type LineEnding = "\n" | "\r\n";
@@ -88,8 +89,15 @@ export function setUnsaved(file: string, entry: Unsaved | null): void {
 /** The prompt's buttons, by what `AlertDialog.show` reports. */
 export const PROMPT_ACTIONS = { saveAll: "Save all", discardAll: "Discard all", cancel: "Cancel" } as const;
 
-// The prompt that is up, if any: its answer, and how to give up on it.
-let asking: { answer: Promise<boolean>; abandon(): void } | null = null;
+// The prompt that is up, if any: its answer, the window it shows in (none: on
+// its own), and how to give up on it.
+let asking: { answer: Promise<boolean>; window: string | null; abandon(): void } | null = null;
+
+// The window the platform shows a prompt in: the one with the keyboard, else
+// the main one while it is open.
+function promptWindow(): string | null {
+  return untracked(() => focusedWindow()?.id ?? (Window.get("main") ? "main" : null));
+}
 
 /**
  * Before what would lose unsaved changes (closing the folder, the window, or
@@ -110,7 +118,8 @@ export function confirmUnsaved(): Promise<boolean> {
       resolve(false);
     };
   });
-  const current = { answer: Promise.race([ask(() => abandoned), given]), abandon };
+  const window = promptWindow();
+  const current = { answer: Promise.race([ask(() => abandoned), given]), window, abandon };
   asking = current;
   const done = () => {
     if (asking === current) asking = null;
@@ -120,12 +129,13 @@ export function confirmUnsaved(): Promise<boolean> {
 }
 
 /**
- * Gives up on the prompt that is up, if any: a window closed, and the prompt
- * may have gone with it without ever answering. The next ask shows a new one,
- * and an answer to the old one does nothing.
+ * Window `closed` is gone. A prompt shown in it went with it and may never
+ * answer, so it is given up on: the next ask shows a new one, and an answer to
+ * the old one does nothing. A prompt shown elsewhere stays.
  */
-export function abandonPrompt(): void {
-  asking?.abandon();
+export function abandonPrompt(closed: string): void {
+  if (asking?.window !== closed) return;
+  asking.abandon();
   asking = null;
 }
 
