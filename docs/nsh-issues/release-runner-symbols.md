@@ -1,6 +1,6 @@
 # `nsh package` leaves no symbols to profile the release runner with
 
-nsh 0.9.0 (24aaed6), macOS.
+nsh 0.9.0 (24aaed6), macOS. `nsh package --help` of 0.10.0 lists no such option either.
 
 ## What happens
 

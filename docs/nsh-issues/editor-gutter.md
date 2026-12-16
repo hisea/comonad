@@ -1,6 +1,6 @@
 # The editor's gutter cannot be hovered, styled per line or filled beside a block
 
-nsh 0.9.0 (24aaed6). Checked in the `Editor` element's documentation and its
+nsh 0.9.0 (24aaed6); 0.10.0 (138a434) adds none of what is asked for. Checked in the `Editor` element's documentation and its
 TypeScript declarations (`EditorProps`, `EditorClasses`, `EditorDecoration`,
 `EditorBlock`).
 

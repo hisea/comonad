@@ -274,7 +274,7 @@ blocks and the diff view take giallo's colors through `EditorDecoration`s and `r
 a long Markdown fence asks only for its visible rows. The diff view is Comonad's own, built on
 the `Editor`: its line diff is computed in Rust (`Diffs.compute`, imara-diff), added and removed
 rows use the theme's `diff-added` and `diff-removed` tokens, and switching the theme recolors an
-open diff. nsh 0.9.0's `DiffView` is no longer used.
+open diff. nsh's `DiffView` is not used.
 
 VS Code and Zed theme files can be installed: put them in the `themes` folder in the app's data
 directory, or use "Install theme from file…" and "Open themes folder" in Settings. VS Code

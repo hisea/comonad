@@ -406,7 +406,7 @@ to 12 ms. The source and preview split's longest turns still reach 16.7 ms
   now nsh's virtualized `List`.
 
 A frame-time fault has not been traced to nsh itself. Naming where a turn's time
-goes inside the runner is not possible with nsh 0.9.0: see
+goes inside the runner is not possible with nsh 0.9.0 or 0.10.0: see
 `docs/nsh-issues/release-runner-symbols.md`.
 
 ### Turns over 16 ms seen on a busy machine
