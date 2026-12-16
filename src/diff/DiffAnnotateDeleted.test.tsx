@@ -225,11 +225,11 @@ for (const where of ["commit", "worktree"] as const) {
 }
 
 // Reported: after commenting on a deleted file's removed lines, the window went
-// away, the app stayed running, and Quit did nothing. The first of these states
-// is reproduced by closing the window: the app stayed, with no window, until it
-// was made to quit with its last one. A Quit that does nothing did not
-// reproduce, headless or on macOS, so the Quit tests are not regression tests:
-// they passed before too, and keep the report's steps covered.
+// away, the app stayed running, and Quit did nothing. The cause is not known.
+// The window-close tests are regression tests for one part: the app no longer
+// stays running without a window. The Quit tests are not a reproduction of the
+// failed Quit (they pass without any fix); they guard the quit path after
+// commenting.
 for (const how of ["saved", "left open"] as const) {
   const commented = async (name: string) => {
     const opened = await openDeleted(name, "commit", 1);
