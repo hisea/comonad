@@ -94,7 +94,7 @@ import { QuickOpen } from "./search/QuickOpen";
 import { SearchPanel, type SearchSelection } from "./search/SearchPanel";
 import type { AnchorRequest } from "./markdown/MarkdownView";
 import { COPY_KEY, copyForAgent, copyNotice } from "./annotations/copy";
-import { abandonPrompt, confirmUnsaved, unsavedAt, unsavedCount, unsavedFiles } from "./files/edit";
+import { abandonPrompt, confirmUnsaved, pendingPrompt, unsavedAt, unsavedCount, unsavedFiles } from "./files/edit";
 import { conflictNotification, conflictNotifier, STATE_CLASS, STATE_DOT_CLASS } from "./files/fileState";
 import { chooseFolder, openFolder, openLaunchFolder, setOpenFolder, storeDir, switchToFolder } from "./app/folder";
 import { folderChanges } from "./diff/folderChanges";
@@ -2725,13 +2725,15 @@ Application.on("quitRequest", async () => {
     // Where each folder was is not worth staying open for.
     console.warn("quit", e);
   }
-  let leave = untracked(unsavedCount) === 0;
+  // A prompt still up decides, also once nothing is unsaved.
+  const pending = pendingPrompt();
+  let leave = !pending && untracked(unsavedCount) === 0;
   if (!leave) {
     // Answered before the prompt shows, since the prompt may never answer: the
     // request is cancelled, and the prompt's answer quits.
     Application.cancelQuitRequest();
     try {
-      leave = await confirmUnsaved();
+      leave = await (pending ?? confirmUnsaved());
     } catch (e) {
       // Not asked or not saved: stay, so nothing is lost.
       console.warn("quit", e);

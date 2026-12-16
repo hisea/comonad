@@ -100,11 +100,20 @@ function promptWindow(): string | null {
 }
 
 /**
+ * The answer of the prompt that is up, or null without one. Quitting waits for
+ * it even when nothing is unsaved any more: the user may still cancel.
+ */
+export function pendingPrompt(): Promise<boolean> | null {
+  return asking?.answer ?? null;
+}
+
+/**
  * Before what would lose unsaved changes (closing the folder, the window, or
  * quitting): one prompt lists every file, with Save all, Discard all or
- * Cancel. Resolves `true` when nothing is unsaved, every file was saved, or
- * the user chose to discard the changes; `false` to stay (Cancel, a save
- * that failed, or a prompt given up on).
+ * Cancel, and another follows for files changed meanwhile that it did not
+ * list. Resolves `true` when nothing is unsaved, every file was saved, or the
+ * user chose to discard the changes; `false` to stay (Cancel, a save that
+ * failed, or a prompt given up on).
  */
 export function confirmUnsaved(): Promise<boolean> {
   if (untracked(unsavedCount) === 0) return Promise.resolve(true);
@@ -118,8 +127,10 @@ export function confirmUnsaved(): Promise<boolean> {
       resolve(false);
     };
   });
-  const window = promptWindow();
-  const current = { answer: Promise.race([ask(() => abandoned), given]), window, abandon };
+  const current = { answer: given, window: null as string | null, abandon };
+  // Each prompt records the window it shows in.
+  const shows = () => void (current.window = promptWindow());
+  current.answer = Promise.race([ask(shows, () => abandoned), given]);
   asking = current;
   const done = () => {
     if (asking === current) asking = null;
@@ -139,34 +150,34 @@ export function abandonPrompt(closed: string): void {
   asking = null;
 }
 
-async function ask(abandoned: () => boolean): Promise<boolean> {
-  const entries = untracked(unsavedFiles);
-  if (entries.length === 0) return true;
-  const names = entries.map((e) => path.basename(e.file));
-  const many = entries.length > 1;
-  const { action } = await AlertDialog.show({
-    title: many ? `Save the changes to ${entries.length} files?` : `Save the changes to ${names[0]}?`,
-    description: `${many ? "These files have unsaved changes" : "This file has unsaved changes"}: ${names.join(", ")}. Your changes are lost if you do not save them.`,
-    actions: [
-      { id: "save", label: PROMPT_ACTIONS.saveAll, role: "default" },
-      { id: "discard", label: PROMPT_ACTIONS.discardAll, role: "destructive" },
-      { id: "cancel", label: PROMPT_ACTIONS.cancel, role: "cancel" },
-    ],
-    closeOnEscape: true,
-  });
-  if (abandoned()) return false;
-  if (action === "save") {
-    for (const entry of entries) {
-      if (!(await entry.save())) return false;
+async function ask(shows: () => void, abandoned: () => boolean): Promise<boolean> {
+  // Until nothing is unsaved: an answer covers only the files its prompt listed.
+  for (;;) {
+    const entries = untracked(unsavedFiles);
+    if (entries.length === 0) return true;
+    const names = entries.map((e) => path.basename(e.file));
+    const many = entries.length > 1;
+    shows();
+    const { action } = await AlertDialog.show({
+      title: many ? `Save the changes to ${entries.length} files?` : `Save the changes to ${names[0]}?`,
+      description: `${many ? "These files have unsaved changes" : "This file has unsaved changes"}: ${names.join(", ")}. Your changes are lost if you do not save them.`,
+      actions: [
+        { id: "save", label: PROMPT_ACTIONS.saveAll, role: "default" },
+        { id: "discard", label: PROMPT_ACTIONS.discardAll, role: "destructive" },
+        { id: "cancel", label: PROMPT_ACTIONS.cancel, role: "cancel" },
+      ],
+      closeOnEscape: true,
+    });
+    if (abandoned() || (action !== "save" && action !== "discard")) return false;
+    // The listed files that are unsaved still: one may have been saved meanwhile.
+    const listed = new Set(entries.map((e) => e.file));
+    for (const entry of untracked(unsavedFiles).filter((e) => listed.has(e.file))) {
+      if (action === "save") {
+        if (!(await entry.save())) return false;
+      } else {
+        entry.discard();
+        setUnsaved(entry.file, null);
+      }
     }
-    return true;
   }
-  if (action === "discard") {
-    for (const entry of entries) {
-      entry.discard();
-      setUnsaved(entry.file, null);
-    }
-    return true;
-  }
-  return false;
 }
