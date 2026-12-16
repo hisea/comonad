@@ -230,6 +230,77 @@ for (const action of ["save", "discard"] as const) {
   });
 }
 
+for (const action of ["cancel", "save"] as const) {
+  test(`a Quit after the changes are saved separately waits for the prompt that is up: ${action}`, async () => {
+    const t = await promptInSecondWindow(`quit-saved-${action}`);
+    void t.app.window("main").pressClose().catch(() => {});
+    await waitFor(() => t.app.windowIds().length === 1);
+
+    // Nothing is unsaved now.
+    void t.app.quitRequest().catch(() => {});
+    await expectStays(() => t.asked() === 1 && !t.app.quit(), { ms: 200 });
+
+    t.answer(action);
+    await waitFor(() => t.answered());
+    if (action === "save") await waitFor(() => t.app.quit());
+    else await expectStays(() => !t.app.quit(), { ms: 200 });
+    expect(t.asked()).toBe(1);
+    await t.remove();
+  });
+}
+
+for (const action of ["save", "discard"] as const) {
+  test(`a file changed while the quit prompt is up is asked about before quitting: ${action}`, async () => {
+    const first = await copyFixture(`quit-later-${action}-first`);
+    const second = await copyFixture(`quit-later-${action}-second`);
+    const listed = `${second}/other.txt`;
+    const later = `${first}/notes.txt`;
+    await fs.writeFile(listed, "Other.\n");
+    await fs.writeFile(later, "Notes.\n");
+    const prompts: { description: string; answer(action: string): void }[] = [];
+    const show = async (options: { description: string }) => {
+      let chosen: string | null = null;
+      prompts.push({ description: options.description, answer: (a) => void (chosen = a) });
+      while (chosen === null) await elapse(20);
+      return { action: chosen };
+    };
+    const app = await start(first, "macos", { "nsh/base": { "AlertDialog.show": show } });
+    await app.press("text:notes.txt");
+    await app.press("id:toggle-edit");
+    await app.waitFor("label:Stop editing");
+    await app.openWithUrl(`comonad://open?target=${encodeURIComponent(listed)}`);
+    await app.waitUntil(() => app.windowIds().length === 2);
+    await app.press("id:toggle-edit >> nth=1");
+    await app.keyboard.press("mod+down");
+    await app.type("id:code-editor >> nth=1", "Mine.");
+    await app.waitFor("id:status:unsaved");
+
+    void app.quitRequest().catch(() => {});
+    await waitFor(() => prompts.length === 1);
+    expect(prompts[0].description).toContain("other.txt");
+    expect(prompts[0].description).not.toContain("notes.txt");
+    void app.type("id:code-editor >> nth=0", "Later.").catch(() => {});
+    await waitFor(() => app.shows("label:2 files with unsaved changes >> nth=0"));
+
+    prompts[0].answer(action);
+    // The harness delivers the next prompt to the stub only while a step runs.
+    void app.wait(500).catch(() => {});
+    await waitFor(() => prompts.length === 2);
+    expect(prompts[1].description).toContain("notes.txt");
+    expect(prompts[1].description).not.toContain("other.txt");
+    expect(app.quit()).toBe(false);
+    expect(await fs.readFile(listed, "utf8")).toBe(action === "save" ? "Other.\nMine." : "Other.\n");
+    expect(await fs.readFile(later, "utf8")).toBe("Notes.\n");
+
+    prompts[1].answer(action);
+    await waitFor(() => app.quit());
+    expect(await fs.readFile(later, "utf8")).toContain(action === "save" ? "Later." : "Notes.\n");
+    expect(prompts.length).toBe(2);
+    await removeCopy(first);
+    await removeCopy(second);
+  });
+}
+
 test("closing the prompt's window gives it up: the next Quit asks again, and its late answer does nothing", async () => {
   const t = await promptInSecondWindow("quit-lost");
   void t.app.window(t.other).pressClose().catch(() => {});
