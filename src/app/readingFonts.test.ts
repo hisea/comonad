@@ -2,7 +2,8 @@
 // from the file's own name table: it has to be the name the theme, the start
 // screen and the font setting ask for.
 
-import { expect, test } from "nsh/test";
+import { expect } from "nsh/test";
+import { test } from "../testing/testing";
 import { SUGGESTED_READING_FONTS } from "./fontModel";
 import { NEWSREADER_FAMILY, NEWSREADER_ITALIC_FAMILY } from "./readingFonts";
 import { themeById } from "./theme";
