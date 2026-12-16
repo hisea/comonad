@@ -1,10 +1,10 @@
-// For readingFonts.test.ts only: registers the Newsreader files from the built
-// app's assets, the way the engine does at start, and shows what each gave.
+// For readingFonts.test.ts only: registers the Newsreader files as assets, the
+// way the engine does at start, and shows the family each gave. A headless run
+// reads them from the source folder: scripts/check-package-fonts.swift checks
+// what a package holds.
 
 import { mount, registerFont, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-// Importing the files is what puts them among the app's assets.
-import "./readingFonts";
 
 const FILES = ["Regular", "Italic"];
 

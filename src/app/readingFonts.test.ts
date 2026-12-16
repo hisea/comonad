@@ -15,7 +15,7 @@ test("the bundled Newsreader files register the family Comonad asks for", () => 
   expect(SUGGESTED_READING_FONTS).toContain(NEWSREADER_FAMILY);
 });
 
-test("the built app's Newsreader assets register as Newsreader", async () => {
+test("the Newsreader assets register as Newsreader", async () => {
   const app = await open("./ReadingFontsProbe.tsx");
   await app.waitFor("Regular: Newsreader");
   await app.waitFor("Italic: Newsreader");

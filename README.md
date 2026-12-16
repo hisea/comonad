@@ -362,6 +362,19 @@ The files' family name is changed from "Newsreader 16pt 16pt" (the 16 pt optical
 downloaded) to "Newsreader", which is the name nsh registers and the app asks for; a replacement
 file needs the same (`src/app/readingFonts.test.ts` checks it). The license reserves no font name.
 
+A headless test reads the font files from the source folder, so check a macOS package by hand after
+changing them or upgrading nsh:
+
+```sh
+nsh package --target macos --sign -
+swift scripts/check-package-fonts.swift .nsh/out/Comonad.app
+```
+
+The script checks that the app holds both files and that CoreText resolves "Newsreader" from them.
+Then open the app, open a Markdown file under Paper with the reading font on System, and check that
+it reads in the serif and that `logs/app.log` in the data directory has no new `font failed` or
+`Newsreader` warning.
+
 ## Annotations over MCP
 
 `comonad-mcp` is an MCP server, on stdio, that lets a coding agent fetch your annotations and mark them handled. It reads and writes the same annotation store as the app, whether the app is running or not. It never touches the annotated files.
