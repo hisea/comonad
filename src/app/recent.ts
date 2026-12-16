@@ -400,6 +400,11 @@ export const PREPARED_FOLDERS = 12;
 // One writer at a time per stored file, across the memories of folders.
 const writeQueues = new Map<string, Promise<void>>();
 
+/** Resolves once every write of recent files and history queued so far is done. */
+export async function navigationSaved(): Promise<void> {
+  await Promise.all(writeQueues.values());
+}
+
 /** Removes stored recent files and history entries whose files are gone, keeping order. */
 async function prune(root: string, stored: Awaited<ReturnType<typeof readStored>>) {
   const recent: string[] = [];

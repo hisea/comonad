@@ -224,6 +224,40 @@ for (const where of ["commit", "worktree"] as const) {
   }
 }
 
+// Reported: after commenting on a deleted file's removed lines, the window went
+// away, the app stayed running, and Quit did nothing. The cause is not known.
+// The window-close tests are regression tests for one part: the app no longer
+// stays running without a window. The Quit tests are not a reproduction of the
+// failed Quit (they pass without any fix); they guard the quit path after
+// commenting.
+for (const how of ["saved", "left open"] as const) {
+  const commented = async (name: string) => {
+    const opened = await openDeleted(name, "commit", 1);
+    await writeComment(opened.app, "why is this?");
+    if (how === "saved") {
+      await opened.app.press("id:annotation-save");
+      await expectSaved(opened.app, "why is this?");
+    }
+    return opened;
+  };
+
+  test(`no app is left without a window after a comment on a deleted file's removed lines is ${how}`, async () => {
+    const { app, dir } = await commented(`deleted-close-${how.replace(" ", "-")}`);
+    await app.window("main").pressClose();
+    await app.waitUntil(() => app.windowIds().length === 0);
+    await app.waitUntil(() => app.quit());
+    await removeCopy(dir);
+  });
+
+  test(`Quit ends the app with a comment on a deleted file's removed lines ${how}`, async () => {
+    const { app, dir } = await commented(`deleted-quit-${how.replace(" ", "-")}`);
+    await app.quitRequest();
+    await app.waitUntil(() => app.quit());
+    expect(app.dialogs()).toEqual([]);
+    await removeCopy(dir);
+  });
+}
+
 test("with the form open on a deleted file's diff, Quick Open and the file tree still switch files", async () => {
   const { app, dir } = await openDeleted("deleted-open-form", "commit", 1);
   await writeComment(app, "why is this?");
