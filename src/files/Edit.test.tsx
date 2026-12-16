@@ -49,7 +49,7 @@ test("the code view is read-only until Edit, and the shortcut toggles it", async
   await fs.writeFile(`${dir}/notes.txt`, NOTES);
   const app = await openIn(dir, "notes.txt");
 
-  await app.type("id:code-editor", "typed");
+  await expect(app.type("id:code-editor", "typed")).rejects.toThrow("not editable");
   expect(editor(app)).toBe(NOTES);
 
   await app.keyboard.press("mod+shift+e");
@@ -59,7 +59,7 @@ test("the code view is read-only until Edit, and the shortcut toggles it", async
 
   await app.keyboard.press("mod+shift+e");
   await app.waitFor("label:Edit");
-  await app.type("id:code-editor", " more");
+  await expect(app.type("id:code-editor", " more")).rejects.toThrow("not editable");
   expect(editor(app)).toBe(NOTES + "typed");
   // Nothing was saved.
   expect(await fs.readFile(`${dir}/notes.txt`, "utf8")).toBe(NOTES);

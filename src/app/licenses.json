@@ -1263,21 +1263,21 @@
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-core",
-      "source": "https://crates.io/crates/nsh-core/0.9.0",
+      "source": "https://crates.io/crates/nsh-core/0.10.0",
       "texts": [
         1
       ],
-      "version": "0.9.0"
+      "version": "0.10.0"
     },
     {
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-macros",
-      "source": "https://crates.io/crates/nsh-macros/0.9.0",
+      "source": "https://crates.io/crates/nsh-macros/0.10.0",
       "texts": [
         1
       ],
-      "version": "0.9.0"
+      "version": "0.10.0"
     },
     {
       "kind": "crate",
