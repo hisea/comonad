@@ -11,7 +11,7 @@ icon="$root/src/app/brand/app-icon-light.png"
 if [ "${1:-}" = "--dark" ] || [ "${COMONAD_ICON:-}" = "dark" ]; then
   icon="$root/src/app/brand/app-icon-dark.png"
 fi
-nsh package --target macos --icon "$icon" --out "$out" "$root"
+nsh package --target macos --sign - --icon "$icon" --out "$out" "$root"
 
 app="$out/Comonad.app"
 dest="$HOME/Applications/Comonad.app"

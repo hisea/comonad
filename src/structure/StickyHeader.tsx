@@ -80,7 +80,7 @@ export function StickyHeader(props: {
                 {`${scope().line + 1}`}
               </Text>
               <Text
-                class="min-w-0 flex-1 line-clamp-1 whitespace-pre text-foreground"
+                class="min-w-0 flex-1 line-clamp-1 text-foreground"
                 style={{ fontFamily: codeFontFamily() ?? undefined, fontSize: codeFontSize() }}
               >
                 {(props.lines[scope().line] ?? "").replace(/\t/g, "    ")}
