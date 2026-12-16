@@ -1,7 +1,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import { PROMPT_ACTIONS } from "../files/edit";
-import { copyFixture, removeCopy, open, test } from "../testing/testing";
+import { copyFixture, removeCopy, open, test, elapse, expectStays } from "../testing/testing";
 
 // Quitting: every request is answered, and closing the last window quits.
 
@@ -62,8 +62,7 @@ test("closing one of two windows does not quit; closing the other does", async (
 
   await app.window("main").pressClose();
   await app.waitUntil(() => app.windowIds().length === 1);
-  await app.wait(200);
-  expect(app.quit()).toBe(false);
+  await expectStays(() => !app.quit(), { app, ms: 200 });
 
   await app.window(other).pressClose();
   await app.waitUntil(() => app.quit());
@@ -79,7 +78,7 @@ test("a second Quit while the prompt is up asks no more, and the answer settles 
   // The prompt stays up long enough for the second request to arrive.
   const show = async () => {
     asked++;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await elapse(500);
     answered++;
     return { action: "save" };
   };
