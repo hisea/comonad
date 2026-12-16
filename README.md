@@ -358,6 +358,9 @@ and the link to its source. The toolbar's icons are Lucide's (ISC, 1.90.0), bund
 Comonad's file and folder icons are its own drawings, generated as SVGs by
 `bun scripts/comonad-icons.ts` and tinted by the theme's category tokens. Newsreader (OFL-1.1) is
 bundled for Paper's reading face, with its license in `src/app/reading-fonts/OFL.txt`.
+The files' family name is changed from "Newsreader 16pt 16pt" (the 16 pt optical size as
+downloaded) to "Newsreader", which is the name nsh registers and the app asks for; a replacement
+file needs the same (`src/app/readingFonts.test.ts` checks it). The license reserves no font name.
 
 ## Annotations over MCP
 
