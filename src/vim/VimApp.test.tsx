@@ -90,7 +90,7 @@ async function focusCode(app: App): Promise<void> {
     if (!String(e).includes("not editable")) throw e;
     const line = editor(app).split("\n").find((text) => text.trim());
     // Past the double-click time: a second press here would select a word.
-    await app.wait(600);
+    await afterInput(app, 600);
     await app.press(`text:${line}`, { position: { x: 0, y: 2 } });
   }
 }
