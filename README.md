@@ -358,6 +358,22 @@ and the link to its source. The toolbar's icons are Lucide's (ISC, 1.90.0), bund
 Comonad's file and folder icons are its own drawings, generated as SVGs by
 `bun scripts/comonad-icons.ts` and tinted by the theme's category tokens. Newsreader (OFL-1.1) is
 bundled for Paper's reading face, with its license in `src/app/reading-fonts/OFL.txt`.
+The files' family name is changed from "Newsreader 16pt 16pt" (the 16 pt optical size as
+downloaded) to "Newsreader", which is the name nsh registers and the app asks for; a replacement
+file needs the same (`src/app/readingFonts.test.ts` checks it). The license reserves no font name.
+
+A headless test reads the font files from the source folder, so check a macOS package by hand after
+changing them or upgrading nsh:
+
+```sh
+nsh package --target macos --sign -
+swift scripts/check-package-fonts.swift .nsh/out/Comonad.app
+```
+
+The script checks that the app holds both files and that CoreText resolves "Newsreader" from them.
+Then open the app, open a Markdown file under Paper with the reading font on System, and check that
+it reads in the serif and that `logs/app.log` in the data directory has no new `font failed` or
+`Newsreader` warning.
 
 ## Annotations over MCP
 
