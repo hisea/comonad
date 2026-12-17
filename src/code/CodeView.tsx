@@ -1,4 +1,4 @@
-import { batch, cleanup, Clipboard, colorScheme, computed, effect, keymap, Notifications, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, Clipboard, colorScheme, computed, effect, linkedSignal, keymap, Notifications, signal, Text, untracked, View } from "nsh";
 import { Files, Replace } from "comonad-native";
 import {
   AlertDialog,
@@ -347,7 +347,12 @@ function TextView(props: {
 
   const selection = () => props.selection;
   const selected = computed(() => comparePositions(selection().start, selection().end) !== 0);
-  const revealed = signal<string | null>(null);
+  // The annotation chosen in the panel, from when it is found in the text until the caret moves.
+  const revealing = computed(() => {
+    const r = props.reveal;
+    return r && live().some((x) => x.id === r.id) ? r.n : null;
+  });
+  const revealed = linkedSignal((): string | null => (revealing() === null ? null : untracked(() => props.reveal!.id)));
   const forms = annotationForms(props, live, () => editor?.focus());
   const { draft, draftRange, editing } = forms;
   // A comment or suggestion form is an input over the code: the editor's keys
@@ -706,7 +711,6 @@ function TextView(props: {
     const a = live().find((x) => x.id === r.id);
     if (!a) return;
     revealedN = r.n;
-    revealed.set(a.id);
     setTimeout(() => editor?.revealPosition(a.range.start, true), 0);
   });
 
@@ -733,7 +737,11 @@ function TextView(props: {
   // The find card floats over the top of the editor. A match it would cover is
   // scrolled below it; where there is nothing left to scroll (the first lines),
   // room is made above the first line, as VS Code does, until Find closes.
-  const headroom = signal(0);
+  let room = 0;
+  const headroom = linkedSignal(() => {
+    props.find.open();
+    return 0;
+  });
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(clearTimer));
   const clearOfFind = async () => {
@@ -748,7 +756,7 @@ function TextView(props: {
     if (need <= 0) return;
     const offset = await at.scrollOffset();
     if (offset.y >= need) at.setScrollOffset({ x: offset.x, y: offset.y - need });
-    else headroom.set(reach);
+    else headroom.set((room = reach));
   };
   /** Looks after the editor has brought the match into view. */
   const keepClear = () => {
@@ -760,9 +768,9 @@ function TextView(props: {
     if (props.find.clearance() > 0) keepClear();
   });
   effect(() => {
-    if (props.find.open() || untracked(headroom) === 0) return;
-    const added = untracked(headroom);
-    headroom.set(0);
+    if (props.find.open() || room === 0) return;
+    const added = room;
+    room = 0;
     // The reader's place stays where the room was scrolled past.
     void editor?.scrollOffset().then(
       (offset) => offset.y > added && editor?.setScrollOffset({ x: offset.x, y: offset.y - added }),
@@ -829,11 +837,14 @@ function TextView(props: {
     const value = props.value;
     if (value === held) return;
     held = value;
-    editor?.setValue(value);
-    // Its report equals `held` and is dropped: vim is told here.
-    if (value === continued) untracked(vim.controller)?.changed();
-    else untracked(vim.controller)?.replaced();
-    continued = null;
+    // A step of its own: what the editor and vim report back is not this effect's to follow.
+    untracked(() => {
+      editor?.setValue(value);
+      // Its report equals `held` and is dropped: vim is told here.
+      if (value === continued) vim.controller()?.changed();
+      else vim.controller()?.replaced();
+      continued = null;
+    });
   });
 
   // Vim mode: what its searches highlight, and the engine over this editor.
@@ -1078,11 +1089,12 @@ function TextView(props: {
           renderBlock={renderBlock}
           search={barSearch() ?? vimHighlight()}
           onSearchChange={(e) => {
-            result.set(e.result);
+            // The editor reports as it is handed a query, inside the pass that does so.
+            untracked(() => result.set(e.result));
             keepClear();
           }}
           onSelectionChange={(e) => {
-            untracked(vim.controller)?.selectionChanged();
+            untracked(() => vim.controller()?.selectionChanged());
             const s = e.selections[e.selections.length - 1];
             if (!s) return;
             batch(() => {
@@ -1822,12 +1834,12 @@ function FileView(props: {
       const r = props.reveal;
       const notes = props.notes;
       if (r && notes && untracked(() => notes.all().some((a) => a.id === r.id && a.path === relative))) {
-        void setMode("source");
+        untracked(() => void setMode("source"));
       }
     });
     // So does a line asked for from the diff view.
     effect(() => {
-      if (props.goTo?.source) void setMode("source");
+      if (props.goTo?.source) untracked(() => void setMode("source"));
     });
   }
 

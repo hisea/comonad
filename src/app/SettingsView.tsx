@@ -7,7 +7,7 @@
 // code view as an ordinary file. Escape or Close puts the folder view back as
 // it was, touching no file.
 
-import { appInfo, computed, effect, type JSX, keymap, platform, reduceMotion, Scroll, signal, Storage, Text, View } from "nsh";
+import { appInfo, computed, effect, type JSX, keymap, platform, reduceMotion, Scroll, signal, Storage, Text, View, linkedSignal } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 import { Themes } from "comonad-native";
@@ -134,12 +134,15 @@ function NumberField(props: {
   max: number;
   onChange: (value: number) => void;
 }) {
-  const draft = signal(String(props.value));
   let focused = false;
-  effect(() => {
+  // What is typed stays while the field has the focus.
+  let typed = String(props.value);
+  const draft = linkedSignal(() => {
     const next = String(props.value);
-    if (!focused) draft.set(next);
+    if (!focused) typed = next;
+    return typed;
   });
+  const show = (text: string) => draft.set((typed = text));
   const commit = (raw: string) => {
     const n = Number(raw);
     if (raw.trim().length === 0 || !Number.isFinite(n)) return;
@@ -148,7 +151,7 @@ function NumberField(props: {
   const hold = () => {
     focused = false;
     const n = held(Number(draft()), props.value, props.min, props.max);
-    draft.set(String(n));
+    show(String(n));
     props.onChange(n);
   };
   return (
@@ -162,7 +165,7 @@ function NumberField(props: {
         autoCapitalize="none"
         autoCorrect={false}
         onChange={(e) => {
-          draft.set(e.value);
+          show(e.value);
           commit(e.value);
         }}
         onFocus={() => {

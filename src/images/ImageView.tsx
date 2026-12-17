@@ -8,23 +8,7 @@
 // pixels. Zoom is the app's: the content's layout size follows the scale, and
 // the scroll view pans it. 100% is one image pixel per screen pixel.
 
-import {
-  Canvas,
-  cleanup,
-  colorScheme,
-  computed,
-  effect,
-  Image,
-  keymap,
-  pixelRatio,
-  Scroll,
-  type ScrollRef,
-  signal,
-  Text,
-  View,
-  type ViewRef,
-  type WheelEvent,
-} from "nsh";
+import { Canvas, cleanup, colorScheme, computed, effect, Image, keymap, pixelRatio, Scroll, type ScrollRef, signal, Text, View, type ViewRef, type WheelEvent, linkedSignal } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { activeThemeId } from "../app/settings";
 import { themeById } from "../app/theme";
@@ -100,10 +84,30 @@ export function ImageView(props: {
   const viewport = signal({ width: 0, height: 0 });
   const offset = signal({ x: 0, y: 0 });
   const zoom = signal<ImageZoom>(props.zoom);
-  const loaded = signal<Loaded | null>(null);
-  const failure = signal<string | null>(null);
-  const fallback = signal<string | null>(null);
-  const confirmed = signal(false);
+  // What was measured, and what was answered about it, is of one version of the file.
+  const version = computed(() => props.content.mtimeMs);
+  const loaded = linkedSignal((): Loaded | null => {
+    version();
+    // A file read from git objects comes with its bytes and size: the disk is not read for it.
+    const c = props.content;
+    if (!c.data) return null;
+    return {
+      info: { format: c.format, width: c.width ?? 0, height: c.height ?? 0, size: c.size, mtimeMs: c.mtimeMs },
+      format: format(),
+    };
+  });
+  const failure = linkedSignal((): string | null => {
+    version();
+    return null;
+  });
+  const fallback = linkedSignal((): string | null => {
+    version();
+    return null;
+  });
+  const confirmed = linkedSignal(() => {
+    version();
+    return false;
+  });
 
   const fit = computed(() => {
     const l = loaded();
@@ -140,26 +144,9 @@ export function ImageView(props: {
   // The header's details follow the file, so a replacement is measured again.
   let generation = 0;
   effect(() => {
-    const mtime = props.content.mtimeMs;
+    const mtime = version();
     const mine = ++generation;
-    loaded.set(null);
-    failure.set(null);
-    fallback.set(null);
-    confirmed.set(false);
-    // A file read from git objects comes with its bytes and size: the disk is not read for it.
-    if (props.content.data) {
-      loaded.set({
-        info: {
-          format: props.content.format,
-          width: props.content.width ?? 0,
-          height: props.content.height ?? 0,
-          size: props.content.size,
-          mtimeMs: props.content.mtimeMs,
-        },
-        format: format(),
-      });
-      return;
-    }
+    if (props.content.data) return;
     void imageInfo(props.file)
       .then((info) => {
         if (mine !== generation) return;

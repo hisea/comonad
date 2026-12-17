@@ -3,7 +3,7 @@
 // commands by the same fuzzy matcher; typing `>` switches to commands and
 // deleting it switches back, as in VS Code.
 
-import { cleanup, colorScheme, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, keymap, Scroll, signal, Text, View, untracked } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { Button, Input } from "nsh/base";
 import { relativePath } from "../code/CodeView";
@@ -431,7 +431,7 @@ export function QuickOpen(props: {
     );
   };
   effect(() => {
-    if (!themeMode() && !commandMode() && !lineMode()) startFiles();
+    if (!themeMode() && !commandMode() && !lineMode()) untracked(startFiles);
   });
 
   // Command+Shift+P or Command+P while the palette is open resets it to that mode.
@@ -440,7 +440,11 @@ export function QuickOpen(props: {
     const request = props.request;
     if (request.n === requested) return;
     requested = request.n;
-    if (request.mode === "themes") {
+    // The request is handled as the key press that made it would.
+    untracked(() => reset(request.mode));
+  });
+  const reset = (mode: typeof props.request.mode) => {
+    if (mode === "themes") {
       if (!themeMode()) {
         themeKept = false;
         previewFrom = activeThemeId();
@@ -456,12 +460,12 @@ export function QuickOpen(props: {
       restorePreview();
       themeMode.set(false);
     }
-    lineMode.set(request.mode === "line");
+    lineMode.set(mode === "line");
     themeKept = false;
-    query.set(request.mode === "commands" ? ">" : "");
+    query.set(mode === "commands" ? ">" : "");
     selected.set(0);
     startSearch(query());
-  });
+  };
 
   // Preview the selected theme as the list moves; Enter or a press keeps it.
   effect(() => {
@@ -469,7 +473,8 @@ export function QuickOpen(props: {
     const theme = themes()[at()];
     if (!theme || theme.id === previewed) return;
     previewed = theme.id;
-    setThemeId(theme.id, { persist: false });
+    // The setting is the app's, not this effect's to follow.
+    untracked(() => setThemeId(theme.id, { persist: false }));
   });
 
   const move = (step: 1 | -1) => {

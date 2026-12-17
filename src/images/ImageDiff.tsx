@@ -3,7 +3,7 @@
 // carry image bytes, so the runner's `blob` (backed by the Rust module) gives
 // both git sides.
 
-import { computed, effect, Image, signal, Text, View } from "nsh";
+import { computed, effect, Image, signal, Text, View, linkedSignal } from "nsh";
 import { IconButton } from "../app/IconButton";
 import path from "path";
 import { type Base, type Change, baseLabel } from "../diff/changes";
@@ -49,12 +49,15 @@ function Pane(props: {
   confirmed: boolean;
   onConfirm: () => void;
 }) {
-  const converted = signal<string | null>(null);
-  const problem = signal<string | null>(null);
-  effect(() => {
-    props.side?.data;
-    converted.set(null);
-    problem.set(null);
+  // Both are about one picture's bytes.
+  const data = computed(() => props.side?.data);
+  const converted = linkedSignal((): string | null => {
+    data();
+    return null;
+  });
+  const problem = linkedSignal((): string | null => {
+    data();
+    return null;
   });
   const big = computed(() => (props.side ? imageNeedsConfirm(props.side.width, props.side.height, props.side.size) : false));
   const show = computed(() => !!props.side?.data && (!big() || props.confirmed));
@@ -125,30 +128,49 @@ export function ImageDiff(props: {
   /** The branch's name, for the heading. */
   newLabel?: string;
 }) {
-  const old = signal<Side | null>(null);
-  const fresh = signal<Side | null>(null);
-  const oldMissing = signal(false);
-  const newMissing = signal(false);
-  const oldId = signal<string | null>(null);
-  const newId = signal<string | null>(null);
-  const problem = signal<string | null>(null);
-  const oldConfirmed = signal(false);
-  const freshConfirmed = signal(false);
+  // The two versions asked for: everything read of them goes with them.
+  const compared = computed(() => ({ change: props.change, base: props.base }));
+  const old = linkedSignal((): Side | null => {
+    compared();
+    return null;
+  });
+  const fresh = linkedSignal((): Side | null => {
+    compared();
+    return null;
+  });
+  const oldMissing = linkedSignal(() => {
+    compared();
+    return false;
+  });
+  const newMissing = linkedSignal(() => {
+    compared();
+    return false;
+  });
+  const oldId = linkedSignal((): string | null => {
+    compared();
+    return null;
+  });
+  const newId = linkedSignal((): string | null => {
+    compared();
+    return null;
+  });
+  const problem = linkedSignal((): string | null => {
+    compared();
+    return null;
+  });
+  const oldConfirmed = linkedSignal(() => {
+    compared();
+    return false;
+  });
+  const freshConfirmed = linkedSignal(() => {
+    compared();
+    return false;
+  });
 
   let generation = 0;
   effect(() => {
-    const change = props.change;
-    const base = props.base;
+    const { change, base } = compared();
     const mine = ++generation;
-    old.set(null);
-    fresh.set(null);
-    oldMissing.set(false);
-    newMissing.set(false);
-    oldId.set(null);
-    newId.set(null);
-    problem.set(null);
-    oldConfirmed.set(false);
-    freshConfirmed.set(false);
 
     void (async () => {
       if (change.kind !== "added" && change.kind !== "untracked") {

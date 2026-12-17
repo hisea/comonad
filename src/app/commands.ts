@@ -2,7 +2,7 @@
 // and the View menu. A command says what it does, the keys that run it and
 // when it applies; the palette only shows those that apply now.
 
-import { type KeyBindingOptions, platform, signal } from "nsh";
+import { type KeyBindingOptions, platform, signal, untracked } from "nsh";
 import { fuzzyMatch } from "../search/fuzzy";
 import { resetZoom, zoomIn, zoomOut } from "./zoom";
 
@@ -130,13 +130,16 @@ export class CommandRegistry {
   register(commands: readonly AppCommand[], scope?: CommandScope): () => void {
     if (commands.length === 0) return () => {};
     const added = commands.map((command) => ({ command, scope: scope !== undefined ? scope : (command.windowId ?? null) }));
-    this.entries.update((current) => [...current, ...added]);
-    this.generationSignal.update((n) => n + 1);
+    // Views register as they mount, inside the pass that renders them: adding
+    // to the registry is a step of its own, which that pass must not follow.
+    const change = (next: (current: readonly CommandEntry[]) => readonly CommandEntry[]) =>
+      untracked(() => {
+        this.entries.update(next);
+        this.generationSignal.update((n) => n + 1);
+      });
+    change((current) => [...current, ...added]);
     const set = new Set(added);
-    return () => {
-      this.entries.update((current) => current.filter((entry) => !set.has(entry)));
-      this.generationSignal.update((n) => n + 1);
-    };
+    return () => change((current) => current.filter((entry) => !set.has(entry)));
   }
 
   /** Runs `id` in `scope` when it applies now; says whether it did. */

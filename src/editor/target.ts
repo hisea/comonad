@@ -66,10 +66,12 @@ export function editorHasFocus(scope: string): boolean {
 
 /** Says the target editor of `scope` took (`true`) or lost (`false`) the keyboard focus. */
 export function setEditorFocus(scope: string, on: boolean): void {
-  const current = focused();
-  if (current.has(scope) === on) return;
-  const next = new Set(current);
-  if (on) next.add(scope);
-  else next.delete(scope);
-  focused.set(next);
+  untracked(() => {
+    const current = focused();
+    if (current.has(scope) === on) return;
+    const next = new Set(current);
+    if (on) next.add(scope);
+    else next.delete(scope);
+    focused.set(next);
+  });
 }

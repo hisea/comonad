@@ -201,11 +201,13 @@ export function findSession(): FindSession {
       inSelection.set(true);
     },
     selectionScope: scope,
+    // A view attaches as it mounts, inside the pass that renders it.
     attach(t) {
-      target.set(t);
-      return () => {
-        if (untracked(target) === t) target.set(null);
-      };
+      untracked(() => target.set(t));
+      return () =>
+        untracked(() => {
+          if (target() === t) target.set(null);
+        });
     },
     target,
     focusRequests: focusN,

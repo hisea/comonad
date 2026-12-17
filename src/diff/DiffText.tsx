@@ -7,7 +7,7 @@
 // real lines in a gutter the view draws from a prefix-sum row table (see
 // diffLayout.ts), old and new in unified, and never measure a row on scroll.
 
-import { cleanup, colorScheme, computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type JSX, signal, Text, untracked, View, linkedSignal } from "nsh";
 import {
   Button,
   type DiffAnnotation,
@@ -83,10 +83,26 @@ function useTextHighlight(source: {
   lines: () => LineWindow;
   enabled?: () => boolean;
 }) {
-  const runs = signal<HighlightRun[]>([]);
-  const parse = signal<HighlightInfo | null>(null);
-  const session = signal<HighlightSession | null>(null);
-  const tooLarge = signal(false);
+  // What is highlighted: a change of it drops the last parse.
+  const wanted = computed(() => ({
+    enabled: source.enabled ? source.enabled() : true,
+    text: source.text(),
+    file: source.file(),
+    syntax: themeById(activeThemeId()).syntax,
+  }));
+  const runs = linkedSignal((): HighlightRun[] => {
+    wanted();
+    return [];
+  });
+  const parse = linkedSignal((): HighlightInfo | null => {
+    wanted();
+    return null;
+  });
+  const session = linkedSignal((): HighlightSession | null => {
+    wanted();
+    return null;
+  });
+  const tooLarge = linkedSignal(() => wanted().enabled && highlightTooLarge(wanted().text));
   let active: HighlightSession | null = null;
   let generation = 0;
   let slices = 0;
@@ -95,27 +111,15 @@ function useTextHighlight(source: {
     generation++;
     active?.finish();
     active = null;
-    session.set(null);
   });
 
   effect(() => {
-    const enabled = source.enabled ? source.enabled() : true;
-    const text = source.text();
-    const file = source.file();
-    const syntax = themeById(activeThemeId()).syntax;
-    parse.set(null);
-    runs.set([]);
-    tooLarge.set(false);
+    const { enabled, text, file, syntax } = wanted();
     generation++;
     slices++;
     active?.finish();
     active = null;
-    session.set(null);
-    if (!enabled) return;
-    if (highlightTooLarge(text)) {
-      tooLarge.set(true);
-      return;
-    }
+    if (!enabled || highlightTooLarge(text)) return;
     const mine = generation;
     const timer = setTimeout(() => {
       const next = openHighlight(syntax);
@@ -317,17 +321,18 @@ function RemovedHunk(props: {
   onSelect: (line: number) => void;
   onHover: (line: number, y: number) => void;
 }) {
-  const runs = signal<HighlightRun[]>([]);
+  const ready = computed(() => !!(props.session && props.info));
+  const runs = linkedSignal((): HighlightRun[] => {
+    ready();
+    return [];
+  });
   let slice = 0;
   effect(() => {
     const session = props.session;
     const info = props.info;
     const from = props.hunk.oldStart;
     const to = from + props.hunk.oldLines - 1;
-    if (!session || !info) {
-      runs.set([]);
-      return;
-    }
+    if (!session || !info) return;
     const mine = ++slice;
     void session
       .slice(from, to)
@@ -471,7 +476,7 @@ function DiffTextEditor(props: {
   });
   effect(() => {
     props.text;
-    untracked(vim.controller)?.replaced();
+    untracked(() => vim.controller()?.replaced());
   });
   const search = () => {
     const q = vimSearch();
@@ -492,7 +497,7 @@ function DiffTextEditor(props: {
         search={search()}
         onFocus={() => vim.focus(true)}
         onBlur={() => vim.focus(false)}
-        onSelectionChange={() => untracked(vim.controller)?.selectionChanged()}
+        onSelectionChange={() => untracked(() => vim.controller()?.selectionChanged())}
         class="flex-1"
         value={props.text}
         language={props.file}
@@ -862,11 +867,22 @@ export function DiffText(props: {
     wrapper: DiffMeasureWrapper | undefined;
   }) => void;
 }) {
-  const result = signal<NativeDiff | null>(null);
+  // The two texts as one key: new ones drop what was said of the last.
+  const textsKey = computed(() => `${props.oldValue}${NUL}${props.newValue}`);
+  const result = linkedSignal((): NativeDiff | null => {
+    textsKey();
+    return null;
+  });
   const scrollWork = { calls: 0, lastMs: 0, maxMs: 0 };
   const reportScrollWork = () => props.onScrollWork?.({ ...scrollWork });
-  const expanded = signal<ExpandedGaps>(new Map());
-  const selected = signal<DiffLineRange | null>(null);
+  const expanded = linkedSignal((): ExpandedGaps => {
+    textsKey();
+    return new Map();
+  });
+  const selected = linkedSignal((): DiffLineRange | null => {
+    textsKey();
+    return null;
+  });
   const hovered = signal<{ side: DiffSide; line: number; y: number } | null>(null);
   const wrapperTop = signal(0);
   const scrollUnified = signal(0);
@@ -932,12 +948,9 @@ export function DiffText(props: {
   effect(() => {
     const oldText = props.oldValue;
     const newText = props.newValue;
-    const key = `${oldText}${NUL}${newText}`;
+    const key = textsKey();
     if (key === currentKey) return;
     currentKey = key;
-    result.set(null);
-    expanded.set(new Map());
-    selected.set(null);
     gone = null;
     const work = diffTexts(oldText, newText);
     pending = work;
@@ -1330,15 +1343,18 @@ export function DiffText(props: {
   // other side, never measure. Only the visible rows are made, from the table.
   const scrolled = (side: "unified" | DiffSide, e: Parameters<NonNullable<typeof props.onScroll>>[0]) => {
     const started = performance.now();
-    if (viewport() !== e.size.height) viewport.set(e.size.height);
-    if (side === "unified") {
-      if (scrollUnified() !== e.offset.y) scrollUnified.set(e.offset.y);
-    } else if (side === "old") {
-      if (scrollOld() !== e.offset.y) scrollOld.set(e.offset.y);
-    } else if (scrollNew() !== e.offset.y) {
-      scrollNew.set(e.offset.y);
-    }
-    // The change at hand follows the scroll at once, from the same table.
+    // Reported also as an effect moves an editor, inside that run.
+    untracked(() => {
+      if (viewport() !== e.size.height) viewport.set(e.size.height);
+      if (side === "unified") {
+        if (scrollUnified() !== e.offset.y) scrollUnified.set(e.offset.y);
+      } else if (side === "old") {
+        if (scrollOld() !== e.offset.y) scrollOld.set(e.offset.y);
+      } else if (scrollNew() !== e.offset.y) {
+        scrollNew.set(e.offset.y);
+      }
+      // The change at hand follows the scroll at once, from the same table.
+    });
     const at = topLineAt(newTable(), e.offset.y, topLine());
     noteTop(at);
     props.onScroll?.(e);

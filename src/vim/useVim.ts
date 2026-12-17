@@ -12,29 +12,30 @@ import { takeWantedFocus } from "./store";
 
 export function useVim(surface: Omit<VimSurface, "editor">) {
   const editor = signal<EditorRef | null>(null);
-  const controller = signal<VimController | null>(null);
   let focused = false;
-  effect(() => {
+  // Made for the editor while the keymap is Vim, disposed with either.
+  const controller = computed((): VimController | null => {
     const ref = editor();
-    if (!ref || codeViewKeymap() !== "vim") return;
+    if (!ref || codeViewKeymap() !== "vim") return null;
     const next = untracked(() => new VimController(Object.assign(surface, { editor: () => ref }) as VimSurface));
-    controller.set(next);
+    cleanup(() => next.dispose());
+    return next;
+  });
+  effect(() => {
+    const next = controller();
+    const ref = untracked(editor);
+    if (!next || !ref) return;
     untracked(() => {
       if (focused) next.focus(true);
       if (takeWantedFocus()) setTimeout(() => ref.focus(), 0);
     });
-    return () => {
-      next.dispose();
-      controller.set(null);
-    };
   });
-  cleanup(() => controller.set(null));
 
   // Vim's insert and replace modes and editing are one state: off, vim is in normal mode.
   let editing = false;
   effect(() => {
     const on = surface.editable();
-    if (editing && !on) void untracked(controller)?.lock();
+    if (editing && !on) untracked(() => void controller()?.lock());
     editing = on;
   });
 
@@ -63,7 +64,7 @@ export function useVim(surface: Omit<VimSurface, "editor">) {
     },
     focus(on: boolean) {
       focused = on;
-      untracked(controller)?.focus(on);
+      untracked(() => controller()?.focus(on));
     },
   };
 }

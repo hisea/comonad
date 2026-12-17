@@ -4,7 +4,7 @@
 // own, in Rust (`Diffs.within`, which first checks the text's size), off the UI
 // thread.
 
-import { cleanup, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, linkedSignal, untracked } from "nsh";
 import { Diffs } from "comonad-native";
 import { editorText } from "../files/edit";
 import { type Base, baseName } from "./changes";
@@ -110,10 +110,25 @@ export function followGutterMarks(
   text: () => string,
   extraBytes: () => number,
 ): { marks(): MarkHunk[]; removed(mark: MarkHunk): string[] } {
-  const baseText = signal<string | null>(null);
+  // What the base is, as one string: the reading starts over only when it changes.
+  const key = computed(() => {
+    const c = compare();
+    const base = c?.base();
+    return c && base ? JSON.stringify([c.folder, base.kind, baseName(base), c.from(relative) ?? null]) : "";
+  });
+  const baseText = linkedSignal((): string | null => {
+    key();
+    return null;
+  });
   // The marks, and the base's text they were diffed against.
   const none = { list: [] as MarkHunk[], base: "" };
-  const marks = signal(none);
+  const marks = linkedSignal(() => {
+    key();
+    return none;
+  });
+  // None without a base, or for a text too long to diff: a text has at least
+  // as many bytes as UTF-16 units, so the longest are not handed over at all.
+  const shownMarks = computed(() => (baseText() === null || text().length > MAX_DIFF_BYTES ? none : marks()));
   // Its lines, split once: only the removed ones shown in the code view ask.
   let split: { base: string; lines: string[] } | null = null;
   const baseLines = (base: string) => (split?.base === base ? split : (split = { base, lines: base.split("\n") })).lines;
@@ -125,20 +140,10 @@ export function followGutterMarks(
     clearTimeout(timer);
   });
 
-  // What the base is, as one string: the reading starts over only when it changes.
-  const key = () => {
-    const c = compare();
-    const base = c?.base();
-    return c && base ? JSON.stringify([c.folder, base.kind, baseName(base), c.from(relative) ?? null]) : "";
-  };
-  let lastKey: string | null = null;
   effect(() => {
     const next = key();
-    if (next === lastKey) return;
-    lastKey = next;
     const mine = ++generation;
     clearTimeout(timer);
-    baseText.set(null);
     if (!next) return;
     let seen: { id: string | null; text: string | null } | undefined;
     const poll = async () => {
@@ -172,11 +177,7 @@ export function followGutterMarks(
       again = false;
       const before = untracked(baseText);
       const now = untracked(text);
-      // A text has at least as many bytes as UTF-16 units: the longest are not handed over at all.
-      if (before === null || now.length > MAX_DIFF_BYTES) {
-        if (untracked(marks).list.length > 0) marks.set(none);
-        continue;
-      }
+      if (before === null || now.length > MAX_DIFF_BYTES) continue;
       try {
         // Over the limit in UTF-8 bytes (or lines), nothing is diffed.
         const maxBytes = Math.max(0, MAX_DIFF_BYTES - untracked(extraBytes));
@@ -203,7 +204,7 @@ export function followGutterMarks(
   });
 
   return {
-    marks: () => marks().list,
-    removed: (mark) => (mark.oldLines > 0 ? baseLines(marks().base).slice(mark.oldStart, mark.oldStart + mark.oldLines) : []),
+    marks: () => shownMarks().list,
+    removed: (mark) => (mark.oldLines > 0 ? baseLines(shownMarks().base).slice(mark.oldStart, mark.oldStart + mark.oldLines) : []),
   };
 }

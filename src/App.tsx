@@ -1,4 +1,4 @@
-import { batch, Clipboard, cleanup, computed, effect, host, keymap, lifecycle, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
+import { batch, Clipboard, cleanup, computed, effect, host, keymap, lifecycle, linkedSignal, mount, Notifications, setColorScheme, setTheme, signal, Text, untracked, UrlScheme, View } from "nsh";
 import { AlertDialog, Button, Scrollbar, Tooltip } from "nsh/base";
 import { Icon, iconSize } from "./app/Icon";
 import { IconButton } from "./app/IconButton";
@@ -535,9 +535,10 @@ function FolderView(props: {
   // are open, and focus mode. Its folder remembers the sidebar's view.
   const layout = windowLayout(props.windowId);
   // In focus mode the toolbar hides; the top edge brings it back while the pointer rests there.
-  const toolbarRevealed = signal(false);
-  effect(() => {
-    if (!layout.focusMode()) toolbarRevealed.set(false);
+  // Entering or leaving focus mode hides it again.
+  const toolbarRevealed = linkedSignal(() => {
+    layout.focusMode();
+    return false;
   });
   const sidebarView = signal<SidebarView | null>(null);
   const lastSidebarView = signal<SidebarView>("changes");
@@ -892,14 +893,21 @@ function FolderView(props: {
   const unsaved = () => unsavedFiles();
   const unsavedSet = computed(() => new Set(unsaved().map((u) => u.file)));
   const conflictSet = computed(() => new Set(unsaved().filter((u) => u.conflict).map((u) => u.file)));
-  const showUnsaved = signal(false);
-  let lastUnsaved = 0;
-  effect(() => {
-    const n = unsaved().length;
-    if (n > lastUnsaved) showUnsaved.set(true);
-    if (n === 0) showUnsaved.set(false);
-    lastUnsaved = n;
+  // Opens when a file becomes unsaved and closes when none is; the user
+  // closes it in between.
+  const unsavedShown = { count: 0, open: false };
+  const unsavedLength = computed(() => unsaved().length);
+  const showUnsaved = linkedSignal(() => {
+    const n = unsavedLength();
+    if (n > unsavedShown.count) unsavedShown.open = true;
+    if (n === 0) unsavedShown.open = false;
+    unsavedShown.count = n;
+    return unsavedShown.open;
   });
+  const toggleUnsaved = () => {
+    unsavedShown.open = !showUnsaved();
+    showUnsaved.set(unsavedShown.open);
+  };
 
   // "Copy for agent", and a short notice of what it did.
   const notice = signal<string | null>(null);
@@ -1024,6 +1032,7 @@ function FolderView(props: {
       batch(() => {
         branchReturn.set(file ? { file, line } : null);
         browsing.set(view);
+        props.titleState.set(`${view.name} (read-only)`);
         branchFilesSignal.set(files);
         branchSessionsSignal.set(sessions);
         branchMovedBy.set(0);
@@ -1214,10 +1223,6 @@ function FolderView(props: {
       }).catch(() => {});
     }, 2000);
     return () => clearInterval(timer);
-  });
-  effect(() => {
-    const b = browsing();
-    if (b) props.titleState.set(`${b.name} (read-only)`);
   });
 
   // A path the system or the command line handed the app: its folder is
@@ -2193,7 +2198,7 @@ function FolderView(props: {
               label={unsaved().length === 1 ? "1 file with unsaved changes" : `${unsaved().length} files with unsaved changes`}
               pressed={showUnsaved()}
               tone="foreground"
-              onPress={() => showUnsaved.update((v) => !v)}
+              onPress={toggleUnsaved}
             />
           </If>
           <Each of={SIDEBAR_VIEWS.filter((view) => view.toolbar && view.available())}>
@@ -2643,8 +2648,15 @@ void (async () => {
 void loadZoom();
 void loadSettingsPart();
 // The whole UI follows the zoom level (its text tokens) and the chosen color theme.
-effect(() => setColorScheme(appearance()));
-effect(() => setTheme(themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontSettings().uiSize)));
+// Both push into the runtime's own state: `untracked` marks the write as that step.
+effect(() => {
+  const scheme = appearance();
+  untracked(() => setColorScheme(scheme));
+});
+effect(() => {
+  const theme = themeFor(zoomLevel(), themeLightId(), themeDarkId(), fontSettings().uiSize);
+  untracked(() => setTheme(theme));
+});
 
 // One thin, themed scroll bar look for every scroll view: the track clear, a
 // small rounded thumb in the theme's border color, fading in and out only

@@ -2,7 +2,7 @@
 // references when there are several: a field over a list, in the palette's
 // place. Matching and ranking happen in `comonad-native`.
 
-import { cleanup, computed, effect, keymap, List, type ListRef, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, keymap, List, type ListRef, signal, Text, View, linkedSignal, untracked } from "nsh";
 import { Button, Input } from "nsh/base";
 import { type OutlineSymbol, Structure, SymbolIndex } from "comonad-native";
 import { Icon, iconSize } from "../app/Icon";
@@ -43,11 +43,27 @@ export function StructurePalette(props: {
   onGoInFolder: (relative: string, line: number, column: number) => void;
   onClose: () => void;
 }) {
-  const query = signal("");
-  const selected = signal(0);
-  const items = signal<readonly Item[]>([]);
-  const status = signal("");
   const mode = () => props.request.mode;
+  // A new request starts over.
+  const request = computed(() => props.request.n);
+  const query = linkedSignal(() => {
+    request();
+    return "";
+  });
+  const items = linkedSignal((): readonly Item[] => {
+    request();
+    return [];
+  });
+  const status = linkedSignal(() => {
+    request();
+    return "";
+  });
+  // And a new query at its best match.
+  const selected = linkedSignal(() => {
+    query();
+    request();
+    return 0;
+  });
 
   let generation = 0;
   cleanup(() => generation++);
@@ -124,25 +140,18 @@ export function StructurePalette(props: {
       );
   });
 
-  // A new request starts over.
-  let asked = -1;
-  effect(() => {
-    if (props.request.n === asked) return;
-    asked = props.request.n;
-    query.set("");
-    items.set([]);
-    status.set("");
-  });
   effect(() => {
     const text = query().trim();
     const which = mode();
-    void props.request.n;
+    request();
     const mine = ++generation;
     if (which === "locations") return;
-    selected.set(0);
-    void (which === "symbols" ? fileSymbols(text, mine) : folderSymbols(text, mine)).catch((e) => {
-      console.warn("symbols", e);
-      if (mine === generation) status.set("The symbols could not be read");
+    // The search is a step of its own: what it says as it starts is not followed.
+    untracked(() => {
+      void (which === "symbols" ? fileSymbols(text, mine) : folderSymbols(text, mine)).catch((e) => {
+        console.warn("symbols", e);
+        if (mine === generation) status.set("The symbols could not be read");
+      });
     });
   });
 

@@ -2,7 +2,7 @@
 // swatches and name, opening the list of themes. The arrows, Home and End move
 // through it, Return chooses and Escape closes; a choice applies at once.
 
-import { computed, effect, keymap, Overlay, Scroll, signal, Text, type ViewRef, View } from "nsh";
+import { computed, effect, keymap, Overlay, Scroll, signal, Text, type ViewRef, View, untracked } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, iconSize } from "./Icon";
 import { themedScrollbar } from "./scrollbars";
@@ -59,7 +59,11 @@ function ThemeList(props: {
   );
   // A list longer than its box follows the highlight.
   const rows: (ViewRef | undefined)[] = [];
-  effect(() => rows[highlighted()]?.reveal({ vertical: "nearest", animated: false }));
+  effect(() => {
+    const row = highlighted();
+    // Scrolling reports back at once.
+    untracked(() => rows[row]?.reveal({ vertical: "nearest", animated: false }));
+  });
   return (
     <Overlay
       testID={`${props.testID}:list`}

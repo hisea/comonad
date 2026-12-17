@@ -5,7 +5,7 @@
 // the pointer is over a text diff, its vertical bars stay the platform's. Every
 // other scroll view passes this theme itself, so it keeps the designed bar.
 
-import { colorScheme, reduceMotion, signal } from "nsh";
+import { colorScheme, reduceMotion, signal, untracked } from "nsh";
 import type { ScrollbarTheme } from "nsh/base";
 import { activeThemeId } from "./settings";
 import { themeById } from "./theme";
@@ -16,7 +16,8 @@ const suppressed = signal(false);
 /** Keeps the platform's vertical bar while the returned cleanup has not run. */
 export function suppressCustomVerticalScrollbar(): () => void {
   requests += 1;
-  suppressed.set(true);
+  // A view's request on its way into or out of use, not a value of its caller's run.
+  untracked(() => suppressed.set(true));
   let done = false;
   return () => {
     if (done) return;

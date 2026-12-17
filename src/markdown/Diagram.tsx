@@ -8,7 +8,7 @@
 // Each card shows its SVG in a small web view of its own, which has no mermaid
 // in it and tells the card how tall the picture is.
 
-import { colorScheme, computed, effect, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import { colorScheme, computed, effect, signal, Text, untracked, View, WebView, type WebViewRef, linkedSignal } from "nsh";
 import { Button } from "nsh/base";
 import { CodeButtons, CopyButton } from "./CodeButtons";
 import {
@@ -123,8 +123,7 @@ function Picture(props: { svg: string; testID: string }) {
   // unless it is scaled down. It is kept across a theme switch, so the card
   // does not jump.
   const natural = naturalHeight(props.svg) ?? 160;
-  const height = signal(scaledSize(natural, untracked(zoomLevel)));
-  effect(() => height.set(scaledSize(natural, zoomLevel())));
+  const height = linkedSignal(() => scaledSize(natural, zoomLevel()));
   const html = computed(() => picturePage(props.svg, zoomLevel()));
   return (
     <WebView
@@ -164,23 +163,24 @@ export function Diagram(props: {
   /** Find's query is in the source: a match, or the match gone to. The picture cannot show where, so the card says it. */
   found?: "match" | "current" | null;
 }) {
-  const drawn = signal<Drawn>({ state: "drawing" });
-  const showSource = signal(false);
+  // A new source: the old diagram or message must not stay. A theme switch
+  // keeps the diagram until the other theme's is drawn.
+  const source = computed(() => props.source);
+  const drawn = linkedSignal((): Drawn => {
+    source();
+    return { state: "drawing" };
+  });
+  const showSource = linkedSignal(() => {
+    source();
+    return false;
+  });
 
-  let shownSource: string | null = null;
   effect(() => {
-    const source = props.source;
+    const text = source();
     const dark = colorScheme() === "dark";
     const theme = activeThemeId();
-    // A new source: the old diagram or message must not stay. A theme switch
-    // keeps the diagram until the other theme's is drawn.
-    if (source !== shownSource) {
-      shownSource = source;
-      drawn.set({ state: "drawing" });
-      showSource.set(false);
-    }
     let live = true;
-    void queue.draw(source, dark, theme).then((r) => {
+    void queue.draw(text, dark, theme).then((r) => {
       if (!live) return;
       drawn.set("svg" in r ? { state: "drawn", svg: r.svg } : { state: "failed", message: r.error });
     });
