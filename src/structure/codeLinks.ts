@@ -2,7 +2,7 @@
 // used, and which notes name it. Both come by name from `comonad-native`'s
 // symbol index; no language server is involved. Reading only.
 
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, linkedSignal, untracked } from "nsh";
 import { type NoteMention, type OutlineSymbol, type ReferenceHit, SymbolIndex } from "comonad-native";
 import type { FolderIndex } from "./folderIndex";
 import { type FileStructure, symbolAt } from "./store";
@@ -79,20 +79,30 @@ export function codeLinksFor(source: {
     if (!structure || language === "" || language === "markdown") return null;
     return linkedSymbol(structure.symbols(), structure.caret().line)?.name ?? null;
   });
-  const uses = signal<readonly FileUses[]>([]);
-  const mentions = signal<readonly NoteMention[]>([]);
+  // What is looked up: a change of it drops the last answer.
+  const asked = computed(() => {
+    const name = symbol();
+    const structure = name === null ? null : source.structure();
+    if (name === null || !structure) return null;
+    return { name, structure, file: structure.file, index: source.index() };
+  });
+  const uses = linkedSignal((): readonly FileUses[] => {
+    asked();
+    return [];
+  });
+  const mentions = linkedSignal((): readonly NoteMention[] => {
+    asked();
+    return [];
+  });
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastFile: string | null = null;
   effect(() => {
-    const name = symbol();
-    const structure = name === null ? null : source.structure();
+    const request = asked();
     const mine = ++generation;
     clearTimeout(timer);
-    uses.set([]);
-    mentions.set([]);
-    if (name === null || !structure) return;
-    const index = source.index();
+    if (!request) return;
+    const { name, structure, file, index } = request;
     const ask = () =>
       void (async () => {
         await structure.flush();
@@ -107,8 +117,8 @@ export function codeLinksFor(source: {
         mentions.set(notes);
       })().catch((e) => console.warn("links of", name, e));
     // A file just opened is asked at once; a caret on the move waits.
-    if (structure.file !== lastFile) {
-      lastFile = structure.file;
+    if (file !== lastFile) {
+      lastFile = file;
       untracked(ask);
     } else timer = setTimeout(ask, LOOKUP_DELAY_MS);
   });

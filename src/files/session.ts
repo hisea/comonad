@@ -86,7 +86,8 @@ export interface FileSession {
 /** Opens `file` and keeps its state until it is disposed. */
 export function fileSession(initialFile: string): FileSession {
   let filePath = initialFile;
-  const open = openFile(filePath);
+  // Reconciled with the edits whenever the disk, or the edits, change.
+  const open = openFile(filePath, { onDisk: () => effectSync(open.text()) });
   const buffer = signal<string | null>(null);
   const editable = signal(false);
   const mode = signal<MarkdownMode>("rendered");
@@ -144,17 +145,20 @@ export function fileSession(initialFile: string): FileSession {
     const disk = open.text();
     return disk === null ? null : editorText(disk);
   };
+  /** Sets the edits (`null`: none) and reconciles them with the disk. */
+  const setBuffer = (next: string | null) =>
+    batch(() => {
+      buffer.set(next);
+      effectSync(open.text());
+    });
   const showHistory = (next: string) => {
     const disk = diskValue();
     if (disk !== null && next === disk) {
       base = diskText();
-      batch(() => {
-        diskMoved.set(false);
-        buffer.set(null);
-      });
+      setBuffer(null);
     } else {
       if (buffer() === null) base = diskText();
-      buffer.set(next);
+      setBuffer(next);
     }
   };
 
@@ -166,12 +170,12 @@ export function fileSession(initialFile: string): FileSession {
       if (undoIndex < 0) resetHistory(next);
       // A group's step is what it ends with, the disk's text included.
       else if (grouping) remember(next);
-      return buffer.set(null);
+      return setBuffer(null);
     }
     if (undoIndex < 0) resetHistory(current);
     remember(next);
     if (buffer() === null) base = open.text() ?? "";
-    buffer.set(next);
+    setBuffer(next);
   };
 
   const undo = (): boolean => {
@@ -192,7 +196,7 @@ export function fileSession(initialFile: string): FileSession {
   // As the disk's text is read again while there are edits: back to where
   // they began, no conflict; the same as the edits, nothing is unsaved.
   let lastDisk: string | null = null;
-  const effectSync = (disk: string | null) => {
+  function effectSync(disk: string | null) {
     const b = buffer();
     const diskChanged = disk !== lastDisk;
     lastDisk = disk;
@@ -217,8 +221,7 @@ export function fileSession(initialFile: string): FileSession {
       return;
     }
     diskMoved.set(disk !== base);
-  };
-  effect(() => effectSync(open.text()));
+  }
 
   /** After a write of `written`, made from the editor's text `b`: says whether it saved. */
   const settle = (result: SaveResult, b: string, written: string): boolean => {
@@ -235,7 +238,7 @@ export function fileSession(initialFile: string): FileSession {
     batch(() => {
       diskMoved.set(false);
       // Typed on while it saved: still unsaved.
-      if (buffer() === b) buffer.set(null);
+      if (buffer() === b) setBuffer(null);
     });
     return true;
   };
@@ -269,10 +272,7 @@ export function fileSession(initialFile: string): FileSession {
       undoValues = [];
       undoIndex = -1;
     }
-    batch(() => {
-      diskMoved.set(false);
-      buffer.set(null);
-    });
+    setBuffer(null);
   };
 
   // Every file with unsaved changes is known, whether shown or not.
@@ -310,7 +310,7 @@ export function fileSession(initialFile: string): FileSession {
       if (buffer() !== null) return;
       base = "";
       resetHistory(text);
-      buffer.set(text);
+      setBuffer(text);
     },
     undo,
     redo,

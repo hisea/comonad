@@ -3,7 +3,7 @@
 // live in `comonad-native`; this keeps the panel's signals in step with the
 // open file and the index as files change on disk. Reading only.
 
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { batch, cleanup, computed, effect, linkedSignal, signal, untracked } from "nsh";
 import path from "path";
 import { Vault, type VaultBacklink, type VaultMention } from "comonad-native";
 import { vaultFor, type VaultState } from "../markdown/vault";
@@ -93,53 +93,59 @@ export function backlinksFor(
   root: () => string | null,
   shown: ShownNote,
 ): BacklinksState {
-  const session = signal<VaultState | null>(null);
-  effect(() => {
+  const session = computed(() => {
     const open = file();
     const folder = root();
-    untracked(() => {
-      const old = session();
-      if (old) old.release();
-      session.set(open && MARKDOWN.test(open) ? vaultFor(folder, open) : null);
-    });
+    const vault = open && MARKDOWN.test(open) ? untracked(() => vaultFor(folder, open)) : null;
+    cleanup(() => vault?.release());
+    return vault;
   });
-  cleanup(() => untracked(session)?.release());
+  /** The open note, once it has a vault. */
+  const note = computed(() => (session() ? file() : null));
 
-  const links = signal<readonly VaultBacklink[]>([]);
-  const loading = signal(false);
-  let linksGeneration = 0;
-  effect(() => {
+  // What the backlinks are asked about: the index's version changes when a
+  // note is added, edited, renamed or removed.
+  const asked = computed(() => {
     const vault = session();
-    const open = file();
-    const mine = ++linksGeneration;
-    if (!vault || !open) {
-      links.set([]);
-      loading.set(false);
-      return;
-    }
-    // The index's version changes when a note is added, edited, renamed or removed.
-    void vault.version();
-    loading.set(true);
-    void vault.backlinks(open).then((found) => {
-      if (mine !== linksGeneration) return;
-      links.set(found);
-      loading.set(false);
+    const open = note();
+    return vault && open ? { vault, open, version: vault.version() } : null;
+  });
+  const answered = signal<object | null>(null);
+  const hasNote = computed(() => note() !== null);
+  // They stay while asked again, and go when no note has a vault.
+  const links = linkedSignal((): readonly VaultBacklink[] => {
+    hasNote();
+    return [];
+  });
+  const loading = computed(() => asked() !== null && answered() !== asked());
+  effect(() => {
+    const request = asked();
+    if (!request) return;
+    void request.vault.backlinks(request.open).then((found) => {
+      if (untracked(asked) !== request) return;
+      batch(() => {
+        links.set(found);
+        answered.set(request);
+      });
     });
   });
 
-  // The notes this one links to, in the order it names them.
-  const outgoing = signal<readonly OutgoingLink[]>([]);
+  // The notes this one links to, in the order it names them. The last note's
+  // links are not this one's while it is read.
+  const outgoing = linkedSignal((): readonly OutgoingLink[] => {
+    note();
+    return [];
+  });
   let outgoingTimer: ReturnType<typeof setTimeout> | undefined;
   let outgoingFile: string | null = null;
   let outgoingGeneration = 0;
   effect(() => {
     const vault = session();
-    const open = file();
+    const open = note();
     const mine = ++outgoingGeneration;
     clearTimeout(outgoingTimer);
     if (!vault || !open) {
       outgoingFile = null;
-      outgoing.set([]);
       return;
     }
     void vault.version();
@@ -157,8 +163,6 @@ export function backlinksFor(
     // A new note is read at once; typing waits for a pause.
     if (open !== outgoingFile) {
       outgoingFile = open;
-      // The last note's links are not this one's while it is read.
-      outgoing.set([]);
       void read();
     } else outgoingTimer = setTimeout(() => void read(), LINKS_DELAY_MS);
   });
@@ -167,40 +171,32 @@ export function backlinksFor(
     outgoingGeneration++;
   });
 
-  const unlinkedOpen = signal(false);
-  const mentions = signal<readonly VaultMention[]>([]);
-  const mentionsLoading = signal(false);
-  let mentionsGeneration = 0;
   // A new note starts with its unlinked mentions collapsed.
-  let lastFile: string | null = null;
-  effect(() => {
-    const open = file();
-    if (open !== lastFile) {
-      lastFile = open;
-      unlinkedOpen.set(false);
-      mentions.set([]);
-    }
+  const unlinkedOpen = linkedSignal(() => {
+    file();
+    return false;
   });
+  const mentions = linkedSignal((): readonly VaultMention[] => {
+    file();
+    unlinkedOpen();
+    return [];
+  });
+  const mentionsAsked = computed(() => {
+    const vault = unlinkedOpen() ? session() : null;
+    const open = note();
+    return vault && open ? { vault, open, version: vault.version() } : null;
+  });
+  const mentionsAnswered = signal<object | null>(null);
+  const mentionsLoading = computed(() => mentionsAsked() !== null && mentionsAnswered() !== mentionsAsked());
   effect(() => {
-    if (!unlinkedOpen()) {
-      mentions.set([]);
-      mentionsLoading.set(false);
-      return;
-    }
-    const vault = session();
-    const open = file();
-    const mine = ++mentionsGeneration;
-    if (!vault || !open) {
-      mentions.set([]);
-      mentionsLoading.set(false);
-      return;
-    }
-    void vault.version();
-    mentionsLoading.set(true);
-    void vault.unlinked(open).then((found) => {
-      if (mine !== mentionsGeneration) return;
-      mentions.set(found);
-      mentionsLoading.set(false);
+    const request = mentionsAsked();
+    if (!request) return;
+    void request.vault.unlinked(request.open).then((found) => {
+      if (untracked(mentionsAsked) !== request) return;
+      batch(() => {
+        mentions.set(found);
+        mentionsAnswered.set(request);
+      });
     });
   });
 

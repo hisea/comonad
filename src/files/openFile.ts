@@ -110,6 +110,8 @@ export interface OpenFileOptions {
   create?: FileCreator;
   /** How the lines a reload changed are found (default `changedLines`). */
   diff?: typeof changedLines;
+  /** Called after each change of what was read, or of how the file stands. */
+  onDisk?: () => void;
 }
 
 /** What a `stat` of the file says, to tell a change by. */
@@ -171,6 +173,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       clearNotice();
       seen = null;
       state.set("gone");
+      options.onDisk?.();
     }
   };
 
@@ -187,6 +190,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
         content.set(next);
         state.set("inStep");
       });
+      options.onDisk?.();
       return;
     }
     // Gone between the stat and the read, or unreadable for now: the next poll looks again.
@@ -202,6 +206,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
         changes.set([]);
         state.set("inStep");
       });
+      options.onDisk?.();
       return;
     }
     if (before.kind === "image" && next.kind === "image") {
@@ -212,6 +217,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
         changes.set([]);
         state.set("changed");
       });
+      options.onDisk?.();
       noticeTimer = setTimeout(() => {
         noticeTimer = undefined;
         if (!closed && state() === "changed") state.set("inStep");
@@ -220,7 +226,10 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
     }
     if (before.kind !== "text" && before.kind === next.kind && newText === null) {
       // Still not text: nothing to show differently.
-      if (wasGone) state.set("inStep");
+      if (wasGone) {
+        state.set("inStep");
+        options.onDisk?.();
+      }
       return;
     }
     clearNotice();
@@ -231,6 +240,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       changes.set(changed);
       state.set("changed");
     });
+    options.onDisk?.();
     noticeTimer = setTimeout(() => {
       noticeTimer = undefined;
       if (!closed && state() === "changed") state.set("inStep");
@@ -344,6 +354,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
       changes.set([]);
       state.set("inStep");
     });
+    options.onDisk?.();
     return { kind: "saved" };
   };
 
@@ -399,6 +410,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
     // A poll of the old path marked it gone just before the move: the session
     // follows the file, with its edits unsaved rather than in conflict.
     if (state() === "gone") state.set("inStep");
+    options.onDisk?.();
   };
 
   return {
