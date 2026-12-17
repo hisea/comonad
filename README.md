@@ -370,7 +370,7 @@ nsh package --target macos --sign -
 swift scripts/check-package-fonts.swift .nsh/out/Comonad.app
 ```
 
-The script checks that the app holds both files and that CoreText resolves "Newsreader" from them.
+The script checks that the app holds both files and that CoreText resolves "Newsreader" regular and italic from them, each from its own file. `sh scripts/check-package-fonts-test.sh` checks the script itself.
 Then open the app, open a Markdown file under Paper with the reading font on System, and check that
 it reads in the serif and that `logs/app.log` in the data directory has no new `font failed` or
 `Newsreader` warning.

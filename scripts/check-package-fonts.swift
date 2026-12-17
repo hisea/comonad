@@ -16,11 +16,15 @@ let fonts = URL(fileURLWithPath: CommandLine.arguments[1])
   .appendingPathComponent("Contents/Resources/nsh/assets/src/app/reading-fonts")
 
 // An installed Newsreader would answer for a package that has none.
-func resolved(italic: Bool) -> (family: String, url: URL?) {
+func resolved(italic: Bool) -> (family: String, url: URL?, isItalic: Bool) {
   let traits: [CFString: Any] = [kCTFontSymbolicTrait: italic ? CTFontSymbolicTraits.traitItalic.rawValue : 0]
   let attributes: [CFString: Any] = [kCTFontFamilyNameAttribute: "Newsreader", kCTFontTraitsAttribute: traits]
   let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), 16, nil)
-  return (CTFontCopyFamilyName(font) as String, CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL)
+  return (
+    CTFontCopyFamilyName(font) as String,
+    CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL,
+    CTFontGetSymbolicTraits(font).contains(.traitItalic)
+  )
 }
 
 for name in ["Newsreader-Regular.woff2", "Newsreader-Italic.woff2"] {
@@ -38,5 +42,10 @@ for italic in [false, true] {
   guard font.family == "Newsreader" else { fail("asked for Newsreader \(face), CoreText gave \(font.family)") }
   guard let file = font.url, file.resolvingSymlinksInPath().path.hasPrefix(fonts.resolvingSymlinksInPath().path + "/")
   else { fail("Newsreader \(face) came from \(font.url?.path ?? "nowhere"), not from the package") }
+  // A package whose italic file holds the regular face would still resolve
+  // inside the package: the face and the file have to be the ones asked for.
+  guard font.isItalic == italic else { fail("asked for Newsreader \(face), CoreText gave the other face") }
+  let expected = italic ? "Newsreader-Italic.woff2" : "Newsreader-Regular.woff2"
+  guard file.lastPathComponent == expected else { fail("Newsreader \(face) came from \(file.lastPathComponent), not \(expected)") }
   print("ok: Newsreader \(face) from \(file.lastPathComponent)")
 }
