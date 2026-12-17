@@ -144,6 +144,15 @@ function lineSpans(
 
 /** The code block with each token in its theme's color, built from the runs. */
 export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: string }) {
+  const viewport = signal(MAX_FENCE_HEIGHT);
+  let session: HighlightSession | null = null;
+  let generation = 0;
+  let slices = 0;
+
+  const code = () => props.block.code;
+  const language = () => props.block.language ?? "";
+  const annotated = () => (props.block.content?.length ?? 0) > 0;
+  const themeOnly = () => annotated() || language() === "";
   // What this block highlights: a new source, theme or setting replaces everything it knew.
   const wanted = computed(() => {
     const lang = language();
@@ -168,15 +177,6 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
     wrapLines();
     return 0;
   });
-  const viewport = signal(MAX_FENCE_HEIGHT);
-  let session: HighlightSession | null = null;
-  let generation = 0;
-  let slices = 0;
-
-  const code = () => props.block.code;
-  const language = () => props.block.language ?? "";
-  const annotated = () => (props.block.content?.length ?? 0) > 0;
-  const themeOnly = () => annotated() || language() === "";
   const codeLines = computed(() => code().split("\n"));
   const windowed = () => !themeOnly() && codeLines().length > SHORT_FENCE_LINES;
   const rowHeight = () => Math.max(1, codeFontLine());
