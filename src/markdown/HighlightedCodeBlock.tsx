@@ -12,7 +12,7 @@
 // block's source text. With nsh's own highlighter the code is a `TextView`'s,
 // in the same frame.
 
-import { cleanup, colorScheme, computed, effect, type JSX, List, type ListRef, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type JSX, List, type ListRef, Scroll, signal, Text, untracked, View, linkedSignal } from "nsh";
 import { themedScrollbar } from "../app/scrollbars";
 import { TextView, type TextViewCodeBlock, type TextViewInline } from "nsh/base";
 import {
@@ -144,9 +144,30 @@ function lineSpans(
 
 /** The code block with each token in its theme's color, built from the runs. */
 export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: string }) {
-  const runs = signal<HighlightRun[]>([]);
-  const info = signal<HighlightInfo | null>(null);
-  const top = signal(0);
+  // What this block highlights: a new source, theme or setting replaces everything it knew.
+  const wanted = computed(() => {
+    const lang = language();
+    return {
+      engine: highlighter(),
+      theme: themeById(activeThemeId()).syntax,
+      source: code(),
+      lang,
+      themeOnlyBlock: annotated() || lang === "",
+    };
+  });
+  const runs = linkedSignal((): HighlightRun[] => {
+    wanted();
+    return [];
+  });
+  const info = linkedSignal((): HighlightInfo | null => {
+    wanted();
+    return null;
+  });
+  const top = linkedSignal(() => {
+    wanted();
+    wrapLines();
+    return 0;
+  });
   const viewport = signal(MAX_FENCE_HEIGHT);
   let session: HighlightSession | null = null;
   let generation = 0;
@@ -197,15 +218,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
   };
 
   effect(() => {
-    const engine = highlighter();
-    const theme = themeById(activeThemeId()).syntax;
-    const source = code();
-    const lang = language();
-    const themeOnlyBlock = annotated() || lang === "";
-    // A new source, theme or setting replaces everything this block knew.
-    info.set(null);
-    runs.set([]);
-    top.set(0);
+    const { engine, theme, source, lang, themeOnlyBlock } = wanted();
     generation++;
     slices++;
     session?.finish();
@@ -248,10 +261,7 @@ export function HighlightedCodeBlock(props: { block: TextViewCodeBlock; file: st
   // Wrapping or not is a new view, at the top: the window of a long fence goes there too.
   effect(() => {
     wrapLines();
-    untracked(() => {
-      top.set(0);
-      requestSlice();
-    });
+    untracked(requestSlice);
   });
 
   const dark = computed(() => colorScheme() === "dark");

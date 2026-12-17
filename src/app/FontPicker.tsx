@@ -4,7 +4,7 @@
 // as one CSS `font-family` list, and a family the system no longer has is
 // kept and marked, not dropped.
 
-import { computed, effect, keymap, List, Overlay, signal, Text, type ViewRef, View } from "nsh";
+import { computed, effect, keymap, List, Overlay, signal, Text, type ViewRef, View, linkedSignal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { fuzzyMatch } from "../search/fuzzy";
 import { fontFamilies, fontFamilyList, quoteFontFamily, SUGGESTED_CODE_FONTS, SUGGESTED_READING_FONTS } from "./fontModel";
@@ -103,7 +103,11 @@ function FontPicker(props: {
   onClose: () => void;
 }) {
   const query = signal("");
-  const selected = signal(0);
+  // A new query starts at its best match.
+  const selected = linkedSignal(() => {
+    query();
+    return 0;
+  });
   const choices = computed(() => fontChoices(props.value, props.monoFirst));
   const shown = computed(() => filterFontChoices(choices(), query()));
   const custom = computed(() => {
@@ -123,11 +127,6 @@ function FontPicker(props: {
     else return;
     props.onClose();
   };
-  effect(() => {
-    // A new query starts at its best match.
-    query();
-    selected.set(0);
-  });
   effect(() =>
     keymap.bind(
       {

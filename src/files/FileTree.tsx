@@ -311,7 +311,8 @@ export function FileTree(props: {
     const r = props.reveal;
     if (!r || r.n === revealedN) return;
     revealedN = r.n;
-    expandAround(r.file);
+    // A request's handling, not a value this effect keeps.
+    untracked(() => expandAround(r.file));
   });
 
   const beginNew = (dir: string, kind: "new-file" | "new-folder") => {

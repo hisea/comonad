@@ -3,7 +3,7 @@
 // side (see diffAnnotations.ts). Text colors are set on every Text (see App.tsx).
 
 import { Icon } from "../app/Icon";
-import { batch, cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, Scroll, signal, Text, untracked, View, linkedSignal } from "nsh";
 import {
   Button,
   type DiffAnnotation,
@@ -244,7 +244,8 @@ export function DiffPane(props: {
   };
   effect(() => {
     const c = source.content();
-    if (c?.kind === "texts") void show(c);
+    // Moves the view to what was read: a step of its own.
+    if (c?.kind === "texts") untracked(() => void show(c));
   });
 
   // The view's own next and previous go by what is at the top of the view, which a short diff cannot scroll
@@ -309,14 +310,15 @@ export function DiffPane(props: {
   // The file's annotations, found in the file as the diff shows it; resolved ones are not shown.
   const path = props.change.path;
   const mine = computed(() => props.notes.all().filter((a) => a.path === path && a.status !== "resolved"));
-  const anchored = signal<Awaited<ReturnType<typeof anchorAll>>>([]);
+  const hasShown = computed(() => shown() !== null);
+  const anchored = linkedSignal((): Awaited<ReturnType<typeof anchorAll>> => {
+    hasShown();
+    return [];
+  });
   effect(() => {
     const list = mine();
     const t = shown();
-    if (!t) {
-      anchored.set([]);
-      return;
-    }
+    if (!t) return;
     let live = true;
     void anchorAll(list, t.newText).then((next) => {
       if (live) anchored.set(next);

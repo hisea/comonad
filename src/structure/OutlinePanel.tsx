@@ -3,7 +3,7 @@
 // with its chevron, and a press goes to the definition. The rows are a
 // virtualized list, so a large file makes only the rows in view.
 
-import { cleanup, computed, effect, List, type ListRef, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, List, type ListRef, signal, Text, untracked, View, linkedSignal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { type OutlineSymbol, Structure } from "comonad-native";
 import { Icon, iconSize } from "../app/Icon";
@@ -47,8 +47,13 @@ export function Outline(props: {
 }) {
   const query = signal("");
   const folded = signal<ReadonlySet<string>>(new Set());
-  const matches = signal<ReadonlySet<number> | null>(null);
   const symbols = computed(() => props.structure?.symbols() ?? []);
+  const filtering = computed(() => query().trim() !== "" && !!props.structure && symbols().length > 0);
+  // The last matches stay while the next are found, and go with the filter.
+  const matches = linkedSignal((): ReadonlySet<number> | null => {
+    filtering();
+    return null;
+  });
 
   let generation = 0;
   effect(() => {
@@ -56,10 +61,7 @@ export function Outline(props: {
     const all = symbols();
     const structure = props.structure;
     const mine = ++generation;
-    if (text === "" || !structure || all.length === 0) {
-      matches.set(null);
-      return;
-    }
+    if (text === "" || !structure || all.length === 0) return;
     void Structure.filterOutline(structure.session, text)
       .then((found) => {
         if (mine === generation) matches.set(new Set(found));
