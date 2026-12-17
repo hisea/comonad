@@ -1032,6 +1032,7 @@ function FolderView(props: {
       batch(() => {
         branchReturn.set(file ? { file, line } : null);
         browsing.set(view);
+        props.titleState.set(`${view.name} (read-only)`);
         branchFilesSignal.set(files);
         branchSessionsSignal.set(sessions);
         branchMovedBy.set(0);
@@ -1222,10 +1223,6 @@ function FolderView(props: {
       }).catch(() => {});
     }, 2000);
     return () => clearInterval(timer);
-  });
-  effect(() => {
-    const b = browsing();
-    if (b) props.titleState.set(`${b.name} (read-only)`);
   });
 
   // A path the system or the command line handed the app: its folder is

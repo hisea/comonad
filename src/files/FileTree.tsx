@@ -263,7 +263,8 @@ export function FileTree(props: {
   effect(() => {
     if (ready || !listings().has(props.root)) return;
     ready = true;
-    props.onReady?.();
+    // The listener's step, not this effect's to follow.
+    untracked(() => props.onReady?.());
   });
   cleanup(() => {
     stopped = true;
@@ -556,10 +557,13 @@ export function FileTree(props: {
     const request = props.request;
     if (!request || request.n === handledRequest) return;
     handledRequest = request.n;
-    if (request.kind === "rename" && request.path) beginRename(request.path);
-    else if (request.kind === "new-file" || request.kind === "new-folder") {
-      beginNew(request.dir ?? props.root, request.kind);
-    }
+    // Handled as the command that asked would.
+    untracked(() => {
+      if (request.kind === "rename" && request.path) beginRename(request.path);
+      else if (request.kind === "new-file" || request.kind === "new-folder") {
+        beginNew(request.dir ?? props.root, request.kind);
+      }
+    });
   });
 
   const newHere = (dir: string): Editing | null => {

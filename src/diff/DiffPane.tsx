@@ -380,7 +380,8 @@ export function DiffPane(props: {
     for (const g of gaps) {
       if (expanded.has(g)) continue;
       expanded.add(g);
-      diff.expand(g);
+      // Opening a gap is a step of the view's own.
+      untracked(() => diff?.expand(g));
     }
   });
 
