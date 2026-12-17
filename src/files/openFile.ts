@@ -169,6 +169,7 @@ export function openFile(initial: string, options: OpenFileOptions = {}): OpenFi
     const shown = content();
     if (shown === null) {
       content.set({ kind: "error", message: "ENOENT" });
+      options.onDisk?.();
     } else if (shown.kind !== "error" && state() !== "gone") {
       clearNotice();
       seen = null;
