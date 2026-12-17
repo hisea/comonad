@@ -116,6 +116,15 @@ themselves:
 COMONAD_PERF_STRICT=1 nsh test
 ```
 
+Run the suite as `bun scripts/effect-writes/run.ts` (it takes `nsh test`'s arguments) to also
+catch a signal written inside an effect. nsh logs "a signal was written in an effect" for it but
+gives tests no way to see the log, so the script reads it from outside and fails when a test file
+logs more of them than `scripts/effect-writes/baseline.json` allows. About 2,600 remain in a full
+run: nsh's own Editor component and a computed that is computed again while an effect reads it
+raise them, and the message does not say who wrote. An effect of ours that writes a signal adds
+dozens to the files that mount it. Derive the value with `computed` or `linkedSignal`, or write it in the
+handler that causes it; record a new baseline (`--update`) only for a new test file.
+
 Two runs of the suite may share `/tmp/comonad-tests` at the same time. Give
 every folder and file a test creates a name of its own run (`copyFixture` and
 `tempData` do), and lock a fixture that runs share while building it.
