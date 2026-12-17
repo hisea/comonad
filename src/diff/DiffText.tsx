@@ -22,6 +22,7 @@ import {
   type EditorRef,
 } from "nsh/base";
 import { Icon } from "../app/Icon";
+import { followRemovedRuns } from "./removedRuns";
 import { activeThemeId } from "../app/settings";
 import { codeSelectionStyles } from "../app/fonts";
 import { themeById } from "../app/theme";
@@ -321,26 +322,12 @@ function RemovedHunk(props: {
   onSelect: (line: number) => void;
   onHover: (line: number, y: number) => void;
 }) {
-  const ready = computed(() => !!(props.session && props.info));
-  const runs = linkedSignal((): HighlightRun[] => {
-    ready();
-    return [];
-  });
-  let slice = 0;
-  effect(() => {
-    const session = props.session;
-    const info = props.info;
-    const from = props.hunk.oldStart;
-    const to = from + props.hunk.oldLines - 1;
-    if (!session || !info) return;
-    const mine = ++slice;
-    void session
-      .slice(from, to)
-      .then((part) => {
-        if (mine === slice && props.session === session) runs.set(part.runs);
-      })
-      .catch((e) => console.warn("highlight", e));
-  });
+  const runs = followRemovedRuns(
+    () => props.session,
+    () => props.info,
+    () => props.hunk.oldStart,
+    () => props.hunk.oldStart + props.hunk.oldLines - 1,
+  );
   const dark = colorScheme() === "dark";
   const byLine = computed(() => runsByLine(runs()));
   const annotationsByLine = computed(() => {
