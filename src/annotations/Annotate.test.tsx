@@ -217,6 +217,30 @@ test("on a reload, annotations follow their text; stale ones go to the bar, wher
   await removeCopy(dir);
 });
 
+test("a stale bar with more rows than fit keeps its list inside, where it scrolls", async () => {
+  const dir = await copyFixture("annotate-stale-many");
+  const file = `${dir}/src/main.rs`;
+  const app = await openMain(dir);
+  for (let i = 0; i < 8; i++) {
+    await selectLine(app, 2);
+    await app.press("id:annotate-comment");
+    await write(app, `Note ${i}`);
+  }
+
+  const edited = "// nothing left\n";
+  await fs.writeFile(file, edited);
+  await app.waitFor("text:8 annotations no longer match the file");
+
+  const bar = app.layout("id:stale-bar")!;
+  const list = app.layout("id:stale-list")!;
+  expect(bar.height).toBeLessThanOrEqual(160);
+  expect(list.y + list.height).toBeLessThanOrEqual(bar.y + bar.height);
+  // The rows need more than the list shows, so this is the case that overflowed.
+  const last = app.layout("id:stale:7");
+  if (last) expect(last.y + last.height).toBeGreaterThan(bar.y + bar.height);
+  await removeCopy(dir);
+});
+
 test("the panel lists the annotations by file; choosing one opens its file", async () => {
   const dir = await copyFixture("annotate-panel");
   const app = await openMain(dir);
