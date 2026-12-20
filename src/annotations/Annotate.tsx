@@ -505,7 +505,7 @@ export function StaleBar(props: { stale: readonly Annotation[]; onDelete: (id: s
           ? "1 annotation no longer matches the file"
           : `${count()} annotations no longer match the file`}
       </Text>
-      <Scroll scrollbar={themedScrollbar()} class="px-3 pb-1.5">
+      <Scroll testID="stale-list" scrollbar={themedScrollbar()} class="min-h-0 shrink px-3 pb-1.5">
         <Each of={props.stale}>
           {(a, i) => (
             <View testID={`stale:${i()}`} class="flex-row items-center gap-2 py-0.5">
