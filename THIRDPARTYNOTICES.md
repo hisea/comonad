@@ -127,8 +127,8 @@ The license texts follow the component list. This file and
 | normpath | 1.5.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/normpath/1.5.2 |
 | notify | 9.0.0 | crate | CC0-1.0 | https://crates.io/crates/notify/9.0.0 |
 | notify-types | 2.3.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/notify-types/2.3.1 |
-| nsh-core | 0.10.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.10.0 |
-| nsh-macros | 0.10.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.10.0 |
+| nsh-core | 0.11.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.11.0 |
+| nsh-macros | 0.11.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.11.0 |
 | nucleo-matcher | 0.3.1 | crate | MPL-2.0 | https://crates.io/crates/nucleo-matcher/0.3.1 |
 | num-traits | 0.2.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19 |
 | objc2 | 0.6.5 | crate | MIT | https://crates.io/crates/objc2/0.6.5 |
@@ -184,7 +184,7 @@ The license texts follow the component list. This file and
 | syn | 2.0.119 | crate | MIT OR Apache-2.0 | https://crates.io/crates/syn/2.0.119 |
 | syn | 3.0.10 | crate | MIT OR Apache-2.0 | https://crates.io/crates/syn/3.0.10 |
 | synstructure | 0.14.0 | crate | MIT | https://crates.io/crates/synstructure/0.14.0 |
-| taffy | 0.16.1 | crate | MIT | https://crates.io/crates/taffy/0.16.1 |
+| taffy | 0.17.0 | crate | MIT | https://crates.io/crates/taffy/0.17.0 |
 | tinystr | 0.8.5 | crate | Unicode-3.0 | https://crates.io/crates/tinystr/0.8.5 |
 | tinyvec | 1.13.3 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/tinyvec/1.13.3 |
 | tokio | 1.54.1 | crate | MIT | https://crates.io/crates/tokio/1.54.1 |

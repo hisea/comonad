@@ -1263,21 +1263,21 @@
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-core",
-      "source": "https://crates.io/crates/nsh-core/0.10.0",
+      "source": "https://crates.io/crates/nsh-core/0.11.0",
       "texts": [
         1
       ],
-      "version": "0.10.0"
+      "version": "0.11.0"
     },
     {
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-macros",
-      "source": "https://crates.io/crates/nsh-macros/0.10.0",
+      "source": "https://crates.io/crates/nsh-macros/0.11.0",
       "texts": [
         1
       ],
-      "version": "0.10.0"
+      "version": "0.11.0"
     },
     {
       "kind": "crate",
@@ -1879,11 +1879,11 @@
       "kind": "crate",
       "license": "MIT",
       "name": "taffy",
-      "source": "https://crates.io/crates/taffy/0.16.1",
+      "source": "https://crates.io/crates/taffy/0.17.0",
       "texts": [
         2
       ],
-      "version": "0.16.1"
+      "version": "0.17.0"
     },
     {
       "kind": "crate",
