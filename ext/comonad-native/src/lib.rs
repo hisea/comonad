@@ -49,7 +49,6 @@ pub(crate) fn git_command() -> std::process::Command {
     command
 }
 
-use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
 /// What the nshm exports to TSX, imported from `comonad-native`.
@@ -152,13 +151,8 @@ impl Folders {
     /// its absolute path, or `null` when the user cancels.
     pub fn pick() -> Later<Option<String>> {
         Later::new(async move {
-            let dialog = OpenDialog::folders().button_label("Open");
-            let picked = pick_paths(dialog).await?;
-            Ok::<_, String>(
-                picked
-                    .and_then(|paths| paths.into_iter().next())
-                    .map(|path| path.to_string_lossy().into_owned()),
-            )
+            let picked = file_dialog().button_label("Open").open_folder().await?;
+            Ok::<_, String>(picked.map(|path| path.to_string_lossy().into_owned()))
         })
     }
 }
