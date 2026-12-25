@@ -2792,11 +2792,15 @@ function title(): string {
   return count > 0 ? `● ${count} unsaved — Comonad` : "Comonad";
 }
 
+/** A window's size when it first opens, in points: room for the tree, the file and the sidebar. */
+const WINDOW_SIZE = { width: 1200, height: 800 };
+
 // The diagram engine sits behind the app: it draws the Markdown files'
 // diagrams, once one is shown.
 mount(() => (
   <View class="flex-1">
     <Window id="main" title={title()} titleBar={TITLE_BAR} closeOnPress={false}
+      defaultSize={WINDOW_SIZE} restoreBounds
       onClosePress={() => void closeWindow()}
       onOpenChange={(event) => {
         if (!event.open) abandonPrompt("main");
@@ -2813,6 +2817,7 @@ mount(() => (
           id={window().id}
           title={window().readOnlyTitle() ?? "Comonad"}
           titleBar={TITLE_BAR}
+          defaultSize={WINDOW_SIZE}
           closeOnPress={false}
           onClosePress={() => {
             void (async () => {
