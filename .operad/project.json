@@ -1,0 +1,19 @@
+{
+  "$schema": "https://operad.io/schemas/project.schema.json",
+  "name": "comonad",
+  "remote": "origin",
+  "mainBranch": "main",
+  "worktreeRoot": ".operad-worktrees",
+  "checks": ["nsh check", "nsh test"],
+  "queues": {
+    "work": { "agents": [{ "agent": "claude", "models": ["sonnet"] }], "places": 2 },
+    "review": { "agents": ["codex"], "places": 1 },
+    "checks": { "places": 1 }
+  },
+  "defaultQueue": "work",
+  "checksQueue": "checks",
+  "review": { "queue": "review" },
+  "doneBy": "accept",
+  "commandTimeoutSecs": 1800,
+  "stallSecs": 900
+}
