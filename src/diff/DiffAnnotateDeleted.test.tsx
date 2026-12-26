@@ -166,11 +166,23 @@ function expectWholeForm(app: App, next?: string): void {
   if (next) expect(box(app, next).y).toBeGreaterThanOrEqual(form.y + form.height);
 }
 
-/** A comment on removed line 4, its intent chosen and its text typed. */
-async function writeComment(app: App, text: string): Promise<void> {
-  await app.press("id:diff-removed-code:4");
+/** Opens the form for a comment on removed line 4. */
+async function openCommentForm(app: App): Promise<void> {
+  // Until the colors have arrived the rows are drawn again, and a press on one can be lost.
+  await waitFor(
+    async () => {
+      await app.press("id:diff-removed-code:4");
+      return app.shows("id:annotate-comment");
+    },
+    { app, every: 200, what: "the Comment action on a removed line" },
+  );
   await app.press("id:annotate-comment");
   await app.waitFor("id:annotation-form");
+}
+
+/** A comment on removed line 4, its intent chosen and its text typed. */
+async function writeComment(app: App, text: string): Promise<void> {
+  await openCommentForm(app);
   await app.press("id:annotation-intent:question");
   await app.type("id:annotation-input", text);
 }
@@ -352,16 +364,7 @@ test("an insertion into an empty file is saved, and the window goes on", async (
 
 test("typing and saving a comment stay quick in a deleted table of 1,000 long rows", async () => {
   const { app, dir } = await openDeleted("deleted-long", "commit", 1, 1000);
-  // Until the colors have arrived the rows are drawn again, and a press on one can be lost.
-  await waitFor(
-    async () => {
-      await app.press("id:diff-removed-code:4");
-      return app.shows("id:annotate-comment");
-    },
-    { app, every: 200, what: "the Comment action on a removed line" },
-  );
-  await app.press("id:annotate-comment");
-  await app.waitFor("id:annotation-form");
+  await openCommentForm(app);
 
   const keys: number[] = [];
   for (let i = 0; i < 12; i++) {
