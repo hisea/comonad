@@ -1,9 +1,10 @@
 //! The changes between two texts, for the app's own diff view. imara-diff
-//! runs here, off the UI thread: a 26,000-line file is over the size TSX
+//! runs off the UI thread (its line diff in the `line-diff` crate): a 26,000-line file is over the size TSX
 //! should loop over. The line hunks match `DiffHunk` in `nsh/base`; the word
 //! runs are the changed words within paired changed lines, with UTF-16
 //! columns so they map directly to `EditorDecoration.range`.
 
+use comonad_line_diff::{diff_lines, line_count};
 use imara_diff::{Algorithm, Diff, InternedInput, TokenSource};
 use nsh_core::prelude::*;
 
@@ -92,7 +93,7 @@ impl Diffs {
 }
 
 fn within(old: &str, new: &str, max_bytes: usize, max_lines: usize) -> Option<DiffResult> {
-    if new.len() > max_bytes || new.split('\n').count() > max_lines {
+    if new.len() > max_bytes || line_count(new) > max_lines {
         return None;
     }
     Some(compute(old, new, 0))
@@ -106,32 +107,29 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
             added: 0,
             deleted: 0,
             words: Vec::new(),
-            old_lines: old.split('\n').count() as u32,
-            new_lines: new.split('\n').count() as u32,
+            old_lines: line_count(old) as u32,
+            new_lines: line_count(new) as u32,
             diff_ms: started.elapsed().as_secs_f64() * 1000.0,
         };
     }
-    let input = InternedInput::new(LineTokens(old), LineTokens(new));
-    let diff = Diff::compute(Algorithm::Myers, &input);
-    let old_lines: Vec<&str> = old.split('\n').collect();
-    let new_lines: Vec<&str> = new.split('\n').collect();
+    let diff = diff_lines(old, new);
     let mut hunks = Vec::new();
     let mut paired = 0usize;
-    for (index, h) in diff.hunks().enumerate() {
-        let hunk = DiffHunk {
+    for (index, (before, after)) in diff.hunks.into_iter().enumerate() {
+        paired += before.len().min(after.len());
+        hunks.push(DiffHunk {
             index: index as u32,
-            old_start: h.before.start,
-            old_lines: h.before.len() as u32,
-            new_start: h.after.start,
-            new_lines: h.after.len() as u32,
-        };
-        paired += h.before.len().min(h.after.len());
-        hunks.push(hunk);
+            old_start: before.start,
+            old_lines: before.len() as u32,
+            new_start: after.start,
+            new_lines: after.len() as u32,
+        });
     }
-    let added = diff.count_additions();
-    let deleted = diff.count_removals();
     let mut words = Vec::new();
-    if paired <= word_lines {
+    // The lines are split again only for the words: the change marks ask for none.
+    if paired > 0 && paired <= word_lines {
+        let old_lines: Vec<&str> = old.split('\n').collect();
+        let new_lines: Vec<&str> = new.split('\n').collect();
         for h in &hunks {
             let count = h.old_lines.min(h.new_lines) as usize;
             for i in 0..count {
@@ -149,11 +147,11 @@ fn compute(old: &str, new: &str, word_lines: usize) -> DiffResult {
     }
     DiffResult {
         hunks,
-        added,
-        deleted,
+        added: diff.added,
+        deleted: diff.deleted,
         words,
-        old_lines: old_lines.len() as u32,
-        new_lines: new_lines.len() as u32,
+        old_lines: diff.old_lines,
+        new_lines: diff.new_lines,
         diff_ms: started.elapsed().as_secs_f64() * 1000.0,
     }
 }
@@ -273,21 +271,6 @@ fn token_range(list: &[Word<'_>], from: u32, to: u32) -> Option<(u32, u32)> {
     let first = &list[from as usize];
     let last = &list[to as usize - 1];
     Some((first.start, last.end))
-}
-
-struct LineTokens<'a>(&'a str);
-
-impl<'a> TokenSource for LineTokens<'a> {
-    type Token = &'a str;
-    type Tokenizer = std::str::Split<'a, char>;
-
-    fn tokenize(&self) -> Self::Tokenizer {
-        self.0.split('\n')
-    }
-
-    fn estimate_tokens(&self) -> u32 {
-        self.0.bytes().filter(|&b| b == b'\n').count() as u32 + 1
-    }
 }
 
 struct SliceTokens<'a>(&'a [&'a str]);

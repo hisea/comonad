@@ -27,6 +27,8 @@ log = "0.4"
 # The system's fonts, for the font settings: nsh 0.9.0 lists none.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
 nucleo-matcher = "0.3.1"
+# The line diff, apart so that it is built optimized (line-diff/Cargo.toml).
+comonad-line-diff = { path = "line-diff" }
 imara-diff = "0.2.0"
 # Filesystem events for the vault index (FSEvents, ReadDirectoryChangesW,
 # inotify): a refresh follows only the paths that changed.

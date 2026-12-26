@@ -162,7 +162,8 @@ fn main() {
     let mut components = Vec::new();
     for package in &packages {
         let name = package["name"].as_str().unwrap_or_default();
-        if name == "comonad-native" {
+        // A crate with no source is this repository's own.
+        if package["source"].is_null() {
             continue;
         }
         let version = package["version"].as_str().unwrap_or_default().to_owned();
