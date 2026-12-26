@@ -1,0 +1,12 @@
+[package]
+name = "comonad-line-diff"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The line diff's hot loops, in a crate of their own: nsh builds the app's
+# crate unoptimized for `nsh test` and development runs, and its dependencies
+# optimized. Nothing public here is generic, so it is all compiled here.
+[dependencies]
+imara-diff = "0.2.0"

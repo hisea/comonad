@@ -11,14 +11,15 @@ interface CargoPackage {
   version: string;
 }
 
-/** The packages in the native crate's lock file. */
+/** The third-party packages in the native crate's lock file. */
 async function locked(): Promise<CargoPackage[]> {
   const text = await fs.readFile(path.join(ROOT, "ext/comonad-native/Cargo.lock"), "utf8");
   const out: CargoPackage[] = [];
   for (const block of text.split("[[package]]").slice(1)) {
     const name = /name = "([^"]+)"/.exec(block)?.[1];
     const version = /version = "([^"]+)"/.exec(block)?.[1];
-    if (name && version) out.push({ name, version });
+    // A block with no source is a crate of this repository's own.
+    if (name && version && /^source = /m.test(block)) out.push({ name, version });
   }
   return out;
 }
@@ -30,7 +31,6 @@ test("every crate the app builds has a third-party notices entry", async () => {
       .map((component) => `${component.name} ${component.version}`),
   );
   const missing = (await locked())
-    .filter((pkg) => pkg.name !== "comonad-native")
     .filter((pkg) => !entries.has(`${pkg.name} ${pkg.version}`))
     .map((pkg) => `${pkg.name} ${pkg.version}`);
   expect(missing).toEqual([]);
