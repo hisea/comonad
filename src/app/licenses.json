@@ -1263,21 +1263,21 @@
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-core",
-      "source": "https://crates.io/crates/nsh-core/0.11.0",
+      "source": "https://crates.io/crates/nsh-core/0.11.1",
       "texts": [
         1
       ],
-      "version": "0.11.0"
+      "version": "0.11.1"
     },
     {
       "kind": "crate",
       "license": "Apache-2.0",
       "name": "nsh-macros",
-      "source": "https://crates.io/crates/nsh-macros/0.11.0",
+      "source": "https://crates.io/crates/nsh-macros/0.11.1",
       "texts": [
         1
       ],
-      "version": "0.11.0"
+      "version": "0.11.1"
     },
     {
       "kind": "crate",
@@ -1509,12 +1509,12 @@
       "kind": "crate",
       "license": "MIT OR Apache-2.0",
       "name": "read-fonts",
-      "source": "https://crates.io/crates/read-fonts/0.41.0",
+      "source": "https://crates.io/crates/read-fonts/0.47.0",
       "texts": [
         50,
         51
       ],
-      "version": "0.41.0"
+      "version": "0.47.0"
     },
     {
       "kind": "crate",
@@ -1782,12 +1782,12 @@
       "kind": "crate",
       "license": "MIT OR Apache-2.0",
       "name": "skrifa",
-      "source": "https://crates.io/crates/skrifa/0.44.0",
+      "source": "https://crates.io/crates/skrifa/0.50.0",
       "texts": [
         50,
         51
       ],
-      "version": "0.44.0"
+      "version": "0.50.0"
     },
     {
       "kind": "crate",

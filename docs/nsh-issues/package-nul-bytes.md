@@ -24,3 +24,5 @@ the error. The workaround stays: no test runs the packaged bundle to check the s
 
 **Expected:** the bundler keeps the escape (or the bytecode step accepts a
 NUL inside a string), as the dev build does.
+
+With nsh 0.11.1 (9b9260c) such an app still packages. The workaround stays for the same reason.

@@ -212,10 +212,14 @@ test("a note added in a new folder, changed and renamed updates the index withou
     expect(links.some((l) => l.rel === "Source.md")).toBe(false);
 
     await fs.rename(path.join(later, "New.md"), path.join(later, "Renamed.md"));
-    await refreshWithin(index.id, (change) =>
-      change.entries.some((entry) => entry.rel === "later/deep/Renamed.md") ||
-      change.removed.includes("later/deep/New.md"),
-    );
+    // The two names of a rename may arrive in separate refreshes: wait for both.
+    let added = false;
+    let gone = false;
+    await refreshWithin(index.id, (change) => {
+      added ||= change.entries.some((entry) => entry.rel === "later/deep/Renamed.md");
+      gone ||= change.removed.includes("later/deep/New.md");
+      return added && gone;
+    });
     links = await Vault.backlinks(index.id, target);
     expect(links.some((l) => l.rel === "later/deep/Renamed.md")).toBe(true);
     expect(links.some((l) => l.rel === "later/deep/New.md")).toBe(false);
