@@ -387,3 +387,32 @@ test("a rebuilt preview copy of every kind of block is the platform's, character
     await done();
   }
 });
+
+test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of their sources", async () => {
+  const paragraphs = Array.from({ length: 13_000 }, (_, i) => `Paragraph ${i}: **中文** 😀 [text](a.md).`);
+  // The builder is never done: what is timed is what the app does before it.
+  let blocks = 0;
+  const { app, done } = await start("copy-responsive", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
+    "MarkdownCopy.text": (kinds: string[]) => {
+      blocks = kinds.length;
+      return new Promise<string>(() => {});
+    },
+  });
+  try {
+    await show(app, "note.md");
+    await app.waitFor("id:md-block:0");
+    await app.drag("id:md-block:0", { y: 60 });
+    await app.keyboard.press("mod+a");
+    const { ms } = await timed(async () => {
+      await app.keyboard.press("mod+c");
+      await app.waitUntil(() => blocks === paragraphs.length);
+    });
+    console.log(`UI thread for a preview copy of 13,000 blocks: ${ms.toFixed(1)} ms`);
+    expectWithinBudget("preview copy, UI thread", ms, 150);
+    // With the copy still being built, the app answers.
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:quick-input");
+  } finally {
+    await done();
+  }
+});
