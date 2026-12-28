@@ -14,5 +14,6 @@ So the list has no "Create" row. A link to a name no note has is typed as it is 
 `]]`; following it offers the note.
 
 Still so in nsh 0.10.0: the item type has no score, pinned or footer field.
+Still so in nsh 0.11.1 (9b9260c), by the same declarations.
 
 **Asked of nsh:** a way to present a row after the matched items that is never preselected.

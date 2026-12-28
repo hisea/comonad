@@ -127,8 +127,8 @@ The license texts follow the component list. This file and
 | normpath | 1.5.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/normpath/1.5.2 |
 | notify | 9.0.0 | crate | CC0-1.0 | https://crates.io/crates/notify/9.0.0 |
 | notify-types | 2.3.1 | crate | MIT OR Apache-2.0 | https://crates.io/crates/notify-types/2.3.1 |
-| nsh-core | 0.11.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.11.0 |
-| nsh-macros | 0.11.0 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.11.0 |
+| nsh-core | 0.11.1 | crate | Apache-2.0 | https://crates.io/crates/nsh-core/0.11.1 |
+| nsh-macros | 0.11.1 | crate | Apache-2.0 | https://crates.io/crates/nsh-macros/0.11.1 |
 | nucleo-matcher | 0.3.1 | crate | MPL-2.0 | https://crates.io/crates/nucleo-matcher/0.3.1 |
 | num-traits | 0.2.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19 |
 | objc2 | 0.6.5 | crate | MIT | https://crates.io/crates/objc2/0.6.5 |
@@ -150,7 +150,7 @@ The license texts follow the component list. This file and
 | pxfm | 0.1.30 | crate | BSD-3-Clause OR Apache-2.0 | https://crates.io/crates/pxfm/0.1.30 |
 | quote | 1.0.47 | crate | MIT OR Apache-2.0 | https://crates.io/crates/quote/1.0.47 |
 | r-efi | 7.2.0 | crate | MIT OR Apache-2.0 OR LGPL-2.1-or-later | https://crates.io/crates/r-efi/7.2.0 |
-| read-fonts | 0.41.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/read-fonts/0.41.0 |
+| read-fonts | 0.47.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/read-fonts/0.47.0 |
 | regex | 1.13.2 | crate | MIT OR Apache-2.0 | https://crates.io/crates/regex/1.13.2 |
 | regex-automata | 0.4.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/regex-automata/0.4.19 |
 | regex-syntax | 0.8.12 | crate | MIT OR Apache-2.0 | https://crates.io/crates/regex-syntax/0.8.12 |
@@ -175,7 +175,7 @@ The license texts follow the component list. This file and
 | simd-adler32 | 0.3.10 | crate | MIT | https://crates.io/crates/simd-adler32/0.3.10 |
 | simdutf8 | 0.1.5 | crate | MIT OR Apache-2.0 | https://crates.io/crates/simdutf8/0.1.5 |
 | siphasher | 1.0.4 | crate | MIT OR Apache-2.0 | https://crates.io/crates/siphasher/1.0.4 |
-| skrifa | 0.44.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/skrifa/0.44.0 |
+| skrifa | 0.50.0 | crate | MIT OR Apache-2.0 | https://crates.io/crates/skrifa/0.50.0 |
 | slotmap | 1.1.1 | crate | Zlib | https://crates.io/crates/slotmap/1.1.1 |
 | smallvec | 1.16.6 | crate | MIT OR Apache-2.0 | https://crates.io/crates/smallvec/1.16.6 |
 | socket2 | 0.6.5 | crate | MIT OR Apache-2.0 | https://crates.io/crates/socket2/0.6.5 |

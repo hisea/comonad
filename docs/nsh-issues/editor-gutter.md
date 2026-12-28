@@ -2,7 +2,7 @@
 
 nsh 0.9.0 (24aaed6); 0.10.0 (138a434) adds none of what is asked for. Checked in the `Editor` element's documentation and its
 TypeScript declarations (`EditorProps`, `EditorClasses`, `EditorDecoration`,
-`EditorBlock`).
+`EditorBlock`). The declarations of 0.11.1 (9b9260c) have none of it either.
 
 ## What the screen mocks ask for
 

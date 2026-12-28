@@ -144,7 +144,7 @@ contributors and coding agents: follow them, and propose a change here before wo
   agents write. Light means a simple UI, few features, no plugins, and fast startup and running.
 - **Form.** A standalone native app, cross-platform. There is no workspace concept: open a folder or
   a file.
-- **Stack.** nsh (Native Shell) 0.10.0; the choice was validated on 0.9.0 by the spike in
+- **Stack.** nsh (Native Shell) 0.11.1; the choice was validated on 0.9.0 by the spike in
   `docs/nsh-spike-report.md`.
   Tauri was the fallback.
 - **The disk is the source of truth.** Editing is kept for small changes. There is no auto-save; the

@@ -1,6 +1,7 @@
 # `Editor` does not redraw a row when only a decoration's style changes
 
 nsh 0.9.0 (24aaed6), macOS. Still so in nsh 0.10.0 (138a434): `recolor` leaves entry 3 red.
+Still so in nsh 0.11.1 (9b9260c), checked the same way.
 
 ## What happens
 
