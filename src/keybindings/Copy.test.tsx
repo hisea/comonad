@@ -4,7 +4,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { expectStays, expectWithinBudget, open, removeCopy, test, timed, WORK } from "../testing/testing";
+import { expectStays, expectWithinBudget, open, removeCopy, stopwatch, test, timed, WORK } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 type Item = { label?: string; role?: string; shortcut?: string; disabled?: boolean };
@@ -390,12 +390,17 @@ test("a rebuilt preview copy of every kind of block is the platform's, character
 
 test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of their sources", async () => {
   const paragraphs = Array.from({ length: 13_000 }, (_, i) => `Paragraph ${i}: **中文** 😀 [text](a.md).`);
-  // The builder is never done: what is timed is what the app does before it.
+  // The builder answers only at the end: what is timed is what the app does before it.
   let blocks = 0;
+  let answer = (_: string) => {};
+  // Stopped as the builder is asked: the key's own step waits for the app to settle.
+  let lap = () => 0;
+  let ms = 0;
   const { app, done } = await start("copy-responsive", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
     "MarkdownCopy.text": (kinds: string[]) => {
       blocks = kinds.length;
-      return new Promise<string>(() => {});
+      ms = lap();
+      return new Promise<string>((resolve) => (answer = resolve));
     },
   });
   try {
@@ -403,15 +408,15 @@ test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of
     await app.waitFor("id:md-block:0");
     await app.drag("id:md-block:0", { y: 60 });
     await app.keyboard.press("mod+a");
-    const { ms } = await timed(async () => {
-      await app.keyboard.press("mod+c");
-      await app.waitUntil(() => blocks === paragraphs.length);
-    });
+    lap = stopwatch();
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => blocks === paragraphs.length);
     console.log(`UI thread for a preview copy of 13,000 blocks: ${ms.toFixed(1)} ms`);
-    expectWithinBudget("preview copy, UI thread", ms, 150);
+    expectWithinBudget("preview copy, UI thread", ms, 100);
     // With the copy still being built, the app answers.
     await app.keyboard.press("mod+p");
     await app.waitFor("id:quick-input");
+    answer("");
   } finally {
     await done();
   }
