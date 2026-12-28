@@ -394,13 +394,32 @@ average under 4, 4.2 at the end). Nothing was shown on the display.
 
 | View | Theme | Late, the three runs | Late, median run by turn p95 |
 | --- | --- | --- | --- |
+| control | none | 0.00–0.00% | 0.00% |
+| ts | Paper light | 0.00–0.17% | 0.17% |
+| ts | Night dark | 0.00–0.17% | 0.00% |
+| rust | Paper light | 0.00–0.35% | 0.35% |
+| rust | Night dark | 0.17–1.42% | 0.17% |
 | annotated | Paper light | 0.00–0.53% | 0.35% |
 | annotated | Night dark | 0.00–0.53% | 0.53% |
+| markdown | Paper light | 0.00–0.00% | 0.00% |
+| markdown | Night dark | 0.00–0.00% | 0.00% |
 | markdown-split | Paper light | 1.06–1.95% | 1.06% |
 | markdown-split | Night dark | 0.53–0.70% | 0.53% |
+| diff-unified | Paper light | 0.00–0.35% | 0.00% |
+| diff-unified | Night dark | 0.17–0.35% | 0.17% |
+| diff-side-by-side | Paper light | 0.17–0.53% | 0.52% |
+| diff-side-by-side | Night dark | 0.17–1.06% | 1.06% |
+| tree | Paper light | 0.00–0.17% | 0.00% |
+| tree | Night dark | 0.00–0.00% | 0.00% |
+| quick-open | Paper light | 0.00–0.00% | 0.00% |
+| quick-open | Night dark | 0.00–0.00% | 0.00% |
+| changes | Paper light | 0.00–0.00% | 0.00% |
+| changes | Night dark | 0.00–0.00% | 0.00% |
 
 They suggest, without showing it, that the annotated view is now within the
-budget and that the split in Paper light may not be. One further comparison, one
+budget and that the split in Paper light may not be. The side-by-side diff in
+Night dark, at 0.00% in the table above, also read over 1% here (1.06%), so it
+needs checking in the valid run. One further comparison, one
 median of three runs each: with the source-to-preview scroll sync switched off
 the split in Paper light had 1.78% late frames, and 1.78% with it on. The sync
 is therefore probably not the cause; the cause has not been found.
