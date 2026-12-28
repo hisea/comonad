@@ -6,6 +6,19 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
+# The nsh CLI must be the release the native crate is built on.
+want=$(sed -n 's/^nsh-core = "\(.*\)"$/\1/p' ext/comonad-native/Cargo.toml)
+have=$(nsh --version 2>/dev/null || echo "no nsh on PATH")
+case "$have" in
+  "nsh $want "*) ;;
+  *)
+    echo "Comonad needs nsh $want; found: $have" >&2
+    echo "Upgrade with \"brew update && brew upgrade longbridge/tap/nsh\" (Homebrew)" >&2
+    echo "or \"nsh upgrade\", then run this again." >&2
+    exit 1
+    ;;
+esac
+
 out="$root/.nsh/out"
 icon="$root/src/app/brand/app-icon-light.png"
 if [ "${1:-}" = "--dark" ] || [ "${COMONAD_ICON:-}" = "dark" ]; then

@@ -124,11 +124,15 @@ every folder and file a test creates a name of its own run (`copyFixture` and
 
 Comonad opens Markdown, the source-code files the code view highlights, plain text, JSON/YAML/TOML and the image formats the image viewer shows. The list lives in one place, `nsh.json`'s `fileTypes`; macOS shows Comonad in Finder's Open With for those types, and double-clicking one opens it. A file opens in a window for its git repository root (or its parent folder outside a repository), with the file open and selected in the tree. A window already showing that folder is reused and brought to the front; another folder opens another window. A path that does not exist shows a quiet notice and changes nothing.
 
-Build and install the app for daily use (needs `nsh`):
+Build and install the app for daily use (needs the `nsh` CLI 0.11.1, the version of `nsh-core` in
+`ext/comonad-native/Cargo.toml`; the script checks it):
 
 ```sh
 scripts/install-macos.sh
 ```
+
+To upgrade an older CLI, run `brew update && brew upgrade longbridge/tap/nsh` if Homebrew installed
+it, or `nsh upgrade` otherwise. Both take the latest release; check it with `nsh --version`.
 
 This builds the release app and copies it to `~/Applications/Comonad.app`, then registers it with Launch Services. Make it the default for Markdown and code files in Finder: right-click one, choose **Open With > Comonad**, then **Change All**. The `duti` tool does the same for the declared extensions:
 
