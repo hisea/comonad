@@ -4,7 +4,7 @@
 import { expect } from "nsh/test";
 import fs from "fs/promises";
 import path from "path";
-import { expectWithinBudget, open, removeCopy, test, timed, WORK } from "../testing/testing";
+import { expectStays, expectWithinBudget, open, removeCopy, test, timed, WORK } from "../testing/testing";
 
 type App = Awaited<ReturnType<typeof open>>;
 type Item = { label?: string; role?: string; shortcut?: string; disabled?: boolean };
@@ -19,7 +19,7 @@ function text(count: number): string {
   return lines.join("\n") + "\n";
 }
 
-async function start(name: string, files: Record<string, string>, git: Record<string, string> = {}, settings?: object) {
+async function start(name: string, files: Record<string, string>, git: Record<string, string> = {}, settings?: object, height = 700, native: Record<string, unknown> = {}) {
   const root = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const folder = path.join(root, "folder");
   const data = path.join(root, "data");
@@ -31,13 +31,14 @@ async function start(name: string, files: Record<string, string>, git: Record<st
   const app: App = await open("../App.tsx", {
     platform: "macos",
     width: 1200,
-    height: 700,
+    height,
     modules: {
       "comonad-native": {
         "Folders.pick": () => null,
         "Launch.args": () => [folder],
         "Launch.cwd": () => "/",
         "Launch.storeDirForTests": () => `${data}/annotations`,
+        ...native,
       },
       "nsh/desktop": {
         "Menu.setApplicationMenu": (menus: { label: string; submenu: Item[] }[]) => {
@@ -180,15 +181,19 @@ test("the Markdown source copies everything, and the preview every block", async
 
 test("a preview selection that is scrolled away from keeps the blocks between its ends", async () => {
   const paragraphs = Array.from({ length: 300 }, (_, i) => `Paragraph ${i}: 中文 😀 text.`);
-  const { app, done } = await start("copy-scrolled", { "note.md": paragraphs.join("\n\n") + "\n" });
+  // The selection starts and ends inside formatted blocks, whose markers and tabs count.
+  const blocks = ["- first **item** 中文\n- second item 😀\n  1. nested", "| a | b |\n|---|---|\n| one | two |", ...paragraphs];
+  const { app, done } = await start("copy-scrolled", { "note.md": blocks.join("\n\n") + "\n" });
   try {
     await show(app, "note.md");
     await app.waitFor("id:md-block:0");
     // From the first block down over some more.
-    await app.drag("id:md-block:0", { y: 300 });
+    await app.drag("text:first item 中文", { y: 300 });
     await app.keyboard.press("mod+c");
-    await app.waitUntil(() => (app.clipboard() ?? "").includes("Paragraph 4:"));
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Paragraph 1:"));
     const selected = app.clipboard()!;
+    expect(selected).toContain("• second item 😀\n1. nested\na\tb\n");
+    expect(selected.startsWith("first")).toBe(false);
     // Scrolled by Find: a test scroll is a drag, which would select.
     await app.keyboard.press("mod+f");
     await app.waitFor("id:find-input");
@@ -198,6 +203,67 @@ test("a preview selection that is scrolled away from keeps the blocks between it
     await app.keyboard.press("escape");
     await app.keyboard.press("mod+c");
     await expectClipboard(app, selected);
+  } finally {
+    await done();
+  }
+});
+
+test("while the preview has the keyboard the Edit menu's Select All and Copy are the app's", async () => {
+  const paragraphs = Array.from({ length: 100 }, (_, i) => `Paragraph ${i}: 中文 😀 text.`);
+  const { app, menu, done } = await start("copy-preview-menu", { "note.md": paragraphs.join("\n\n") + "\n" });
+  try {
+    await show(app, "note.md");
+    await app.waitFor("id:md-block:0");
+    await app.drag("id:md-block:0", { y: 60 });
+    await app.waitUntil(() => named(menu.edit, "Select All") !== undefined);
+    // A short selection's Copy stays the platform's, with its rich text.
+    expect(role(menu.edit, "copy")).toBe(true);
+    // Choosing them is checked on macOS (CopyMacos.test.tsx): a stand-in gets no callbacks.
+    await app.keyboard.press("mod+a");
+    await app.waitUntil(() => named(menu.edit, "Copy")?.shortcut === "mod+c");
+    expect(named(menu.edit, "Select All")?.shortcut).toBe("mod+a");
+
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:quick-input");
+    await app.waitUntil(() => ROLES.every((name) => role(menu.edit, name)));
+  } finally {
+    await done();
+  }
+});
+
+test("a preview copy still being built is dropped for a newer selection or copy", async () => {
+  const paragraphs = Array.from({ length: 300 }, (_, i) => `Paragraph ${i}: 中文 😀 text.`);
+  // The builder answers when the test says, in the order the test says.
+  const builds: ((text: string) => void)[] = [];
+  const { app, done } = await start("copy-overlap", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
+    "MarkdownCopy.text": () => new Promise<string>((resolve) => builds.push(resolve)),
+  });
+  try {
+    await show(app, "note.md");
+    await app.waitFor("id:md-block:0");
+    await app.drag("id:md-block:0", { x: 40 });
+
+    // Two copies of everything: the older one answers last and is ignored.
+    await copyAll(app);
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => builds.length === 2).catch(() => {
+      throw new Error(`builds: ${builds.length}, clipboard ${JSON.stringify(app.clipboard()?.slice(0, 80))}`);
+    });
+    builds[1]("newer");
+    await app.waitUntil(() => app.clipboard() === "newer");
+    builds[0]("older");
+    await expectStays(() => app.clipboard() === "newer", { ms: 200 });
+
+    // A new selection, copied by the platform, while a copy is being built.
+    await copyAll(app);
+    await app.waitUntil(() => builds.length === 3);
+    // Down from a block into the next ones.
+    await app.drag("id:md-block:4", { y: 60 });
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => app.clipboard() !== "newer");
+    const selected = app.clipboard()!;
+    builds[2]("stale");
+    await expectStays(() => app.clipboard() === selected, { ms: 200 });
   } finally {
     await done();
   }
@@ -260,6 +326,63 @@ test("the preview copies a whole 26,000-line note from its blocks without stalli
     console.log(`preview copy of 13,000 blocks: ${ms.toFixed(1)} ms`);
     expectWithinBudget("preview copy 13,000 blocks", ms, 1500);
     await expectClipboard(app, expected);
+  } finally {
+    await done();
+  }
+});
+
+// Every kind of block the preview draws, with syntax it hides.
+const MIXED = [
+  '---\ntitle: Front\ntags: [a, b]\ndone: true\nup: "[[Home|start]]"\n---',
+  "# Heading **one**",
+  "Para with *emph*, `code`, [link](a.md), [[Wiki|alias]], [[other#Part]], #tag, ==hl== and foot^[inline note]. %%hidden%% ^id1\nSecond line.  \nHard break.",
+  "- bullet one\n- bullet two\n  - nested 中\n    - deeper 😀",
+  "* [ ] todo\n* [x] done\n* [/] partial\n\n* loose item\n\n  its second paragraph",
+  "3. third\n4. fourth",
+  "> quoted line\n>\n> second quoted",
+  "> [!tip] A title\n> Body of callout.\n> - item in callout",
+  "> [!note]\n> Untitled body.",
+  "> [!warning]- Folded\n> hidden body",
+  "| h1 | h2 |\n|----|----|\n| a  | b  |\n| c 中 |    |",
+  "| only |\n|------|\n| one  |\n| two  |",
+  "```rust\nfn main() {}\n\n// end\n```",
+  "---",
+  "![alt text](missing.png)",
+  "Math $x^2$ inline.",
+  "$$\ny = 1\n$$",
+  "<b>html</b> block",
+  "Ref[^1] and [ref][r].",
+  "[r]: a.md",
+  "[^1]: The footnote.",
+  "![[missing]]",
+  "Text ![pic](missing.png) around an image.",
+  "> | q1 | q2 |\n> |----|----|\n> | x  | y  |\n>\n> ```js\n> quoted();\n> ```\n>\n> 1. in quote\n> > deeper quote",
+  "- item with code\n\n  ```sh\n  ls\n  ```\n\n  | n1 | n2 |\n  |----|----|\n  | 1  | 2  |",
+  "<details open>\n<summary>Opened</summary>\n<p>Held inside.</p>\n</details>",
+  "Line one<br>line two and a footnote^[second note].",
+  "Last paragraph 😀.",
+].join("\n\n");
+
+test("a rebuilt preview copy of every kind of block is the platform's, character for character", async () => {
+  const { app, done } = await start("copy-mixed", { "note.md": MIXED + "\n" }, {}, undefined, 6000);
+  try {
+    // The window is tall enough that every block is drawn: the platform copies it all itself.
+    await show(app, "note.md");
+    await app.waitFor("text:Last paragraph 😀.");
+    // From the middle of the first word to past the last.
+    await app.drag("text:PROPERTIES", { x: -600, y: 5500 });
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Last paragraph"));
+    const platform = app.clipboard()!;
+    for (const piece of ["• bullet one", "✓ done", "3. third", "h1\th2"]) expect(platform).toContain(piece);
+
+    await copyAll(app);
+    await app.waitUntil(() => app.clipboard() !== platform);
+    // The rebuilt copy is the platform's, with the start the drag left out.
+    const all = app.clipboard()!;
+    const missed = all.length - platform.length;
+    expect(all.startsWith("PROPERTIES\t▾\n")).toBe(true);
+    await expectClipboard(app, "PROPERTIES".slice(0, missed) + platform);
   } finally {
     await done();
   }

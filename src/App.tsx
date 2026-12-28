@@ -145,6 +145,7 @@ import { vaultFor } from "./markdown/vault";
 import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
 import { NUL } from "./app/nulChar";
+import { writeClipboard } from "./app/clipboard";
 
 /** A comparison with nothing to list. */
 const NO_CHANGES: readonly Change[] = [];
@@ -931,11 +932,11 @@ function FolderView(props: {
   };
   const openRelative = () => {
     const file = openFile();
-    if (file) void Clipboard.writeText(relativePath(props.path, file));
+    if (file) void writeClipboard(relativePath(props.path, file));
   };
   const copyAbsolute = () => {
     const file = openFile();
-    if (file) void Clipboard.writeText(file);
+    if (file) void writeClipboard(file);
   };
 
   /** Shows `file`; `line` is asked for (it is also where the file's state starts), and `history` records the visit. */
@@ -1498,7 +1499,7 @@ function FolderView(props: {
   /** Copies the selected entry's path, absolute or from the folder. */
   const copyTreePath = (target: string, relative: boolean) => {
     const text = relative ? relativeTo(props.path, target) ?? target : target;
-    void Clipboard.writeText(text);
+    void writeClipboard(text);
     showNotice(`Copied ${text}`);
   };
 
@@ -2699,7 +2700,7 @@ if (isAvailable) {
     const reader = focusedReader(scope);
     const code = editorHasFocus(scope);
     const own = (id: string) => {
-      if (reader && (id === "editor.copy" || id === "editor.selectAll")) {
+      if (reader && (id === "editor.selectAll" || (id === "editor.copy" && (reader.copies?.() ?? true)))) {
         const [label, shortcut, command] =
           id === "editor.copy" ? (["Copy", "mod+c", "copy"] as const) : (["Select All", "mod+a", "selectAll"] as const);
         return { label, shortcut, when: "auto" as const, disabled: false, onSelect: () => reader(command) };

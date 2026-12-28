@@ -171,6 +171,28 @@ function splitLinks(value: string): string[] {
   return out.filter((s) => s !== "");
 }
 
+/**
+ * The text a copy of the whole properties block has, as `Properties` draws it
+ * for a folder that is not a vault: rows a line apart, a row's texts apart by a
+ * tab. Front matter that does not parse is shown, and copied, as written.
+ */
+export function propertiesText(source: string): string {
+  const parsed = parseProperties(source);
+  if (!parsed) return source.split("\n").slice(1, -1).join("\n");
+  const shown = (p: Property, value: string) => {
+    if (p.kind === "tags") return value.startsWith("#") ? value : `#${value}`;
+    const wiki = /^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/.exec(value);
+    if (wiki) return wiki[3] ?? (wiki[2] ? `${wiki[1]}#${wiki[2]}` : wiki[1]);
+    return /^\[([^\]]+)\]\(([^)]+)\)$/.exec(value)?.[1] ?? value;
+  };
+  const rows = parsed.map((p) => {
+    if (p.kind === "bool") return `${p.key}\t${p.checked ? "☑" : "☐"}`;
+    const values = p.kind === "tags" || p.kind === "links" ? p.values.map((v) => shown(p, v)) : [p.values.join(", ")];
+    return [p.key, ...values].join("\t");
+  });
+  return rows.length ? ["PROPERTIES\t▾", ...rows].join("\n") : "";
+}
+
 /** A note's properties, collapsible, or the raw block when they do not parse. */
 export function Properties(props: {
   source: string;

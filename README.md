@@ -121,10 +121,14 @@ every folder and file a test creates a name of its own run (`copyFixture` and
 `tempData` do), and lock a fixture that runs share while building it.
 
 The headless runner has no application menu, so what goes through it on a Mac (Cmd+C and the
-rest) is checked on the real host, by hand: the test uses the system clipboard.
+rest) is checked on the real host, by hand: the test uses the system clipboard, and a small
+probe chooses the menu items. What no test can check, the alert sound among it, is listed in
+[docs/copy-paste-macos.md](docs/copy-paste-macos.md).
 
 ```sh
-COMONAD_MACOS=1 nsh test src/keybindings/CopyMacos.test.tsx --target macos --headless
+clang -dynamiclib -framework AppKit -o /tmp/comonad-menu-probe.dylib scripts/macos-menu-probe.m
+DYLD_INSERT_LIBRARIES=/tmp/comonad-menu-probe.dylib COMONAD_MACOS=1 \
+  nsh test src/keybindings/CopyMacos.test.tsx --target macos --headless
 ```
 
 ## Opening files from the system and the terminal

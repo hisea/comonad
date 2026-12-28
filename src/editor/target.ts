@@ -76,11 +76,15 @@ export function setEditorFocus(scope: string, on: boolean): void {
   });
 }
 
-// An nsh Editor that is not the code view's (a diff's) is read-only and no
-// command target, but the Edit menu still has to reach its selection.
+// An nsh Editor that is not the code view's (a diff's), and the Markdown
+// preview, are read-only and no command target, but the Edit menu still has to
+// reach their selection.
 
-/** Runs a command in the editor, as the command's key would. */
-export type ReaderRun = (command: "copy" | "selectAll") => void;
+/**
+ * Runs a command in the reader, as the command's key would. `copies` says
+ * (reactively) whether its Copy is needed now, or the platform's item does.
+ */
+export type ReaderRun = ((command: "copy" | "selectAll") => void) & { copies?: () => boolean };
 
 const readers = signal<ReadonlyMap<string, ReaderRun>>(new Map());
 

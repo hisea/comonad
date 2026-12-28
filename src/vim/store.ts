@@ -9,9 +9,10 @@ import type { Vim } from "./engine";
 import { DEFAULT_OPTIONS, type VimOptions } from "./host";
 import type { Pos } from "./buffer";
 import { Registers } from "./registers";
+import { writeClipboard } from "../app/clipboard";
 
 export const registers = new Registers(
-  { read: () => Clipboard.readText(), write: async (text) => void (await Clipboard.writeText(text)) },
+  { read: () => Clipboard.readText(), write: async (text) => void (await writeClipboard(text)) },
   () => untracked(vimClipboard),
 );
 

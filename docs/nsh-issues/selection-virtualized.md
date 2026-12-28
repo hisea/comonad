@@ -31,11 +31,26 @@ a later copy.
 Select All and Copy cover every item, as `DiffView` does with its
 `selection_document`. That is not offered to TypeScript.
 
+The selection's own context menu (right click > Copy, Select All) and the Edit
+menu's `copy:` and `selectAll:` roles go the same way, and a `selectable` view
+gives TypeScript no way to ask for the platform's copy or to replace that menu.
+
 ## What Comonad does instead
 
 The Markdown preview binds Select All itself, and binds Copy while the platform's
 could be short (after Select All, and after scrolling under a selection of more
-than one block). It builds the text from the blocks with `TextView.plainText`
-(`src/markdown/wholeCopy.ts`). Such a copy is plain text only, without the list
-bullets and the rich-text form nsh adds to its own. After scrolling, the
-highlight still shows only on the rows drawn when the selection was made.
+than one block). While the preview has the keyboard, the Edit menu's Select All
+and such a Copy are its own too. The context menu is left as it is.
+
+The copy is built from the blocks' source in Rust, off the UI thread
+(`ext/comonad-native/src/markdown_copy.rs`), with nsh's parser and the joining
+rules of `SelectionModel::text` and `TextView`. A test compares it with nsh's own
+copy of a note of every kind of block, character for character
+(`src/keybindings/Copy.test.tsx`). Differences that remain:
+
+- it is plain text only: nsh's copy also has a rich-text form;
+- an embedded note is its name only, not its contents;
+- a diagram is its source, and in a vault folder the properties are as in any
+  other folder;
+- after scrolling, the highlight still shows only on the rows drawn when the
+  selection was made.
