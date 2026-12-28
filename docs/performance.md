@@ -380,6 +380,34 @@ rendered Markdown fell from 24 ms to 11 ms, and the dark Rust file from 21.5 ms
 to 12 ms. The source and preview split's longest turns still reach 16.7 ms
 (16-26 ms turns in single runs).
 
+### nsh 0.11.1: no valid measurement yet
+
+The table above was measured before the move to nsh 0.11.1 and has not been
+replaced. On 2026-12-28 the screen was locked whenever the machine was quiet,
+and the one `--check` attempt with it unlocked was refused because the bench
+window was not in front.
+
+The figures below are **not reliable and are not budget numbers**. They come
+from a local copy of the bench with its locked-screen and foreground checks
+removed (nsh 0.11.1, the same Mac mini M4, three runs, each started with a load
+average under 4, 4.2 at the end). Nothing was shown on the display.
+
+| View | Theme | Late, the three runs | Late, median run by turn p95 |
+| --- | --- | --- | --- |
+| annotated | Paper light | 0.00–0.53% | 0.35% |
+| annotated | Night dark | 0.00–0.53% | 0.53% |
+| markdown-split | Paper light | 1.06–1.95% | 1.06% |
+| markdown-split | Night dark | 0.53–0.70% | 0.53% |
+
+They suggest, without showing it, that the annotated view is now within the
+budget and that the split in Paper light may not be. One further comparison, one
+median of three runs each: with the source-to-preview scroll sync switched off
+the split in Paper light had 1.78% late frames, and 1.78% with it on. The sync
+is therefore probably not the cause; the cause has not been found.
+
+To replace these, leave the screen unlocked and untouched and run
+`bun scripts/scroll-bench/run.ts --check`.
+
 ### What was wrong
 
 - **Diff gutter.** Its line numbers were new objects every four lines of scroll,
