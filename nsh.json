@@ -60,7 +60,7 @@
     },
     "process": {
       "execute": ["git", "chmod"],
-      "env": ["PATH", "COMONAD_PERF_STRICT"]
+      "env": ["PATH", "COMONAD_PERF_STRICT", "COMONAD_MACOS"]
     },
     "windows": {
       "kinds": ["normal"]

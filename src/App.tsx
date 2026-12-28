@@ -80,7 +80,8 @@ import {
 } from "./app/commands";
 import { closePalette, isStructureMode, openPalette, paletteRequest } from "./app/palette";
 import { AppKeys } from "./keybindings/AppKeys";
-import { editorHasFocus } from "./editor/target";
+import { editMenu } from "./keybindings/editMenu";
+import { editorHasFocus, focusedReader } from "./editor/target";
 import { effectiveKey, hasEntry } from "./keybindings/model";
 import {
   defaultKeybindingsText,
@@ -2667,8 +2668,9 @@ effect(() => {
   Scrollbar.setTheme(customVerticalScrollbarSuppressed() ? { ...theme, vertical: null } : theme);
 });
 
-// The Edit menu is the commands' Edit and Selection categories, and the View
-// menu is zoom; both follow the keys, including the user's changes.
+// The Edit menu is the standard editing items and the commands' Edit and
+// Selection categories, and the View menu is zoom; both follow the keys,
+// including the user's changes.
 if (isAvailable) {
   effect(() => {
     // The menu follows the window with the keyboard focus: its items run in
@@ -2693,9 +2695,20 @@ if (isAvailable) {
         onSelect: () => void commands.run(command.id, scope),
       };
     };
+    // The standard items an editor with the keyboard needs as its own.
+    const reader = focusedReader(scope);
+    const code = editorHasFocus(scope);
+    const own = (id: string) => {
+      if (reader && (id === "editor.copy" || id === "editor.selectAll")) {
+        const [label, shortcut, command] =
+          id === "editor.copy" ? (["Copy", "mod+c", "copy"] as const) : (["Select All", "mod+a", "selectAll"] as const);
+        return { label, shortcut, when: "auto" as const, disabled: false, onSelect: () => reader(command) };
+      }
+      const found = code ? list.find((command) => command.id === id) : undefined;
+      return found && item(found);
+    };
     const items = {
-      edit: list.filter((command) => command.category === "Edit").map(item),
-      selection: list.filter((command) => command.category === "Selection").map(item),
+      edit: editMenu(list, item, own),
       view: ZOOM_COMMANDS.map((command) => ({
         label: command.title,
         shortcut: effectiveKey(command, entries) ?? undefined,
@@ -2705,7 +2718,7 @@ if (isAvailable) {
     Menu.setApplicationMenu([
       {
         label: "Edit",
-        submenu: [...items.edit, ...(items.selection.length > 0 ? [{ type: "separator" as const }] : []), ...items.selection],
+        submenu: items.edit,
       },
       { label: "View", submenu: items.view },
       {

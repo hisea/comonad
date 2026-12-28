@@ -15,6 +15,8 @@
 import {
   batch,
   cleanup,
+  Clipboard,
+  keymap,
   colorScheme,
   computed,
   effect,
@@ -49,6 +51,7 @@ import { obsidianCustom, type ObsidianUi } from "./ObsidianView";
 import { Properties } from "./Properties";
 import { boxTables, TableScroll, tableStyles } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
+import { type Extent, extentText, selectionExtent } from "./wholeCopy";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
 import type { FindSession } from "../code/FindBar";
 import { blockMarks, cardBlock, cardsByBlock, draftLine, foundColors } from "./marks";
@@ -132,6 +135,9 @@ interface FoundMatch extends Match {
 const FOUND_MARGIN = 120;
 /** The least room between the find card and the match gone to (points). */
 const CARD_GAP = 24;
+
+/** How many blocks a whole copy reads before it lets the UI run. */
+const COPY_BATCH = 200;
 
 export function MarkdownView(props: {
   /** The window this view belongs to. */
@@ -419,6 +425,71 @@ export function MarkdownView(props: {
 
   let list: ListRef | undefined;
 
+  // Copy and Select All where the platform would take only the drawn blocks
+  // (wholeCopy.ts). The Edit menu and the context menu run the keys bindings,
+  // so they are covered too.
+  let extent: Extent | null = null;
+  let extentSelected = "";
+  // Select All chose every block; its own report of that is not a new selection.
+  let all: "no" | "asked" | string = "no";
+  // Copy is the app own only while the platform copy may be missing blocks.
+  const own = signal(false);
+  const trackExtent = (e: RenderedSelection) => {
+    const report = JSON.stringify([e.anchor, e.focus]);
+    if (all === "asked") {
+      if (e.text) all = report;
+      return;
+    }
+    if (all === report) return;
+    all = "no";
+    const list = untracked(blocks);
+    const end = (p: RenderedSelection["anchor"]) => {
+      const index = p ? list.findIndex((b) => b.key === p.key) : -1;
+      return index < 0 ? null : { index, offset: p!.offset };
+    };
+    const anchor = end(e.anchor);
+    const focus = end(e.focus);
+    extent = e.text && anchor && focus ? selectionExtent(anchor, focus) : null;
+    extentSelected = e.text;
+    own.set(false);
+  };
+  const selectWhole = () => {
+    all = "asked";
+    extent = { first: 0, last: untracked(blocks).length - 1, from: 0, to: null };
+    own.set(true);
+    selectable?.selectAll();
+  };
+  // Scrolled away from, the blocks between the ends are no longer drawn.
+  const scrolledAway = () => {
+    if (extent && extent.last > extent.first) own.set(true);
+  };
+  const copyWhole = async () => {
+    const list = untracked(blocks);
+    const at = extent;
+    if (!at) return;
+    const selected = extentSelected;
+    // A long note has thousands of blocks, each parsed here if it was never
+    // drawn: they are read in batches, with the UI running between them.
+    const read = new Map<number, string>();
+    for (let i = at.first; i <= at.last; i++) {
+      read.set(i, mermaidSource(list[i]) ?? TextView.plainText(docs.document(list[i])));
+      if ((i - at.first) % COPY_BATCH === COPY_BATCH - 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (untracked(blocks) !== list) return;
+    }
+    void Clipboard.writeText(extentText(at, selected, (i) => read.get(i)!, (i) => searchText(list[i])));
+  };
+  cleanup(keymap.bind("mod+a", () => untracked(selectWhole)));
+  effect(() => {
+    if (own()) return keymap.bind("mod+c", () => void untracked(copyWhole));
+  });
+  // Changed under a selection, the blocks are no longer the ones it names.
+  effect(() => {
+    blocks();
+    extent = null;
+    all = "no";
+    untracked(() => own.set(false));
+  });
+
   // The reading position: the block at the top of the view and how far into it.
   let top: { key: string; startLine: number; offset: number } | null = null;
   // While a heading is gone to, the scroll is its own: it is not a reading position.
@@ -427,6 +498,7 @@ export function MarkdownView(props: {
   // of either is that scroll, however late it arrives, and not the reader.
   let synced: readonly number[] = [];
   const measure = () => {
+    scrolledAway();
     void noteAway();
     const at = untracked(blocks);
     void list?.measureScrollPosition().then((p) => {
@@ -779,7 +851,10 @@ export function MarkdownView(props: {
         // Around the list, so it only observes the wheel.
         // Sideways is a code block's own scroll, which moves no match.
         onWheel={(e) => e.delta.y !== 0 && readerScrolled()}
-        onSelectionChange={(e) => select(e.text ? { text: e.text, anchor: e.anchor, focus: e.focus } : null, e.dragging)}
+        onSelectionChange={(e) => {
+          trackExtent(e);
+          select(e.text ? { text: e.text, anchor: e.anchor, focus: e.focus } : null, e.dragging);
+        }}
       >
         <List
           testID="markdown-list"

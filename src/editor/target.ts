@@ -75,3 +75,29 @@ export function setEditorFocus(scope: string, on: boolean): void {
     focused.set(next);
   });
 }
+
+// An nsh Editor that is not the code view's (a diff's) is read-only and no
+// command target, but the Edit menu still has to reach its selection.
+
+/** Runs a command in the editor, as the command's key would. */
+export type ReaderRun = (command: "copy" | "selectAll") => void;
+
+const readers = signal<ReadonlyMap<string, ReaderRun>>(new Map());
+
+/** The read-only editor with the keyboard focus in `scope` (reactive). */
+export function focusedReader(scope: string): ReaderRun | null {
+  return readers().get(scope) ?? null;
+}
+
+/** Says `run`'s editor took (`true`) or lost (`false`) the keyboard focus. */
+export function setReaderFocus(scope: string, run: ReaderRun, on: boolean): void {
+  untracked(() => {
+    const current = readers();
+    // A blur after another editor took the focus leaves that one in place.
+    if (on ? current.get(scope) === run : current.get(scope) !== run) return;
+    const next = new Map(current);
+    if (on) next.set(scope, run);
+    else next.delete(scope);
+    readers.set(next);
+  });
+}
