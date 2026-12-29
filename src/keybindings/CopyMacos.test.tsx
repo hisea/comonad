@@ -1,6 +1,6 @@
 // The real keys and menu items on real AppKit, where the application menu takes
-// part (the headless runner has none). Run by hand, as it uses the system
-// clipboard, with the probe that chooses menu items (scripts/macos-menu-probe.m):
+// part (the headless runner has none). Run by hand, as the preview's copy goes
+// to the system clipboard (nsh's own copies go to the test's), with the probe that chooses menu items (scripts/macos-menu-probe.m):
 //
 //   clang -dynamiclib -framework AppKit -o /tmp/comonad-menu-probe.dylib scripts/macos-menu-probe.m
 //   DYLD_INSERT_LIBRARIES=/tmp/comonad-menu-probe.dylib COMONAD_MACOS=1 \
@@ -29,6 +29,11 @@ async function choose(app: Awaited<ReturnType<typeof open>>, item: string): Prom
     return said !== "";
   });
   return said;
+}
+
+/** Waits until the system clipboard holds what `wanted` says, as the probe reads it. */
+async function systemClipboard(app: Awaited<ReturnType<typeof open>>, wanted: (text: string) => boolean): Promise<void> {
+  await waitFor(async () => wanted(await choose(app, "system clipboard")));
 }
 
 if (process.env.COMONAD_MACOS) {
@@ -95,7 +100,7 @@ if (process.env.COMONAD_MACOS) {
     expect(await choose(app, "Select All")).toBe("done");
     await afterInput(app);
     expect(await choose(app, "Copy")).toBe("done");
-    await app.waitUntil(() => (app.clipboard() ?? "").includes(last));
+    await systemClipboard(app, (copy) => copy.includes(last));
 
     // And by the keys, in another file, so its text is told apart.
     await app.press("text:Go to file >> nth=0");
@@ -107,9 +112,6 @@ if (process.env.COMONAD_MACOS) {
     await app.drag("id:md-block:0", { y: 60 });
     await app.keyboard.press("mod+a");
     await app.keyboard.press("mod+c");
-    await app.waitUntil(() => {
-      const copy = app.clipboard() ?? "";
-      return !copy.includes(last) && copy.length > 10_000;
-    });
+    await systemClipboard(app, (copy) => !copy.includes(last) && copy.length > 10_000);
   });
 }

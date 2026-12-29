@@ -20,6 +20,7 @@ pub mod git;
 pub mod git_parse;
 pub mod highlight;
 pub mod images;
+mod markdown_blocks;
 mod markdown_copy;
 pub mod mcp;
 mod pasteboard;

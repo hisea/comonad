@@ -51,7 +51,7 @@ import { Properties, propertiesText } from "./Properties";
 import { boxTables, TableScroll, tableStyles } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
 import { MarkdownCopy } from "comonad-native";
-import { claimClipboard, dropClaims, writeClipboard } from "../app/clipboard";
+import { claimClipboard, dropClaims } from "../app/clipboard";
 import { type ReaderRun, setReaderFocus } from "../editor/target";
 import { type Extent, selectionExtent } from "./wholeCopy";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
@@ -483,13 +483,11 @@ export function MarkdownView(props: {
     const list = untracked(blocks);
     const at = extent;
     if (!at) return;
-    const wanted = claimClipboard();
-    // Only where each block is: its source is taken and prepared off the UI thread.
-    const lines: number[] = [];
-    for (let i = at.first; i <= at.last; i++) lines.push(list[i].startLine, list[i].endLine);
+    const write = claimClipboard();
+    // The blocks by index: they are found and prepared off the UI thread.
     const front = at.first === 0 && list[0].kind === "frontMatter" ? propertiesText(list[0].source) : null;
-    const text = await MarkdownCopy.text(props.text, lines, front, docs.definitions(), at.from, at.to ?? -1, vault.indexId(), props.file);
-    if ((await wanted()) && untracked(blocks) === list) void writeClipboard(text);
+    const text = await MarkdownCopy.text(props.text, at.first, at.last, front, docs.definitions(), at.from, at.to ?? -1, vault.indexId(), props.file);
+    await write(text, () => untracked(blocks) === list);
   };
   // The Edit menu's items, chosen with the mouse, would take only the drawn
   // blocks: while the preview has the keyboard they are the app's.

@@ -21,6 +21,7 @@ use nsh_base::text_view::{Block, Inline, MarkdownExtension, Parser};
 use nsh_core::prelude::*;
 use regex::Regex;
 
+use crate::markdown_blocks::{closes_fence, fence_open, split};
 use crate::vault::Vault;
 
 /// The preview's copy text.
@@ -29,17 +30,17 @@ pub struct MarkdownCopy;
 
 #[module]
 impl MarkdownCopy {
-    /// The copy of the blocks of `text` that `lines` names: the first and
-    /// last source line of each (from 0, as the preview split the file), from
-    /// UTF-16 unit `from` of the first block to unit `to` of the last
-    /// (negative: all of it), units counted as a copy of the block counts
-    /// them. `front` is what the preview shows of the first block when it is
-    /// front matter. `definitions` are the file's link definitions. Embeds
-    /// resolve from `file` in the vault index `vault` (empty: none yet).
+    /// The copy of blocks `first` to `last` of `text` (from 0, as the preview
+    /// splits the file), from UTF-16 unit `from` of the first to unit `to` of
+    /// the last (negative: all of it), units counted as a copy of the block
+    /// counts them. `front` is what the preview shows of the first block when
+    /// it is front matter. `definitions` are the file's link definitions.
+    /// Embeds resolve from `file` in the vault index `vault` (empty: none yet).
     #[allow(clippy::too_many_arguments)]
     pub fn text(
         text: String,
-        lines: Vec<u32>,
+        first: u32,
+        last: u32,
         front: Option<String>,
         definitions: String,
         from: u32,
@@ -50,9 +51,25 @@ impl MarkdownCopy {
         Later::new(async move {
             crate::blocking(move || {
                 let to = (to >= 0.0).then_some(to as usize);
-                let blocks = blocks_of(&text, &lines, front);
+                let blocks = blocks_of(&text, first as usize, last as usize, front);
                 let mut notes = Notes::new(vault, file);
                 copy_text(&blocks, &definitions, from as usize, to, &mut notes)
+            })
+            .await
+            .map_err(|e| e.to_string())
+        })
+    }
+
+    /// The blocks `text` splits into, each as `"kind first last"`: what a test
+    /// compares with the preview's own split.
+    pub fn blocks(text: String) -> Later<Vec<String>> {
+        Later::new(async move {
+            crate::blocking(move || {
+                let stripped = strip_obsidian(&text);
+                split(&stripped.split('\n').collect::<Vec<_>>())
+                    .iter()
+                    .map(|b| format!("{} {} {}", b.kind, b.start, b.end))
+                    .collect()
             })
             .await
             .map_err(|e| e.to_string())
@@ -64,32 +81,27 @@ impl MarkdownCopy {
 /// `"code"` is a code block, any other is Markdown) and its source.
 type Source = (&'static str, String);
 
-/// The blocks at `lines` of `text`, each as the preview shows it: front matter
-/// as `front`, a diagram as its source.
-fn blocks_of(text: &str, lines: &[u32], front: Option<String>) -> Vec<Source> {
+/// Blocks `first` to `last` of `text`, each as the preview shows it: front
+/// matter as `front`, a diagram as its source.
+fn blocks_of(text: &str, first: usize, last: usize, front: Option<String>) -> Vec<Source> {
     let stripped = strip_obsidian(text);
-    let all: Vec<&str> = stripped.split('\n').collect();
+    let lines: Vec<&str> = stripped.split('\n').collect();
     let mut front = front;
-    lines
-        .as_chunks::<2>()
-        .0
+    split(&lines)
         .iter()
-        .map(|range| {
+        .take(last.saturating_add(1))
+        .skip(first)
+        .map(|block| {
             if let Some(shown) = front.take() {
                 return ("text", shown);
             }
-            let end = (range[1] as usize + 1).min(all.len());
-            let source = all[(range[0] as usize).min(end)..end].join("\n");
-            let first = source.split('\n').next().unwrap_or("");
-            if FENCE.is_match(first) {
-                match mermaid_source(&source) {
+            let source = lines[block.start..=block.end].join("\n");
+            match block.kind {
+                "code" => match mermaid_source(&source) {
                     Some(diagram) => ("text", diagram),
                     None => ("code", source),
-                }
-            } else if INDENTED.is_match(first) {
-                ("code", source)
-            } else {
-                ("markdown", source)
+                },
+                _ => ("markdown", source),
             }
         })
         .collect()
@@ -98,18 +110,15 @@ fn blocks_of(text: &str, lines: &[u32], front: Option<String>) -> Vec<Source> {
 /// `mermaidSource` (diagrams.ts) of a fenced block.
 fn mermaid_source(source: &str) -> Option<String> {
     let mut lines: Vec<&str> = source.split('\n').collect();
-    let open = FENCE.captures(lines.remove(0))?;
-    let (fence, info) = (open.get(1)?.as_str(), open.get(2)?.as_str());
+    let first = lines.remove(0);
+    let fence = fence_open(first)?;
+    let info = first.trim_start_matches(' ').trim_start_matches(['`', '~']);
     let language = info.split_whitespace().next().unwrap_or("");
     if !language.eq_ignore_ascii_case("mermaid") {
         return None;
     }
     let indent = source.len() - source.trim_start_matches(' ').len();
-    let closes = |line: &&str| {
-        let line = line.trim_start_matches(' ').trim_end();
-        line.len() >= fence.len() && line.chars().all(|c| fence.starts_with(c))
-    };
-    if lines.last().is_some_and(closes) {
+    if lines.last().is_some_and(|line| closes_fence(line, fence)) {
         lines.pop();
     }
     let body: Vec<&str> = lines
@@ -215,6 +224,7 @@ fn write_document(rows: &mut Rows, notes: &mut Notes, seen: &[String], input: &s
         rows,
         notes,
         seen,
+        lifted: None,
         footnotes: document.footnotes.len(),
         inline_notes: Vec::new(),
     };
@@ -438,8 +448,7 @@ fn slice_utf16(text: &str, from: usize, to: usize) -> String {
 struct Line {
     /// The next text is beside the last one (a table's later cell).
     cell: bool,
-    /// An embed starts beside the text before it (a heading, a table cell),
-    /// not below it.
+    /// An embed starts beside the text before it (a table cell), not below it.
     beside: bool,
     /// A view was written.
     split: bool,
@@ -462,6 +471,8 @@ struct Writer<'a> {
     rows: &'a mut Rows,
     notes: &'a mut Notes,
     seen: &'a [String],
+    /// In a heading: the note embeds, by name and anchor, to write below it.
+    lifted: Option<Vec<(String, String)>>,
     /// How many footnotes the block has: inline ones are numbered after them.
     footnotes: usize,
     inline_notes: Vec<(usize, String)>,
@@ -473,10 +484,18 @@ impl Writer<'_> {
         match block {
             Block::Paragraph { content, .. } => self.paragraph(content),
             Block::Heading { content, .. } => {
-                let mut line = Line::new(true);
-                let text = self.line(content, &mut line);
-                if !line.split || !text.trim().is_empty() {
-                    self.rows.row(text);
+                // The embeds of a heading are a paragraph below it (obsidian.ts).
+                self.lifted = Some(Vec::new());
+                let text = self.line(content, &mut Line::new(false));
+                let embeds = self.lifted.take().unwrap_or_default();
+                // Empty, when it held nothing but embeds, it is still a line.
+                self.rows.row(text);
+                if !embeds.is_empty() {
+                    self.rows.gap = true;
+                    let mut line = Line::new(false);
+                    for (name, anchor) in embeds {
+                        self.embed(&name, &anchor, &mut String::new(), Some(&mut line));
+                    }
                 }
             }
             Block::Blockquote { children, .. } => self.apart(children, depth),
@@ -662,6 +681,10 @@ impl Writer<'_> {
             return;
         };
         let path = path.clone();
+        if let Some(lifted) = &mut self.lifted {
+            lifted.push((name.to_string(), anchor.to_string()));
+            return;
+        }
         self.view_start("↪ ".to_string(), out, line);
         self.rows.cell(shown.to_string());
         let circular = self.seen.contains(&path);
@@ -824,7 +847,6 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
 }
 
-static INDENTED: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?: {4}| {0,3}\t)"));
 static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| regex(r"[^\p{L}\p{N}\s_-]"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| regex(r"\s+"));
 static TASK_STATUS: LazyLock<Regex> =
@@ -833,7 +855,6 @@ static BLOCK_ID: LazyLock<Regex> = LazyLock::new(|| regex(r"(?:^|[ \t]+)\^[A-Za-
 static CALLOUT_START: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^\[!([^\]\n]+)\]([+-]?)(?:[ \t]+(.*))?$"));
 static QUOTE: LazyLock<Regex> = LazyLock::new(|| regex(r"^ {0,3}> ?"));
-static FENCE: LazyLock<Regex> = LazyLock::new(|| regex(r"^ {0,3}(`{3,}|~{3,})(.*)$"));
 
 /// `taskStatusSource`: Obsidian's other task statuses as unchecked tasks.
 fn task_status_source(source: &str) -> String {
@@ -850,23 +871,19 @@ fn strip_obsidian(source: &str) -> String {
     if !source.contains("%%") && !source.contains('^') {
         return source;
     }
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = None;
     let mut comment = false;
     let mut out = Vec::new();
     for line in source.split('\n') {
-        if let Some((mark, length)) = fence {
-            let close = line.trim_start_matches(' ').trim_end();
-            if close.len() >= length && close.chars().all(|c| c == mark) {
+        if let Some(open) = fence {
+            if closes_fence(line, open) {
                 fence = None;
             }
             out.push(line.to_string());
             continue;
         }
-        if !comment
-            && let Some(open) = FENCE.captures(line)
-            && !(open[1].starts_with('`') && open[2].contains('`'))
-        {
-            fence = Some((open[1].chars().next().unwrap_or('`'), open[1].len()));
+        if !comment && let Some(open) = fence_open(line) {
+            fence = Some(open);
             out.push(line.to_string());
             continue;
         }
@@ -892,8 +909,15 @@ fn strip_obsidian(source: &str) -> String {
                 k += 1;
             }
         }
-        // Whole characters are blanked: what is left is UTF-8.
-        let mut blanked = String::from_utf8_lossy(&bytes).into_owned();
+        // A blanked character is as many spaces as its UTF-16 units.
+        let mut blanked = String::with_capacity(line.len());
+        for (at, c) in line.char_indices() {
+            if bytes[at] == b' ' && c != ' ' {
+                blanked.extend(std::iter::repeat_n(' ', c.len_utf16()));
+            } else {
+                blanked.push(c);
+            }
+        }
         if !comment && let Some(id) = BLOCK_ID.find(&blanked) {
             // Spaces, as `stripObsidian` leaves: two at a line's end break it.
             let start = id.start();
@@ -1020,8 +1044,7 @@ mod tests {
     #[test]
     fn blocks_are_taken_from_their_lines_as_the_preview_shows_them() {
         let text = "---\na: 1\n---\n\n```mermaid\n  A-->B\n```\n\n    code\n\n%%\nhidden\n%%\nlast";
-        let lines = [0, 2, 4, 6, 8, 8, 10, 13];
-        let blocks = blocks_of(text, &lines, Some("a\t1".to_string()));
+        let blocks = blocks_of(text, 0, 9, Some("a\t1".to_string()));
         assert_eq!(copy(&blocks, 0, None), "a\t1\n  A-->B\n\ncode\n\nlast");
     }
 
@@ -1044,10 +1067,9 @@ mod tests {
         let text: String = (0..13_000)
             .map(|i| format!("Paragraph {i}: **中文** 😀 [text](a.md).\n\n"))
             .collect();
-        let lines: Vec<u32> = (0..13_000).flat_map(|i| [i * 2, i * 2]).collect();
         let _alone = crate::testing::alone();
         let (taken, copied) =
-            crate::testing::timed(|| copy(&blocks_of(&text, &lines, None), 0, None));
+            crate::testing::timed(|| copy(&blocks_of(&text, 0, 12_999, None), 0, None));
         assert!(copied.ends_with("Paragraph 12999: 中文 😀 text."));
         crate::testing::expect_within_budget(
             "copy text of 13,000 blocks",

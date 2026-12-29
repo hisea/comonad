@@ -19,7 +19,7 @@ function text(count: number): string {
   return lines.join("\n") + "\n";
 }
 
-async function start(name: string, files: Record<string, string>, git: Record<string, string> = {}, settings?: object, height = 700, native: Record<string, unknown> = {}) {
+async function start(name: string, files: Record<string, string>, git: Record<string, string> = {}, settings?: object, height = 700, native: Record<string, unknown> = {}, nsh: Record<string, () => unknown> = {}) {
   const root = path.join(WORK, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const folder = path.join(root, "folder");
   const data = path.join(root, "data");
@@ -40,6 +40,7 @@ async function start(name: string, files: Record<string, string>, git: Record<st
         "Launch.storeDirForTests": () => `${data}/annotations`,
         ...native,
       },
+      nsh,
       "nsh/desktop": {
         "Menu.setApplicationMenu": (menus: { label: string; submenu: Item[] }[]) => {
           menu.edit = menus.find((m) => m.label === "Edit")?.submenu ?? [];
@@ -277,6 +278,8 @@ test("a pending preview copy never lands on a copy made elsewhere, or after the 
   const { app, done } = await start("copy-elsewhere", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
     "MarkdownCopy.text": () => new Promise<string>((resolve) => builds.push(resolve)),
     "Pasteboard.changeCount": () => writes,
+    // The native write, which checks the count itself; a headless run has no system clipboard of its own.
+    "Pasteboard.write": (expected: number) => (expected === writes ? "unavailable" : "superseded"),
   });
   try {
     await show(app, "note.md");
@@ -301,6 +304,41 @@ test("a pending preview copy never lands on a copy made elsewhere, or after the 
     await app.waitFor("id:quick-input");
     builds[2]("late");
     await expectStays(() => app.clipboard() === "wanted", { app, ms: 200 });
+  } finally {
+    await done();
+  }
+});
+
+test("without a change count, a pending preview copy is dropped once the clipboard's text changed", async () => {
+  const paragraphs = Array.from({ length: 300 }, (_, i) => `Paragraph ${i}: 中文 😀 text.`);
+  const builds: ((text: string) => void)[] = [];
+  // The system clipboard as Linux shows it: its text, which another application writes.
+  let system = "before";
+  let reads = 0;
+  const { app, done } = await start("copy-no-count", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
+    "MarkdownCopy.text": () => new Promise<string>((resolve) => builds.push(resolve)),
+    "Pasteboard.changeCount": () => -1,
+    "Pasteboard.write": () => "unavailable",
+  }, {
+    "Clipboard.readText": () => {
+      reads++;
+      return system;
+    },
+  });
+  try {
+    await show(app, "note.md");
+    await app.waitFor("id:md-block:0");
+    await app.drag("id:md-block:0", { x: 40 });
+    await copyAll(app);
+    await app.waitUntil(() => builds.length === 1 && reads === 1);
+    system = "theirs";
+    builds[0]("stale");
+    await expectStays(() => app.clipboard() !== "stale", { app, ms: 200 });
+
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => builds.length === 2 && reads === 3);
+    builds[1]("wanted");
+    await app.waitUntil(() => app.clipboard() === "wanted");
   } finally {
     await done();
   }
@@ -336,6 +374,13 @@ const EMBEDS: Record<string, string> = {
       "x ![[missing]] y",
       "file ![[doc.pdf]] and ![[pic.png]] end",
       "![[Emb#Sec|shown]]",
+      "**bold ![[One]] bold** tail",
+      "Para *em [link ![[One]] text](a.md) em* tail.",
+      "# Head ![[One]] tail",
+      "After the head.",
+      "## ![[One]]",
+      "Setext ![[Emb#Sec]] head\n===",
+      "- # In list ![[One]]",
       "1. first\n2. ![[One]]\n3. third",
       "Last paragraph.",
     ].join("\n\n") + "\n",
@@ -347,7 +392,7 @@ test("a rebuilt preview copy has the embedded notes' text, as the platform's has
     await show(app, "note.md");
     // Every embedded note is read and drawn before the platform copies.
     await app.waitFor("text:Last paragraph.");
-    await app.waitFor("text:Only line >> nth=8");
+    await app.waitFor("text:Only line >> nth=13");
     await app.waitFor("text:code 中 😀");
     await app.drag("text:Top paragraph.", { x: 800, y: 7600 });
     await app.keyboard.press("mod+c");
@@ -483,7 +528,7 @@ test("a rebuilt preview copy of every kind of block is the platform's, character
   }
 });
 
-test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of their lines", async () => {
+test("a preview copy of 13,000 blocks leaves the UI thread only the asking for them", async () => {
   const paragraphs = Array.from({ length: 13_000 }, (_, i) => `Paragraph ${i}: **中文** 😀 [text](a.md).`);
   // The builder answers only at the end: what is timed is what the app does before it.
   let blocks = 0;
@@ -492,8 +537,8 @@ test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of
   let lap = () => 0;
   let ms = 0;
   const { app, done } = await start("copy-responsive", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
-    "MarkdownCopy.text": (_: string, lines: number[]) => {
-      blocks = lines.length / 2;
+    "MarkdownCopy.text": (_: string, first: number, last: number) => {
+      blocks = last - first + 1;
       ms = lap();
       return new Promise<string>((resolve) => (answer = resolve));
     },

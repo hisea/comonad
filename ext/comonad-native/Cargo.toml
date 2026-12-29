@@ -7,8 +7,10 @@ publish = false
 [workspace]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# The clipboard's change count (pasteboard.rs).
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+# The clipboard's change count and a write that checks it (pasteboard.rs).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSPasteboard", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
 
 [dependencies]
 nsh-core = "0.11.1"

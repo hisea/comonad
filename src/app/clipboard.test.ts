@@ -2,14 +2,24 @@ import { expect } from "nsh/test";
 import { test } from "../testing/testing";
 import { claimClipboard, dropClaims, writeClipboard } from "./clipboard";
 
-test("a claim on the clipboard ends with any newer write or claim", async () => {
+test("a claimed copy is not written after a newer write or claim", async () => {
+  // Each refused copy ends before the clipboard is asked for anything.
+  let asked = 0;
+  const wanted = () => {
+    asked++;
+    return false;
+  };
   const first = claimClipboard();
-  expect(await first()).toBe(true);
   const second = claimClipboard();
-  expect([await first(), await second()]).toEqual([false, true]);
-  void writeClipboard("copied elsewhere");
-  expect(await second()).toBe(false);
+  await first("first", wanted);
+  expect(asked).toBe(0);
+  await second("second", wanted);
+  expect(asked).toBe(1);
   const third = claimClipboard();
+  void writeClipboard("copied elsewhere");
+  await third("third", wanted);
+  const fourth = claimClipboard();
   dropClaims();
-  expect(await third()).toBe(false);
+  await fourth("fourth", wanted);
+  expect(asked).toBe(1);
 });

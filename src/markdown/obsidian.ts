@@ -366,11 +366,19 @@ export function obsidianDocument(doc: TextViewDocument, ctx: ObsidianContext): T
     return out;
   };
   const blocks = (list: readonly TextViewBlock[]): TextViewBlock[] =>
-    list.map((block) => {
+    list.flatMap((block): TextViewBlock | TextViewBlock[] => {
       switch (block.type) {
         case "paragraph":
-        case "heading":
-          return { ...block, content: inlines(block.content) };
+          return { ...block, content: liftEmbeds(inlines(block.content)) };
+        case "heading": {
+          const content = liftEmbeds(inlines(block.content));
+          const embeds = content.filter(isNoteEmbed);
+          if (!embeds.length) return { ...block, content };
+          return [
+            { ...block, content: content.filter((node) => !isNoteEmbed(node)) },
+            { type: "paragraph", content: embeds },
+          ];
+        }
         case "blockquote":
           return { ...block, children: blocks(block.children) };
         case "list":
@@ -456,6 +464,38 @@ function customInline(
     default:
       return [node];
   }
+}
+
+const isNoteEmbed = (node: TextViewInline) => node.type === "custom" && node.name === NOTE_EMBED;
+
+const hasNoteEmbed = (node: TextViewInline): boolean =>
+  isNoteEmbed(node) || ("content" in node && Array.isArray(node.content) && node.content.some(hasNoteEmbed));
+
+/**
+ * `content` with each embedded note taken out of the formatting or link around
+ * it, which continues on both sides. An embed is a box of its own: inside
+ * formatted text or a heading `TextView` draws it over what follows, and a copy
+ * takes the two apart in no order a reader would know.
+ */
+function liftEmbeds(content: TextViewInline[]): TextViewInline[] {
+  if (!content.some(hasNoteEmbed)) return content;
+  return content.flatMap((node): TextViewInline[] => {
+    if (!("content" in node) || !Array.isArray(node.content) || !hasNoteEmbed(node)) return [node];
+    const out: TextViewInline[] = [];
+    let run: TextViewInline[] = [];
+    const flush = () => {
+      if (run.length) out.push({ ...node, content: run } as TextViewInline);
+      run = [];
+    };
+    for (const child of liftEmbeds(node.content)) {
+      if (isNoteEmbed(child)) {
+        flush();
+        out.push(child);
+      } else run.push(child);
+    }
+    flush();
+    return out;
+  });
 }
 
 /** What a wikilink shows: its alias, or the name and heading it names. */
