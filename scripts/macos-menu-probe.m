@@ -5,13 +5,17 @@
 //   clang -dynamiclib -framework AppKit -o /tmp/comonad-menu-probe.dylib scripts/macos-menu-probe.m
 //
 // The test writes an item's title or action ("copy:") to CHOOSE; the probe
-// sends it where a click would and writes what became of it to CHOSEN.
+// sends it where a click would and writes what became of it to CHOSEN. For
+// "system clipboard" it writes the system clipboard's text instead: the
+// preview's copy goes there, past the clipboard the test host gives nsh.
 #import <AppKit/AppKit.h>
 
 static NSString *const CHOOSE = @"/tmp/comonad-tests/menu-choose";
 static NSString *const CHOSEN = @"/tmp/comonad-tests/menu-chosen";
 
 static NSString *choose(NSString *name) {
+  if ([name isEqualToString:@"system clipboard"])
+    return [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"";
   NSMenuItem *found = nil;
   for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
     [top.submenu update];

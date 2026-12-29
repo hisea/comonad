@@ -151,6 +151,7 @@ The license texts follow the component list. This file and
 | nucleo-matcher | 0.3.1 | crate | MPL-2.0 | https://crates.io/crates/nucleo-matcher/0.3.1 |
 | num-traits | 0.2.19 | crate | MIT OR Apache-2.0 | https://crates.io/crates/num-traits/0.2.19 |
 | objc2 | 0.6.5 | crate | MIT | https://crates.io/crates/objc2/0.6.5 |
+| objc2-app-kit | 0.3.2 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-app-kit/0.3.2 |
 | objc2-core-foundation | 0.3.2 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-core-foundation/0.3.2 |
 | objc2-core-services | 0.3.2 | crate | Zlib OR Apache-2.0 OR MIT | https://crates.io/crates/objc2-core-services/0.3.2 |
 | objc2-encode | 4.1.0 | crate | MIT | https://crates.io/crates/objc2-encode/4.1.0 |

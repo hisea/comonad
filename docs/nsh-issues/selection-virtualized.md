@@ -44,12 +44,31 @@ and such a Copy are its own too. The context menu is left as it is.
 
 The copy is built from the blocks' source in Rust, off the UI thread
 (`ext/comonad-native/src/markdown_copy.rs`), with nsh's parser and the joining
-rules of `SelectionModel::text` and `TextView`. A test compares it with nsh's own
-copy of a note of every kind of block, character for character
-(`src/keybindings/Copy.test.tsx`). Differences that remain:
+rules of `SelectionModel::text` and `TextView`: the app sends the file's text and
+the indices of the first and last selected block. Rust splits the blocks as the
+preview does (`markdown_blocks.rs`, the same rules as `blocks.ts`, compared by
+`src/markdown/copyBlocks.test.ts`). An embedded note is read there and has its
+text, as drawn. Tests compare the copy with nsh's own, of a note of every kind of
+block and of a note of embeds, character for character
+(`src/keybindings/Copy.test.tsx`).
+
+nsh draws an embedded note inside a heading, or inside bold, italic or linked
+text, over what follows it, and copies the two in an order that depends on the
+layout. The preview therefore draws such an embed on lines of its own
+(`obsidian.ts`): below the heading, or between the two parts of the formatted text.
+
+A copy still being built is dropped once anything else writes the clipboard, and
+when the preview loses the keyboard. On macOS and Windows the change count is
+checked and the text written in one function on the main thread
+(`ext/comonad-native/src/pasteboard.rs`), where the app's own copies are made.
+Windows holds the clipboard open across both. `NSPasteboard` has no such lock, so
+on macOS another application still has the instant between those two calls. Linux
+has no count: the clipboard's text is compared before the write, which does not
+see a newer copy of the same text, or of one picture over another.
+
+Differences that remain:
 
 - it is plain text only: nsh's copy also has a rich-text form;
-- an embedded note is its name only, not its contents;
 - a diagram is its source, and in a vault folder the properties are as in any
   other folder;
 - after scrolling, the highlight still shows only on the rows drawn when the

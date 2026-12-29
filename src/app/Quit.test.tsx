@@ -188,7 +188,8 @@ async function promptInSecondWindow(name: string) {
   await waitFor(() => asked === 1);
   // Saved while the prompt is up, so a window closes without asking.
   void app.keyboard.press("mod+s").catch(() => {});
-  await waitFor(async () => (await fs.readFile(file, "utf8")) === "Notes.\nMine.");
+  // A save moves the file aside before the new one takes its place: missing, it is not saved yet.
+  await waitFor(async () => (await fs.readFile(file, "utf8").catch(() => "")) === "Notes.\nMine.");
 
   return {
     app,
