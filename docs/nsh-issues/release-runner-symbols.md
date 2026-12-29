@@ -23,3 +23,6 @@ app's share and nsh's.
 
 An option of `nsh package` that writes the unstripped executable or a `.dSYM`
 beside the package.
+
+`CARGO_PROFILE_RUNNER_STRIP=false nsh package --target macos` does keep the symbols
+(seen on 0.11.1, 2026-12-29): `sample` then names the runner's Rust frames.
