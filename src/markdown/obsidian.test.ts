@@ -26,6 +26,7 @@ function fakeVault(notes: Record<string, string>): VaultState {
     attachmentFolder: "attachments",
     version: () => 1,
     ready: async () => {},
+    indexId: () => "",
     suggest: async () => [],
     anchors: async () => [],
     linkCount: async () => 0,
