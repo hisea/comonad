@@ -1518,6 +1518,18 @@
     {
       "kind": "crate",
       "license": "Zlib OR Apache-2.0 OR MIT",
+      "name": "objc2-app-kit",
+      "source": "https://crates.io/crates/objc2-app-kit/0.3.2",
+      "texts": [
+        2,
+        1,
+        31
+      ],
+      "version": "0.3.2"
+    },
+    {
+      "kind": "crate",
+      "license": "Zlib OR Apache-2.0 OR MIT",
       "name": "objc2-core-foundation",
       "source": "https://crates.io/crates/objc2-core-foundation/0.3.2",
       "texts": [

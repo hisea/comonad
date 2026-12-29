@@ -51,7 +51,7 @@ import { Properties, propertiesText } from "./Properties";
 import { boxTables, TableScroll, tableStyles } from "./TableScroll";
 import { vaultFor, type VaultState } from "./vault";
 import { MarkdownCopy } from "comonad-native";
-import { claimClipboard, writeClipboard } from "../app/clipboard";
+import { claimClipboard, dropClaims, writeClipboard } from "../app/clipboard";
 import { type ReaderRun, setReaderFocus } from "../editor/target";
 import { type Extent, selectionExtent } from "./wholeCopy";
 import { compileQuery, findMatches, firstFrom, MATCH_LIMIT, type Match } from "../code/find";
@@ -428,14 +428,10 @@ export function MarkdownView(props: {
   // (wholeCopy.ts): by the keys, and by the Edit menu (below). The context
   // menu of selected text is the platform's alone.
   let extent: Extent | null = null;
-  // The selection last reported, and the claim of a copy being built: a new
-  // selection, or anything copied since, means that one is no longer wanted.
+  // The selection last reported. A new one, leaving the preview, or anything
+  // copied since, means a copy still being built is no longer wanted.
   let reported = "";
-  let building: (() => boolean) | null = null;
-  const dropCopy = () => {
-    if (building?.()) claimClipboard();
-    building = null;
-  };
+  const dropCopy = () => dropClaims();
   cleanup(dropCopy);
   // Select All chose every block; its own report of that is not a new selection.
   let all: "no" | "asked" | string = "no";
@@ -488,16 +484,12 @@ export function MarkdownView(props: {
     const at = extent;
     if (!at) return;
     const wanted = claimClipboard();
-    building = wanted;
-    const kinds: string[] = [];
-    const sources: string[] = [];
-    for (const b of list.slice(at.first, at.last + 1)) {
-      const shown = b.kind === "frontMatter" ? propertiesText(b.source) : mermaidSource(b);
-      kinds.push(shown !== null ? "text" : b.kind);
-      sources.push(shown ?? b.source);
-    }
-    const text = await MarkdownCopy.text(kinds, sources, docs.definitions(), at.from, at.to ?? -1);
-    if (wanted() && untracked(blocks) === list) void writeClipboard(text);
+    // Only where each block is: its source is taken and prepared off the UI thread.
+    const lines: number[] = [];
+    for (let i = at.first; i <= at.last; i++) lines.push(list[i].startLine, list[i].endLine);
+    const front = at.first === 0 && list[0].kind === "frontMatter" ? propertiesText(list[0].source) : null;
+    const text = await MarkdownCopy.text(props.text, lines, front, docs.definitions(), at.from, at.to ?? -1, vault.indexId(), props.file);
+    if ((await wanted()) && untracked(blocks) === list) void writeClipboard(text);
   };
   // The Edit menu's items, chosen with the mouse, would take only the drawn
   // blocks: while the preview has the keyboard they are the app's.
@@ -878,7 +870,11 @@ export function MarkdownView(props: {
         selectable
         focusable
         onFocus={() => setReaderFocus(menuScope, menuRun, true)}
-        onBlur={() => setReaderFocus(menuScope, menuRun, false)}
+        // A copy still being built is not wanted once the preview is left.
+        onBlur={() => {
+          dropCopy();
+          setReaderFocus(menuScope, menuRun, false);
+        }}
         class="flex-1"
         ref={(r) => (selectable = r)}
         // Around the list, so it only observes the wheel.

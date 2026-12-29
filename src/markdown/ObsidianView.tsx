@@ -177,9 +177,11 @@ function NoteEmbed(props: { node: TextViewCustomNode; ui: ObsidianUi }) {
   const shown = attributes.name || path.split("/").pop() || "note";
   const circular = props.ui.seen.includes(path);
   const tooDeep = props.ui.depth >= 3;
-  const known = props.ui.vault.text(path);
+  // A cycle or too deep a nest shows no body, read before or not.
+  const stopped = circular || tooDeep;
+  const known = stopped ? null : props.ui.vault.text(path);
   const loaded = signal<string | null>(known);
-  if (known === null && !circular && !tooDeep) {
+  if (known === null && !stopped) {
     void props.ui.vault.load(path).then((text) => {
       if (text !== null) loaded.set(text);
     });

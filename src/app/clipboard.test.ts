@@ -1,12 +1,15 @@
 import { expect } from "nsh/test";
 import { test } from "../testing/testing";
-import { claimClipboard, writeClipboard } from "./clipboard";
+import { claimClipboard, dropClaims, writeClipboard } from "./clipboard";
 
-test("a claim on the clipboard ends with any newer write or claim", () => {
+test("a claim on the clipboard ends with any newer write or claim", async () => {
   const first = claimClipboard();
-  expect(first()).toBe(true);
+  expect(await first()).toBe(true);
   const second = claimClipboard();
-  expect([first(), second()]).toEqual([false, true]);
+  expect([await first(), await second()]).toEqual([false, true]);
   void writeClipboard("copied elsewhere");
-  expect(second()).toBe(false);
+  expect(await second()).toBe(false);
+  const third = claimClipboard();
+  dropClaims();
+  expect(await third()).toBe(false);
 });

@@ -22,6 +22,7 @@ pub mod highlight;
 pub mod images;
 mod markdown_copy;
 pub mod mcp;
+mod pasteboard;
 pub mod picker;
 pub mod quick_open;
 pub mod replace;
@@ -63,6 +64,7 @@ fn native(registry: &mut Registry) {
         .module::<Files>()
         .module::<Mcp>()
         .module::<markdown_copy::MarkdownCopy>()
+        .module::<pasteboard::Pasteboard>()
         .module::<images::Images>()
         .module::<fonts::Fonts>()
         .module::<highlight::Highlight>()

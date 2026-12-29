@@ -6,10 +6,16 @@ publish = false
 
 [workspace]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The clipboard's change count (pasteboard.rs).
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+
 [dependencies]
 nsh-core = "0.11.1"
 # The Markdown parser `TextView` uses, for the preview's copy (markdown_copy.rs).
 nsh-base = { version = "0.11.1", default-features = false }
+# The parser under it, for where an embedded note's blocks start and end.
+markdown = "1.0.0"
 sha2 = "0.11"
 
 # giallo is the code highlighter (docs/decisions.md): TextMate grammars and

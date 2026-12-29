@@ -269,6 +269,101 @@ test("a preview copy still being built is dropped for a newer selection or copy"
   }
 });
 
+test("a pending preview copy never lands on a copy made elsewhere, or after the preview is left", async () => {
+  const paragraphs = Array.from({ length: 300 }, (_, i) => `Paragraph ${i}: 中文 😀 text.`);
+  const builds: ((text: string) => void)[] = [];
+  // The system's change count, as another application's copy or a native menu moves it.
+  let writes = 0;
+  const { app, done } = await start("copy-elsewhere", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
+    "MarkdownCopy.text": () => new Promise<string>((resolve) => builds.push(resolve)),
+    "Pasteboard.changeCount": () => writes,
+  });
+  try {
+    await show(app, "note.md");
+    await app.waitFor("id:md-block:0");
+    await app.drag("id:md-block:0", { x: 40 });
+    await copyAll(app);
+    await app.waitUntil(() => builds.length === 1);
+    writes++;
+    builds[0]("stale");
+    await expectStays(() => app.clipboard() !== "stale", { app, ms: 200 });
+
+    // Still wanted when nothing else wrote.
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => builds.length === 2);
+    builds[1]("wanted");
+    await app.waitUntil(() => app.clipboard() === "wanted");
+
+    // Another field has the keyboard: its copy need not be seen to drop this one.
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => builds.length === 3);
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:quick-input");
+    builds[2]("late");
+    await expectStays(() => app.clipboard() === "wanted", { app, ms: 200 });
+  } finally {
+    await done();
+  }
+});
+
+// Embedded notes, whole, by heading and by block, in the places a note can name them.
+const EMBEDS: Record<string, string> = {
+  "Emb.md": "---\ntitle: x\n---\n# Emb title\n\nFirst **para** [[Other]].\n\n- a\n- b\n\n## Sec\n\nSection text. ^blk\n\n> [!tip] Q\n> quoted\n\n## Next\n\n| c | d |\n|---|---|\n| 1 | 2 |\n\n```\ncode 中 😀\n```\n\nFoot.^[inline]\n",
+  "Nest.md": "Nest start\n\n![[Self]]\n\nNest end\n",
+  "Self.md": "Self text ![[Nest]] tail\n",
+  "One.md": "Only line\n",
+  "Empty.md": "",
+  "doc.pdf": "x",
+  "pic.png": "x",
+  "note.md":
+    [
+      "Top paragraph.",
+      "![[One]]",
+      "Middle.",
+      "![[Emb]]",
+      "![[Emb#Sec]]",
+      "![[Emb#^blk]]",
+      "before ![[One]] after",
+      "![[One]] ![[One]]",
+      "![[Nest]]",
+      "![[note]]",
+      "![[Empty]]",
+      "![[Emb#Nope]]",
+      "- item ![[One]]\n- ![[One]]",
+      "> ![[One]]",
+      "> [!note] T\n> ![[One]]",
+      "| h | i |\n|---|---|\n| ![[One]] | z |",
+      "x ![[missing]] y",
+      "file ![[doc.pdf]] and ![[pic.png]] end",
+      "![[Emb#Sec|shown]]",
+      "1. first\n2. ![[One]]\n3. third",
+      "Last paragraph.",
+    ].join("\n\n") + "\n",
+};
+
+test("a rebuilt preview copy has the embedded notes' text, as the platform's has", async () => {
+  const { app, done } = await start("copy-embeds", EMBEDS, {}, undefined, 8000);
+  try {
+    await show(app, "note.md");
+    // Every embedded note is read and drawn before the platform copies.
+    await app.waitFor("text:Last paragraph.");
+    await app.waitFor("text:Only line >> nth=8");
+    await app.waitFor("text:code 中 😀");
+    await app.drag("text:Top paragraph.", { x: 800, y: 7600 });
+    await app.keyboard.press("mod+c");
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("Last paragraph"));
+    const platform = app.clipboard()!;
+    for (const piece of ["↪ \tOne\nOnly line", "Emb title", "code 中 😀", "This embed would contain itself."]) expect(platform).toContain(piece);
+
+    await copyAll(app);
+    await app.waitUntil(() => app.clipboard() !== platform);
+    // The rebuilt copy is the platform's, with the start the drag left out.
+    await expectClipboard(app, "Top paragraph.\n" + platform);
+  } finally {
+    await done();
+  }
+});
+
 test("Vim yanks a whole selection to the clipboard and puts it back", async () => {
   const source = text(1000);
   const { app, folder, done } = await start("copy-vim", { "a.ts": source }, {}, { keymap: "vim", vimClipboard: true });
@@ -388,7 +483,7 @@ test("a rebuilt preview copy of every kind of block is the platform's, character
   }
 });
 
-test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of their sources", async () => {
+test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of their lines", async () => {
   const paragraphs = Array.from({ length: 13_000 }, (_, i) => `Paragraph ${i}: **中文** 😀 [text](a.md).`);
   // The builder answers only at the end: what is timed is what the app does before it.
   let blocks = 0;
@@ -397,8 +492,8 @@ test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of
   let lap = () => 0;
   let ms = 0;
   const { app, done } = await start("copy-responsive", { "note.md": paragraphs.join("\n\n") + "\n" }, {}, undefined, 700, {
-    "MarkdownCopy.text": (kinds: string[]) => {
-      blocks = kinds.length;
+    "MarkdownCopy.text": (_: string, lines: number[]) => {
+      blocks = lines.length / 2;
       ms = lap();
       return new Promise<string>((resolve) => (answer = resolve));
     },
@@ -412,7 +507,7 @@ test("a preview copy of 13,000 blocks leaves the UI thread only the gathering of
     await app.keyboard.press("mod+c");
     await app.waitUntil(() => blocks === paragraphs.length);
     console.log(`UI thread for a preview copy of 13,000 blocks: ${ms.toFixed(1)} ms`);
-    expectWithinBudget("preview copy, UI thread", ms, 100);
+    expectWithinBudget("preview copy, UI thread", ms, 40);
     // With the copy still being built, the app answers.
     await app.keyboard.press("mod+p");
     await app.waitFor("id:quick-input");

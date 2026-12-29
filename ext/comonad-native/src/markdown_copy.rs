@@ -9,13 +9,19 @@
 //! bullet, a number) before it. Which views are far apart, and which rows and
 //! markers there are, follows nsh's `TextView` and the app's own views
 //! (`src/markdown/`). The blocks are read with nsh's own parser, after the
-//! same changes to the source as `obsidian.ts` makes.
+//! same changes to the source as `obsidian.ts` makes. An embedded note is read
+//! and written as `NoteEmbed` (`ObsidianView.tsx`) draws it.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
+
+use markdown::mdast::Node;
 
 use nsh_base::text_view::{Block, Inline, MarkdownExtension, Parser};
 use nsh_core::prelude::*;
 use regex::Regex;
+
+use crate::vault::Vault;
 
 /// The preview's copy text.
 #[module]
@@ -23,23 +29,30 @@ pub struct MarkdownCopy;
 
 #[module]
 impl MarkdownCopy {
-    /// The text of the blocks `sources` from UTF-16 unit `from` of the first
-    /// to unit `to` of the last (negative: all of it), units counted as a
-    /// copy of the block counts them. `kinds` says what each block is:
-    /// `"text"` is shown as it is given (front matter, a diagram), `"code"`
-    /// is a code block, any other is Markdown. `definitions` are the file's
-    /// link definitions.
+    /// The copy of the blocks of `text` that `lines` names: the first and
+    /// last source line of each (from 0, as the preview split the file), from
+    /// UTF-16 unit `from` of the first block to unit `to` of the last
+    /// (negative: all of it), units counted as a copy of the block counts
+    /// them. `front` is what the preview shows of the first block when it is
+    /// front matter. `definitions` are the file's link definitions. Embeds
+    /// resolve from `file` in the vault index `vault` (empty: none yet).
+    #[allow(clippy::too_many_arguments)]
     pub fn text(
-        kinds: Vec<String>,
-        sources: Vec<String>,
+        text: String,
+        lines: Vec<u32>,
+        front: Option<String>,
         definitions: String,
         from: u32,
         to: f64,
+        vault: String,
+        file: String,
     ) -> Later<String> {
         Later::new(async move {
             crate::blocking(move || {
                 let to = (to >= 0.0).then_some(to as usize);
-                copy_text(&kinds, &sources, &definitions, from as usize, to)
+                let blocks = blocks_of(&text, &lines, front);
+                let mut notes = Notes::new(vault, file);
+                copy_text(&blocks, &definitions, from as usize, to, &mut notes)
             })
             .await
             .map_err(|e| e.to_string())
@@ -47,34 +60,95 @@ impl MarkdownCopy {
     }
 }
 
+/// A block of the preview: what it is (`"text"` is shown as it is given,
+/// `"code"` is a code block, any other is Markdown) and its source.
+type Source = (&'static str, String);
+
+/// The blocks at `lines` of `text`, each as the preview shows it: front matter
+/// as `front`, a diagram as its source.
+fn blocks_of(text: &str, lines: &[u32], front: Option<String>) -> Vec<Source> {
+    let stripped = strip_obsidian(text);
+    let all: Vec<&str> = stripped.split('\n').collect();
+    let mut front = front;
+    lines
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|range| {
+            if let Some(shown) = front.take() {
+                return ("text", shown);
+            }
+            let end = (range[1] as usize + 1).min(all.len());
+            let source = all[(range[0] as usize).min(end)..end].join("\n");
+            let first = source.split('\n').next().unwrap_or("");
+            if FENCE.is_match(first) {
+                match mermaid_source(&source) {
+                    Some(diagram) => ("text", diagram),
+                    None => ("code", source),
+                }
+            } else if INDENTED.is_match(first) {
+                ("code", source)
+            } else {
+                ("markdown", source)
+            }
+        })
+        .collect()
+}
+
+/// `mermaidSource` (diagrams.ts) of a fenced block.
+fn mermaid_source(source: &str) -> Option<String> {
+    let mut lines: Vec<&str> = source.split('\n').collect();
+    let open = FENCE.captures(lines.remove(0))?;
+    let (fence, info) = (open.get(1)?.as_str(), open.get(2)?.as_str());
+    let language = info.split_whitespace().next().unwrap_or("");
+    if !language.eq_ignore_ascii_case("mermaid") {
+        return None;
+    }
+    let indent = source.len() - source.trim_start_matches(' ').len();
+    let closes = |line: &&str| {
+        let line = line.trim_start_matches(' ').trim_end();
+        line.len() >= fence.len() && line.chars().all(|c| fence.starts_with(c))
+    };
+    if lines.last().is_some_and(closes) {
+        lines.pop();
+    }
+    let body: Vec<&str> = lines
+        .iter()
+        .map(|line| {
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            &line[spaces.min(indent)..]
+        })
+        .collect();
+    Some(body.join("\n"))
+}
+
 fn copy_text(
-    kinds: &[String],
-    sources: &[String],
+    blocks: &[Source],
     definitions: &str,
     from: usize,
     to: Option<usize>,
+    notes: &mut Notes,
 ) -> String {
-    let parser = parser();
     let mut rows = Rows::default();
-    let count = sources.len();
-    for (i, (kind, source)) in kinds.iter().zip(sources).enumerate() {
+    let count = blocks.len();
+    for (i, (kind, source)) in blocks.iter().enumerate() {
         rows.gap = true;
         let head = (i == 0 && from > 0).then_some(from);
         let tail = to.filter(|_| i + 1 == count);
         if head.is_none() && tail.is_none() {
-            write_block(&mut rows, &parser, kind, source, definitions);
+            write_block(&mut rows, notes, kind, source, definitions);
             continue;
         }
         // An end inside a block: the block's own copy, cut there.
         let mut own = Rows::default();
-        write_block(&mut own, &parser, kind, source, definitions);
+        write_block(&mut own, notes, kind, source, definitions);
         own.cut(head.unwrap_or(0), tail);
         rows.append(own);
     }
     rows.text()
 }
 
-fn write_block(rows: &mut Rows, parser: &Parser, kind: &str, source: &str, definitions: &str) {
+fn write_block(rows: &mut Rows, notes: &mut Notes, kind: &str, source: &str, definitions: &str) {
     if kind == "text" {
         for (n, line) in source.split('\n').enumerate() {
             rows.gap &= n == 0;
@@ -95,9 +169,52 @@ fn write_block(rows: &mut Rows, parser: &Parser, kind: &str, source: &str, defin
     if !definitions.is_empty() && kind != "code" && source.contains('[') {
         input = format!("{input}\n\n{definitions}");
     }
-    let document = parser.markdown(&input);
+    let seen = vec![notes.file.clone()];
+    write_document(rows, notes, &seen, &input);
+}
+
+/// The notes embeds name.
+struct Notes {
+    parser: Parser,
+    /// The vault index names resolve in.
+    vault: String,
+    /// The open note.
+    file: String,
+    /// The notes read so far.
+    texts: HashMap<String, Option<String>>,
+}
+
+impl Notes {
+    fn new(vault: String, file: String) -> Self {
+        Notes {
+            parser: parser(),
+            vault,
+            file,
+            texts: HashMap::new(),
+        }
+    }
+
+    /// The blocks of the note at `path` that `anchor` names, if it can be read.
+    fn embedded(&mut self, path: &str, anchor: &str) -> Option<String> {
+        self.texts
+            .entry(path.to_string())
+            .or_insert_with(|| {
+                let bytes = std::fs::read(path).ok()?;
+                Some(String::from_utf8_lossy(&bytes).into_owned())
+            })
+            .as_deref()
+            .map(|text| embed_source(text, anchor))
+    }
+}
+
+/// Writes the Markdown `input`: its blocks, then its footnotes. `seen` is the
+/// note it is of and those that one is embedded in, the open note first.
+fn write_document(rows: &mut Rows, notes: &mut Notes, seen: &[String], input: &str) {
+    let document = notes.parser.markdown(input);
     let mut writer = Writer {
         rows,
+        notes,
+        seen,
         footnotes: document.footnotes.len(),
         inline_notes: Vec::new(),
     };
@@ -127,6 +244,93 @@ fn write_block(rows: &mut Rows, parser: &Parser, kind: &str, source: &str, defin
     }
 }
 
+/// The blocks of an embedded note, or of the section its anchor names, as
+/// `embedDocument` (ObsidianView.tsx) takes them.
+fn embed_source(text: &str, anchor: &str) -> String {
+    let stripped = strip_obsidian(text);
+    let options = markdown::ParseOptions {
+        constructs: markdown::Constructs {
+            frontmatter: true,
+            ..markdown::Constructs::gfm()
+        },
+        ..markdown::ParseOptions::gfm()
+    };
+    let Ok(Node::Root(root)) = markdown::to_mdast(&stripped, &options) else {
+        return stripped;
+    };
+    let lines: Vec<&str> = stripped.split('\n').collect();
+    // Each top-level block: its node and its lines.
+    let blocks: Vec<(&Node, usize, usize)> = root
+        .children
+        .iter()
+        .filter_map(|node| {
+            let at = node.position()?;
+            Some((node, at.start.line - 1, at.end.line.min(lines.len())))
+        })
+        .collect();
+    let level = |&(node, start, _): &(&Node, usize, usize)| match node {
+        // An underlined heading ends no section.
+        Node::Heading(heading) if lines[start].trim_start().starts_with('#') => heading.depth,
+        _ => 7,
+    };
+    let chosen: &[(&Node, usize, usize)] = if anchor.is_empty() {
+        &blocks
+    } else if let Some(id) = anchor.strip_prefix('^') {
+        let id = regex(&format!(r"(?:^|\s)\^{}\s*$", regex::escape(id)));
+        match text.lines().position(|line| id.is_match(line)) {
+            Some(at) => blocks
+                .iter()
+                .position(|&(_, start, end)| start <= at && at < end)
+                .map_or(&[][..], |i| &blocks[i..=i]),
+            None => &[],
+        }
+    } else {
+        let want = normalize_heading(anchor);
+        let slug = heading_slug(anchor);
+        let start = blocks.iter().position(|&(node, start, end)| {
+            if !matches!(node, Node::Heading(_)) {
+                return false;
+            }
+            let source = lines[start..end].join("\n");
+            normalize_heading(&source) == want
+                || heading_slug(source.trim_start_matches('#').trim_start()) == slug
+        });
+        match start {
+            Some(i) => {
+                let top = level(&blocks[i]);
+                let end = blocks[i + 1..]
+                    .iter()
+                    .position(|b| matches!(b.0, Node::Heading(_)) && level(b) <= top)
+                    .map_or(blocks.len(), |n| i + 1 + n);
+                &blocks[i..end]
+            }
+            None => &[],
+        }
+    };
+    chosen
+        .iter()
+        .filter(|(node, ..)| !matches!(node, Node::Yaml(_) | Node::Toml(_)))
+        .map(|&(_, start, end)| lines[start..end].join("\n"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn normalize_heading(text: &str) -> String {
+    let text = text.trim_start_matches('#').trim_start();
+    let text = text.trim_end().trim_end_matches('#');
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// `headingSlug` (obsidian.ts).
+fn heading_slug(text: &str) -> String {
+    let lower = text.trim().to_lowercase();
+    let kept = NOT_SLUG.replace_all(&lower, "");
+    SPACES.replace_all(&kept, "-").into_owned()
+}
+
 /// The rows of a copy.
 #[derive(Default)]
 struct Rows {
@@ -134,6 +338,9 @@ struct Rows {
     rows: Vec<(bool, Vec<String>)>,
     /// Whether the next row is far below the last.
     gap: bool,
+    /// The last thing written is in an embed's box: the next row is far below
+    /// it, whatever it is in.
+    below_view: bool,
     /// The marker the next text starts with.
     marker: Option<String>,
 }
@@ -148,8 +355,9 @@ impl Rows {
 
     fn row(&mut self, text: String) {
         let text = self.marked(text);
-        self.rows.push((self.gap, vec![text]));
+        self.rows.push((self.gap || self.below_view, vec![text]));
         self.gap = false;
+        self.below_view = false;
     }
 
     /// A text beside the last one.
@@ -163,8 +371,9 @@ impl Rows {
 
     fn append(&mut self, mut other: Rows) {
         if let Some(first) = other.rows.first_mut() {
-            first.0 = self.gap;
+            first.0 = self.gap || self.below_view;
             self.gap = false;
+            self.below_view = other.below_view;
         }
         self.rows.append(&mut other.rows);
     }
@@ -224,8 +433,35 @@ fn slice_utf16(text: &str, from: usize, to: usize) -> String {
         .collect()
 }
 
+/// Where the text of some inlines goes. A view in the line (an embed) takes
+/// rows of its own, and the text before and after it is written apart.
+struct Line {
+    /// The next text is beside the last one (a table's later cell).
+    cell: bool,
+    /// An embed starts beside the text before it (a heading, a table cell),
+    /// not below it.
+    beside: bool,
+    /// A view was written.
+    split: bool,
+    /// The line is a table cell's.
+    table: bool,
+}
+
+impl Line {
+    fn new(beside: bool) -> Self {
+        Line {
+            cell: false,
+            beside,
+            split: false,
+            table: false,
+        }
+    }
+}
+
 struct Writer<'a> {
     rows: &'a mut Rows,
+    notes: &'a mut Notes,
+    seen: &'a [String],
     /// How many footnotes the block has: inline ones are numbered after them.
     footnotes: usize,
     inline_notes: Vec<(usize, String)>,
@@ -237,8 +473,11 @@ impl Writer<'_> {
         match block {
             Block::Paragraph { content, .. } => self.paragraph(content),
             Block::Heading { content, .. } => {
-                let text = self.inlines(content);
-                self.rows.row(text);
+                let mut line = Line::new(true);
+                let text = self.line(content, &mut line);
+                if !line.split || !text.trim().is_empty() {
+                    self.rows.row(text);
+                }
             }
             Block::Blockquote { children, .. } => self.apart(children, depth),
             Block::List {
@@ -273,11 +512,18 @@ impl Writer<'_> {
                 for (r, row) in head.into_iter().chain(&table.rows).enumerate() {
                     // Rows of one column are far enough apart for a blank line.
                     self.rows.gap |= r > 0;
+                    let mut embedded = false;
                     for (c, cell) in row.iter().enumerate() {
-                        let text = self.inlines(&cell.content);
-                        match c {
-                            0 => self.rows.row(text),
-                            _ => self.rows.cell(text),
+                        let mut line = Line::new(true);
+                        line.table = true;
+                        // After an embed, the next cells are below it.
+                        line.cell = c > 0 && !embedded;
+                        let text = self.line(&cell.content, &mut line);
+                        embedded |= line.split;
+                        match line {
+                            Line { split: true, .. } if text.trim().is_empty() => {}
+                            Line { cell: true, .. } => self.rows.cell(text),
+                            _ => self.rows.row(text),
                         }
                     }
                 }
@@ -355,22 +601,94 @@ impl Writer<'_> {
     }
 
     fn paragraph(&mut self, content: &[Inline]) {
-        let text = self.inlines(content);
-        // Images with nothing around them are views of their own, without text.
-        if text.trim().is_empty() {
-            self.rows.gap = true;
-        } else {
+        let mut line = Line::new(false);
+        let text = self.line(content, &mut line);
+        if !text.trim().is_empty() {
             self.rows.row(text);
+        } else if !line.split {
+            // Images with nothing around them are views of their own, without text.
+            self.rows.gap = true;
         }
     }
 
-    fn inlines(&mut self, content: &[Inline]) -> String {
+    /// The text of `content` after the last view in it, the text and views
+    /// before that written.
+    fn line(&mut self, content: &[Inline], line: &mut Line) -> String {
         let mut out = String::new();
-        self.inline_text(content, &mut out);
+        self.inline_text(content, &mut out, Some(line));
         out
     }
 
-    fn inline_text(&mut self, content: &[Inline], out: &mut String) {
+    /// The text of `content` where nothing is drawn but text (a callout's or a
+    /// disclosure's title): an embed is its name.
+    fn inlines(&mut self, content: &[Inline]) -> String {
+        let mut out = String::new();
+        self.inline_text(content, &mut out, None);
+        out
+    }
+
+    /// Writes the text before a view and the view's first text, and leaves
+    /// `out` for the text after the view.
+    fn view_start(&mut self, first: String, out: &mut String, line: &mut Line) {
+        let before = std::mem::take(out);
+        if line.cell {
+            self.rows.cell(before);
+        } else if !before.trim().is_empty() || (line.beside && !line.split) {
+            self.rows.row(before);
+        }
+        if line.beside {
+            self.rows.cell(first);
+        } else {
+            self.rows.row(first);
+        }
+        line.cell = false;
+        line.split = true;
+    }
+
+    /// An embed: of a note, the note as `NoteEmbed` draws it. A picture has no
+    /// text; a file that is not there, and any other, is its name in the line.
+    fn embed(&mut self, name: &str, anchor: &str, out: &mut String, line: Option<&mut Line>) {
+        let shown = match (name.is_empty(), anchor.is_empty()) {
+            (false, _) => name,
+            (true, false) => anchor,
+            (true, true) => "file",
+        };
+        let from = self.seen.last().cloned().unwrap_or_default();
+        let target = Vault::resolve_attachment(self.notes.vault.clone(), name.to_string(), from);
+        let (Some(path), true, Some(line)) = (&target.path, target.note, line) else {
+            if target.path.as_deref().is_none_or(|path| !is_image(path)) {
+                out.push_str(shown);
+            }
+            return;
+        };
+        let path = path.clone();
+        self.view_start("↪ ".to_string(), out, line);
+        self.rows.cell(shown.to_string());
+        let circular = self.seen.contains(&path);
+        // The open note is at depth 0: three notes are shown inside it.
+        let too_deep = self.seen.len() > 3;
+        self.rows.gap = false;
+        if circular {
+            self.rows
+                .row("This embed would contain itself.".to_string());
+        }
+        if too_deep {
+            self.rows.row("Too many embedded notes deep.".to_string());
+        }
+        if !circular
+            && !too_deep
+            && let Some(source) = self.notes.embedded(&path, anchor)
+        {
+            let mut seen = self.seen.to_vec();
+            seen.push(path);
+            write_document(self.rows, self.notes, &seen, &source);
+        }
+        // The next text is far below the box, but for a table's next cell.
+        self.rows.below_view = !line.table;
+        self.rows.gap = false;
+    }
+
+    fn inline_text(&mut self, content: &[Inline], out: &mut String, mut line: Option<&mut Line>) {
         for inline in content {
             match inline {
                 Inline::Text { text } | Inline::Keyboard { text } => out.push_str(text),
@@ -386,7 +704,9 @@ impl Writer<'_> {
                 | Inline::Superscript { content }
                 | Inline::Subscript { content }
                 | Inline::Small { content }
-                | Inline::Link { content, .. } => self.inline_text(content, out),
+                | Inline::Link { content, .. } => {
+                    self.inline_text(content, out, line.as_deref_mut())
+                }
                 Inline::Image(_) => {}
                 Inline::Break => out.push('\n'),
                 Inline::FootnoteReference { index, .. } => out.push_str(&index.to_string()),
@@ -411,12 +731,9 @@ impl Writer<'_> {
                             &attribute("2"),
                             &attribute("3"),
                         )),
-                        // A picture has no text; another file shows its name.
                         "obsidian-embed" => {
-                            let name = attribute("1");
-                            if !is_image(&name) {
-                                out.push_str(&name);
-                            }
+                            let (name, anchor) = (attribute("1"), attribute("2"));
+                            self.embed(&name, &anchor, out, line.as_deref_mut());
                         }
                         _ => out.push_str(body),
                     }
@@ -477,7 +794,10 @@ fn wiki_text(name: &str, anchor: &str, alias: &str) -> String {
 
 fn is_image(name: &str) -> bool {
     let extension = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    ["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "avif"].contains(&extension.as_str())
+    [
+        "png", "jpg", "jpeg", "jpe", "gif", "bmp", "ico", "svg", "webp",
+    ]
+    .contains(&extension.as_str())
 }
 
 /// The name a callout without a title has (`calloutLabel`, `calloutKind`).
@@ -504,6 +824,9 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
 }
 
+static INDENTED: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?: {4}| {0,3}\t)"));
+static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| regex(r"[^\p{L}\p{N}\s_-]"));
+static SPACES: LazyLock<Regex> = LazyLock::new(|| regex(r"\s+"));
 static TASK_STATUS: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^([ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+)\[([^ \]xX])\]([ \t]+)"));
 static BLOCK_ID: LazyLock<Regex> = LazyLock::new(|| regex(r"(?:^|[ \t]+)\^[A-Za-z0-9_-]+[ \t]*$"));
@@ -521,7 +844,7 @@ fn task_status_source(source: &str) -> String {
         .join("\n")
 }
 
-/// `stripObsidian`: comments and block ids blanked.
+/// `stripObsidian`: comments and block ids blanked with spaces.
 fn strip_obsidian(source: &str) -> String {
     let source = source.replace("\r\n", "\n").replace('\r', "\n");
     if !source.contains("%%") && !source.contains('^') {
@@ -572,7 +895,10 @@ fn strip_obsidian(source: &str) -> String {
         // Whole characters are blanked: what is left is UTF-8.
         let mut blanked = String::from_utf8_lossy(&bytes).into_owned();
         if !comment && let Some(id) = BLOCK_ID.find(&blanked) {
-            blanked.truncate(id.start());
+            // Spaces, as `stripObsidian` leaves: two at a line's end break it.
+            let start = id.start();
+            let spaces = " ".repeat(blanked.len() - start);
+            blanked.replace_range(start.., &spaces);
         }
         out.push(blanked);
     }
@@ -648,10 +974,17 @@ fn callout_run(lines: &[String], depth: usize) -> Vec<String> {
 mod tests {
     use super::*;
 
+    fn copy(blocks: &[Source], from: usize, to: Option<usize>) -> String {
+        let mut notes = Notes::new(String::new(), "/note.md".to_string());
+        copy_text(blocks, "", from, to, &mut notes)
+    }
+
     fn markdown(sources: &[&str], from: usize, to: Option<usize>) -> String {
-        let kinds = vec!["paragraph".to_string(); sources.len()];
-        let sources: Vec<String> = sources.iter().map(|s| s.to_string()).collect();
-        copy_text(&kinds, &sources, "", from, to)
+        let blocks: Vec<Source> = sources
+            .iter()
+            .map(|s| ("markdown", s.to_string()))
+            .collect();
+        copy(&blocks, from, to)
     }
 
     #[test]
@@ -681,18 +1014,41 @@ mod tests {
             markdown(&["say %%not this%% [[Note|it]] #tag ^id1"], 0, None),
             "say              it #tag"
         );
+        assert_eq!(markdown(&["one ^id\ntwo"], 0, None), "one\ntwo");
+    }
+
+    #[test]
+    fn blocks_are_taken_from_their_lines_as_the_preview_shows_them() {
+        let text = "---\na: 1\n---\n\n```mermaid\n  A-->B\n```\n\n    code\n\n%%\nhidden\n%%\nlast";
+        let lines = [0, 2, 4, 6, 8, 8, 10, 13];
+        let blocks = blocks_of(text, &lines, Some("a\t1".to_string()));
+        assert_eq!(copy(&blocks, 0, None), "a\t1\n  A-->B\n\ncode\n\nlast");
+    }
+
+    #[test]
+    fn an_embed_takes_the_section_its_anchor_names() {
+        let text =
+            "---\nk: v\n---\n# A\n\none ^x\n\n## B b\n\ntwo\n\n```\n## no\n```\n\n## C\n\nthree";
+        assert_eq!(
+            embed_source(text, "b b"),
+            "## B b\n\ntwo\n\n```\n## no\n```"
+        );
+        assert_eq!(embed_source(text, "^x"), "one   ");
+        assert_eq!(embed_source(text, "missing"), "");
+        assert!(embed_source(text, "").starts_with("# A\n\none"));
     }
 
     /// Timed at the size the app promises: 26,000 lines of a note.
     #[test]
     fn a_26_000_line_note_is_built_within_budget() {
-        let sources: Vec<String> = (0..13_000)
-            .map(|i| format!("Paragraph {i}: **中文** 😀 [text](a.md)."))
+        let text: String = (0..13_000)
+            .map(|i| format!("Paragraph {i}: **中文** 😀 [text](a.md).\n\n"))
             .collect();
-        let kinds = vec!["paragraph".to_string(); sources.len()];
+        let lines: Vec<u32> = (0..13_000).flat_map(|i| [i * 2, i * 2]).collect();
         let _alone = crate::testing::alone();
-        let (taken, text) = crate::testing::timed(|| copy_text(&kinds, &sources, "", 0, None));
-        assert!(text.ends_with("Paragraph 12999: 中文 😀 text."));
+        let (taken, copied) =
+            crate::testing::timed(|| copy(&blocks_of(&text, &lines, None), 0, None));
+        assert!(copied.ends_with("Paragraph 12999: 中文 😀 text."));
         crate::testing::expect_within_budget(
             "copy text of 13,000 blocks",
             taken,

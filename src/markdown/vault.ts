@@ -38,6 +38,8 @@ export interface VaultState {
   version: () => number;
   /** Resolves when the index is there (or its first read failed). */
   ready: () => Promise<void>;
+  /** The id `comonad-native` knows the index by; empty until it is there. */
+  indexId: () => string;
   /** Notes, attachments, paths or tags matching `query`, best first; `kind` is one of those words. */
   suggest: (kind: "note" | "attachment" | "path" | "tag", query: string, recent: readonly string[]) => Promise<VaultSuggestion[]>;
   /** A note's headings and block ids, for `[[Note#` and `[[Note^` completion. */
@@ -192,6 +194,9 @@ export function vaultFor(root: string | null, file: string): VaultState {
       version,
       ready() {
         return current.ready;
+      },
+      indexId() {
+        return current.id ?? "";
       },
       suggest(kind, query, recent) {
         const id = current.id;

@@ -44,12 +44,21 @@ and such a Copy are its own too. The context menu is left as it is.
 
 The copy is built from the blocks' source in Rust, off the UI thread
 (`ext/comonad-native/src/markdown_copy.rs`), with nsh's parser and the joining
-rules of `SelectionModel::text` and `TextView`. A test compares it with nsh's own
-copy of a note of every kind of block, character for character
-(`src/keybindings/Copy.test.tsx`). Differences that remain:
+rules of `SelectionModel::text` and `TextView`: the app sends the file's text and
+where each selected block is. An embedded note is read there and has its text, as
+drawn. Tests compare the copy with nsh's own, of a note of every kind of block and
+of a note of embeds, character for character (`src/keybindings/Copy.test.tsx`).
+
+A copy still being built is dropped once anything else writes the clipboard (the
+change count of `ext/comonad-native/src/pasteboard.rs`), and when the preview
+loses the keyboard. Linux has no change count: there only the app's own newer
+copy and leaving the preview drop it.
+
+Differences that remain:
 
 - it is plain text only: nsh's copy also has a rich-text form;
-- an embedded note is its name only, not its contents;
+- an embed in a heading or in bold, italic or linked text is written below the
+  text before it; nsh draws these overlapping and joins rows differently;
 - a diagram is its source, and in a vault folder the properties are as in any
   other folder;
 - after scrolling, the highlight still shows only on the rows drawn when the
