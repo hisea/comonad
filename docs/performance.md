@@ -464,6 +464,26 @@ CPU time does. Paper light, medians of six interleaved runs of the split:
   experiment, took away 44 views and changed nothing measurable (six runs each,
   1,995 M before, 1,960 M after).
 
+#### Emptying off-screen preview rows: tried, not kept
+
+A throwaway build let a preview row far from the block at the top keep only its
+measured height, and built it again as it came near. Same bench copy, screen
+locked, Paper light, medians of eight interleaved runs:
+
+| Split | `NSView`s | Instructions | CPU | Late |
+| --- | --- | --- | --- | --- |
+| as it is | 1,388 | 1,922 M | 595 ms | 0.97% |
+| rows kept from 3 blocks above to 12 below | 1,098 | 1,808 M | 487 ms | 1.06% |
+| rows kept from 1 block above to 8 below | 1,034 | 1,658 M | 488 ms | 1.51% |
+| every row empty (the bound, not usable) | 905 | 1,526 M | 477 ms | 0.53% |
+| preview pane with no rows | 767 | 1,437 M | 395 ms | 0.09% |
+
+The narrower range saved 14% of the instructions and had more late frames than
+the unchanged split, in these runs. A row built again also starts over: a code
+block is uncolored until it is highlighted again, its own scroll offsets are
+lost, and text selected in it is gone. That changes what the reader sees for no
+shown gain in late frames, so the app keeps its rows.
+
 ### What was wrong
 
 - **Diff gutter.** Its line numbers were new objects every four lines of scroll,

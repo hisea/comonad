@@ -30,8 +30,9 @@ Sampled stacks of the two differ in work that visits mounted views:
 The list keeps up to 1,000 pt of rows mounted on each side
 (`MAX_OVERSCAN`), less only when 512 views do not fill that, and `List` has no
 prop for it. A row here is a few dozen views, so about 620 stay mounted.
-Dropping row content from the app would blank rows that are about to show and
-take their text out of a selection.
+Emptying far rows from the app was tried (`docs/performance.md`): building them
+again costs most of what it saves, and they lose their scroll offsets, colors
+for a moment and selection.
 
 ## What would help
 
