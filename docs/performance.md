@@ -419,13 +419,70 @@ average under 4, 4.2 at the end). Nothing was shown on the display.
 They suggest, without showing it, that the annotated view is now within the
 budget and that the split in Paper light may not be. The side-by-side diff in
 Night dark, at 0.00% in the table above, also read over 1% here (1.06%), so it
-needs checking in the valid run. One further comparison, one
-median of three runs each: with the source-to-preview scroll sync switched off
-the split in Paper light had 1.78% late frames, and 1.78% with it on. The sync
-is therefore probably not the cause; the cause has not been found.
+needs checking in the valid run.
 
-To replace these, leave the screen unlocked and untouched and run
+One valid run exists for part of the views (2026-12-28 19:52, nsh 0.11.1, 120 Hz,
+2x, window in front, load average 3.3). The control: 0.00% late, 403 ms main CPU.
+The split: 2.33% late and 1,030 ms in Paper light, 1.24% and 929 ms in Night dark,
+so **the split is over budget**. The annotated view in Paper light was within it
+(0.17%, 642 ms).
+
+To replace the figures above, leave the screen unlocked and untouched and run
 `bun scripts/scroll-bench/run.ts --check`.
+
+### Why the split is over budget
+
+Found 2026-12-29 on nsh 0.11.1, not fixed: **the preview's mounted views are
+walked on every frame the source scrolls**, and nsh decides how many are mounted
+and how they are walked (`docs/nsh-issues/mounted-views-scroll-cost.md`).
+
+A throwaway copy of the bench measured it with the screen locked, so nothing was
+composited and these are **not budget numbers**. It counted the main thread's CPU
+instructions over a scroll, which vary far less with load and clock speed than
+CPU time does. Paper light, medians of six interleaved runs of the split:
+
+| Split | `NSView`s | Instructions | Late |
+| --- | --- | --- | --- |
+| as it is | 1,385 | 2,120 M | 0.97% |
+| preview never following the source | 1,405 | 1,800 M (1,506–2,702) | 1.69% |
+| preview pane with no rows | 770 | 1,413 M (1,399–1,470) | 0.00% |
+
+- The preview's list keeps a screen of rows mounted above and below the view (up
+  to 1,000 pt each side), about 620 views in all. A preview that does not move
+  costs about as much as one that follows, so the sync is not the cause. Neither
+  is Markdown splitting or highlighting: no such work showed in the main thread's
+  slow turns.
+- Sampled stacks, split against empty preview: the extra time is in walks that
+  visit mounted views. The largest are nsh's pass over views that are not drawn
+  yet because they are out of sight (`Mounter::revisit`, run after anything
+  moves) and AppKit's `_buildLayerTree`; then layout, tracking areas and layer
+  draws.
+- The layer draws are not a sign of it: the plain TypeScript view made about as
+  many (483 to 581) as the split (about 500 to 550). The control makes none
+  because it is a bare `NSScrollView`.
+- Removing the code blocks' buttons and the preview's own scroll bars, as an
+  experiment, took away 44 views and changed nothing measurable (six runs each,
+  1,995 M before, 1,960 M after).
+
+#### Emptying off-screen preview rows: tried, not kept
+
+A throwaway build let a preview row far from the block at the top keep only its
+measured height, and built it again as it came near. Same bench copy, screen
+locked, Paper light, medians of eight interleaved runs:
+
+| Split | `NSView`s | Instructions | CPU | Late |
+| --- | --- | --- | --- | --- |
+| as it is | 1,388 | 1,922 M | 595 ms | 0.97% |
+| rows kept from 3 blocks above to 12 below | 1,098 | 1,808 M | 487 ms | 1.06% |
+| rows kept from 1 block above to 8 below | 1,034 | 1,658 M | 488 ms | 1.51% |
+| every row empty (the bound, not usable) | 905 | 1,526 M | 477 ms | 0.53% |
+| preview pane with no rows | 767 | 1,437 M | 395 ms | 0.09% |
+
+The narrower range saved 14% of the instructions and had more late frames than
+the unchanged split, in these runs. A row built again also starts over: a code
+block is uncolored until it is highlighted again, its own scroll offsets are
+lost, and text selected in it is gone. That changes what the reader sees for no
+shown gain in late frames, so the app keeps its rows.
 
 ### What was wrong
 
