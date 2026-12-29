@@ -23,6 +23,7 @@ import {
 } from "nsh/base";
 import { Icon } from "../app/Icon";
 import { followRemovedRuns } from "./removedRuns";
+import { setReaderFocus } from "../editor/target";
 import { activeThemeId } from "../app/settings";
 import { codeSelectionStyles } from "../app/fonts";
 import { themeById } from "../app/theme";
@@ -422,6 +423,10 @@ function DiffTextEditor(props: {
   const colors = colorWindow(() => editor?.visibleRange());
   const highlight = useTextHighlight({ text: () => props.text, file: () => props.file, lines: colors.lines });
   let editor: EditorRef | undefined;
+  // The Edit menu's Copy and Select All while this editor has the keyboard.
+  const menuScope = untracked(() => props.vimScope ?? "main");
+  const run = (command: "copy" | "selectAll") => editor?.run(command);
+  cleanup(() => setReaderFocus(menuScope, run, false));
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
 
@@ -482,8 +487,14 @@ function DiffTextEditor(props: {
           if (props.vimScope !== undefined) vim.attach(at);
         }}
         search={search()}
-        onFocus={() => vim.focus(true)}
-        onBlur={() => vim.focus(false)}
+        onFocus={() => {
+          setReaderFocus(menuScope, run, true);
+          vim.focus(true);
+        }}
+        onBlur={() => {
+          setReaderFocus(menuScope, run, false);
+          vim.focus(false);
+        }}
         onSelectionChange={() => untracked(() => vim.controller()?.selectionChanged())}
         class="flex-1"
         value={props.text}

@@ -80,7 +80,8 @@ import {
 } from "./app/commands";
 import { closePalette, isStructureMode, openPalette, paletteRequest } from "./app/palette";
 import { AppKeys } from "./keybindings/AppKeys";
-import { editorHasFocus } from "./editor/target";
+import { editMenu } from "./keybindings/editMenu";
+import { editorHasFocus, focusedReader } from "./editor/target";
 import { effectiveKey, hasEntry } from "./keybindings/model";
 import {
   defaultKeybindingsText,
@@ -144,6 +145,7 @@ import { vaultFor } from "./markdown/vault";
 import { shownName } from "./markdown/title";
 import { setVimApp, wantVimFocus } from "./vim/store";
 import { NUL } from "./app/nulChar";
+import { writeClipboard } from "./app/clipboard";
 
 /** A comparison with nothing to list. */
 const NO_CHANGES: readonly Change[] = [];
@@ -930,11 +932,11 @@ function FolderView(props: {
   };
   const openRelative = () => {
     const file = openFile();
-    if (file) void Clipboard.writeText(relativePath(props.path, file));
+    if (file) void writeClipboard(relativePath(props.path, file));
   };
   const copyAbsolute = () => {
     const file = openFile();
-    if (file) void Clipboard.writeText(file);
+    if (file) void writeClipboard(file);
   };
 
   /** Shows `file`; `line` is asked for (it is also where the file's state starts), and `history` records the visit. */
@@ -1497,7 +1499,7 @@ function FolderView(props: {
   /** Copies the selected entry's path, absolute or from the folder. */
   const copyTreePath = (target: string, relative: boolean) => {
     const text = relative ? relativeTo(props.path, target) ?? target : target;
-    void Clipboard.writeText(text);
+    void writeClipboard(text);
     showNotice(`Copied ${text}`);
   };
 
@@ -2667,8 +2669,9 @@ effect(() => {
   Scrollbar.setTheme(customVerticalScrollbarSuppressed() ? { ...theme, vertical: null } : theme);
 });
 
-// The Edit menu is the commands' Edit and Selection categories, and the View
-// menu is zoom; both follow the keys, including the user's changes.
+// The Edit menu is the standard editing items and the commands' Edit and
+// Selection categories, and the View menu is zoom; both follow the keys,
+// including the user's changes.
 if (isAvailable) {
   effect(() => {
     // The menu follows the window with the keyboard focus: its items run in
@@ -2693,9 +2696,20 @@ if (isAvailable) {
         onSelect: () => void commands.run(command.id, scope),
       };
     };
+    // The standard items an editor with the keyboard needs as its own.
+    const reader = focusedReader(scope);
+    const code = editorHasFocus(scope);
+    const own = (id: string) => {
+      if (reader && (id === "editor.selectAll" || (id === "editor.copy" && (reader.copies?.() ?? true)))) {
+        const [label, shortcut, command] =
+          id === "editor.copy" ? (["Copy", "mod+c", "copy"] as const) : (["Select All", "mod+a", "selectAll"] as const);
+        return { label, shortcut, when: "auto" as const, disabled: false, onSelect: () => reader(command) };
+      }
+      const found = code ? list.find((command) => command.id === id) : undefined;
+      return found && item(found);
+    };
     const items = {
-      edit: list.filter((command) => command.category === "Edit").map(item),
-      selection: list.filter((command) => command.category === "Selection").map(item),
+      edit: editMenu(list, item, own),
       view: ZOOM_COMMANDS.map((command) => ({
         label: command.title,
         shortcut: effectiveKey(command, entries) ?? undefined,
@@ -2705,7 +2719,7 @@ if (isAvailable) {
     Menu.setApplicationMenu([
       {
         label: "Edit",
-        submenu: [...items.edit, ...(items.selection.length > 0 ? [{ type: "separator" as const }] : []), ...items.selection],
+        submenu: items.edit,
       },
       { label: "View", submenu: items.view },
       {

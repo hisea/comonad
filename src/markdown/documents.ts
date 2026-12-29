@@ -21,6 +21,8 @@ export interface BlockDocuments {
   document(block: MdBlock): TextViewDocument;
   /** The index of the block whose heading has `anchor` (repeated headings counted as GitHub counts them), or -1. */
   headingIndex(anchor: string): number;
+  /** The file's link reference definitions, which a block may use. */
+  definitions(): string;
   /** How many blocks were parsed so far (for tests). */
   parses(): number;
 }
@@ -119,6 +121,7 @@ export function blockDocuments(file: string, root: string | null, vault: VaultSt
       const want = anchor.toLowerCase();
       return anchors.findIndex((list) => list.some((a) => a.toLowerCase() === want));
     },
+    definitions: () => definitions,
     parses: () => parses,
   };
 }

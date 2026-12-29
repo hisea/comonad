@@ -33,6 +33,7 @@ import {
   withEditedText,
 } from "./model";
 import { UI_FAMILY } from "../app/uiFonts";
+import { writeClipboard } from "../app/clipboard";
 
 /** The keys of the three actions. */
 export const ACTION_KEYS: Record<Kind, string> = {
@@ -598,7 +599,7 @@ function ConnectAgent(props: { config: AgentConfig }) {
   const copy = async () => {
     let said: string;
     try {
-      said = (await Clipboard.writeText(props.config.snippet)) === "failed" ? "Cannot copy" : "Copied";
+      said = (await writeClipboard(props.config.snippet)) === "failed" ? "Cannot copy" : "Copied";
     } catch {
       said = "Cannot copy";
     }

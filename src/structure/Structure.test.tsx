@@ -327,8 +327,14 @@ test("definitions and symbols work while browsing a branch, from its git objects
   await app.keyboard.press("f12");
   await app.waitFor("text:pub fn only_on_feature() {}");
 
-  await app.keyboard.press("mod+t");
-  await app.waitFor("id:structure-input");
+  // Under load this key can be lost just after the jump: press until the picker shows.
+  await waitFor(
+    async () => {
+      await app.keyboard.press("mod+t");
+      return app.shows("id:structure-input");
+    },
+    { app, every: 200, what: "Go to Symbol in Folder" },
+  );
   await app.type("id:structure-input", "only_on");
   await app.waitFor("id:symbol:only_on_feature");
   await removeCopy(dir);

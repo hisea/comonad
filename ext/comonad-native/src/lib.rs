@@ -20,6 +20,7 @@ pub mod git;
 pub mod git_parse;
 pub mod highlight;
 pub mod images;
+mod markdown_copy;
 pub mod mcp;
 pub mod picker;
 pub mod quick_open;
@@ -61,6 +62,7 @@ fn native(registry: &mut Registry) {
         .module::<file_ops::FileOps>()
         .module::<Files>()
         .module::<Mcp>()
+        .module::<markdown_copy::MarkdownCopy>()
         .module::<images::Images>()
         .module::<fonts::Fonts>()
         .module::<highlight::Highlight>()

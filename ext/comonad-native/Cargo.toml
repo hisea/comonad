@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 nsh-core = "0.11.1"
+# The Markdown parser `TextView` uses, for the preview's copy (markdown_copy.rs).
+nsh-base = { version = "0.11.1", default-features = false }
 sha2 = "0.11"
 
 # giallo is the code highlighter (docs/decisions.md): TextMate grammars and

@@ -8,6 +8,7 @@ import { exportPending } from "./export";
 import type { FolderAnnotations } from "./folder";
 import { absoluteIn } from "./paths";
 import { readFileContent } from "../files/file";
+import { writeClipboard } from "../app/clipboard";
 
 /** The keys of "Copy for agent". */
 export const COPY_KEY = "mod+shift+c";
@@ -20,7 +21,7 @@ export type ClipboardWriter = (text: string) => Promise<ClipboardWrite>;
 /** Copies the pending annotations of `notes` for an agent and marks them sent; `copied: 0` when none is pending. */
 export async function copyForAgent(
   notes: FolderAnnotations,
-  writeText: ClipboardWriter = (text) => Clipboard.writeText(text),
+  writeText: ClipboardWriter = (text) => writeClipboard(text),
 ): Promise<CopyResult> {
   // Those pending when the copy began: one made while files are read stays pending.
   const pending = notes.all().filter((a) => a.status === "pending");

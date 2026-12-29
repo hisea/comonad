@@ -4,6 +4,7 @@
 
 import { Clipboard, cleanup, signal, View, type JSX } from "nsh";
 import { IconButton } from "../app/IconButton";
+import { writeClipboard } from "../app/clipboard";
 
 /** Whether code blocks wrap long lines instead of scrolling: one choice for all of them, kept until the app quits. */
 export const wrapLines = signal(false);
@@ -28,7 +29,7 @@ export function CopyButton(props: { text: () => string; testID: string }) {
   const copy = async () => {
     let done: "Copied" | "Cannot copy";
     try {
-      done = (await Clipboard.writeText(props.text())) === "failed" ? "Cannot copy" : "Copied";
+      done = (await writeClipboard(props.text())) === "failed" ? "Cannot copy" : "Copied";
     } catch {
       done = "Cannot copy";
     }
